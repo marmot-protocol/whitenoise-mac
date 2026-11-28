@@ -105,11 +105,22 @@ struct ConversationToolbarModifier: ViewModifier {
                         ToolbarSpacer(.flexible, placement: .primaryAction)
                     }
 
+                    // Symbol actions in one group, the text completion action apart from them (M-20).
                     ToolbarItemGroup(placement: .primaryAction) {
                         ConversationSelectionToolbarActions(
                             messenger: messenger,
                             chatId: chat.id,
-                            conversationModel: model,
+                            conversationModel: model
+                        )
+                    }
+
+                    if #available(macOS 26.0, *) {
+                        ToolbarSpacer(.fixed, placement: .primaryAction)
+                    }
+
+                    ToolbarItem(placement: .primaryAction) {
+                        ConversationSelectionDoneButton(
+                            workspace: workspace,
                             escapeEndsMessageSelection: escapeEndsMessageSelection
                         )
                     }
@@ -131,22 +142,27 @@ struct ConversationToolbarModifier: ViewModifier {
                         ToolbarSpacer(.flexible, placement: .primaryAction)
                     }
 
+                    // Find, Info and More: one trailing group of unframed template symbols (M-20).
                     ToolbarItemGroup(placement: .primaryAction) {
                         Button(action: onSearch) {
-                            Label(L10n.string("Search messages", locale: locale), systemImage: "magnifyingglass")
+                            Label(L10n.string("Find", locale: locale), systemImage: "magnifyingglass")
                         }
                         .help(L10n.string("Find in Conversation…", locale: locale))
                         .accessibilityIdentifier("conversation.search.open")
 
-                        Button(action: toggleChatInfo) {
-                            Label(
-                                infoTitle,
-                                systemImage: isDetailsPanePresented ? "chevron.right.2" : "info.circle"
+                        // A button-style toggle shows whether chat info is open natively; switching
+                        // it runs the same open/close as the title button.
+                        Toggle(
+                            isOn: Binding(
+                                get: { isDetailsPanePresented },
+                                set: { _ in toggleChatInfo() }
                             )
-                            .contentTransition(.symbolEffect(.replace))
+                        ) {
+                            Label(L10n.string("Info", locale: locale), systemImage: "info.circle")
                         }
+                        .toggleStyle(.button)
+                        .tint(WNColor.fillPrimary)
                         .help(infoTitle)
-                        .accessibilityLabel(infoTitle)
                         .accessibilityIdentifier("conversation.info.toggle")
 
                         Menu {
@@ -261,7 +277,7 @@ struct ConversationSwitchingPlaceholderView: View {
                 ToolbarItemGroup(placement: .primaryAction) {
                     Button {
                     } label: {
-                        Label(L10n.string("Search messages", locale: locale), systemImage: "magnifyingglass")
+                        Label(L10n.string("Find", locale: locale), systemImage: "magnifyingglass")
                     }
                     .disabled(true)
 
@@ -393,7 +409,6 @@ private struct ConversationSelectionToolbarActions: View {
     let messenger: MessengerCommandContext
     let chatId: String
     let conversationModel: ConversationViewModel
-    let escapeEndsMessageSelection: Bool
 
     var body: some View {
         let workspace = messenger.workspace
@@ -426,12 +441,25 @@ private struct ConversationSelectionToolbarActions: View {
         .help(L10n.string("Delete", locale: locale))
         .disabled(!canDelete)
         .accessibilityIdentifier("conversation.selection.delete")
+    }
+}
 
-        Button(L10n.string("Cancel", locale: locale)) {
+/// The one prominent completion action trailing message selection (M-20): ends selection, as
+/// Escape does, with the monochrome primary chrome.
+private struct ConversationSelectionDoneButton: View {
+    @Environment(\.locale) private var locale
+    let workspace: WorkspaceState
+    let escapeEndsMessageSelection: Bool
+
+    var body: some View {
+        Button(L10n.string("Done", locale: locale)) {
             workspace.cancelMessageSelection()
         }
+        .wnPrimaryButtonStyle()
+        // Toolbar buttons are capsules on macOS 26; the default rounded shape would square this one
+        // off beside them. macOS 15.6 keeps native push-button geometry either way.
+        .wnButtonShape(.capsule)
         .keyboardShortcut(escapeEndsMessageSelection ? .cancelAction : nil)
-        .help(L10n.string("Cancel selection", locale: locale))
         .accessibilityIdentifier("conversation.selection.cancel")
     }
 }
@@ -458,5 +486,10 @@ private struct ConversationSelectionToolbarActions: View {
 
 #Preview("Selection toolbar title") {
     ConversationSelectionToolbarTitle(count: 4)
+        .padding()
+}
+
+#Preview("Selection Done button") {
+    ConversationSelectionDoneButton(workspace: WorkspaceState.preview(), escapeEndsMessageSelection: true)
         .padding()
 }

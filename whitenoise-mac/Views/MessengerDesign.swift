@@ -429,19 +429,38 @@ enum MessagesType {
     static let badge = WNTextStyle.semiBold12
 }
 
-struct MessagesSearchField: View {
+struct MessagesSearchField<Accessory: View>: View {
     @Binding var text: String
     var accessibilityIdentifier: String?
-    var placeholder = L10n.string("Search")
-    var autofocus = false
+    var placeholder: String
+    var autofocus: Bool
     /// Each new value puts focus back in the field, for a search reopened while already showing.
     var focusRequest: UUID?
+    /// Trailing secondary content drawn inside the field, before the clear button (Find's match
+    /// count, as Safari's find field shows it).
+    let accessory: Accessory
     @FocusState private var isFocused: Bool
     @Environment(\.isEnabled) private var isEnabled
     /// The field had focus when a `.disabled` ancestor took it. AppKit resigns a disabled field's
     /// editor and SwiftUI never hands it back, so without this the user has to click back in after
     /// every disable (the add-members sheet disables the field while Invite resolves a paste).
     @State private var regainsFocusWhenEnabled = false
+
+    init(
+        text: Binding<String>,
+        accessibilityIdentifier: String? = nil,
+        placeholder: String = L10n.string("Search"),
+        autofocus: Bool = false,
+        focusRequest: UUID? = nil,
+        @ViewBuilder accessory: () -> Accessory
+    ) {
+        _text = text
+        self.accessibilityIdentifier = accessibilityIdentifier
+        self.placeholder = placeholder
+        self.autofocus = autofocus
+        self.focusRequest = focusRequest
+        self.accessory = accessory()
+    }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -459,6 +478,8 @@ struct MessagesSearchField: View {
                 // letter offered over "npub1…" is never what the user meant.
                 .autocorrectionDisabled()
                 .accessibilityIdentifier(accessibilityIdentifier ?? "search.field")
+
+            accessory
 
             if !text.isEmpty {
                 Button {
@@ -498,6 +519,26 @@ struct MessagesSearchField: View {
             if enabled, regainsFocusWhenEnabled {
                 isFocused = true
             }
+        }
+    }
+}
+
+extension MessagesSearchField where Accessory == EmptyView {
+    init(
+        text: Binding<String>,
+        accessibilityIdentifier: String? = nil,
+        placeholder: String = L10n.string("Search"),
+        autofocus: Bool = false,
+        focusRequest: UUID? = nil
+    ) {
+        self.init(
+            text: text,
+            accessibilityIdentifier: accessibilityIdentifier,
+            placeholder: placeholder,
+            autofocus: autofocus,
+            focusRequest: focusRequest
+        ) {
+            EmptyView()
         }
     }
 }
