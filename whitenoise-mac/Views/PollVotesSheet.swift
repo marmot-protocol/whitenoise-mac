@@ -60,15 +60,26 @@ struct PollVotesSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PollVotesHeader(
-                question: model.poll?.question,
-                participants: model.poll?.participants ?? 0
-            )
+            VStack(alignment: .leading, spacing: 8) {
+                Text(L10n.string("Votes")).font(.headline)
+                Label(L10n.string("Votes in this poll are visible to everyone in the chat."), systemImage: "eye")
+                    .font(.caption)
+                    .foregroundStyle(WNColor.messageReceivedSecondaryContent)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 16)
+            .padding(.bottom, 12)
 
             Divider()
 
-            ScrollView {
-                PollVotesList(model: model, blockedAccountIDs: blockedAccountIDs, voterDisplay: voterDisplay)
+            FittedSheetScrollView(maximumHeight: FittedSheetSize.pollVotesMaximumScrollHeight) {
+                VStack(alignment: .leading, spacing: 0) {
+                    if let question = model.poll?.question {
+                        PollVotesQuestion(question: question, participants: model.poll?.participants ?? 0)
+                    }
+                    PollVotesList(model: model, blockedAccountIDs: blockedAccountIDs, voterDisplay: voterDisplay)
+                }
             }
 
             Divider()
@@ -82,8 +93,8 @@ struct PollVotesSheet: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }
-        .frame(width: 380)
-        .frame(minHeight: 360, idealHeight: 480)
+        .frame(width: FittedSheetSize.pollVotesWidth)
+        .presentationSizing(.fitted)
         .onDisappear { model.cancel() }
     }
 }
@@ -115,36 +126,26 @@ struct PollVotesList: View {
     }
 }
 
-private struct PollVotesHeader: View {
-    let question: String?
+/// The poll's question and turnout, scrolling above the voters. The list below brings its own top
+/// padding, so this one adds none underneath.
+private struct PollVotesQuestion: View {
+    let question: String
     let participants: UInt64
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(L10n.string("Votes"))
-                .font(.headline)
+        VStack(alignment: .leading, spacing: 4) {
+            Text(PeerDisplayText.strippingBidiControls(question))
+                .font(.subheadline)
                 .foregroundStyle(WNColor.textPrimary)
-            if let question {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(PeerDisplayText.strippingBidiControls(question))
-                        .font(.subheadline)
-                        .foregroundStyle(WNColor.textPrimary)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                    Text(PollFooter.votes(participants))
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(WNColor.messageReceivedSecondaryContent)
-                }
-            }
-            Label(L10n.string("Votes in this poll are visible to everyone in the chat."), systemImage: "eye")
-                .font(.caption)
-                .foregroundStyle(WNColor.messageReceivedSecondaryContent)
                 .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            Text(PollFooter.votes(participants))
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(WNColor.messageReceivedSecondaryContent)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20)
-        .padding(.top, 18)
-        .padding(.bottom, 12)
+        .padding(.top, 20)
     }
 }
 
@@ -316,6 +317,6 @@ private struct PollVotesPagingFooter: View {
                 accountIdHex: $0, name: "Bob", sanitizedPictureURL: nil, isSelf: false)
         }
     )
-    .frame(width: 380)
+    .frame(width: FittedSheetSize.pollVotesWidth)
     .environment(WorkspaceState.preview())
 }

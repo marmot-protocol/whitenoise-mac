@@ -47,23 +47,22 @@ private struct GroupModerationSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text(L10n.string("Moderation"))
-                    .font(.headline)
-                Spacer()
-                Button(L10n.string("Done"), action: dismiss)
-                    .keyboardShortcut(.cancelAction)
-            }
-            .padding(20)
+            Text(L10n.string("Moderation"))
+                .font(.headline)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20)
+                .padding(.top, 16)
+                .padding(.bottom, 12)
 
             Divider()
 
-            ScrollView {
+            FittedSheetScrollView(maximumHeight: FittedSheetSize.moderationMaximumScrollHeight) {
                 LazyVStack(alignment: .leading, spacing: 12) {
                     if model.reports.isEmpty, !model.isLoadingReports {
                         Text(L10n.string("No reports to review."))
+                            .font(.subheadline)
                             .foregroundStyle(WNColor.backgroundContentSecondary)
-                            .frame(maxWidth: .infinity, minHeight: 160)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
 
                     ForEach(model.reports.filter { !$0.dismissed }, id: \.reportIdHex) { report in
@@ -99,8 +98,20 @@ private struct GroupModerationSheet: View {
                 }
                 .padding(20)
             }
+
+            Divider()
+
+            HStack {
+                Spacer()
+                Button(L10n.string("Done"), action: dismiss)
+                    .wnSecondaryButtonStyle()
+                    .keyboardShortcut(.cancelAction)
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
         }
-        .frame(width: 620, height: 640)
+        .frame(width: FittedSheetSize.moderationWidth)
+        .presentationSizing(.fitted)
         .interactiveDismissDisabled(model.isModerating)
         .confirmationDialog(
             L10n.string("Dismiss Report"),

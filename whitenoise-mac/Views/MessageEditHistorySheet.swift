@@ -90,12 +90,12 @@ struct MessageEditHistoryContentView: View {
                 Spacer()
             }
             .padding(.horizontal, 20)
-            .padding(.top, 18)
+            .padding(.top, 16)
             .padding(.bottom, 12)
 
             Divider()
 
-            ScrollView {
+            FittedSheetScrollView(maximumHeight: FittedSheetSize.editHistoryMaximumScrollHeight) {
                 VStack(alignment: .leading, spacing: 14) {
                     if versions.isEmpty, !isLoading, errorMessage == nil {
                         Text(L10n.string("No earlier versions."))
@@ -140,7 +140,8 @@ struct MessageEditHistoryContentView: View {
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }
-        .frame(minWidth: 380, idealWidth: 420, minHeight: 320, idealHeight: 400)
+        .frame(width: FittedSheetSize.editHistoryWidth)
+        .presentationSizing(.fitted)
     }
 }
 
