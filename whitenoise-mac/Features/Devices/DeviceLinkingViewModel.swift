@@ -80,7 +80,9 @@ final class DeviceLinkingViewModel {
     @ObservationIgnored private let accountIdHex: String
     @ObservationIgnored private let runtime: (any MarmotRuntime)?
     @ObservationIgnored private let noticeStore: LinkedDevicesNoticeFileStore?
-    @ObservationIgnored private let onDidEnableGroupAccountDevices: (@MainActor (String) async -> Void)?
+    /// Invoked after Settings → Devices enables linked devices for a group so any cached per-group
+    /// model updates immediately. Set by `AccountScope` after `init`.
+    @ObservationIgnored var onDidEnableGroupAccountDevices: (@MainActor (String) async -> Void)?
     @ObservationIgnored private var eventsTask: Task<Void, Never>?
     @ObservationIgnored private var refreshers: [Part: CoalescingRead] = [:]
     /// Prompts the user closed or finished with. A prompt id is local to this runtime and MDK keeps
@@ -114,7 +116,6 @@ final class DeviceLinkingViewModel {
     init(
         accountRef: String, accountIdHex: String, runtime: (any MarmotRuntime)?,
         noticeStore: LinkedDevicesNoticeFileStore? = nil,
-        onDidEnableGroupAccountDevices: (@MainActor (String) async -> Void)? = nil,
         isAvailable: Bool? = nil,
         nameRetries: Int = 20, nameRetryDelay: Duration = .seconds(3)
     ) {
@@ -122,7 +123,6 @@ final class DeviceLinkingViewModel {
         self.accountIdHex = accountIdHex.lowercased()
         self.runtime = runtime
         self.noticeStore = noticeStore
-        self.onDidEnableGroupAccountDevices = onDidEnableGroupAccountDevices
         self.isAvailable = isAvailable ?? (runtime?.deviceGroupsEnabled == true)
         self.nameRetries = nameRetries
         self.nameRetryDelay = nameRetryDelay
@@ -252,6 +252,12 @@ final class DeviceLinkingViewModel {
                 group.addTask { await self.refresh(part) }
             }
         }
+    }
+
+    /// Re-reads the device list and its un-evented `chatsClosedToLinkedDevices` count (e.g. when
+    /// opening a link prompt after joining an older chat).
+    func refreshDevices() async {
+        await refresh(.devices)
     }
 
     // MARK: This device asks to be linked

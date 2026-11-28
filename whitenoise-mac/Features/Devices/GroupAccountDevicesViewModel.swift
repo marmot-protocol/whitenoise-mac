@@ -111,6 +111,7 @@ final class GroupAccountDevicesViewModel {
     @ObservationIgnored private let runtime: (any MarmotRuntime)?
     @ObservationIgnored private let advisory: GroupChangeAdvisoryPrompter?
     @ObservationIgnored private let noticeStore: LinkedDevicesNoticeFileStore?
+    @ObservationIgnored private var loadGeneration = 0
 
     init(
         accountRef: String,
@@ -146,13 +147,26 @@ final class GroupAccountDevicesViewModel {
 
     func load() async {
         guard isAvailable, let runtime else { return }
+        loadGeneration += 1
+        let generation = loadGeneration
         do {
             let next = try await runtime.accountDevicesActivation(accountRef: accountRef, groupIdHex: groupIdHex)
             try Task.checkCancellation()
+            guard generation == loadGeneration else { return }
             activation = next
         } catch {
             // Keep the last answer; an unreadable refresh is not evidence the chat changed.
         }
+    }
+
+    /// Called when another surface (Settings → Devices) turned on linked devices for this chat.
+    /// Records `.alreadyEnabled` immediately so a failed follow-up read cannot leave the banner
+    /// offering Turn On again.
+    func markEnabledAndRefresh() async {
+        loadGeneration += 1
+        activation = .alreadyEnabled
+        error = nil
+        await load()
     }
 
     /// Turns account-devices on. Call only after the user confirmed: it can't be undone.
@@ -170,14 +184,14 @@ final class GroupAccountDevicesViewModel {
         ) {
         case .enabled:
             // Recorded now: a re-read that fails would otherwise leave Turn On offered again.
-            activation = .alreadyEnabled
-            await load()
+            await markEnabledAndRefresh()
             return true
         case .declined, .cancelled:
             // Choosing Wait is a note, not an error.
             return false
         case .refused(let reason):
             // MDK checked again and said why; show that state instead of a generic failure.
+            loadGeneration += 1
             activation = reason
             return false
         case .failed(let message):

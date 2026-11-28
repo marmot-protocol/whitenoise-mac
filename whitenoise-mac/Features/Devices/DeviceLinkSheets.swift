@@ -295,6 +295,9 @@ struct DeviceLinkPromptSheet: View {
             }
             // Escape would leave the new device waiting with no answer: Not Now is the way out.
             .interactiveDismissDisabled(DeviceLinkPresentation.needsAttention(prompt.state))
+            .task(id: promptId) {
+                await model.refreshDevices()
+            }
         } else {
             DeviceLinkSheetFrame(
                 profileName: profileName,

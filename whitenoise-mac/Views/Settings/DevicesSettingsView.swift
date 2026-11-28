@@ -54,10 +54,6 @@ struct DevicesSettingsView: View {
             await model.refreshAll()
             await model.closedChats.observe(loadInitially: model.chatsClosedToLinkedDevices > 0)
         }
-        .task(id: ClosedChatsLoadKey(model: ObjectIdentifier(model), closedCount: model.chatsClosedToLinkedDevices)) {
-            guard model.chatsClosedToLinkedDevices > 0 else { return }
-            await model.closedChats.load()
-        }
         .onChange(of: ObjectIdentifier(model)) { _, _ in
             selectedDevice = nil
             closedChatsAdvisory.cancelPending()
@@ -71,11 +67,6 @@ struct DevicesSettingsView: View {
                 .id(ObjectIdentifier(model))
         }
     }
-}
-
-private struct ClosedChatsLoadKey: Equatable {
-    let model: ObjectIdentifier
-    let closedCount: UInt32
 }
 
 struct LinkedDeviceSelection: Identifiable, Hashable {

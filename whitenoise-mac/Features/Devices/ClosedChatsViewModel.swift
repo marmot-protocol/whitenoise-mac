@@ -30,6 +30,9 @@ final class ClosedChatsViewModel {
     @ObservationIgnored private let accountIdHex: String
     @ObservationIgnored private let runtime: (any MarmotRuntime)?
     @ObservationIgnored private let onDidEnable: (@MainActor (String) async -> Void)?
+    @ObservationIgnored private var loadGeneration = 0
+    @ObservationIgnored private var reloadTask: Task<Void, Never>?
+    @ObservationIgnored private var reloadRequested = false
 
     init(
         accountRef: String,
@@ -82,8 +85,13 @@ final class ClosedChatsViewModel {
     func observe(loadInitially: Bool) async {
         guard isAvailable, let runtime else { return }
         let subscription = runtime.subscribeEvents()
+        defer {
+            reloadTask?.cancel()
+            reloadTask = nil
+            reloadRequested = false
+        }
         if loadInitially {
-            await load()
+            requestReload()
         }
         while !Task.isCancelled {
             let event: MarmotEventFfi?
@@ -94,16 +102,36 @@ final class ClosedChatsViewModel {
             }
             guard let event else { return }
             if shouldRefresh(for: event) {
-                await load()
+                requestReload()
             }
+        }
+    }
+
+    /// Coalesces bursts of group-state events so at most one scan runs at a time, followed by one
+    /// trailing scan if newer events arrived while it ran.
+    private func requestReload() {
+        reloadRequested = true
+        guard reloadTask == nil else { return }
+        reloadTask = Task { [weak self] in
+            while let self, !Task.isCancelled, self.reloadRequested {
+                self.reloadRequested = false
+                await self.load()
+            }
+            self?.reloadTask = nil
         }
     }
 
     func load() async {
         guard isAvailable, let runtime else { return }
+        loadGeneration += 1
+        let generation = loadGeneration
         isLoading = true
         error = nil
-        defer { isLoading = false }
+        defer {
+            if generation == loadGeneration {
+                isLoading = false
+            }
+        }
 
         let rows: [ChatListRowFfi]
         do {
@@ -123,7 +151,7 @@ final class ClosedChatsViewModel {
 
         var next: [Entry] = []
         for row in activeRows {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, generation == loadGeneration else { return }
             do {
                 let activation: AccountDevicesActivationFfi = try await runtime.accountDevicesActivation(
                     accountRef: accountRef, groupIdHex: row.groupIdHex)
@@ -150,7 +178,7 @@ final class ClosedChatsViewModel {
                 // Skip unreadable chats rather than inventing a status.
             }
         }
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, generation == loadGeneration else { return }
         entries = next.sorted {
             $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
         }
@@ -170,12 +198,15 @@ final class ClosedChatsViewModel {
             advisory: advisory
         ) {
         case .enabled:
+            // Invalidate any in-flight scan so it cannot restore the chat we just enabled.
+            loadGeneration += 1
             entries.removeAll { $0.groupIdHex.lowercased() == normalized }
             await onDidEnable?(groupIdHex)
             return true
         case .declined, .cancelled:
             return false
         case .refused(let reason):
+            loadGeneration += 1
             if let index = entries.firstIndex(where: { $0.groupIdHex.lowercased() == normalized }) {
                 let existing = entries[index]
                 if reason == .alreadyEnabled {

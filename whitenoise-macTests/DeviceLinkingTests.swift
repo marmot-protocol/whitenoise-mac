@@ -942,6 +942,29 @@ struct GroupAccountDevicesTests {
         #expect(closed.eligible.map(\.groupIdHex) == ["g-upgrade"])
         #expect(closed.waitingForUpdates.isEmpty)
     }
+
+    @Test func markEnabledAndRefreshPreservesAlreadyEnabledWhenFollowUpReadFails() async {
+        let (runtime, model, _) = Self.setUp(.eligible)
+        await model.load()
+        #expect(model.showsReadyBanner)
+
+        runtime.accountDevicesActivationError = FakeMarmotRuntimeError.unused
+        await model.markEnabledAndRefresh()
+
+        #expect(model.activation == .alreadyEnabled)
+        #expect(!model.showsReadyBanner)
+    }
+
+    @Test func presentationProvidesCopyForEveryActivationState() {
+        let states: [AccountDevicesActivationFfi] = [
+            .eligible, .alreadyEnabled, .membersNeedUpdate,
+            .devicesNeedReplacement, .deviceLimitExceeded, .notAdmin, .legacyGroup,
+        ]
+        for state in states {
+            #expect(!GroupAccountDevicesPresentation.statusLabel(for: state).isEmpty)
+            #expect(!GroupAccountDevicesPresentation.detailMessage(for: state).isEmpty)
+        }
+    }
 }
 
 /// "This Mac was unlinked": MDK fires `DeviceUnlinked` once per account, after signing it out here.
