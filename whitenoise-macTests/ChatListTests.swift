@@ -1354,6 +1354,23 @@ struct ChatListTests: WorkspaceTestSupport {
         )
         let runtime = FakeMarmotRuntime(accounts: [primary, secondary])
         runtime.installGroups([messageGroup(selfMembership: .removed), directGroup()])
+        // The removal is the departed group's newest event, so it outranks the chat to fall back to.
+        runtime.installMessages(
+            [
+                appMessage(
+                    id: "removed", groupIdHex: "group", sender: secondary.accountIdHex, plaintext: "bye", kind: 9,
+                    recordedAt: 1_700_000_100)
+            ],
+            groupIdHex: "group"
+        )
+        runtime.installMessages(
+            [
+                appMessage(
+                    id: "older", groupIdHex: "direct-group", sender: primary.accountIdHex, plaintext: "hi", kind: 9,
+                    recordedAt: 1_700_000_000)
+            ],
+            groupIdHex: "direct-group"
+        )
         let store = InMemoryChatRestorationStore(isEnabled: true)
         let state = WorkspaceState(chatRestorationStore: store, clientFactory: { runtime })
         await state.bootstrap()
