@@ -27,7 +27,12 @@ struct ProfileKeysSettingsView: View {
     let model: ProfileKeysViewModel
 
     var body: some View {
-        SettingsScaffold(title: L10n.string("Profile Keys")) {
+        SettingsScaffold(
+            title: L10n.string("Profile Keys"),
+            purpose: L10n.string(
+                "Your profile is a pair of keys: a public key that identifies you to others, and a private key that proves the profile is yours."
+            )
+        ) {
             if let account = workspace.activeAccount {
                 ProfileKeysPublicKeySection(account: account)
                 ProfileKeysPrivateKeySection(model: model, localSigning: account.localSigning)
@@ -87,11 +92,9 @@ private struct ProfileKeysPublicKeySection: View {
                     value: npub,
                     actionDescription: L10n.string("Copy npub")
                 ) { isConfirming in
+                    // Monochrome (M-22): the checkmark itself is the confirmation.
                     Image(systemName: isConfirming ? "checkmark" : "doc.on.doc")
-                        .foregroundStyle(
-                            isConfirming
-                                ? WNColor.intentionSuccessContent
-                                : WNColor.backgroundContentPrimary)
+                        .foregroundStyle(WNColor.backgroundContentPrimary)
                 }
                 .buttonStyle(.borderless)
 
@@ -190,9 +193,7 @@ private struct PrivateKeyRow: View {
             } label: {
                 PrivateKeyControlGlyph(
                     systemImage: model.copyConfirmation.isConfirming ? "checkmark" : "doc.on.doc",
-                    tint: model.copyConfirmation.isConfirming
-                        ? WNColor.intentionSuccessContent
-                        : WNColor.backgroundContentPrimary,
+                    tint: WNColor.backgroundContentPrimary,
                     isLoading: model.actionInFlight == .copy
                 )
             }
@@ -316,35 +317,26 @@ struct ProfileKeysBackupSection: View {
     @State private var isConfirmingRawExport = false
 
     var body: some View {
-        SettingsSection(title: L10n.string("Back Up Your Private Key")) {
-            VStack(alignment: .leading, spacing: 14) {
-                Text(
-                    L10n.string(
-                        "Keep your private key somewhere safe. If you lose it, White Noise can't recover it. We recommend protecting your backup with a password."
-                    )
-                )
-                .foregroundStyle(WNColor.backgroundContentSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-
-                VStack(alignment: .leading, spacing: 10) {
-                    Button {
-                        willExportWithPassword()
-                        isShowingEncryptedExport = true
-                    } label: {
-                        Label(L10n.string("Back Up With a Password"), systemImage: "lock.doc")
-                    }
-                    .wnSecondaryButtonStyle()
-
-                    Button {
-                        isConfirmingRawExport = true
-                    } label: {
-                        Label(L10n.string("Back Up Without a Password"), systemImage: "arrow.down.doc")
-                    }
-                    .wnSecondaryButtonStyle()
-                }
-                .disabled(isExporting)
+        // No rows: the group is a task, so the explanation is its footer and the two backups are
+        // the footer's actions (M-33), each with an ellipsis because a sheet or alert follows.
+        SettingsSection(
+            title: L10n.string("Back Up Your Private Key"),
+            footer: L10n.string(
+                "Keep your private key somewhere safe. If you lose it, White Noise can't recover it. We recommend protecting your backup with a password."
+            )
+        ) {
+            EmptyView()
+        } footerActions: {
+            Button(L10n.string("Back Up With a Password…")) {
+                willExportWithPassword()
+                isShowingEncryptedExport = true
             }
-            .padding(.vertical, 4)
+            .disabled(isExporting)
+
+            Button(L10n.string("Back Up Without a Password…")) {
+                isConfirmingRawExport = true
+            }
+            .disabled(isExporting)
         }
         .sheet(isPresented: $isShowingEncryptedExport) {
             EncryptedPrivateKeyExportSheet()

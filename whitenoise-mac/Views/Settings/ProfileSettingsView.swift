@@ -14,10 +14,7 @@ struct ProfileSettingsView: View {
     var body: some View {
         @Bindable var workspace = workspace
 
-        SettingsScaffold(
-            title: L10n.string("Profile"),
-            subtitle: L10n.string("Publish the profile other people see for this identity.")
-        ) {
+        SettingsScaffold(title: L10n.string("Profile")) {
             if let account = workspace.activeAccount {
                 SettingsSection {
                     ProfileIdentityHeaderView(
@@ -31,7 +28,11 @@ struct ProfileSettingsView: View {
                 ProfilePrivacyNote(showsContainer: false)
             }
 
-            SettingsSection {
+            // Save and Cancel end the group they act on (M-33), shown once there is an edit to
+            // keep or discard, or while the published profile is still loading.
+            SettingsSection(
+                showsFooterActions: workspace.hasUnsavedProfileEdits || workspace.isLoadingSettings
+            ) {
                 TextField(
                     L10n.string("Name"),
                     text: $workspace.profileDraft.displayName,
@@ -51,12 +52,8 @@ struct ProfileSettingsView: View {
                 .lineLimit(OnboardingLayout.aboutFieldLineLimit...6)
                 .disabled(!workspace.isProfileFormEnabled)
                 .accessibilityIdentifier("settings.profile.about")
-            }
-
-            if workspace.hasUnsavedProfileEdits || workspace.isLoadingSettings {
-                SettingsSection {
-                    ProfileEditingActions()
-                }
+            } footerActions: {
+                ProfileEditingActions()
             }
         }
         .sheet(isPresented: $workspace.isProfileImagePickerPresented) {
@@ -155,7 +152,8 @@ private struct VerifiedNostrAddressSealContent: View {
     }
 }
 
-/// Trailing-aligned Cancel and Save actions shown once the draft differs from what is published.
+/// Cancel and Save, shown once the draft differs from what is published. They sit in the fields'
+/// section footer, which trails them and makes Cancel neutral; Save names the primary tier.
 struct ProfileEditingActions: View {
     @Environment(WorkspaceState.self) private var workspace
 
@@ -164,13 +162,11 @@ struct ProfileEditingActions: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack {
             if workspace.isLoadingSettings {
                 ProgressView()
                     .controlSize(.small)
             }
-
-            Spacer(minLength: 0)
 
             if workspace.hasUnsavedProfileEdits {
                 Button(L10n.string("Cancel")) {
@@ -190,7 +186,7 @@ struct ProfileEditingActions: View {
                         }
                         Text(
                             workspace.isSavingProfile
-                                ? L10n.string("Saving...") : L10n.string("Save")
+                                ? L10n.string("Saving…") : L10n.string("Save")
                         )
                     }
                 }
@@ -229,7 +225,7 @@ struct ProfileIdentityHeaderView: View {
                 appearance: .pushButton,
                 isEnabled: workspace.isProfileFormEnabled && !workspace.isUploadingProfileImage
             ) {
-                Text(L10n.string(hasPhoto ? "Change photo" : "Add photo"))
+                Text(L10n.string(hasPhoto ? "Change Photo" : "Add Photo"))
             }
             // Inside the style, so this button still reads the scaffold's capsule while the crop
             // sheet and source popover it presents keep their own shape.

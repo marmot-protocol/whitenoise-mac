@@ -15,7 +15,6 @@ struct EncryptedPrivateKeyExportSheet: View {
 
     @State private var password = ""
     @State private var confirmation = ""
-    @FocusState private var isPasswordFocused: Bool
 
     private var isReady: Bool {
         PrivateKeyExportPasswordEntry.isReady(password: password, confirmation: confirmation)
@@ -44,7 +43,6 @@ struct EncryptedPrivateKeyExportSheet: View {
             VStack(alignment: .leading, spacing: 8) {
                 SecureField(L10n.string("Password"), text: $password)
                     .textFieldStyle(.roundedBorder)
-                    .focused($isPasswordFocused)
                 SecureField(L10n.string("Confirm Password"), text: $confirmation)
                     .textFieldStyle(.roundedBorder)
 
@@ -70,8 +68,17 @@ struct EncryptedPrivateKeyExportSheet: View {
                 PasswordStrengthReadout(strength: .evaluate(password))
             }
 
-            HStack(spacing: 10) {
+            // The sheet footer (M-4, M-31): large capsules, Cancel then the task verb, trailing.
+            // The capsule is set here rather than on the sheet, which is pinned to `.rounded` so
+            // its fields keep their own shape.
+            HStack {
                 Spacer()
+
+                if workspace.isExportingPrivateKey {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+
                 Button(L10n.string("Cancel")) {
                     dismiss()
                 }
@@ -79,16 +86,15 @@ struct EncryptedPrivateKeyExportSheet: View {
                 .keyboardShortcut(.cancelAction)
                 .disabled(workspace.isExportingPrivateKey)
 
-                WNPrimaryButton(action: { Task { await export() } }) {
-                    if workspace.isExportingPrivateKey {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Text(L10n.string("Export"))
-                    }
+                Button(L10n.string("Export")) {
+                    Task { await export() }
                 }
+                .wnPrimaryButtonStyle()
                 .keyboardShortcut(.defaultAction)
                 .disabled(!isReady || workspace.isExportingPrivateKey)
             }
+            .wnButtonShape(.capsule)
+            .controlSize(.large)
 
             if let error = settings?.lastError {
                 SettingsErrorView(error: error)
@@ -97,9 +103,10 @@ struct EncryptedPrivateKeyExportSheet: View {
         .padding(20)
         .frame(width: 420)
         .interactiveDismissDisabled(workspace.isExportingPrivateKey)
+        // The sheet does not focus a field itself (M-31). Password is the first field in the key
+        // loop, so Tab still reaches it.
         .onAppear {
             workspace.setSettingsError(nil)
-            isPasswordFocused = true
         }
     }
 
