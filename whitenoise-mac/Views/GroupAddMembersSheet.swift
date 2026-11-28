@@ -258,20 +258,23 @@ private struct GroupAddMembersFooter: View {
     let onInvite: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack {
             Spacer()
             Button(L10n.string("Cancel"), role: .cancel, action: onCancel)
                 .wnSecondaryButtonStyle()
                 .keyboardShortcut(.cancelAction)
 
             Button(action: onInvite) {
+                // The label grows with the count ("Invite 3"); the minimum keeps it from jumping.
                 Text(inviteLabel).frame(minWidth: 72)
             }
             .keyboardShortcut(returnInvites ? .defaultAction : nil)
             .wnPrimaryButtonStyle()
             .disabled(isDisabled)
         }
-        .padding(16)
+        .wnSheetFooterButtons()
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
     }
 }
 

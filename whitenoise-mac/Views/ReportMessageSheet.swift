@@ -65,6 +65,11 @@ struct ReportMessageSheet: View {
             Divider()
 
             HStack {
+                Spacer()
+                if model.isSending {
+                    ProgressView()
+                        .controlSize(.small)
+                }
                 Button(L10n.string("Cancel")) {
                     guard !model.isSending else { return }
                     dismiss()
@@ -72,21 +77,19 @@ struct ReportMessageSheet: View {
                 .wnSecondaryButtonStyle()
                 .disabled(model.isSending)
                 .keyboardShortcut(.cancelAction)
-                Spacer()
-                if model.isSending {
-                    ProgressView()
-                        .controlSize(.small)
-                }
                 Button(L10n.string("Report")) {
                     model.beginSubmit(onSubmitted: dismiss)
                 }
                 .wnPrimaryButtonStyle()
+                // No Return default: the reason starts filled in, so Return on open (or in the
+                // explanation field) would send an irreversible report.
                 .disabled(!model.canSubmit)
             }
+            .wnSheetFooterButtons()
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }
-        .frame(width: 480)
+        .frame(width: 460)
         .interactiveDismissDisabled(model.isSending)
         .onDisappear {
             model.cancelSubmissionTask()

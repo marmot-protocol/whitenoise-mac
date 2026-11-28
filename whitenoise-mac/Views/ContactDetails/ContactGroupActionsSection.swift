@@ -60,7 +60,7 @@ struct ContactGroupActionsSection: View {
                 }
             }
             .confirmationDialog(
-                L10n.string("Remove this member?"),
+                GroupMemberRemovalCopy.title(memberName: member.displayName),
                 isPresented: $isConfirmingRemoval,
                 titleVisibility: .visible
             ) {
@@ -84,6 +84,16 @@ struct ContactGroupActionsSection: View {
     private func start(_ action: ContactGroupAction, _ perform: () -> Void) {
         pendingAction = action
         perform()
+    }
+}
+
+/// The removal confirmation's title names the member (M-31), falling back to the generic question
+/// when the name sanitizes to nothing. Shared with the member row's menu in group info.
+enum GroupMemberRemovalCopy {
+    static func title(memberName: String) -> String {
+        let name = PeerDisplayText.templateFragment(memberName)
+        guard !name.isEmpty else { return L10n.string("Remove this member?") }
+        return String(format: L10n.string("Remove %@?"), name)
     }
 }
 

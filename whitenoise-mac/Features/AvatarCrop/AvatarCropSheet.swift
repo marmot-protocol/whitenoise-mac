@@ -206,7 +206,7 @@ private struct AvatarCropFooter: View {
     let onClose: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack {
             Spacer(minLength: 0)
 
             if model.isSaving {
@@ -229,7 +229,8 @@ private struct AvatarCropFooter: View {
             .disabled(!model.canSave)
             .accessibilityIdentifier("avatar-crop.done")
         }
-        .padding(.horizontal, 18)
+        .wnSheetFooterButtons()
+        .padding(.horizontal, 20)
         .padding(.vertical, 12)
     }
 }

@@ -543,9 +543,10 @@ struct EmojiSetDetailPage: View {
             }
         }
         .confirmationDialog(
-            L10n.string("Remove this emoji set?"), isPresented: $confirmingRemove, titleVisibility: .visible
+            EmojiSetPresentation.removalTitle(set), isPresented: $confirmingRemove, titleVisibility: .visible
         ) {
             Button(L10n.string("Remove"), role: .destructive) { perform(.remove) }
+            Button(L10n.string("Cancel"), role: .cancel) {}
         } message: {
             Text(L10n.string("Its emoji leave your picker. Messages you already sent keep them."))
         }

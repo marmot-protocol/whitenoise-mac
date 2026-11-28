@@ -172,7 +172,7 @@ struct GroupMemberRow: View {
             }
         }
         .confirmationDialog(
-            L10n.string("Remove this member?"),
+            GroupMemberRemovalCopy.title(memberName: member.displayName),
             isPresented: $showRemoveConfirmation,
             titleVisibility: .visible
         ) {
@@ -298,13 +298,6 @@ struct GroupImagePickerSheet: View {
                     }
 
                     Spacer()
-
-                    Button(L10n.string("Close"), role: .cancel) {
-                        workspace.closeGroupImagePicker()
-                    }
-                    .wnSecondaryButtonStyle()
-                    .controlSize(.small)
-                    .keyboardShortcut(.cancelAction)
                 }
                 .padding(.horizontal, 18)
                 .padding(.vertical, 16)
@@ -399,6 +392,21 @@ struct GroupImagePickerSheet: View {
                     }
                 }
                 .padding(18)
+
+                Divider()
+
+                // Picking a result is the commit, so the footer holds only the way out (M-31).
+                HStack {
+                    Spacer()
+                    Button(L10n.string("Cancel"), role: .cancel) {
+                        workspace.closeGroupImagePicker()
+                    }
+                    .wnSecondaryButtonStyle()
+                    .keyboardShortcut(.cancelAction)
+                }
+                .wnSheetFooterButtons()
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
             }
         }
         .frame(width: 620, height: 560)

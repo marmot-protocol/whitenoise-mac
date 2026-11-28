@@ -137,7 +137,7 @@ private struct ContactNicknameEditorFooter: View {
     let onSave: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack {
             // Leading and apart from the Cancel / Save pair, so removing the nickname is never
             // confused with the primary completion button.
             if canRemove {
@@ -156,8 +156,9 @@ private struct ContactNicknameEditorFooter: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(!canSave)
         }
+        .wnSheetFooterButtons()
         .padding(.horizontal, 20)
-        .padding(.bottom, 16)
+        .padding(.vertical, 12)
     }
 }
 

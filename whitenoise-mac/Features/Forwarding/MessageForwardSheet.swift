@@ -27,8 +27,7 @@ struct MessageForwardSheet: View {
 
                 MessagesSearchField(
                     text: $query,
-                    placeholder: L10n.string("Search chats"),
-                    autofocus: true
+                    placeholder: L10n.string("Search chats")
                 )
             }
             .padding(.horizontal, 20)
@@ -73,6 +72,7 @@ struct MessageForwardSheet: View {
                 .keyboardShortcut(.cancelAction)
                 .disabled(model.isSending)
             }
+            .wnSheetFooterButtons()
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }

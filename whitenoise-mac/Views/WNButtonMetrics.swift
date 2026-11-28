@@ -28,7 +28,8 @@ import SwiftUI
 enum WNButtonShape: Sendable {
     /// The app's default: a rounded rectangle at `WNButtonMetrics.cornerRadius(for:)`.
     case rounded
-    /// A pill. The onboarding pane, and anywhere else a button stands alone on a bare surface.
+    /// A pill. Sheet footer actions (`wnSheetFooterButtons()`), the onboarding pane, and anywhere
+    /// else a button stands alone on a bare surface.
     case capsule
     /// A circle. Icon-only controls in the composer, voice recording, and dictation bars.
     case circle
@@ -120,6 +121,14 @@ enum WNButtonMetrics {
 }
 
 extension View {
+    /// A sheet's footer action row: large native capsules, so Cancel and the task verb beside it
+    /// share one height and shape (M-4, M-31). Apply to the row, not to one of its buttons; each
+    /// button keeps its own tier (`wnPrimaryButtonStyle()` and so on), and a plain `Button` in the
+    /// row draws as the neutral `.bordered` capsule. macOS 15.6 keeps native push-button geometry.
+    func wnSheetFooterButtons() -> some View {
+        modifier(WNSheetFooterButtons())
+    }
+
     /// Native primary push button (`.borderedProminent`) with scoped monochrome tint (C01).
     func wnPrimaryButtonStyle() -> some View {
         modifier(WNPrimaryButtonChrome())
@@ -135,6 +144,17 @@ extension View {
     /// confirmed irreversible actions (C04). Use with `Button(role: .destructive)`.
     func wnDestructiveButtonStyle() -> some View {
         modifier(WNDestructiveButtonChrome())
+    }
+}
+
+/// Large native capsules for a sheet's footer row (M-4, M-31); see `wnSheetFooterButtons()`.
+private struct WNSheetFooterButtons: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .wnButtonShape(.capsule)
+            .controlSize(.large)
     }
 }
 

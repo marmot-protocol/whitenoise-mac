@@ -415,22 +415,23 @@ struct PollComposerSheet: View {
             Divider()
 
             HStack {
-                Button(L10n.string("Cancel"), action: onCancel)
-                    .wnSecondaryButtonStyle()
-                    .disabled(isSending)
-                    .keyboardShortcut(.cancelAction)
                 Spacer()
                 if isSending {
                     ProgressView()
                         .controlSize(.small)
                 }
+                Button(L10n.string("Cancel"), action: onCancel)
+                    .wnSecondaryButtonStyle()
+                    .disabled(isSending)
+                    .keyboardShortcut(.cancelAction)
                 Button(L10n.string("Send"), action: send)
                     .wnPrimaryButtonStyle()
                     .disabled(isSending)
                     .keyboardShortcut(.defaultAction)
             }
+            .wnSheetFooterButtons()
             .padding(.horizontal, 20)
-            .padding(.vertical, 14)
+            .padding(.vertical, 12)
         }
         .disabled(isSending)
         // A focused field swallows Return before the Send button's default-action shortcut sees
@@ -442,7 +443,6 @@ struct PollComposerSheet: View {
             issue = nil
             sendError = nil
         }
-        .onAppear { focusedField = .question }
         .onDisappear {
             operation?.cancel()
             operation = nil
