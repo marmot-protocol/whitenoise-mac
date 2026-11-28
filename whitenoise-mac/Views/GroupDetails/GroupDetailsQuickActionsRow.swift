@@ -33,7 +33,7 @@ struct GroupDetailsQuickActionsRow: View {
                         Button {
                             Task { await workspace.setChatMuted(chat, duration: duration.interval) }
                         } label: {
-                            Label(L10n.string(duration.titleKey, locale: locale), systemImage: duration.systemImage)
+                            Text(L10n.string(duration.titleKey, locale: locale))
                         }
                     }
                 } label: {

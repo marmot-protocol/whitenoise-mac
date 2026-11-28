@@ -4370,7 +4370,7 @@ enum ChatListFilter: String, CaseIterable {
         case .archived:
             return L10n.string("Archived")
         case .left:
-            return L10n.string("Left chats")
+            return L10n.string("Left Chats")
         }
     }
 

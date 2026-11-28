@@ -29,14 +29,6 @@ nonisolated enum ChatMuteDuration: CaseIterable, Identifiable, Sendable {
         }
     }
 
-    var systemImage: String {
-        switch self {
-        case .oneHour, .eightHours: "clock"
-        case .oneWeek: "calendar"
-        case .indefinitely: "infinity"
-        }
-    }
-
     /// The absolute deadline MDK stores, or `nil` for an indefinite mute.
     func mutedUntilMs(from now: Date) -> Int64? {
         interval.map { Int64((now.timeIntervalSince1970 + $0) * 1_000) }

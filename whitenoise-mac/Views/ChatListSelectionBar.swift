@@ -121,7 +121,7 @@ private struct ChatListSelectionMuteButton: View {
                 Button {
                     mute(duration)
                 } label: {
-                    Label(L10n.string(duration.titleKey, locale: locale), systemImage: duration.systemImage)
+                    Text(L10n.string(duration.titleKey, locale: locale))
                 }
             }
         } label: {

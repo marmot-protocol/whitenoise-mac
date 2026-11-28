@@ -475,7 +475,7 @@ extension ChatListDrawerView {
 }
 
 /// Native menu Picker exposing the five real chat-list filters: Chats, Unread, Invites, Archived,
-/// and Left chats (N08, C07, #1037).
+/// and Left Chats (N08, C07, #1037).
 private struct ChatListFilterMenu: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.locale) private var locale
@@ -485,8 +485,9 @@ private struct ChatListFilterMenu: View {
 
         Menu {
             Picker(L10n.string("Filter chats", locale: locale), selection: $workspace.chatListFilter) {
+                // Checkmark items, text only (M-30).
                 ForEach(ChatListFilter.allCases, id: \.self) { filter in
-                    Label(filter.title, systemImage: filter.systemImage)
+                    Text(filter.title)
                         .tag(filter)
                 }
             }
@@ -714,18 +715,8 @@ private struct ChatSidebarRowMenuItems: View {
     private var actions: ChatMenuActions { ChatMenuActions(workspace: workspace, chat: chat) }
 
     var body: some View {
+        // Groups by use (M-30): the everyday actions, then Select, then the destructive item alone.
         Group {
-            if let selection {
-                Button {
-                    selection.begin(with: chat.id)
-                } label: {
-                    ChatRowMenuLabel(action: .select)
-                }
-                .disabled(selection.isBusy)
-
-                Divider()
-            }
-
             Button {
                 Task {
                     await workspace.setChatManuallyUnread(
@@ -738,18 +729,8 @@ private struct ChatSidebarRowMenuItems: View {
             }
             .disabled(workspace.isMutatingChatPreferences(chat))
 
-            ChatMuteMenu(actions: actions, locale: locale, showsRowIcon: true, isCurrent: { true })
-
-            Divider()
-
-            if isArchived {
-                Button {
-                    Task { await actions.setArchived(false) }
-                } label: {
-                    ChatRowMenuLabel(action: .unarchive)
-                }
-                .disabled(!actions.canArchive)
-            } else {
+            // An archived chat can't be pinned.
+            if !isArchived {
                 let isPinned = workspace.isChatPinned(chat)
                 Button {
                     Task { await workspace.setChatPinned(chat, pinned: !isPinned) }
@@ -757,15 +738,26 @@ private struct ChatSidebarRowMenuItems: View {
                     ChatRowMenuLabel(action: isPinned ? .unpin : .pin)
                 }
                 .disabled(workspace.isMutatingChatPreferences(chat))
+            }
 
+            ChatMuteMenu(actions: actions, locale: locale, showsRowIcon: true, isCurrent: { true })
+
+            Button {
+                Task { await actions.setArchived(!isArchived) }
+            } label: {
+                ChatRowMenuLabel(action: isArchived ? .unarchive : .archive)
+            }
+            .disabled(!actions.canArchive)
+
+            if let selection {
                 Divider()
 
                 Button {
-                    Task { await actions.setArchived(true) }
+                    selection.begin(with: chat.id)
                 } label: {
-                    ChatRowMenuLabel(action: .archive)
+                    ChatRowMenuLabel(action: .select)
                 }
-                .disabled(!actions.canArchive)
+                .disabled(selection.isBusy)
             }
 
             destructiveItems

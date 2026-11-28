@@ -300,16 +300,6 @@ struct ConversationMenuItems: View {
             Divider()
         }
 
-        ChatMuteMenu(actions: actions, locale: locale, isCurrent: isCurrent)
-
-        Button(L10n.string(isArchived ? "Unarchive" : "Archive", locale: locale)) {
-            Task {
-                guard isCurrent() else { return }
-                await actions.setArchived(!isArchived)
-            }
-        }
-        .disabled(!actions.canArchive)
-
         Button(L10n.string(unreadAction.titleKey, locale: locale)) {
             Task {
                 guard isCurrent() else { return }
@@ -331,6 +321,16 @@ struct ConversationMenuItems: View {
                 hasConversationSnapshot: conversation?.snapshot != nil
             )
         )
+
+        ChatMuteMenu(actions: actions, locale: locale, isCurrent: isCurrent)
+
+        Button(L10n.string(isArchived ? "Unarchive" : "Archive", locale: locale)) {
+            Task {
+                guard isCurrent() else { return }
+                await actions.setArchived(!isArchived)
+            }
+        }
+        .disabled(!actions.canArchive)
 
         let isInspectorOpen = workspace.isGroupDetailsPresented || workspace.contactDetailsTarget != nil
         Button(L10n.string(isInspectorOpen ? "Hide Info" : "Info", locale: locale)) {
