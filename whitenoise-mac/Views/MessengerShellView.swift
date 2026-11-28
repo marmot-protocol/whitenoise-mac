@@ -1158,14 +1158,13 @@ private struct ConversationView: View {
         // `.conversationToolbar` so the conversation toolbar stays cleanly scoped to the chat pane
         // and never triggers macOS toolbar overflow when the inspector animates open or closed.
         .inspector(isPresented: inspectorPresented) {
-            Group {
-                if let contact = workspace.contactDetailsTarget {
-                    ContactDetailsPane(
-                        contact: contact,
-                        blockedUsersModel: blockedUsersModel,
-                        returnsToGroupInfo: workspace.isGroupDetailsPresented
-                    )
-                } else {
+            // A member opened from chat info is pushed over it (N07), so Back returns to chat
+            // info as it was left; a profile opened on its own is the root and closes instead.
+            ChatInfoNavigationStack(
+                contact: { workspace.contactDetailsTarget },
+                showsChatInfo: workspace.isGroupDetailsPresented,
+                onPopContact: { workspace.closeContactDetails() },
+                chatInfo: {
                     GroupDetailsPane(
                         chat: chat,
                         conversationModel: model,
@@ -1178,8 +1177,15 @@ private struct ConversationView: View {
                         onOpenSharedMediaLibrary: { isSharedMediaLibraryPresented = true },
                         onOpenSharedMediaViewer: { sharedMediaViewer = $0 }
                     )
+                },
+                contactDetails: { contact, isPushed in
+                    ContactDetailsPane(
+                        contact: contact,
+                        blockedUsersModel: blockedUsersModel,
+                        returnsToGroupInfo: isPushed
+                    )
                 }
-            }
+            )
             .inspectorColumnWidth(min: 280, ideal: 320, max: 420)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSTextView.didChangeSelectionNotification)) { _ in

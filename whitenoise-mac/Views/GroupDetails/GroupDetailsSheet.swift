@@ -184,7 +184,12 @@ struct GroupDetailsSheet: View {
                             hadFailures: groupsInCommon.hadFailures,
                             onOpen: { workspace.openCommonGroup($0) }
                         )
-                        .task(id: peerAccountIdHex) {
+                        // Keyed on the model too, so the fresh one a returning profile leaves
+                        // behind (below) reads the chat list again.
+                        .task(
+                            id: GroupsInCommonLoadKey(
+                                peer: peerAccountIdHex, model: ObjectIdentifier(groupsInCommon))
+                        ) {
                             await groupsInCommon.load(
                                 contactIdHex: peerAccountIdHex,
                                 excludingGroupIdHex: chat.id,
@@ -258,6 +263,14 @@ struct GroupDetailsSheet: View {
         .onChange(of: workspace.activeAccountId) { _, _ in
             invalidateEditors()
         }
+        // A member's profile is pushed over this pane, which stays mounted beneath it. Coming
+        // back starts the groups in common afresh, as the pane rebuilt on return used to, so a
+        // group left or archived meanwhile is not still offered.
+        .onChange(of: workspace.contactDetailsTarget == nil) { wasClosed, isClosed in
+            if isClosed, !wasClosed, workspace.isGroupDetailsPresented {
+                groupsInCommon = GroupsInCommonViewModel()
+            }
+        }
         .task(id: "\(chat.id):\(canModerate)") {
             await safetyModel.load(canModerate: canModerate)
         }
@@ -289,4 +302,10 @@ struct GroupDetailsSheet: View {
             .environment(\.locale, workspace.preferredLocale)
         }
     }
+}
+
+/// What a direct chat's groups-in-common load answers for: the peer, and the model it fills.
+private struct GroupsInCommonLoadKey: Equatable {
+    let peer: String
+    let model: ObjectIdentifier
 }
