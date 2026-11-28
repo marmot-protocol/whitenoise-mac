@@ -43,10 +43,11 @@ import Testing
         #expect(Self.chroma(fill) < 0.06)
 
         // The specific regression: an untinted `.borderedProminent` falls back to the control
-        // accent, which on a default install is blue — the one hue this palette reserves for links.
-        let accent = try #require(NSColor.controlAccentColor.usingColorSpace(.sRGB))
-        #expect(Self.chroma(accent) > 0.2)
-        #expect(Self.distance(fill, accent) > 0.3)
+        // accent. Under Multicolor that is now the app's own black/white AccentColor, so the live
+        // accent can't tell tinted from untinted on such a host; a coloured system accent (Blue
+        // stands in for any of them) is the case an untinted button gets wrong.
+        let colouredAccent = try #require(NSColor.systemBlue.usingColorSpace(.sRGB))
+        #expect(Self.distance(fill, colouredAccent) > 0.3)
 
         // …and on the correct side of the ramp for the appearance: near-black in Light, white in
         // Dark. A neutral alone would still pass if the tier inverted.
