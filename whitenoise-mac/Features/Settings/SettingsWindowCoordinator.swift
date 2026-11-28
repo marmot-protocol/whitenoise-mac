@@ -93,6 +93,7 @@ final class SettingsWindowCoordinator {
     @ObservationIgnored private var handoffs: AnyCancellable?
     @ObservationIgnored private var showWindow: (() -> Void)?
     @ObservationIgnored private var showMainWindow: (() -> Void)?
+    @ObservationIgnored private var showAddProfile: (() -> Void)?
 
     /// Where Settings was when Add Profile took over, so a cancelled Add Profile puts it back:
     /// the page, any step open inside it, and the window's Back and Forward history.
@@ -141,6 +142,12 @@ final class SettingsWindowCoordinator {
     func installPresentationActions(showSettings: @escaping () -> Void, showMain: @escaping () -> Void) {
         showWindow = showSettings
         showMainWindow = showMain
+    }
+
+    /// Opens Add Profile where the shell presents it: a sheet on the main window. Installed once by
+    /// the app, apart from the window actions each window reinstalls when it appears.
+    func installAddProfileAction(_ addProfile: @escaping () -> Void) {
+        showAddProfile = addProfile
     }
 
     func register(_ window: NSWindow, sheetIsPresented: Bool = false) {
@@ -316,7 +323,11 @@ final class SettingsWindowCoordinator {
             forwardHistory: forwardHistory
         )
         close()
-        workspace.showAccountOnboarding()
+        if let showAddProfile {
+            showAddProfile()
+        } else {
+            workspace.showAccountOnboarding()
+        }
         focusMainWindow()
     }
 
