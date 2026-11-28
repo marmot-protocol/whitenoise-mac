@@ -105,6 +105,9 @@ struct SettingsScaffold<Content: View>: View {
     @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
     let title: String
     var subtitle: String?
+    /// One already-localized paragraph on what the page is for, drawn at the top of the form
+    /// (`SettingsPurposeHeader`). M-33 allows it only on Relays, Profile Keys and Developer Tools.
+    var purpose: String?
     var errorSectionTitle: String?
     /// Shown as a chevron before the title, for a page that is a step inside another page
     /// rather than a destination in the sidebar — Relays' relay detail and Key Packages are two
@@ -115,12 +118,14 @@ struct SettingsScaffold<Content: View>: View {
     init(
         title: String,
         subtitle: String? = nil,
+        purpose: String? = nil,
         errorSectionTitle: String? = nil,
         back: SettingsBackDestination? = nil,
         @ViewBuilder content: () -> Content
     ) {
         self.title = title
         self.subtitle = subtitle
+        self.purpose = purpose
         self.errorSectionTitle = errorSectionTitle
         self.back = back
         self.content = content()
@@ -144,14 +149,37 @@ struct SettingsScaffold<Content: View>: View {
             }
 
             SettingsNativeForm {
+                if let purpose {
+                    SettingsPurposeHeader(text: purpose)
+                }
                 content
                 SettingsErrorSection(title: errorSectionTitle, error: settings?.lastError)
             }
+            // Buttons styled `.wnPrimaryButtonStyle()`, `.wnSecondaryButtonStyle()` or
+            // `.wnDestructiveButtonStyle()` on a settings page are capsules (M-4), at the regular
+            // size the form already gives its controls. An unstyled or plain `.bordered` button
+            // keeps the native shape. `WNInput` also reads this shape, so a field pins `.rounded`.
+            .wnButtonShape(.capsule)
         }
         .navigationTitle(title)
         .navigationSubtitle(subtitle ?? "")
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+/// A page's compact purpose header (M-33): one paragraph of secondary text in its own group at
+/// the top of the form, with no title — the window already names the page — and no art.
+struct SettingsPurposeHeader: View {
+    let text: String
+
+    var body: some View {
+        Section {
+            Text(text)
+                .foregroundStyle(WNColor.backgroundContentSecondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 }
 
@@ -204,6 +232,8 @@ struct SettingsStackScaffold<Content: View>: View {
                 .padding(.horizontal, 28)
                 .padding(.vertical, 24)
             }
+            // Same capsule as `SettingsScaffold` (M-4).
+            .wnButtonShape(.capsule)
         }
         .navigationTitle(title)
         .navigationSubtitle(subtitle ?? "")
@@ -233,4 +263,21 @@ struct SettingsErrorView: View {
         }
     }
     .frame(width: 560, height: 320)
+}
+
+#Preview("Settings scaffold with purpose header") {
+    SettingsScaffold(
+        title: "Relays",
+        purpose: "Relays carry your messages. White Noise connects to the relays listed here."
+    ) {
+        SettingsSection(title: "Your Relays") {
+            SettingsValueRow(title: "wss://relay.example.com", value: "Connected")
+        } footerActions: {
+            Button {
+            } label: {
+                Text(verbatim: "Add Relay…")
+            }
+        }
+    }
+    .frame(width: 560, height: 360)
 }

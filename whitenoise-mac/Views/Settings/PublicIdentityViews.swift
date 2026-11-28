@@ -66,6 +66,8 @@ struct PublicIdentityQRCodeButton: View {
         .accessibilityLabel(Text(L10n.string("Show npub QR code")))
         .sheet(isPresented: $isPresented) {
             PublicIdentityQRCodeSheet(account: account, displayName: displayName)
+                // The sheet inherits the settings scaffold's capsule; sheets keep their own shape.
+                .wnButtonShape(.rounded)
         }
     }
 }

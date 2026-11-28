@@ -17,9 +17,9 @@ struct DataSharingToggleRows: View {
                 set: { enabled in Task { await model.setEnabled(enabled) } }
             )
         ) {
-            DataSharingToggleLabel(
+            SettingsToggleLabel(
                 title: L10n.string("Share usage and telemetry"),
-                detail: L10n.string(
+                subtitle: L10n.string(
                     "Automatically shares feature-use counts and app performance with White Noise."
                 ),
                 systemImage: "waveform.path.ecg"
@@ -33,9 +33,9 @@ struct DataSharingToggleRows: View {
                 set: { enabled in Task { await model.setAuditEnabled(enabled) } }
             )
         ) {
-            DataSharingToggleLabel(
+            SettingsToggleLabel(
                 title: L10n.string("Share group diagnostic logs"),
-                detail: L10n.string(
+                subtitle: L10n.string(
                     "Automatically shares technical group logs, including group and message identifiers. May include logs already on this device."
                 ),
                 systemImage: "doc.text.magnifyingglass"

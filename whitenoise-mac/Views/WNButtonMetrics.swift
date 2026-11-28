@@ -28,7 +28,8 @@ import SwiftUI
 enum WNButtonShape: Sendable {
     /// The app's default: a rounded rectangle at `WNButtonMetrics.cornerRadius(for:)`.
     case rounded
-    /// A pill. The onboarding pane, and anywhere else a button stands alone on a bare surface.
+    /// A pill. The onboarding pane, Settings text buttons (M-4), and anywhere else a button stands
+    /// alone on a bare surface.
     case capsule
     /// A circle. Icon-only controls in the composer, voice recording, and dictation bars.
     case circle
@@ -119,7 +120,29 @@ enum WNButtonMetrics {
     }
 }
 
+/// A Settings row's text button (M-4): a regular-size capsule, neutral or primary alike.
+///
+/// Sets the shape and size the push-button tiers read rather than a style, so it goes on the
+/// button itself (or on the row that holds only buttons) and leaves the switch or picker beside
+/// it alone. The Settings scaffolds already cut every tier under them to a capsule; this is for a
+/// Settings-style button standing anywhere else, and for a row that overrides the size.
+struct WNSettingsRowButton: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .wnButtonShape(.capsule)
+            // Also the native shape, so a plain `.bordered` button gets the capsule without a WN
+            // style; the WN styles read `wnButtonShape` and agree with it.
+            .buttonBorderShape(.capsule)
+            .controlSize(.regular)
+    }
+}
+
 extension View {
+    /// Apply directly to a Settings row's text button, leaving its neighboring controls alone.
+    func wnSettingsRowButton() -> some View {
+        modifier(WNSettingsRowButton())
+    }
+
     /// Native primary push button (`.borderedProminent`) with scoped monochrome tint (C01).
     func wnPrimaryButtonStyle() -> some View {
         modifier(WNPrimaryButtonChrome())
@@ -176,4 +199,28 @@ private struct WNDestructiveButtonChrome: ViewModifier {
             .tint(WNColor.statusError)
             .buttonStyle(.borderedProminent)
     }
+}
+
+#Preview("Settings row buttons") {
+    Form {
+        LabeledContent {
+            HStack {
+                Button {
+                } label: {
+                    Text(verbatim: "Clear…")
+                }
+                .wnSecondaryButtonStyle()
+                Button {
+                } label: {
+                    Text(verbatim: "Save")
+                }
+                .wnPrimaryButtonStyle()
+            }
+            .wnSettingsRowButton()
+        } label: {
+            Text(verbatim: "Cache")
+        }
+    }
+    .formStyle(.grouped)
+    .frame(width: 480)
 }

@@ -349,6 +349,8 @@ struct ProfileKeysBackupSection: View {
         .sheet(isPresented: $isShowingEncryptedExport) {
             EncryptedPrivateKeyExportSheet()
                 .environment(\.locale, locale)
+                // The sheet inherits the settings scaffold's capsule; sheets keep their own shape.
+                .wnButtonShape(.rounded)
         }
         .confirmationDialog(
             L10n.string("Export Without a Password?"),

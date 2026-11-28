@@ -231,6 +231,9 @@ struct ProfileIdentityHeaderView: View {
             ) {
                 Text(L10n.string(hasPhoto ? "Change photo" : "Add photo"))
             }
+            // Inside the style, so this button still reads the scaffold's capsule while the crop
+            // sheet and source popover it presents keep their own shape.
+            .wnButtonShape(.rounded)
             .wnSecondaryButtonStyle()
             .accessibilityIdentifier("settings.profile.photo")
 
