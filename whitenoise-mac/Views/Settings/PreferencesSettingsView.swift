@@ -17,42 +17,41 @@ struct PreferencesSettingsView: View {
     @State private var launchAtLogin = LaunchAtLoginController()
 
     var body: some View {
-        SettingsScaffold(
-            title: L10n.string("Preferences"),
-            subtitle: L10n.string("Choose how White Noise starts up and how it behaves in chats.")
-        ) {
-            // Two toggles that explain themselves differently are two groups. They used to share
-            // one `Section` with a `Divider()` between them and a grey paragraph after each — the
-            // divider was standing in for this split, and a divider cannot carry a footer.
-            SettingsSection(
-                title: L10n.string("Startup"),
-                footer: L10n.string("Open the White Noise window automatically when you log in to your Mac.")
-            ) {
+        SettingsScaffold(title: L10n.string("Preferences")) {
+            // One question per group (M-33), each switch explained under its own title rather
+            // than in a footer, so the explanation stays with the switch it belongs to.
+            SettingsSection(title: L10n.string("Startup")) {
                 WNToggle(
-                    L10n.string("Launch White Noise at Login"),
-                    systemImage: "power",
                     isOn: Binding(
                         get: { launchAtLogin.isEnabled },
                         set: { launchAtLogin.setEnabled($0) }
                     )
-                )
+                ) {
+                    SettingsToggleLabel(
+                        title: L10n.string("Launch White Noise at Login"),
+                        subtitle: L10n.string(
+                            "Open the White Noise window automatically when you log in to your Mac."
+                        )
+                    )
+                }
 
                 LaunchAtLoginStatusRows(controller: launchAtLogin)
             }
 
-            SettingsSection(
-                footer: L10n.string(
-                    "Return to the last conversation selected for this account, both on launch and when you switch accounts."
-                )
-            ) {
+            SettingsSection {
                 WNToggle(
-                    L10n.string("Restore last selected chat"),
-                    systemImage: "bubble.left.and.bubble.right",
                     isOn: Binding(
                         get: { workspace.restoreLastSelectedChat },
                         set: { workspace.setRestoreLastSelectedChat($0) }
                     )
-                )
+                ) {
+                    SettingsToggleLabel(
+                        title: L10n.string("Restore last selected chat"),
+                        subtitle: L10n.string(
+                            "Return to the last conversation selected for this account, both on launch and when you switch accounts."
+                        )
+                    )
+                }
             }
 
             QuickReactionsSettingsSection()
@@ -118,7 +117,7 @@ struct QuickReactionsSettingsSection: View {
 
     var body: some View {
         SettingsSection(
-            title: L10n.string("Quick reactions"),
+            title: L10n.string("Quick Reactions"),
             footer: L10n.string("Choose and order the six reactions shown in message actions.")
         ) {
             ForEach(Array(workspace.quickReactions.enumerated()), id: \.offset) { index, emoji in
@@ -170,11 +169,12 @@ struct QuickReactionsSettingsSection: View {
                     .help(L10n.string("Move later"))
                 }
             }
-
-            Button(L10n.string("Restore defaults")) {
+        } footerActions: {
+            // A list action, so it trails in the footer (M-33). It restores at once — no
+            // confirmation follows — so no ellipsis; it stays visible and dims at the defaults.
+            Button(L10n.string("Restore Defaults")) {
                 workspace.restoreDefaultQuickReactions()
             }
-            .wnSecondaryButtonStyle()
             .disabled(workspace.quickReactions == ChatReactionDefaults.quick)
         }
     }

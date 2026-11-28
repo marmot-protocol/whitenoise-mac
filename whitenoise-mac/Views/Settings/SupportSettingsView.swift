@@ -7,13 +7,15 @@ struct SupportSettingsView: View {
                 title: L10n.string("White Noise Support"),
                 footer: L10n.string("Ask how something works, report a problem, or share a suggestion.")
             ) {
-                Link(destination: URL(string: "https://whitenoise.chat")!) {
-                    Label(L10n.string("Website"), systemImage: "safari")
-                }
+                SettingsLinkRow(
+                    title: L10n.string("Website"),
+                    destination: URL(string: "https://whitenoise.chat")!
+                )
 
-                Link(destination: URL(string: "mailto:support@whitenoise.chat")!) {
-                    Label(L10n.string("Chat with support"), systemImage: "message")
-                }
+                SettingsLinkRow(
+                    title: L10n.string("Email Support"),
+                    destination: URL(string: "mailto:support@whitenoise.chat")!
+                )
             }
         }
     }

@@ -5,23 +5,15 @@ struct AIAgentsSettingsView: View {
 
     var body: some View {
         SettingsScaffold(title: L10n.string("AI Agents")) {
+            // M-33 allows no purpose header here, so what the page used to say in an "About"
+            // card sits under the control it explains: how the prompts work under the
+            // connectors, and what an agent is under the npub you hand one.
             SettingsSection(
-                title: L10n.string("About AI Agents"),
+                title: L10n.string("Connectors"),
                 footer: L10n.string(
-                    "White Noise works with AI agents. Your agent runs on your own machine or server as a separate Marmot account; you chat with it here like any contact, end-to-end encrypted."
+                    "These are installation prompts. Choose your agent, copy its prompt, and paste it into that agent to connect it to White Noise. The prompt includes your npub (a public key, not a secret) and asks the agent to explain how the connector works before requesting your approval to install it. Only use an agent you run and trust; your private key is never included."
                 )
             ) {
-                Text(
-                    L10n.string(
-                        "These are installation prompts. Choose your agent, copy its prompt, and paste it into that agent to connect it to White Noise. The prompt includes your npub (a public key, not a secret) and asks the agent to explain how the connector works before requesting your approval to install it. Only use an agent you run and trust; your private key is never included."
-                    )
-                )
-                .font(.subheadline)
-                .foregroundStyle(WNColor.backgroundContentSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            }
-
-            SettingsSection(title: L10n.string("Connectors")) {
                 ForEach(AIAgentConnector.allCases) { connector in
                     AIAgentConnectorSettingsRow(
                         connector: connector,
@@ -30,20 +22,21 @@ struct AIAgentsSettingsView: View {
                 }
             }
 
-            SettingsSection(title: L10n.string("Manual Setup")) {
+            SettingsSection(
+                title: L10n.string("Manual Setup"),
+                footer: L10n.string(
+                    "White Noise works with AI agents. Your agent runs on your own machine or server as a separate Marmot account; you chat with it here like any contact, end-to-end encrypted."
+                )
+            ) {
                 if let npub = model.publicNpub {
                     HStack(spacing: 8) {
                         SettingsValueRow(title: "npub", value: npub, monospaced: true, isSelectable: true)
-                        CopyToClipboardButton(
+                        SettingsCopyButton(
+                            title: L10n.string("Copy"),
                             value: npub,
                             actionDescription: L10n.string("Copy npub"),
                             concealed: false
-                        ) { isConfirming in
-                            Image(systemName: isConfirming ? "checkmark" : "doc.on.doc")
-                                .foregroundStyle(isConfirming ? WNColor.intentionSuccessContent : WNColor.textPrimary)
-                                .contentTransition(.symbolEffect(.replace))
-                        }
-                        .wnSecondaryButtonStyle()
+                        )
                     }
                 } else {
                     Text(L10n.string("No active account."))
@@ -51,9 +44,10 @@ struct AIAgentsSettingsView: View {
                         .foregroundStyle(WNColor.backgroundContentSecondary)
                 }
 
-                Link(destination: AIAgentConnector.documentationURL) {
-                    Label(L10n.string("Agent connector documentation"), systemImage: "arrow.up.right.square")
-                }
+                SettingsLinkRow(
+                    title: L10n.string("Agent connector documentation"),
+                    destination: AIAgentConnector.documentationURL
+                )
             }
         }
     }
@@ -92,16 +86,12 @@ private struct AIAgentConnectorSettingsRow: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-                CopyToClipboardButton(
+                SettingsCopyButton(
+                    title: L10n.string("Copy Prompt"),
                     value: npub.map { connector.prompt(npub: $0) } ?? "",
-                    actionDescription: L10n.string("Copy"),
+                    actionDescription: L10n.string("Copy Prompt"),
                     concealed: false
-                ) { isConfirming in
-                    Image(systemName: isConfirming ? "checkmark" : "doc.on.doc")
-                        .foregroundStyle(isConfirming ? WNColor.intentionSuccessContent : WNColor.textPrimary)
-                        .contentTransition(.symbolEffect(.replace))
-                }
-                .wnSecondaryButtonStyle()
+                )
                 .disabled(npub == nil)
             }
         }

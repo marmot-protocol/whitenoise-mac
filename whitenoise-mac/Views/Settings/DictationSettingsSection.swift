@@ -18,30 +18,62 @@ struct DictationSettingsSection: View {
         ) {
             WNToggle(
                 L10n.string("Dictate Messages"),
-                systemImage: "waveform",
                 isOn: Binding(
                     get: { preference.isEnabled },
                     set: { preference.setEnabled($0) }
                 )
             )
 
-            if preference.isEnabled {
-                LabeledContent(L10n.string("Speech Model")) {
-                    Text(installer.status.label)
-                        .foregroundStyle(WNColor.backgroundContentSecondary)
-                }
-
-                if installer.status.offersDownload {
-                    Button(L10n.string("Download Speech Model")) {
-                        installer.install(localeIdentifiers: languages())
-                    }
-                    .wnSecondaryButtonStyle()
-                }
+            // The model's row depends on the switch (M-33): it stays on screen while dictation
+            // is off, dimmed, rather than the group changing shape under the switch.
+            DictationSpeechModelRow(
+                status: installer.status,
+                isDictationEnabled: preference.isEnabled
+            ) {
+                installer.install(localeIdentifiers: languages())
             }
+            .disabled(!preference.isEnabled)
         }
         .task(id: preference.isEnabled) {
             guard preference.isEnabled else { return }
             await installer.refresh(localeIdentifiers: languages())
+        }
+    }
+}
+
+/// The speech model's status, and the download when macOS offers one, as one row: the status
+/// trails the name, with the button beside it (M-4).
+///
+/// The status is only read while dictation is on — turning the switch off cancels the check — so
+/// with dictation off a status nobody has read yet shows as a dash rather than a "Checking…"
+/// that would never finish.
+@available(macOS 26.0, *)
+private struct DictationSpeechModelRow: View {
+    let status: DictationModelStatus
+    let isDictationEnabled: Bool
+    let download: () -> Void
+
+    var body: some View {
+        LabeledContent(L10n.string("Speech Model")) {
+            HStack(spacing: 8) {
+                Text(statusText)
+                    .foregroundStyle(WNColor.backgroundContentSecondary)
+
+                if status.offersDownload {
+                    Button(L10n.string("Download"), action: download)
+                        .wnSecondaryButtonStyle()
+                        .accessibilityLabel(L10n.string("Download Speech Model"))
+                }
+            }
+        }
+    }
+
+    private var statusText: String {
+        switch status {
+        case .unknown, .checking:
+            isDictationEnabled ? status.label : "—"
+        default:
+            status.label
         }
     }
 }
