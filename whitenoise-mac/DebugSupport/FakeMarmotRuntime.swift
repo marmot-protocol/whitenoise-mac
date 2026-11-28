@@ -3279,7 +3279,7 @@
                     subscriptionGeneration: "window",
                     sequence: 1,
                     view: view,
-                    rows: makePresentedChatListSnapshot(includeArchived: false).rows,
+                    rows: makePresentedChatListSnapshot(includeArchived: false, accountRef: accountRef).rows,
                     hasMoreBefore: false,
                     hasMoreAfter: false,
                     anchor: .top
@@ -3325,7 +3325,7 @@
         func chatListIds(accountRef: String, view: ChatListViewFfi) async throws -> [String] {
             chatListIdsCallCount += 1
             if !chatListIdsErrors.isEmpty { throw chatListIdsErrors.removeFirst() }
-            return fakeChatListIds(view: view)
+            return fakeChatListIds(view: view, accountRef: accountRef)
         }
 
         func revalidateChatListIds(accountRef: String, view: ChatListViewFfi, groupIds: [String]) async throws
@@ -3333,7 +3333,7 @@
         {
             revalidateChatListIdsCalls.append((view, groupIds))
             if !chatListIdsErrors.isEmpty { throw chatListIdsErrors.removeFirst() }
-            let inView = Set(fakeChatListIds(view: view))
+            let inView = Set(fakeChatListIds(view: view, accountRef: accountRef))
             var seen = Set<String>()
             return groupIds.filter { inView.contains($0) && seen.insert($0).inserted }
         }
@@ -3373,7 +3373,7 @@
         func chatListQueryIds(accountRef: String, query: ChatListViewQueryFfi) async throws -> [String] {
             chatListQueryIdsCalls.append(query)
             if !chatListQueryErrors.isEmpty { throw chatListQueryErrors.removeFirst() }
-            return fakeChatListQueryIds(query)
+            return fakeChatListQueryIds(query, accountRef: accountRef)
         }
 
         func revalidateChatListQueryIds(accountRef: String, query: ChatListViewQueryFfi, groupIds: [String])
@@ -3381,7 +3381,7 @@
         {
             revalidateChatListQueryIdsCalls.append((query, groupIds))
             if !chatListQueryErrors.isEmpty { throw chatListQueryErrors.removeFirst() }
-            let matching = Set(fakeChatListQueryIds(query))
+            let matching = Set(fakeChatListQueryIds(query, accountRef: accountRef))
             var seen = Set<String>()
             return groupIds.filter { matching.contains($0) && seen.insert($0).inserted }
         }
@@ -3408,9 +3408,9 @@
             if let listed, listed.count > 500 {
                 throw MarmotKitError.InvalidChatListQuery(reason: .tooManyGroupIds)
             }
-            let inView = Set(fakeChatListIds(view: query.view))
+            let inView = Set(fakeChatListIds(view: query.view, accountRef: accountRef))
             let wanted = listed.map(Set.init)
-            let rows = chatListRows(includeArchived: true).filter { row in
+            let rows = chatListRows(includeArchived: true, accountRef: accountRef).filter { row in
                 inView.contains(row.groupIdHex) && wanted?.contains(row.groupIdHex) != false
             }
             let presented = makePresentedChatListSnapshot(rows: rows, includeArchived: true).rows
@@ -3448,9 +3448,9 @@
             return groupIds.compactMap { id in presented.first { $0.row.groupIdHex == id } }
         }
 
-        private func fakeChatListQueryIds(_ query: ChatListViewQueryFfi) -> [String] {
+        private func fakeChatListQueryIds(_ query: ChatListViewQueryFfi, accountRef: String? = nil) -> [String] {
             if let scripted = chatListQueryIdsByQuery[query] { return scripted }
-            if query.filter.isEmpty { return fakeChatListIds(view: query.view) }
+            if query.filter.isEmpty { return fakeChatListIds(view: query.view, accountRef: accountRef) }
             let needles = query.filter.compactMap { node -> String? in
                 if case .text(let text) = node { return text }
                 return nil
@@ -3461,8 +3461,8 @@
             }
             guard !needles.isEmpty || !conditions.isEmpty else { return [] }
             guard needles.isEmpty || answersTextFiltersFromTitles else { return [] }
-            let inView = Set(fakeChatListIds(view: query.view))
-            return chatListRows(includeArchived: true)
+            let inView = Set(fakeChatListIds(view: query.view, accountRef: accountRef))
+            return chatListRows(includeArchived: true, accountRef: accountRef)
                 .filter { row in
                     inView.contains(row.groupIdHex)
                         && conditions.allSatisfy { Self.fakeRow(row, meets: $0) }
@@ -3479,9 +3479,9 @@
             }
         }
 
-        private func fakeChatListIds(view: ChatListViewFfi) -> [String] {
+        private func fakeChatListIds(view: ChatListViewFfi, accountRef: String? = nil) -> [String] {
             if let installed = chatListIdsByView[view] { return installed }
-            return chatListRows(includeArchived: true)
+            return chatListRows(includeArchived: true, accountRef: accountRef)
                 .filter { row in
                     let isMember = row.selfMembership == .member
                     switch view {
@@ -3513,7 +3513,7 @@
             if chatListSubscriptionDelayNanoseconds > 0 {
                 try await Task.sleep(nanoseconds: chatListSubscriptionDelayNanoseconds)
             }
-            let snapshot = makePresentedChatListSnapshot(includeArchived: includeArchived)
+            let snapshot = makePresentedChatListSnapshot(includeArchived: includeArchived, accountRef: accountRef)
             var rawRows = snapshot.rows.map(\.row)
             let legacyUpdates = chatListUpdates.enumerated().map { index, update in
                 switch update {
@@ -3565,14 +3565,19 @@
             if chatListSubscriptionDelayNanoseconds > 0 {
                 try await Task.sleep(nanoseconds: chatListSubscriptionDelayNanoseconds)
             }
-            return makePresentedChatListSnapshot(includeArchived: includeArchived)
+            return makePresentedChatListSnapshot(includeArchived: includeArchived, accountRef: accountRef)
         }
 
         func presentedChatListRow(accountRef: String, groupIdHex: String) async throws -> PresentedChatRowFfi? {
-            makePresentedChatListSnapshot(includeArchived: true).rows.first { $0.row.groupIdHex == groupIdHex }
+            makePresentedChatListSnapshot(includeArchived: true, accountRef: accountRef).rows.first {
+                $0.row.groupIdHex == groupIdHex
+            }
         }
 
-        private func makePresentedChatListSnapshot(includeArchived: Bool) -> PresentedChatListSnapshotFfi {
+        private func makePresentedChatListSnapshot(
+            includeArchived: Bool,
+            accountRef: String? = nil
+        ) -> PresentedChatListSnapshotFfi {
             if let presentedChatListSnapshot {
                 if includeArchived { return presentedChatListSnapshot }
                 return PresentedChatListSnapshotFfi(
@@ -3581,7 +3586,7 @@
                 )
             }
             return makePresentedChatListSnapshot(
-                rows: chatListRows(includeArchived: includeArchived),
+                rows: chatListRows(includeArchived: includeArchived, accountRef: accountRef),
                 includeArchived: includeArchived
             )
         }
@@ -3673,12 +3678,17 @@
         }
 
         /// Pinned rows first in pinned-section order, the way mdk's `list_pin_ordinal` orders the
-        /// projection; everything else keeps `groups` order.
-        private func chatListRows(includeArchived: Bool) -> [ChatListRowFfi] {
-            let rows =
-                groups
-                .filter { includeArchived || !$0.archived }
-                .map { chatListRow(for: $0) }
+        /// projection; everything else keeps `groups` order (or the installed per-account order).
+        private func chatListRows(includeArchived: Bool, accountRef: String? = nil) -> [ChatListRowFfi] {
+            let rows: [ChatListRowFfi]
+            if let accountRef, let installed = windowChatListRowsByAccountRef[accountRef] {
+                rows = installed.filter { includeArchived || !$0.archived }
+            } else {
+                rows =
+                    groups
+                    .filter { includeArchived || !$0.archived }
+                    .map { chatListRow(for: $0) }
+            }
             let pinned =
                 rows
                 .compactMap { row in row.pinnedPosition.map { (position: $0, row: row) } }
@@ -3690,6 +3700,11 @@
         /// Per-account one-shot chat lists, for the accounts the app never subscribes to. An account
         /// with no entry answers from the shared `groups`, the way `subscribeChatList` does.
         var chatListRowsByAccountRef: [String: [ChatListRowFfi]] = [:]
+        /// Per-account rows for the chat-list window, its views and query windows, and the one-shot
+        /// list, in place of rows derived from the shared `groups`, so each signed-in account of the
+        /// showcase fixture has chats of its own with their unread, muted and pinned states. An
+        /// account with no entry answers from `groups`. Empty in tests unless one installs it.
+        var windowChatListRowsByAccountRef: [String: [ChatListRowFfi]] = [:]
         var chatListCallCount = 0
         var chatListAccountRefs: [String] = []
         var chatListError: Error?
@@ -3699,7 +3714,7 @@
             chatListAccountRefs.append(accountRef)
             if let chatListError { throw chatListError }
             guard let installed = chatListRowsByAccountRef[accountRef] else {
-                return chatListRows(includeArchived: includeArchived)
+                return chatListRows(includeArchived: includeArchived, accountRef: accountRef)
             }
             return installed.filter { includeArchived || !$0.archived }
         }
@@ -3938,6 +3953,11 @@
         func initializeChatReadState(accountRef: String, groupIdHex: String) throws -> ChatListRowFfi? {
             recordSyncCall("initializeChatReadState")
             guard initializeChatReadStateReturnsRow else { return nil }
+            if let installed = windowChatListRowsByAccountRef[accountRef]?
+                .first(where: { $0.groupIdHex == groupIdHex })
+            {
+                return installed
+            }
             return groups.first(where: { $0.groupIdHex == groupIdHex }).map(chatListRow(for:))
         }
 
@@ -3949,6 +3969,21 @@
             markTimelineMessageReadGate.passIfArmed()
             if let markTimelineMessageReadError {
                 throw markTimelineMessageReadError
+            }
+            // An installed row reads as read from now on, as MDK's would.
+            if let index = windowChatListRowsByAccountRef[accountRef]?
+                .firstIndex(where: { $0.groupIdHex == groupIdHex }),
+                var installed = windowChatListRowsByAccountRef[accountRef]?[index]
+            {
+                installed.unreadCount = 0
+                installed.hasUnread = false
+                installed.manuallyMarkedUnread = false
+                installed.unreadMentionCount = 0
+                installed.unreadMention = false
+                installed.firstUnreadMessageIdHex = nil
+                installed.lastReadMessageIdHex = messageIdHex
+                windowChatListRowsByAccountRef[accountRef]?[index] = installed
+                return installed
             }
             return groups.first(where: { $0.groupIdHex == groupIdHex }).map(chatListRow(for:))
         }

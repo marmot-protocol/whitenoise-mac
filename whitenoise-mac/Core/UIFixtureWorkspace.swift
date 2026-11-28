@@ -9,6 +9,8 @@
             switch name {
             case "heavy-chat", "performance", "perf":
                 UIFixtureWorkspace.makeHeavyChatWorkspace()
+            case "showcase", "demo":
+                ShowcaseFixtureWorkspace.makeWorkspace()
             default:
                 UIFixtureWorkspace.makeHeavyChatWorkspace()
             }

@@ -145,6 +145,30 @@ run *ARGS:
     fi
     open "build/Build/Products/Debug/White Noise Dev.app"
 
+# Same as `run`, but launches on the DEBUG-only `-uiFixture showcase` demo: three signed-in
+# profiles (Mara Vale, Theo Alder, June Calder) with chats, attachments, a poll and the chat-list
+# states, on an in-memory fake runtime. Offline and identical on every launch; its data lives in a
+# fresh temporary directory, so it never reads or writes White Noise Dev's accounts (only its
+# preferences, as any Debug launch does). Replaces any running White Noise Dev, so exactly one
+# instance is up. Extra args go to xcodebuild. Not part of precommit.
+# Build Debug and launch the development app on the showcase demo data
+demo *ARGS:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    xcodebuild build \
+        -project "{{PROJECT}}" \
+        -scheme "{{SCHEME}}" \
+        -configuration Debug \
+        -destination "{{DESTINATION}}" \
+        -derivedDataPath build \
+        CODE_SIGNING_ALLOWED=NO \
+        {{ARGS}}
+    if pgrep -x "White Noise Dev" >/dev/null; then
+        osascript -e 'tell application id "dev.ipf.whitenoise.mac.dev" to quit'
+        while pgrep -x "White Noise Dev" >/dev/null; do sleep 0.2; done
+    fi
+    open "build/Build/Products/Debug/White Noise Dev.app" --args -uiFixture showcase
+
 # Same as `reset-staging`, for the development app `just run` and Xcode's Debug build make.
 # Production's and staging's data use different names and are never touched.
 # Wipe all development app data
