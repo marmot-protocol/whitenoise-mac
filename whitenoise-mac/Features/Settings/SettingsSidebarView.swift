@@ -16,7 +16,6 @@ struct SettingsSidebarView: View {
     let devicesAvailable: Bool
     let isAccountMutationInProgress: Bool
     let preferredLocale: Locale
-    var onBackToChats: (() -> Void)? = nil
 
     private var selection: Binding<SettingsPage?> {
         Binding(
@@ -77,17 +76,6 @@ struct SettingsSidebarView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 8)
-        }
-        .toolbar {
-            if let onBackToChats {
-                ToolbarItem(placement: .automatic) {
-                    Button(action: onBackToChats) {
-                        Label(L10n.string("Back", locale: locale), systemImage: "chevron.backward")
-                    }
-                    .help(L10n.string("Back", locale: locale))
-                    .accessibilityIdentifier("settings.sidebar.back")
-                }
-            }
         }
     }
 
@@ -171,7 +159,7 @@ private struct SettingsSidebarAddProfileRow: View {
                 Text(L10n.string("Add Profile", locale: locale))
             } icon: {
                 Image(systemName: "person.crop.circle.badge.plus")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(.primary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
@@ -192,7 +180,7 @@ private struct SettingsSidebarCategoryRow: View {
             Text(page.title(in: locale))
         } icon: {
             Image(systemName: page.systemImage)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(.primary)
         }
     }
 
@@ -227,10 +215,9 @@ private struct SettingsSidebarDestructiveSection: View {
         Section {
             Label {
                 Text(SettingsPage.deleteProfile.title(in: locale))
-                    .foregroundStyle(WNColor.intentionErrorContent)
             } icon: {
                 Image(systemName: SettingsPage.deleteProfile.systemImage)
-                    .foregroundStyle(WNColor.intentionErrorContent)
+                    .foregroundStyle(.primary)
             }
             .tag(SettingsPage.deleteProfile)
             .disabled(isDisabled)
@@ -240,12 +227,13 @@ private struct SettingsSidebarDestructiveSection: View {
             Button {
                 isSigningOut = true
             } label: {
+                // Neutral like every sidebar row (M-5, M-22): red belongs only to the sheet's
+                // confirming action.
                 Label {
                     Text(L10n.string("Sign Out", locale: locale))
-                        .foregroundStyle(WNColor.intentionErrorContent)
                 } icon: {
                     Image(systemName: "rectangle.portrait.and.arrow.right")
-                        .foregroundStyle(WNColor.intentionErrorContent)
+                        .foregroundStyle(.primary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())

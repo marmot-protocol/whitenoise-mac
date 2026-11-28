@@ -9,6 +9,33 @@
 
 import SwiftUI
 
+extension EnvironmentValues {
+    /// True inside the Settings window, whose toolbar Back/Forward and window title replace a
+    /// page's own back chevron, title and subtitle (M-33). A step a page draws in place of
+    /// itself (a relay's detail, a chat's attachments) keeps its header: it is not a
+    /// `SettingsPage`, so the toolbar history cannot return from it.
+    @Entry var settingsWindowOwnsNavigation = false
+}
+
+/// Sets a settings page's title and subtitle on the window, unless the Settings window already
+/// titles itself from the selected page.
+private struct SettingsPageTitle: ViewModifier {
+    @Environment(\.settingsWindowOwnsNavigation) private var windowOwnsNavigation
+    let title: String
+    let subtitle: String?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if windowOwnsNavigation {
+            content
+        } else {
+            content
+                .navigationTitle(title)
+                .navigationSubtitle(subtitle ?? "")
+        }
+    }
+}
+
 struct SettingsHeader: View {
     @Environment(\.locale) private var locale
     let title: String
@@ -103,6 +130,7 @@ struct SettingsNativeForm<Content: View>: View {
 
 struct SettingsScaffold<Content: View>: View {
     @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
+    @Environment(\.settingsWindowOwnsNavigation) private var windowOwnsNavigation
     let title: String
     var subtitle: String?
     var errorSectionTitle: String?
@@ -126,9 +154,16 @@ struct SettingsScaffold<Content: View>: View {
         self.content = content()
     }
 
+    /// A page-to-page back route is the toolbar's job inside the Settings window.
+    private var showsHeader: Bool {
+        guard let back else { return false }
+        if case .page = back.route { return !windowOwnsNavigation }
+        return true
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            if back != nil {
+            if showsHeader {
                 SettingsHeader(
                     title: title,
                     subtitle: subtitle,
@@ -148,8 +183,7 @@ struct SettingsScaffold<Content: View>: View {
                 SettingsErrorSection(title: errorSectionTitle, error: settings?.lastError)
             }
         }
-        .navigationTitle(title)
-        .navigationSubtitle(subtitle ?? "")
+        .modifier(SettingsPageTitle(title: title, subtitle: subtitle))
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -205,8 +239,7 @@ struct SettingsStackScaffold<Content: View>: View {
                 .padding(.vertical, 24)
             }
         }
-        .navigationTitle(title)
-        .navigationSubtitle(subtitle ?? "")
+        .modifier(SettingsPageTitle(title: title, subtitle: subtitle))
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }

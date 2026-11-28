@@ -412,6 +412,65 @@ struct SettingsTests: WorkspaceTestSupport {
     }
 
     @MainActor
+    @Test func settingsHistoryStepsBackAndForwardThroughVisitedPages() {
+        // The coordinator holds its workspace weakly; keep it alive through the last assertion.
+        let workspace = WorkspaceState.preview()
+        defer { withExtendedLifetime(workspace) {} }
+        let router = SettingsWindowCoordinator(workspace: workspace)
+        router.open(show: {})
+        router.navigate(to: .relays)
+        router.navigate(to: .appearance)
+        router.navigate(to: .notifications)
+
+        router.goBack()
+        #expect(router.page == .appearance)
+        router.goBack()
+        #expect(router.page == .relays)
+        router.goForward()
+        #expect(router.page == .appearance)
+
+        // A new page after going back starts a new branch, as in a browser.
+        router.navigate(to: .storage)
+        #expect(!router.canGoForward)
+        router.goBack()
+        #expect(router.page == .appearance)
+
+        // Delete Profile stays out of history, and returning to the page before it leaves Back
+        // pointing somewhere else rather than at the page already shown.
+        router.navigate(to: .deleteProfile)
+        router.navigate(to: .appearance)
+        #expect(router.backHistory.last != .appearance)
+        #expect(!router.backHistory.contains(.deleteProfile))
+    }
+
+    @MainActor
+    @Test func settingsReopensAtLastPageWithFreshHistoryButNeverAtDeleteProfile() {
+        // The coordinator holds its workspace weakly; keep it alive through the last assertion.
+        let workspace = WorkspaceState.preview()
+        defer { withExtendedLifetime(workspace) {} }
+        let router = SettingsWindowCoordinator(workspace: workspace)
+        let window = ShellTestWindow()
+        let closeWindow = { router.didClose(Notification(name: NSWindow.willCloseNotification, object: window)) }
+        router.open(show: {})
+        router.register(window)
+        router.navigate(to: .relays)
+        router.navigate(to: .appearance)
+
+        closeWindow()
+        #expect(!router.isPresented)
+        router.open(show: {})
+        #expect(router.page == .appearance)
+        #expect(!router.canGoBack)
+        #expect(!router.canGoForward)
+
+        router.register(window)
+        router.navigate(to: .deleteProfile)
+        closeWindow()
+        router.open(show: {})
+        #expect(router.page == .overview)
+    }
+
+    @MainActor
     @Test func addProfileCancelReturnsToTheOriginatingPageAndKeepsTheDraft() throws {
         let state = WorkspaceState.preview()
         let router = SettingsWindowCoordinator(workspace: state)

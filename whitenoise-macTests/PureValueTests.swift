@@ -1786,6 +1786,19 @@ struct PureValueTests {
         await drainMainQueue()
         #expect(window.firstResponder !== textView)
 
+        // An action that finishes while Settings is in front must not move the background
+        // conversation’s insertion point. Returning to the conversation accepts a fresh request.
+        let settingsWindow = ShellTestWindow()
+        settingsWindow.key = true
+        SettingsWindowIdentity.window = settingsWindow
+        defer { SettingsWindowIdentity.window = nil }
+        requester.request()
+        coordinator.scheduleFocus(requester.requestID, in: textView)
+        await drainMainQueue()
+        #expect(window.firstResponder !== textView)
+        #expect(requester.requestID == nil)
+        settingsWindow.key = false
+
         // A fresh request (Reply clicked again) focuses again.
         requester.request()
         coordinator.scheduleFocus(requester.requestID, in: textView)

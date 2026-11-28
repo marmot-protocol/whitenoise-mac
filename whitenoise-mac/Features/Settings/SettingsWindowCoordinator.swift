@@ -2,6 +2,18 @@ import AppKit
 import Combine
 import Observation
 
+/// The Settings window, so chat-window code can tell "Settings is in front" apart from the other
+/// reasons the chat window is not key (launch, a notification click, another app).
+enum SettingsWindowIdentity {
+    static weak var window: NSWindow?
+
+    /// The Settings window, or a sheet on it, is the key window.
+    static var isKey: Bool {
+        guard let window else { return false }
+        return window.isKeyWindow || window.attachedSheet?.isKeyWindow == true
+    }
+}
+
 /// Routes Settings for the current workspace. An account's form and sheet state lives in
 /// the Settings scene and is discarded when its account changes.
 @MainActor
@@ -14,8 +26,14 @@ final class SettingsWindowCoordinator {
     /// Settings-owned error text so Settings and main-window Chat Info never clobber or display
     /// each other's failures.
     private(set) var lastError: String?
+    /// Pages to step back and forward through from the window toolbar, in memory for this app
+    /// session only. Cleared when the window closes or the active profile changes.
+    private(set) var backHistory: [SettingsPage] = []
+    private(set) var forwardHistory: [SettingsPage] = []
 
     var isPresented: Bool { accountID != nil }
+    var canGoBack: Bool { !backHistory.isEmpty }
+    var canGoForward: Bool { !forwardHistory.isEmpty }
     var parentPage: SettingsPage { page == .overview ? .profile : page.drawerPage }
 
     private var interruptedPage: SettingsPage?
@@ -83,16 +101,30 @@ final class SettingsWindowCoordinator {
         window = nil
         accountID = nil
         hostsDeviceLinkSheet = false
+        clearHistory()
     }
 
     func updateDeviceLinkHost(sheetIsPresented: Bool) {
         // A sheet already on screen stays on its originating window.
         guard !sheetIsPresented else { return }
-        hostsDeviceLinkSheet = accountID != nil && window?.isKeyWindow == true
+        guard let window, accountID != nil else {
+            hostsDeviceLinkSheet = false
+            return
+        }
+        hostsDeviceLinkSheet = window.isKeyWindow || NSApp.keyWindow?.sheetParent === window
     }
 
     func focusMainWindow() {
         showMainWindow?()
+    }
+
+    /// A device-link sheet already open on the chat window shares the account's one
+    /// `presentedSheet`, so a Devices action in Settings would replace it out of sight. Bring that
+    /// window and its sheet forward instead; returns whether it did, so the caller stops there.
+    func revealDeviceLinkSheetElsewhere(sheetIsPresented: Bool) -> Bool {
+        guard sheetIsPresented, !hostsDeviceLinkSheet else { return false }
+        focusMainWindow()
+        return true
     }
 
     func open(at destination: SettingsPage? = nil, show: (() -> Void)? = nil) {
@@ -101,22 +133,89 @@ final class SettingsWindowCoordinator {
             lastError = nil
             self.lastErrorAccountID = nil
         }
-        if let destination {
+        if accountID == nil {
+            // Reopening starts a fresh history at the requested page, or at the last page of this
+            // app session (in memory only), never straight into a profile's deletion.
+            showPage(
+                availablePage(
+                    destination ?? page.pageAfterActiveAccountChange, developerModeEnabled: workspace.developerMode))
+        } else if let destination {
             navigate(to: destination)
-        } else if accountID == nil {
-            navigate(to: .profile)
         }
         accountID = account.id
         pendingPage = nil
         interruptedPage = nil
-        (show ?? showWindow)?()
+        if let window, window.isVisible {
+            (window.attachedSheet ?? window).makeKeyAndOrderFront(nil)
+        } else {
+            (show ?? showWindow)?()
+        }
     }
 
     func navigate(to destination: SettingsPage) {
         guard let workspace, workspace.showsMessengerChrome else { return }
-        page = availablePage(destination, developerModeEnabled: workspace.developerMode)
+        let resolved = availablePage(destination, developerModeEnabled: workspace.developerMode)
+        if resolved != page {
+            Self.record(page, in: &backHistory)
+            forwardHistory.removeAll()
+        }
+        page = resolved
+        trimHistory()
         lastError = nil
         lastErrorAccountID = nil
+    }
+
+    func goBack() {
+        guard let workspace, workspace.showsMessengerChrome else { return }
+        while let previous = backHistory.popLast() {
+            let resolved = availablePage(previous, developerModeEnabled: workspace.developerMode)
+            guard resolved != page else { continue }
+            Self.record(page, in: &forwardHistory)
+            showPage(resolved)
+            return
+        }
+    }
+
+    func goForward() {
+        guard let workspace, workspace.showsMessengerChrome else { return }
+        while let next = forwardHistory.popLast() {
+            let resolved = availablePage(next, developerModeEnabled: workspace.developerMode)
+            guard resolved != page else { continue }
+            Self.record(page, in: &backHistory)
+            showPage(resolved)
+            return
+        }
+    }
+
+    private func showPage(_ destination: SettingsPage) {
+        page = destination
+        trimHistory()
+        lastError = nil
+        lastErrorAccountID = nil
+    }
+
+    /// Delete Profile is never one history step away: it is reached only from its sidebar row.
+    private static func record(_ page: SettingsPage, in history: inout [SettingsPage]) {
+        guard page != .deleteProfile, history.last != page else { return }
+        history.append(page)
+    }
+
+    /// Back and Forward always lead somewhere else. Leaving Delete Profile records nothing, so the
+    /// page before it can end up on top of the stack (Profile, Delete Profile, Profile); a page
+    /// that resolves to the current one (Key Packages with Developer Tools off) is dropped too.
+    private func trimHistory() {
+        guard let workspace else { return }
+        let current = page
+        let leadsNowhere = { (entry: SettingsPage) in
+            self.availablePage(entry, developerModeEnabled: workspace.developerMode) == current
+        }
+        while let last = backHistory.last, leadsNowhere(last) { backHistory.removeLast() }
+        while let last = forwardHistory.last, leadsNowhere(last) { forwardHistory.removeLast() }
+    }
+
+    private func clearHistory() {
+        backHistory.removeAll()
+        forwardHistory.removeAll()
     }
 
     func beginAddProfile() {
@@ -172,6 +271,7 @@ final class SettingsWindowCoordinator {
             self.accountID = activeID
             lastError = nil
             lastErrorAccountID = nil
+            clearHistory()
         }
         page = availablePage(page, developerModeEnabled: workspace.developerMode)
     }
@@ -201,9 +301,10 @@ final class SettingsWindowCoordinator {
         accountID = activeID
     }
 
-    func close() {
+    private func close() {
         accountID = nil
         hostsDeviceLinkSheet = false
+        clearHistory()
         lastError = nil
         lastErrorAccountID = nil
         window?.close()
@@ -221,6 +322,7 @@ final class SettingsWindowCoordinator {
             // window clear the old form's error, while a handoff may carry one for the survivor.
             page = availablePage(destination ?? .overview, developerModeEnabled: workspace.developerMode)
             accountID = workspace.activeAccount?.id
+            clearHistory()
             showWindow?()
         } else if workspace.phase == .ready, !workspace.signedInAccounts.isEmpty {
             pendingPage = destination ?? .overview
@@ -241,6 +343,7 @@ final class SettingsWindowCoordinator {
         pendingPage = nil
         page = availablePage(destination, developerModeEnabled: workspace.developerMode)
         accountID = workspace.activeAccount?.id
+        clearHistory()
         showWindow?()
     }
 

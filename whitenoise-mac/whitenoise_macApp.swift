@@ -195,6 +195,12 @@ struct whitenoise_macApp: App {
             MessengerCommands(
                 locale: workspace.preferredLocale, endingGroupIDs: session.accountScope?.endingGroupIds ?? [])
         }
+
+        Settings {
+            SettingsWindowView(coordinator: settings, workspace: workspace, session: session)
+        }
+        // The window takes the view's fixed size and cannot be resized (M-33).
+        .windowResizability(.contentSize)
     }
 
     private var runtimeIdentity: ObjectIdentifier? {
