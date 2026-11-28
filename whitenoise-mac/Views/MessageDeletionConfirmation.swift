@@ -11,12 +11,13 @@ import SwiftUI
 
 private struct MessageDeletionConfirmationModifier: ViewModifier {
     @Environment(WorkspaceState.self) private var workspace
+    @Environment(\.locale) private var locale
 
     func body(content: Content) -> some View {
         @Bindable var workspace = workspace
 
         content.confirmationDialog(
-            L10n.string("Delete message?"),
+            L10n.string("Delete message?", locale: locale),
             isPresented: Binding(
                 get: { workspace.messagePendingDeletion != nil },
                 set: { presented in
@@ -28,16 +29,16 @@ private struct MessageDeletionConfirmationModifier: ViewModifier {
         ) { target in
             let capability = workspace.messageDeletionCapability(target)
             if capability.canDeleteForEveryone {
-                Button(L10n.string("Delete for everyone"), role: .destructive) {
+                Button(L10n.string("Delete for Everyone", locale: locale), role: .destructive) {
                     Task { await workspace.deleteForEveryone(target) }
                 }
             }
             if capability.canDeleteForMe {
-                Button(L10n.string("Delete for me"), role: .destructive) {
+                Button(L10n.string("Delete for Me", locale: locale), role: .destructive) {
                     workspace.deleteForMe(target)
                 }
             }
-            Button(L10n.string("Cancel"), role: .cancel) {}
+            Button(L10n.string("Cancel", locale: locale), role: .cancel) {}
         } message: { target in
             Text(workspace.messageDeletionScopeExplanation(target))
         }
