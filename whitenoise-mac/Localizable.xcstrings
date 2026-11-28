@@ -26057,6 +26057,71 @@
         }
       }
     },
+    "Clear Logs…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Protokolle löschen…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrar registros…"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tyhjennä lokit…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Effacer les journaux…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elimina i log…"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apagar logs…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Очистить журналы…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kayıtları temizle…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除日志…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除日誌…"
+          }
+        }
+      }
+    },
     "Clear Unread Reminder" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -26171,6 +26236,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Temizleniyor..."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在清除…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在清除…"
+          }
+        }
+      }
+    },
+    "Clearing…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird geleert …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrando…"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tyhjennetään…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Effacement…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Svuotamento…"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limpando…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Очистка…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Temizleniyor…"
           }
         },
         "zh-Hans" : {
@@ -43990,6 +44120,71 @@
         }
       }
     },
+    "Erase App Data…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "App-Daten löschen…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrar los datos de la app…"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tyhjennä sovelluksen tiedot…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Effacer les données de l’app…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancella i dati dell’app…"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apagar os dados do app…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Стереть данные приложения…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uygulama verilerini sil…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "抹掉 App 数据…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "清除 App 資料…"
+          }
+        }
+      }
+    },
     "Erase app data?" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -44116,6 +44311,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在清除..."
+          }
+        }
+      }
+    },
+    "Erasing…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird gelöscht …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borrando datos…"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tyhjennetään…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Effacement…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cancellazione…"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apagando…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Стирание…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siliniyor…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在抹掉…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在清除…"
           }
         }
       }
@@ -69560,6 +69820,71 @@
         }
       }
     },
+    "No logs stored on this Mac" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine Protokolle auf diesem Mac gespeichert"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No hay registros almacenados en este Mac"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tälle Macille ei ole tallennettu lokeja"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun journal conservé sur ce Mac"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun log archiviato su questo Mac"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhum log armazenado neste Mac"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На этом Mac нет сохранённых журналов"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Mac’te saklanan kayıt yok"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Mac 上没有存储的日志"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Mac 上沒有儲存的日誌"
+          }
+        }
+      }
+    },
     "No camera available on this device." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -73269,6 +73594,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "通知已關閉"
+          }
+        }
+      }
+    },
+    "Notifications aren't allowed yet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Benachrichtigungen sind noch nicht erlaubt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las notificaciones aún no están permitidas"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ilmoituksia ei ole vielä sallittu"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les notifications ne sont pas encore autorisées"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le notifiche non sono ancora consentite"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As notificações ainda não estão permitidas"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Уведомления ещё не разрешены"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bildirimlere henüz izin verilmedi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未允许通知"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "尚未允許通知"
           }
         }
       }
@@ -85431,6 +85821,71 @@
         }
       }
     },
+    "Remote Content" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Externe Inhalte"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contenido remoto"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Etäsisältö"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contenu distant"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contenuti remoti"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conteúdo remoto"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Внешний контент"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uzak İçerik"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "远程内容"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "遠端內容"
+          }
+        }
+      }
+    },
     "Remove" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -92037,6 +92492,71 @@
         }
       }
     },
+    "Saving…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird gespeichert …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Guardando…"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tallennetaan…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enregistrement…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salvataggio…"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salvando…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сохранение…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kaydediliyor…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在保存…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在儲存…"
+          }
+        }
+      }
+    },
     "Scan" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -96074,6 +96594,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "傳送通用喚醒訊號，讓 White Noise 可以在背景檢查新訊息。訊息內容絕不會離開這台 Mac。"
+          }
+        }
+      }
+    },
+    "Sends a generic wake-up so White Noise can check for new messages in the background. Without it, notifications may wait until White Noise is running. Message details never leave this Mac." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sendet ein generisches Wecksignal, damit White Noise im Hintergrund nach neuen Nachrichten suchen kann. Ohne Native Push können Benachrichtigungen warten, bis White Noise läuft. Nachrichteninhalte verlassen diesen Mac nie."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envía una señal de activación genérica para que White Noise pueda buscar mensajes nuevos en segundo plano. Sin ella, las notificaciones pueden esperar a que White Noise esté en ejecución. Los detalles de los mensajes nunca salen de este Mac."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lähettää yleisen herätyksen, jotta White Noise voi tarkistaa uudet viestit taustalla. Ilman sitä ilmoitukset saattavat tulla vasta, kun White Noise on käynnissä. Viestin tiedot eivät koskaan poistu tältä Macilta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envoie un signal de réveil générique pour que White Noise puisse rechercher de nouveaux messages en arrière-plan. Sans lui, les notifications peuvent attendre que White Noise soit en cours d’exécution. Le contenu des messages ne quitte jamais ce Mac."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invia un segnale di attivazione generico così White Noise può cercare nuovi messaggi in background. Senza di esso, le notifiche possono attendere che White Noise sia in esecuzione. I dettagli dei messaggi non lasciano mai questo Mac."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envia um sinal de ativação genérico para o White Noise poder procurar mensagens novas em segundo plano. Sem ele, as notificações podem esperar até o White Noise estar em execução. Os detalhes das mensagens nunca saem deste Mac."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отправляет обычный сигнал пробуждения, чтобы White Noise мог проверить новые сообщения в фоне. Без него уведомления могут ждать, пока White Noise не будет запущен. Содержимое сообщений никогда не покидает этот Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "White Noise’un arka planda yeni mesajları kontrol edebilmesi için genel bir uyandırma sinyali gönderir. Bu sinyal olmadan bildirimler, White Noise çalışana kadar bekleyebilir. Mesaj ayrıntıları bu Mac’ten hiç çıkmaz."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发送通用唤醒信号，让 White Noise 可以在后台检查新消息。若未启用，通知可能要等到 White Noise 运行时才会送达。消息内容绝不会离开这台 Mac。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "傳送通用喚醒訊號，讓 White Noise 可以在背景檢查新訊息。若未啟用，通知可能要等到 White Noise 執行時才會送達。訊息內容絕不會離開這台 Mac。"
           }
         }
       }
@@ -114670,6 +115255,71 @@
         }
       }
     },
+    "This permanently removes all recorded diagnostic activity from this Mac without changing your logging setting." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Damit wird die gesamte aufgezeichnete Diagnoseaktivität endgültig von diesem Mac entfernt, ohne deine Protokollierungseinstellung zu ändern."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esto elimina de forma permanente toda la actividad de diagnóstico registrada en este Mac sin cambiar tu ajuste de registro."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tämä poistaa pysyvästi kaiken tallennetun diagnostiikkatoiminnan tältä Macilta muuttamatta lokitusasetustasi."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette action supprime définitivement toute l’activité de diagnostic enregistrée sur ce Mac sans modifier votre réglage de journalisation."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa operazione rimuove definitivamente da questo Mac tutta l’attività di diagnostica registrata senza modificare l’impostazione di registrazione."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Isso remove permanentemente toda a atividade de diagnóstico registrada neste Mac sem alterar sua configuração de registro."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это безвозвратно удалит с этого Mac все записанные диагностические данные, не меняя настройку журналирования."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu işlem, kayıt ayarınızı değiştirmeden bu Mac’te kaydedilmiş tüm teşhis etkinliğini kalıcı olarak kaldırır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此操作将永久删除此 Mac 上记录的所有诊断活动，但不会更改你的日志记录设置。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此操作將永久刪除此 Mac 上記錄的所有診斷活動，但不會變更你的日誌記錄設定。"
+          }
+        }
+      }
+    },
     "This permanently removes all recorded diagnostic activity from this Mac. Your logging preference won't change." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -114731,6 +115381,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此操作將永久刪除此 Mac 上記錄的所有診斷活動。你的日誌記錄偏好不會改變。"
+          }
+        }
+      }
+    },
+    "This permanently removes all recorded diagnostic activity from this Mac." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Damit wird die gesamte aufgezeichnete Diagnoseaktivität endgültig von diesem Mac entfernt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esto elimina de forma permanente toda la actividad de diagnóstico registrada en este Mac."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tämä poistaa pysyvästi kaiken tallennetun diagnostiikkatoiminnan tältä Macilta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette action supprime définitivement toute l’activité de diagnostic enregistrée sur ce Mac."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questa operazione rimuove definitivamente da questo Mac tutta l’attività di diagnostica registrata."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Isso remove permanentemente toda a atividade de diagnóstico registrada neste Mac."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это безвозвратно удалит с этого Mac все записанные диагностические данные."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu işlem, bu Mac’te kaydedilmiş tüm teşhis etkinliğini kalıcı olarak kaldırır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此操作将永久删除此 Mac 上记录的所有诊断活动。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此操作將永久刪除此 Mac 上記錄的所有診斷活動。"
           }
         }
       }
@@ -120952,6 +121667,71 @@
         }
       }
     },
+    "Uploading…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird hochgeladen …"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Subiendo…"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lähetetään…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envoi…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Caricamento…"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enviando…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Загрузка…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yükleniyor…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在上传…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在上傳…"
+          }
+        }
+      }
+    },
     "URL" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -124460,6 +125240,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "啟用後，開啟對話可能會向 GIPHY 透露你的 IP 位址以及所請求的 GIF。否則，收到的 GIF 僅在你輕點時才載入。"
+          }
+        }
+      }
+    },
+    "When enabled, opening a conversation can tell GIPHY your IP address and which GIF was requested. Otherwise, received GIFs load only when you click them." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn aktiviert, kann das Öffnen einer Unterhaltung GIPHY deine IP-Adresse und das angeforderte GIF mitteilen. Andernfalls werden empfangene GIFs erst geladen, wenn du sie anklickst."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si está activado, abrir una conversación puede revelar a GIPHY tu dirección IP y qué GIF se solicitó. Si no, los GIFs recibidos solo se cargan cuando haces clic en ellos."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kun tämä on käytössä, keskustelun avaaminen voi kertoa GIPHYlle IP-osoitteesi ja pyydetyn GIFin. Muuten vastaanotetut GIFit latautuvat vasta, kun klikkaat niitä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si cette option est activée, l’ouverture d’une conversation peut communiquer à GIPHY votre adresse IP et le GIF demandé. Sinon, les GIF reçus ne se chargent que lorsque vous cliquez dessus."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se attivo, aprire una conversazione può comunicare a GIPHY il tuo indirizzo IP e quale GIF è stata richiesta. Altrimenti, le GIF ricevute si caricano solo quando ci fai clic."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quando ativado, abrir uma conversa pode informar ao GIPHY o seu endereço IP e qual GIF foi solicitado. Caso contrário, os GIFs recebidos só são carregados quando você clica neles."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Если включено, открытие разговора может сообщить GIPHY ваш IP-адрес и какой GIF был запрошен. Иначе полученные GIF загружаются только по щелчку."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Etkinleştirildiğinde, bir sohbeti açmak GIPHY’ye IP adresinizi ve hangi GIF’in istendiğini bildirebilir. Aksi hâlde alınan GIF’ler yalnızca tıkladığınızda yüklenir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启用后，打开对话可能会向 GIPHY 透露你的 IP 地址以及所请求的 GIF。否则，收到的 GIF 仅在你点击时才加载。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "啟用後，開啟對話可能會向 GIPHY 透露你的 IP 位址以及所請求的 GIF。否則，收到的 GIF 僅在你點按時才載入。"
           }
         }
       }

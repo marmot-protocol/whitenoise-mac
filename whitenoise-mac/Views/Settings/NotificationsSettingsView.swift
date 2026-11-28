@@ -6,8 +6,8 @@
 //  to post one, and how much of the message that alert is allowed to repeat.
 //
 //  Three decisions, three groups, in the order they depend on each other — permission
-//  first, because nothing below it can happen without it. Each group carries its own
-//  footer rather than one paragraph explaining the page, so a reader can stop at the
+//  first, because nothing below it can happen without it. Each control carries its own
+//  explanation rather than one paragraph explaining the page, so a reader can stop at the
 //  toggle they came for.
 //
 
@@ -18,27 +18,18 @@ struct NotificationsSettingsView: View {
     @Environment(WorkspaceState.self) private var workspace
 
     var body: some View {
-        SettingsScaffold(
-            title: L10n.string("Notifications"),
-            // Names the two decisions the page actually holds — whether an alert is posted at
-            // all, and how much of the message it repeats — rather than restating the title the
-            // way "Local alerts for this Mac." did. The second half is the one a reader may not
-            // know is theirs to make.
-            subtitle: L10n.string("Choose when White Noise alerts you and how much of a message it shows.")
-        ) {
+        // No purpose header: those are for Relays, Profile Keys and Developer Tools only (M-33).
+        SettingsScaffold(title: L10n.string("Notifications")) {
             // First, and only while there is something to ask for. Every control below it is
             // inert without the permission, so a reader who lands here with notifications off
             // meets the one button that changes that before the switches it would enable.
             NotificationPermissionSection()
 
-            SettingsSection(
-                footer: L10n.string(
-                    "Creates message notifications on this Mac. Without native push, delivery may wait until White Noise is running."
-                )
-            ) {
+            // No footer: the switch names itself, and Native push carries the one explanation the
+            // group needs, under its own checkbox (M-33).
+            SettingsSection {
                 WNToggle(
                     L10n.string("Local notifications"),
-                    systemImage: "bell.badge",
                     isOn: Binding(
                         get: {
                             workspace.notificationAuthorizationStatus.canPostNotifications
@@ -49,6 +40,8 @@ struct NotificationsSettingsView: View {
                         }
                     )
                 )
+
+                NativePushRow()
             }
             // The permission is the switch's precondition, not a consequence of flipping it: with
             // notifications off at the system level this row can promise nothing, so the group
@@ -58,8 +51,6 @@ struct NotificationsSettingsView: View {
                     || workspace.isSavingNotifications
                     || !workspace.notificationAuthorizationStatus.canPostNotifications
             )
-
-            NotificationDeliverySection()
 
             NotificationPreviewSection()
         }
@@ -82,39 +73,45 @@ struct NotificationsSettingsView: View {
 /// The one action that can change the notification permission, and nothing when there isn't one.
 ///
 /// Not-determined and denied ask for different things — one asks White Noise for the permission,
-/// the other sends the reader to System Settings — and each says why in its own voice: an
-/// invitation above the button in the first case, a statement of the current state in the second.
+/// the other sends the reader to System Settings — and each says why in its own voice, in the
+/// row's subtitle beside its button: an invitation in the first case, the current state in the
+/// second.
 /// Once permission is settled this draws nothing, because a granted permission is not a setting.
 struct NotificationPermissionSection: View {
     @Environment(WorkspaceState.self) private var workspace
 
     var body: some View {
         switch workspace.notificationAuthorizationStatus {
+        // One row each: what is true, and the one action that changes it, trailing and text only
+        // (M-33).
         case .notDetermined:
             SettingsSection {
-                Label(
-                    L10n.string("Allow notifications to use these options."),
-                    systemImage: "bell.badge"
-                )
-
-                Button {
-                    Task { await workspace.requestLocalNotificationPermission() }
+                LabeledContent {
+                    Button(L10n.string("Allow Notifications")) {
+                        Task { await workspace.requestLocalNotificationPermission() }
+                    }
+                    .wnSecondaryButtonStyle()
                 } label: {
-                    Label(L10n.string("Allow Notifications"), systemImage: "checkmark.circle")
+                    SettingsToggleLabel(
+                        title: L10n.string("Notifications aren't allowed yet"),
+                        subtitle: L10n.string("Allow notifications to use these options.")
+                    )
                 }
-                .wnSecondaryButtonStyle()
             }
 
         case .denied:
             SettingsSection {
-                NotificationsOffRow()
-
-                Button {
-                    workspace.openSystemNotificationSettings()
+                LabeledContent {
+                    Button(L10n.string("Open System Settings")) {
+                        workspace.openSystemNotificationSettings()
+                    }
+                    .wnSecondaryButtonStyle()
                 } label: {
-                    Label(L10n.string("Open System Settings"), systemImage: "gear")
+                    SettingsToggleLabel(
+                        title: L10n.string("Notifications are off"),
+                        subtitle: L10n.string("Turn them on in System Settings to use these options.")
+                    )
                 }
-                .wnSecondaryButtonStyle()
             }
 
         case .authorized, .provisional, .ephemeral:
@@ -123,33 +120,12 @@ struct NotificationPermissionSection: View {
     }
 }
 
-/// The denied state, said plainly: what is true on the first line, what to do about it on the
-/// second. No warning colour and no callout box — nothing has gone wrong, a permission is simply
-/// off, and the button underneath is already the remedy.
-struct NotificationsOffRow: View {
-    var body: some View {
-        Label {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.string("Notifications are off"))
-
-                Text(L10n.string("Turn them on in System Settings to use these options."))
-                    .font(.caption)
-                    .foregroundStyle(WNColor.backgroundContentSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        } icon: {
-            Image(systemName: "bell.slash")
-                .foregroundStyle(WNColor.backgroundContentSecondary)
-        }
-    }
-}
-
-/// The generic wake-up, in a group of its own because it is a different promise from the one
-/// above it: local notifications decide whether an alert is posted, this decides only whether
-/// the Mac is woken to post it. It supplements local notifications rather than replacing them,
-/// so it is unavailable — not merely unchecked — while they are off.
-struct NotificationDeliverySection: View {
+/// The generic wake-up, as the dependent checkbox under Local notifications (C06, M-33): local
+/// notifications decide whether an alert is posted, this decides only whether the Mac is woken to
+/// post it. It supplements local notifications rather than replacing them, so while they are off
+/// (or notifications are not allowed) it stays visible but disabled, still showing its stored
+/// value, and sits indented under the switch it depends on.
+struct NativePushRow: View {
     @Environment(WorkspaceState.self) private var workspace
 
     private var isEnabled: Bool {
@@ -158,24 +134,25 @@ struct NotificationDeliverySection: View {
     }
 
     var body: some View {
-        SettingsSection(
-            footer: L10n.string(
-                "Sends a generic wake-up so White Noise can check for new messages in the background. Message details never leave this Mac."
-            )
+        WNToggle(
+            isOn: Binding(
+                get: { workspace.notificationSettings.nativePushEnabled },
+                set: { enabled in
+                    Task { await workspace.setNativePushEnabled(enabled) }
+                }
+            ),
+            presentation: .checkbox
         ) {
-            WNToggle(
-                L10n.string("Native push"),
-                systemImage: "antenna.radiowaves.left.and.right",
-                isOn: Binding(
-                    get: { isEnabled && workspace.notificationSettings.nativePushEnabled },
-                    set: { enabled in
-                        Task { await workspace.setNativePushEnabled(enabled) }
-                    }
-                ),
-                presentation: .checkbox
+            SettingsToggleLabel(
+                title: L10n.string("Native push"),
+                subtitle: L10n.string(
+                    "Sends a generic wake-up so White Noise can check for new messages in the background. Without it, notifications may wait until White Noise is running. Message details never leave this Mac."
+                )
             )
         }
         .disabled(workspace.activeAccount == nil || workspace.isSavingNotifications || !isEnabled)
+        // One step in from the switch above, the way System Settings sets off a dependent option.
+        .padding(.leading, 20)
     }
 }
 

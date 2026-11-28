@@ -28,6 +28,8 @@ struct DataSharingToggleRows: View {
             }
         }
     }
+    /// Settings rows carry no glyph (M-33); the first-run prompt keeps them.
+    var showsSymbols = true
 
     var body: some View {
         WNToggle(
@@ -39,7 +41,7 @@ struct DataSharingToggleRows: View {
             SettingsToggleLabel(
                 title: L10n.string("Share usage and telemetry"),
                 subtitle: usageExplanation.text,
-                systemImage: "waveform.path.ecg"
+                systemImage: showsSymbols ? "waveform.path.ecg" : nil
             )
         }
         .disabled(model.settings == nil || model.isLoading || model.isSavingUsage)
@@ -55,7 +57,7 @@ struct DataSharingToggleRows: View {
                 subtitle: L10n.string(
                     "Automatically shares technical group logs, including group and message identifiers. May include logs already on this device."
                 ),
-                systemImage: "doc.text.magnifyingglass"
+                systemImage: showsSymbols ? "doc.text.magnifyingglass" : nil
             )
         }
         .disabled(model.auditSettings == nil || model.isLoading || model.isSavingAudit)
@@ -64,7 +66,7 @@ struct DataSharingToggleRows: View {
             HStack(spacing: 10) {
                 ProgressView()
                     .controlSize(.small)
-                Text(L10n.string("Saving..."))
+                Text(L10n.string("Saving…"))
                     .foregroundStyle(WNColor.backgroundContentSecondary)
             }
         }

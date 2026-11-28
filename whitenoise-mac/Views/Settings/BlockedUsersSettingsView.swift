@@ -17,8 +17,9 @@ struct BlockedUsersSettingsView: View {
                     "Blocking hides this person’s messages and prevents sending to them in direct chats. Existing history is retained."
                 )
             ) {
+                // One line and no art (M-33); there is nothing to add from here, so no button.
                 if model?.users.isEmpty != false {
-                    Label(L10n.string("No blocked users"), systemImage: "checkmark.shield")
+                    Text(L10n.string("No blocked users"))
                         .foregroundStyle(WNColor.backgroundContentSecondary)
                 } else {
                     ForEach(model?.users ?? [], id: \.publicKey) { user in
@@ -42,31 +43,24 @@ struct BlockedUsersSettingsView: View {
     }
 }
 
+/// One blocked account: its key, as the page has always identified it, and the one action,
+/// text only and trailing (M-33). No glyph — the page title already says who these are.
 private struct BlockedUserSettingsRow: View {
     let user: BlockedUserFfi
     let isSaving: Bool
     let onUnblock: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "person.crop.circle.badge.xmark")
-                .font(.title3)
-
-            Text(DisplayText.short(user.publicKey, head: 12, tail: 8))
-                .font(.callout.monospaced())
-                .textSelection(.enabled)
-
-            Spacer(minLength: 12)
-
+        LabeledContent {
             Button(action: onUnblock) {
-                SettingsBusyLabel(
-                    title: L10n.string("Unblock User"),
-                    systemImage: "person.crop.circle.badge.checkmark",
-                    isBusy: isSaving
-                )
+                SettingsBusyLabel(title: L10n.string("Unblock"), isBusy: isSaving)
             }
             .wnSecondaryButtonStyle()
             .disabled(isSaving)
+        } label: {
+            Text(DisplayText.short(user.publicKey, head: 12, tail: 8))
+                .font(.callout.monospaced())
+                .textSelection(.enabled)
         }
     }
 }

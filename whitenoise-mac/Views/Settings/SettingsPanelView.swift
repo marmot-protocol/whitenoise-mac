@@ -54,7 +54,7 @@ struct SettingsPanelView: View {
             case .appearance:
                 AppearanceSettingsView()
             case .privacySecurity:
-                PrivacySecuritySettingsView(model: model.diagnostics)
+                PrivacySecuritySettingsView(model: model.diagnostics, blockedUsers: model.blockedUsersModel)
             case .blockedUsers:
                 BlockedUsersSettingsView(model: model.blockedUsersModel)
             case .notifications:
