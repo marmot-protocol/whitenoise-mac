@@ -869,7 +869,7 @@ extension WorkspaceState {
         guard selection == nil, !isShowingSettings else { return }
 
         let outcome = resolveRememberedChatForActiveAccount()
-        guard let chat = outcome.chat ?? mostRecentChat(in: activeChats.filter { !$0.belongsToLeft }) else { return }
+        guard let chat = outcome.chat ?? mostRecentChat(in: activeChats) else { return }
 
         withRememberedChatPreserved(outcome.preservesMemory) { selection = .chat(chat.id) }
         closeNewChatComposer()

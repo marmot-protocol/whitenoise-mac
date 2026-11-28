@@ -162,17 +162,6 @@ extension WorkspaceState {
         }
         Task {
             await reloadChats()
-            // That chat came from rows cached when this account was last active, which miss what
-            // its other devices did since. A chat left there is filed under Left by the fresh rows,
-            // where the Active filter has no row for it, so choose again unless the user has.
-            // (A chat archived or gone there already moved the selection during the reload.)
-            if case .chat? = finalSelection, selection == finalSelection, activeAccountId == account.id,
-                selectedChat?.belongsToLeft == true
-            {
-                selection = nil
-                await selectInitialChatIfNeeded()
-                return
-            }
             if let selectedChat {
                 await loadMessages(groupIdHex: selectedChat.id)
             }
