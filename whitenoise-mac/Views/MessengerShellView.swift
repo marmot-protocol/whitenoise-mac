@@ -1013,6 +1013,9 @@ private struct ConversationView: View {
                     }
                 }
                 .overlay(alignment: .bottom) {
+                    // True exactly when the branch below shows `PendingGroupInviteComposerNotice`.
+                    let showsPendingInvitePrompt = PendingGroupInviteComposerNotice.isShown(
+                        for: chat, isBlockedDirectPeer: isBlockedDirectPeer)
                     VStack(spacing: 6) {
                         ChatHistoryReceivingNotice(model: deviceLinking, groupIdHex: chat.id)
                             .padding(.horizontal, 16)
@@ -1031,11 +1034,7 @@ private struct ConversationView: View {
                                 } else if isBlockedDirectPeer {
                                     BlockedConversationComposerNotice()
                                 } else if chat.pendingConfirmation {
-                                    PendingGroupInviteComposerNotice(
-                                        chat: chat,
-                                        blockedUsersModel: blockedUsersModel,
-                                        moderationReporter: session.accountScope?.moderationReporter
-                                    )
+                                    PendingGroupInviteComposerNotice(chat: chat)
                                 } else if BlockedLeavePresentation.isBlocked(
                                     leaveRequestPending: chat.leaveRequestPending, leaveBlocked: chat.leaveBlocked)
                                 {
@@ -1061,6 +1060,18 @@ private struct ConversationView: View {
                             }
                             .padding(.horizontal, 16)
                             .padding(.bottom, 14)
+                            // M-17: the centered invite prompt has no field or card of its own, so
+                            // the footer's standard surface runs to the conversation's sides and
+                            // bottom and keeps scrolled messages out from under its text. Inside the
+                            // measured footer, so the reserved height still covers it. On every OS
+                            // for now; once the native bottom scroll edge lands (PR 7), gate this to
+                            // before macOS 26.
+                            .background {
+                                if showsPendingInvitePrompt {
+                                    MessagesComposerBarBackground()
+                                        .ignoresSafeArea(edges: .bottom)
+                                }
+                            }
                         }
                     }
                     .onGeometryChange(for: CGFloat.self) { proxy in

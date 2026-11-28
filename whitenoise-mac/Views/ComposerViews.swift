@@ -1894,53 +1894,37 @@ struct MembershipEndedComposerNotice: View {
     }
 }
 
-/// Replaces the composer until the user accepts, declines, or blocks the inviter on a pending invite.
+/// Replaces the composer until the user accepts or declines a pending invite (M-6).
+///
+/// The inviter line and envelope sit centered above the bounded Decline / Accept row. Blocking the
+/// inviter is not offered here: the inviter line opens their profile, where Block User lives.
 struct PendingGroupInviteComposerNotice: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(SessionState.self) private var session
     @Environment(\.locale) private var locale
     let chat: ChatItem
-    var blockedUsersModel: BlockedUsersViewModel?
-    var moderationReporter: ModerationReporter?
+
+    /// Whether the conversation footer shows this prompt for `chat`: the order the footer checks
+    /// in, where an ended group, an ended membership or a blocked direct peer outranks the invite.
+    /// Shared so whatever else depends on "this invite is still being answered" agrees with it.
+    static func isShown(for chat: ChatItem, isBlockedDirectPeer: Bool) -> Bool {
+        chat.lifecycle.allowsMessaging && !chat.isNoLongerMember && !isBlockedDirectPeer
+            && chat.pendingConfirmation
+    }
 
     var body: some View {
-        let inviter = workspace.pendingInviteInviterIdentity(for: chat)
+        // The text is one group and the answer row another, so the row stands a step further off.
+        VStack(spacing: 12) {
+            VStack(spacing: 8) {
+                PendingInviteInviterLine(
+                    message: inviteMessage,
+                    inviterName: inviterName,
+                    onOpenProfile: openInviterProfile
+                )
 
-        VStack(alignment: .leading, spacing: 12) {
-            // Once the inviter resolves, their avatar leads the notice and opens their profile:
-            // the invitee's one chance to check who this is — npub included — before answering.
-            // The lock stands in until then, so the row never has an empty leading slot.
-            HStack(alignment: inviter == nil ? .firstTextBaseline : .center, spacing: 10) {
-                if let inviter {
-                    PendingInviteInviterAvatar(chat: chat, inviter: inviter, name: inviterName)
-                } else {
-                    Image(systemName: "lock.shield.fill")
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(WNColor.intentionInfoContent)
-                        .accessibilityHidden(true)
-                }
-
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(inviteMessage)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .fixedSize(horizontal: false, vertical: true)
-
-                    Text(L10n.string("If you decline, this chat will be removed from your chat list.", locale: locale))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                Spacer(minLength: 0)
-
-                if let inviter, let blockedUsersModel, !blockedUsersModel.isBlocked(accountID: inviter.accountIdHex) {
-                    PendingInviteBlockControl(
-                        accountID: inviter.accountIdHex,
-                        blockedUsersModel: blockedUsersModel,
-                        reporter: moderationReporter
-                    )
-                }
+                Text(L10n.string("If you decline, this chat will be removed from your chat list.", locale: locale))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             PendingInviteActionButtons(
@@ -1950,15 +1934,15 @@ struct PendingGroupInviteComposerNotice: View {
                         for: chat, confirmAdminStepDown: confirm, advisory: session.accountScope?.groupChangeAdvisory)
                 }
             )
+            // M-4: large capsules here, where the row stands alone like a sheet footer.
+            .controlSize(.large)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(WNColor.backgroundPrimary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(WNColor.borderTertiary, lineWidth: 1)
-        }
-        // `.contain` keeps the identifier on the card: applied to the bare stack it overrode every
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        // The footer's background is drawn by the host, edge to edge (M-17).
+        // `.contain` keeps the identifier on the prompt: applied to the bare stack it overrode every
         // child's, so Accept and Decline both answered to "composer.pendingGroupInvite".
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("composer.pendingGroupInvite")
@@ -1966,6 +1950,15 @@ struct PendingGroupInviteComposerNotice: View {
         // other reason to load for the chat that most needs it.
         .task(id: chat.id) {
             workspace.ensureGroupInviterLoaded(forGroupIdHex: chat.id)
+        }
+    }
+
+    /// Opens the inviter's profile once they resolve; nil until then, so the line stays plain text.
+    private var openInviterProfile: (() -> Void)? {
+        guard let inviter = workspace.pendingInviteInviterIdentity(for: chat) else { return nil }
+        let name = inviterName
+        return { [workspace, chat] in
+            Task { await workspace.showContactDetails(for: inviter, named: name, invitedTo: chat) }
         }
     }
 
@@ -2010,92 +2003,52 @@ struct PendingGroupInviteComposerNotice: View {
     }
 }
 
-/// Optional Block / Block and Report control on a pending invite notice, reusing the same
-/// confirmation dialog and `BlockedUsersViewModel` / `ModerationReporter` owners as contact details.
-private struct PendingInviteBlockControl: View {
+/// The invite's sentence beside an envelope, centered over the answer buttons.
+///
+/// Once the inviter resolves, the line opens their profile — the invitee's chance to check who
+/// this is, npub included, and to block them, before answering. It is a plain button with the
+/// system link pointer and a tooltip, the treatment the transcript's link cards use, so the
+/// sentence reads as text rather than as a third button beside Decline and Accept.
+///
+/// The whole sentence is the target rather than only the name: SwiftUI's in-text links draw in the
+/// tint with no hover underline and leave the keyboard focus loop, so a name-only link would be
+/// harder to see and reach than this.
+private struct PendingInviteInviterLine: View {
     @Environment(\.locale) private var locale
-    let accountID: String
-    let blockedUsersModel: BlockedUsersViewModel
-    let reporter: ModerationReporter?
-    @State private var isConfirmingBlock = false
-
-    private var reportedAccountId: String? {
-        MessageModerationEligibility.normalizedAccountId(accountID)
-    }
-
-    private var availableReporter: ModerationReporter? {
-        guard let reporter, reporter.isAvailable, reportedAccountId != nil else { return nil }
-        return reporter
-    }
+    let message: String
+    /// The name inside `message`, for the tooltip and VoiceOver hint.
+    let inviterName: String
+    /// Opens the inviter's profile; nil while the inviter is unresolved.
+    let onOpenProfile: (() -> Void)?
 
     var body: some View {
-        Button(role: .destructive) {
-            isConfirmingBlock = true
-        } label: {
-            Label(L10n.string("Block User", locale: locale), systemImage: "hand.raised")
-        }
-        .wnSecondaryButtonStyle()
-        .controlSize(.small)
-        .disabled(!blockedUsersModel.canMutate(accountID: accountID))
-        .accessibilityIdentifier("invite.block")
-        .confirmationDialog(
-            L10n.string("Block this user?", locale: locale),
-            isPresented: $isConfirmingBlock,
-            titleVisibility: .visible
-        ) {
-            if let reporter = availableReporter, let reportedAccountId {
-                Button(L10n.string("Block and Report", locale: locale), role: .destructive) {
-                    reporter.startBlocking(accountIdHex: reportedAccountId, reporting: true)
-                }
+        if let onOpenProfile {
+            Button(action: onOpenProfile) {
+                PendingInviteMessageLabel(message: message)
             }
-            Button(L10n.string("Block User", locale: locale), role: .destructive) {
-                if let reporter, let reportedAccountId {
-                    reporter.startBlocking(accountIdHex: reportedAccountId, reporting: false)
-                } else {
-                    Task { await blockedUsersModel.setBlocked(true, accountID: accountID) }
-                }
-            }
-            Button(L10n.string("Cancel", locale: locale), role: .cancel) {}
-        } message: {
-            BlockUserConfirmationMessage(reportsToTeam: availableReporter != nil)
+            .buttonStyle(.plain)
+            .pointerStyle(.link)
+            .help(viewContactLabel)
+            .accessibilityHint(viewContactLabel)
+            .accessibilityIdentifier("composer.pendingGroupInvite.inviter")
+        } else {
+            PendingInviteMessageLabel(message: message)
         }
-    }
-}
-
-/// The inviter's avatar in the pending-invite notice, opening their profile.
-///
-/// Drawn and wired like the transcript's sender avatar — same control, same contact pane — so
-/// "the picture beside a name is how you look that person up" holds here too. A touch larger
-/// than the transcript's 28pt, because here it stands beside the notice's two lines of text.
-///
-/// `name` is the notice's own `inviterName`, so the avatar's monogram and label always read as
-/// the sentence beside them, whichever rung of that ladder answered.
-private struct PendingInviteInviterAvatar: View {
-    @Environment(WorkspaceState.self) private var workspace
-    let chat: ChatItem
-    let inviter: WorkspaceState.PendingInviteInviterIdentity
-    let name: String
-
-    var body: some View {
-        Button {
-            Task { await workspace.showContactDetails(for: inviter, named: name, invitedTo: chat) }
-        } label: {
-            ProfileImageAvatarView(
-                seed: inviter.accountIdHex,
-                initials: name,
-                sanitizedPictureURL: inviter.sanitizedPictureURL,
-                size: 32,
-                isSelected: false
-            )
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(viewContactLabel)
-        .accessibilityIdentifier("composer.pendingGroupInvite.inviter")
-        .help(viewContactLabel)
     }
 
     private var viewContactLabel: String {
-        String(format: L10n.string("View contact %@"), name)
+        String(format: L10n.string("View contact %@", locale: locale), inviterName)
+    }
+}
+
+/// The envelope and the invite sentence, one label so the symbol stays beside the text it marks.
+private struct PendingInviteMessageLabel: View {
+    let message: String
+
+    var body: some View {
+        Label(message, systemImage: "envelope")
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.primary)
     }
 }
 
@@ -2175,6 +2128,25 @@ struct ProfileImageAvatarView: View {
         .environment(SessionState())
         .padding()
         .frame(width: 520)
+}
+
+#Preview("Pending invite inviter line") {
+    VStack(spacing: 12) {
+        // Resolved: the line opens the inviter's profile.
+        PendingInviteInviterLine(
+            message: "Alice invited you to a secure chat.",
+            inviterName: "Alice",
+            onOpenProfile: {}
+        )
+        // Unresolved: plain text.
+        PendingInviteInviterLine(
+            message: "Someone invited you to a secure chat.",
+            inviterName: "Someone",
+            onOpenProfile: nil
+        )
+    }
+    .multilineTextAlignment(.center)
+    .padding()
 }
 
 struct MessageInfoSheet: View {

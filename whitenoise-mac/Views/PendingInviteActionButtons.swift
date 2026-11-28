@@ -8,22 +8,20 @@
 
 import SwiftUI
 
-/// `Accept` on the app's glass beside `Decline` as an outline button, filling the row between them.
+/// `Decline` and `Accept` as two equal-width capsules: neutral `Decline` leading, primary `Accept`
+/// trailing, the whole row at most `maxRowWidth` wide and free to shrink (M-6, M-4).
 ///
 /// One view for both places an invite can be answered, because it is one decision offered twice —
 /// and the two copies drifted every time they were touched separately: different icons, `Accept`
 /// against `Accept Invite`, and for a while a destructive `role` on one of the two Declines. What
 /// broke visibly was the shape, since only one of them named a radius at all.
 ///
-/// Both sibling clients build this pair the same way, and it is the shape that carries over rather
-/// than the metrics: the iOS prototype's `invitationActionBar` puts the two side by side at
-/// `.controlSize(.large)` with `.buttonSizing(.flexible)`, and Flutter's `chat_invite_screen.dart`
-/// stretches `WnButton(type: .outline)` and a default `WnButton` full width, swapping each label for
-/// a spinner while its call is in flight.
-///
 /// The actions arrive as closures because the two prompts answer different invites: the composer
 /// answers the chat it is standing in, chat info answers the details it has open.
 struct PendingInviteActionButtons: View {
+    /// M-6: the whole row, gap included, never grows past this; it may shrink below it.
+    private static let maxRowWidth: CGFloat = 360
+
     @Environment(WorkspaceState.self) private var workspace
     let accept: () async -> Void
     /// Declines; calls the closure it is handed to ask before stepping down as admin
@@ -33,44 +31,45 @@ struct PendingInviteActionButtons: View {
     @State private var stepDownConfirmation: CheckedContinuation<Bool, Never>?
 
     var body: some View {
-        HStack(spacing: 10) {
-            Button {
-                Task { await accept() }
-            } label: {
-                PendingInviteActionLabel(
-                    title: L10n.string("Accept"),
-                    inFlightTitle: L10n.string("Accepting..."),
-                    systemImage: "checkmark.circle",
-                    isInFlight: workspace.isAcceptingGroupInvite
-                )
-            }
-            .wnPrimaryButtonStyle()
-            .help(L10n.string("Accept invite"))
-            // Follows the visible title, so VoiceOver says "Accepting..." while the call is out.
-            .accessibilityLabel(
-                workspace.isAcceptingGroupInvite ? L10n.string("Accepting...") : L10n.string("Accept invite")
-            )
-            .accessibilityIdentifier("invite.accept")
-
+        HStack(spacing: 12) {
             // No destructive `role`: Decline is a routine secondary action beside Accept.
             Button {
                 Task { await decline(askToStepDown) }
             } label: {
                 PendingInviteActionLabel(
                     title: L10n.string("Decline"),
-                    inFlightTitle: L10n.string("Declining..."),
-                    systemImage: "xmark.circle",
+                    inFlightTitle: L10n.string("Declining…"),
                     isInFlight: workspace.isDecliningGroupInvite
                 )
             }
             .wnSecondaryButtonStyle()
             .help(L10n.string("Decline invite"))
             .accessibilityLabel(
-                workspace.isDecliningGroupInvite ? L10n.string("Declining...") : L10n.string("Decline invite")
+                workspace.isDecliningGroupInvite ? L10n.string("Declining…") : L10n.string("Decline invite")
             )
             .accessibilityIdentifier("invite.decline")
+
+            Button {
+                Task { await accept() }
+            } label: {
+                PendingInviteActionLabel(
+                    title: L10n.string("Accept"),
+                    inFlightTitle: L10n.string("Accepting…"),
+                    isInFlight: workspace.isAcceptingGroupInvite
+                )
+            }
+            .wnPrimaryButtonStyle()
+            .help(L10n.string("Accept invite"))
+            // Follows the visible title, so VoiceOver says "Accepting…" while the call is out.
+            .accessibilityLabel(
+                workspace.isAcceptingGroupInvite ? L10n.string("Accepting…") : L10n.string("Accept invite")
+            )
+            .accessibilityIdentifier("invite.accept")
         }
-        .controlSize(.large)
+        // The control size comes from the caller: large capsules in the composer prompt, regular
+        // ones in chat info's Form (M-4).
+        .wnButtonShape(.capsule)
+        .frame(maxWidth: Self.maxRowWidth)
         // Answering is one commit either way, so neither button is offered while the other is
         // waiting on the core.
         .disabled(workspace.isAcceptingGroupInvite || workspace.isDecliningGroupInvite)
@@ -103,17 +102,13 @@ struct PendingInviteActionButtons: View {
     }
 }
 
-/// One button's label: the action's icon, or a spinner in its place once the call is in flight.
+/// One button's label: its title, led by a spinner once the call is in flight.
 ///
-/// Filling the width it is offered is what makes the pair equal halves of the row — the flexible
-/// sizing the prototype gets from `.buttonSizing(.flexible)`. Height is left to each style, so both
-/// buttons stand at their natural `.large` height; a `minHeight` on the label used to be added to
-/// the outline style's own vertical padding and to nothing on the glass one, which left the pair
-/// mismatched in height as well as in shape.
+/// Filling the width it is offered is what makes the pair equal halves of the row. Height is left
+/// to each style, so both buttons stand at the caller's control size.
 private struct PendingInviteActionLabel: View {
     let title: String
     let inFlightTitle: String
-    let systemImage: String
     let isInFlight: Bool
 
     var body: some View {
@@ -121,8 +116,6 @@ private struct PendingInviteActionLabel: View {
             if isInFlight {
                 ProgressView()
                     .controlSize(.small)
-            } else {
-                Image(systemName: systemImage)
             }
 
             Text(isInFlight ? inFlightTitle : title)

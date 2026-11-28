@@ -7,6 +7,10 @@ struct ContactBlockingSection: View {
     let accountID: String
     /// Adds Block and Report when this build can reach the White Noise team.
     var reporter: ModerationReporter? = nil
+    /// Sends plain Block through `reporter` too (whenever there is one), which reports a block
+    /// that did not take instead of failing silently. Used for a pending invite's inviter, the
+    /// route the invite prompt's own Block button used to take.
+    var blocksThroughReporter = false
 
     @State private var pendingIntent: Bool?
 
@@ -73,7 +77,11 @@ struct ContactBlockingSection: View {
                     intent ? L10n.string("Block User") : L10n.string("Unblock User"),
                     role: intent ? .destructive : nil
                 ) {
-                    Task { await model?.setBlocked(intent, accountID: accountID) }
+                    if intent, blocksThroughReporter, let reporter, let reportedAccountId {
+                        reporter.startBlocking(accountIdHex: reportedAccountId, reporting: false)
+                    } else {
+                        Task { await model?.setBlocked(intent, accountID: accountID) }
+                    }
                 }
             }
             Button(L10n.string("Cancel"), role: .cancel) {}
@@ -103,6 +111,12 @@ struct ContactBlockingSection: View {
         if let uncertainIntent = model?.uncertainIntent,
             uncertainIntent.accountID == accountID.lowercased()
         {
+            // A retried Block for a pending invite's inviter asks again, so a Block and Report
+            // whose block went uncertain is not finished as a bare block that never reports.
+            if blocksThroughReporter, uncertainIntent.blocked {
+                pendingIntent = true
+                return
+            }
             Task {
                 await model?.setBlocked(uncertainIntent.blocked, accountID: uncertainIntent.accountID)
             }

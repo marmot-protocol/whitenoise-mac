@@ -13,10 +13,10 @@ import SwiftUI
 /// The outline a push button's ground is cut to.
 ///
 /// Two shapes rather than a free radius, because the choice is not per-button taste: it is which
-/// *screen* a button is standing on. Everything inside the app's chrome draws `rounded` — a
-/// sheet's confirm, an invite's `Accept`, a row's action — because that is `WnButton`
-/// (`lib/widgets/wn_button.dart`), and those buttons sit among cards and fields that are all cut
-/// the same way.
+/// *screen* a button is standing on. Most of the app's chrome draws `rounded` — a sheet's
+/// confirm, a row's action — because that is `WnButton` (`lib/widgets/wn_button.dart`), and those
+/// buttons sit among cards and fields that are all cut the same way. A pending invite's Decline /
+/// Accept row is the exception: it draws `capsule` (M-6).
 ///
 /// `capsule` is the onboarding shape, and it comes from `wn-ios-prototype`'s `WelcomeView`, which
 /// reaches for `.buttonStyle(.glass)` and `.glassProminent` and then names **no**
@@ -28,7 +28,8 @@ import SwiftUI
 enum WNButtonShape: Sendable {
     /// The app's default: a rounded rectangle at `WNButtonMetrics.cornerRadius(for:)`.
     case rounded
-    /// A pill. The onboarding pane, and anywhere else a button stands alone on a bare surface.
+    /// A pill. The onboarding pane, a pending invite's Decline / Accept row, and anywhere else a
+    /// button stands alone on a bare surface.
     case capsule
     /// A circle. Icon-only controls in the composer, voice recording, and dictation bars.
     case circle
@@ -64,7 +65,7 @@ extension View {
 /// Metrics shared by the push-button tiers.
 ///
 /// The shape lives here rather than in any one tier because the tiers are almost always seen
-/// *together*: an invite is answered with `Accept` beside `Decline`, a contact's profile leads
+/// *together*: an invite is answered with `Decline` beside `Accept`, a contact's profile leads
 /// with `Follow` beside `Message`, and onboarding stacks `Sign In` over `Sign Up`. Each tier used
 /// to name its own radius, and primary buttons that previously bypassed `WNButtonMetrics` picked up
 /// an unmatched capsule beside an 8pt rounded rectangle in the same row.
