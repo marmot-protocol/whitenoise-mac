@@ -7,10 +7,10 @@ extension EnvironmentValues {
     @Entry var messageSearchHighlight: MessageSearchHighlight? = nil
 }
 
-/// How a search hit is marked wherever one is shown — in a bubble of the conversation being
-/// searched, in the "Search all messages" results and in the sidebar's message matches: a native
-/// macOS find-highlight fill behind the matched words only, never a wash over the whole row or
-/// blanket transcript dimming (F07, #1043).
+/// How a search hit is marked in a bubble of the conversation being searched and in a chat row's
+/// matching message: a native macOS find-highlight fill behind the matched words only, never a
+/// wash over the whole row or blanket transcript dimming (F07, #1043). The sidebar search's
+/// Messages section marks its matches in bold instead (M-26).
 ///
 /// Only colors change, never the font, so marking a bubble cannot move a line break and the
 /// transcript row keeps the height it was measured at.

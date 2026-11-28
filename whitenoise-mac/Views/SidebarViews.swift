@@ -2,8 +2,8 @@
 //  SidebarViews.swift
 //  whitenoise-mac
 //
-//  Left-hand navigation: the chat-list sidebar, native search/filter controls,
-//  global individual-message search mode, chat rows, and pending-invite badges.
+//  Left-hand navigation: the chat-list sidebar, its one native search for chats and
+//  messages, the filter control, chat rows, and pending-invite badges.
 //
 
 import AppKit
@@ -49,7 +49,8 @@ struct ChatListDrawerView: View {
     /// the composer leaves the group flow: closed (on Create, on cancel, on the account switch that
     /// closes it) or back on its first pane, which is also where New Chat restarts a draft.
     @State private var groupDraftImage: GroupDraftImage?
-    @State private var sidebarSearchFocusRequest: UUID?
+    /// The sidebar's native search field (`searchable(placement: .sidebar)`, M-26).
+    @FocusState private var isSearchFocused: Bool
 
     init(
         model: ChatListViewModel? = nil,
@@ -81,13 +82,9 @@ struct ChatListDrawerView: View {
         @Bindable var workspace = workspace
 
         VStack(spacing: 0) {
-            if let globalSearch, globalSearch.isActive {
-                SidebarGlobalSearchView(
-                    model: globalSearch,
-                    onBack: { globalSearch.dismiss() },
-                    onOpenResult: onOpenGlobalSearchResult
-                )
-            } else if workspace.isNewChatComposerVisible {
+            // `⇧⌘F` from the composer brings the list and its search in front of the draft, which
+            // returns once the search is cleared and put away.
+            if workspace.isNewChatComposerVisible, globalSearch?.coversComposer != true {
                 switch workspace.composePane {
                 case .newChat:
                     NewChatPanelView()
@@ -101,11 +98,15 @@ struct ChatListDrawerView: View {
                 let isShowingArchived = filter == .archived
                 let listing = visibleChats(for: filter)
                 let visibleChats = listing.chats
-                let showsBulkControls = SidebarSearchModeSelectionPolicy.showsBulkSelectionControls(
-                    isSelectionActive: selection?.isActive == true,
-                    isGlobalMessageSearchActive: globalSearch?.isActive == true
-                )
+                let showsBulkControls = selection?.isActive == true
                 let activeSelection = showsBulkControls ? selection : nil
+                // Message matches sit beside a batch of selected chats too; they are never part of it.
+                let messageResults = isSearching ? globalSearch : nil
+                let showsMessageSection = messageResults?.hasSectionContent == true
+                // With message matches listed, a failed chat search says so in the Chats section
+                // rather than in the overlay those matches replace.
+                let showsChatSearchFailure =
+                    showsMessageSection && visibleChats.isEmpty && search?.phase == .failed
 
                 SidebarProfileSwitcherView(
                     signedInAccounts: workspace.signedInAccounts,
@@ -116,15 +117,6 @@ struct ChatListDrawerView: View {
                     onAddProfile: { workspace.showAccountOnboarding() },
                     onOpenSettings: onOpenSettings
                 )
-
-                MessagesSearchField(
-                    text: $workspace.searchText,
-                    accessibilityIdentifier: "chat.search",
-                    placeholder: L10n.string("Search", locale: locale),
-                    focusRequest: sidebarSearchFocusRequest
-                )
-                .padding(.horizontal, 10)
-                .padding(.bottom, 8)
 
                 if filter != .active {
                     HStack(spacing: 6) {
@@ -173,145 +165,175 @@ struct ChatListDrawerView: View {
                         .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                 }
 
-                List(selection: openChatSelection(in: visibleChats)) {
-                    ChatListRows(
-                        chats: visibleChats,
-                        archivedIds: listing.archivedIds,
-                        rowSelection: showsBulkControls ? selection : nil,
-                        batchSelection: selection,
-                        isListFocused: $isChatListFocused
-                    ) { chat in
-                        if isSearching {
-                            search?.setVisibleAnchor(groupIdHex: chat.id)
-                            if chat.id == visibleChats.last?.id { search?.pageForward() }
-                            if chat.id == visibleChats.first?.id { search?.pageBackward() }
-                            return
-                        }
-                        guard filter == .active else { return }
-                        model?.setVisibleWindowAnchor(groupIdHex: chat.id)
-                        if chat.id == visibleChats.last?.id {
-                            Task { await model?.pageWindow(.forward) }
-                        }
-                        if chat.id == visibleChats.first?.id {
-                            Task { await model?.pageWindow(.backward) }
-                        }
-                    }
-
-                    if isSearching, search?.isTruncated == true, search?.hasMoreRows == false {
-                        ChatListSearchTruncatedNote()
-                            .listRowSeparator(.hidden)
-                            .listRowInsets(EdgeInsets(top: 4, leading: 8, bottom: 8, trailing: 8))
-                    }
-                }
-                .listStyle(.sidebar)
-                .focused($isChatListFocused)
-                .textSelection(.disabled)
-                .toolbar {
-                    ToolbarItem(placement: .automatic) {
-                        ChatListFilterMenu()
-                    }
-                    ToolbarItem(placement: .automatic) {
-                        Button(action: openGlobalMessageSearch) {
-                            Label(
-                                L10n.string("Search all messages", locale: locale),
-                                systemImage: "text.magnifyingglass"
-                            )
-                        }
-                        .help(L10n.string("Search all messages", locale: locale))
-                        .accessibilityIdentifier("chat.search.global")
-                    }
-                    // In every filter, Archived included (M-20).
-                    ToolbarItem(placement: .automatic) {
-                        Button {
-                            workspace.showNewChat()
-                        } label: {
-                            Label(L10n.string("New chat", locale: locale), systemImage: "square.and.pencil")
-                        }
-                        .help(L10n.string("New chat", locale: locale))
-                    }
-                }
-                .accessibilityIdentifier(isShowingArchived ? "chat.archived.list" : "chat.list")
-                .overlay {
-                    if visibleChats.isEmpty {
-                        if isSearching, search?.phase != .ready, search?.phase != .failed {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else if isSearching, search?.phase == .failed {
-                            ChatListSearchFailedState {
-                                // The search key has not changed, so `.onChange` will not rerun it;
-                                // a failed search reruns the same text when asked again.
-                                search?.search(
-                                    workspace.searchText,
-                                    view: filter.chatListView,
-                                    condition: filter.chatListCondition
-                                )
+                // Keyboard steps through message matches scroll the reached one into view.
+                ScrollViewReader { proxy in
+                    List(selection: openChatSelection(in: visibleChats)) {
+                        // Under a Chats header only while message matches are listed too (M-26).
+                        SidebarSearchSection(
+                            title: showsMessageSection && (!visibleChats.isEmpty || showsChatSearchFailure)
+                                ? L10n.string("Chats", locale: locale) : nil
+                        ) {
+                            ChatListRows(
+                                chats: visibleChats,
+                                archivedIds: listing.archivedIds,
+                                // One match style: with a Messages section the chat rows keep their
+                                // own previews.
+                                showsMessageSnippets: messageResults == nil,
+                                rowSelection: showsBulkControls ? selection : nil,
+                                batchSelection: selection,
+                                isListFocused: $isChatListFocused
+                            ) { chat in
+                                if isSearching {
+                                    search?.setVisibleAnchor(groupIdHex: chat.id)
+                                    if chat.id == visibleChats.last?.id { search?.pageForward() }
+                                    if chat.id == visibleChats.first?.id { search?.pageBackward() }
+                                    return
+                                }
+                                guard filter == .active else { return }
+                                model?.setVisibleWindowAnchor(groupIdHex: chat.id)
+                                if chat.id == visibleChats.last?.id {
+                                    Task { await model?.pageWindow(.forward) }
+                                }
+                                if chat.id == visibleChats.first?.id {
+                                    Task { await model?.pageWindow(.backward) }
+                                }
                             }
-                            .padding()
-                        } else if isSearching {
-                            WNEmptyStateView(
-                                title: L10n.string("No matching chats", locale: locale),
-                                systemImage: "magnifyingglass"
-                            )
-                            .padding()
-                        } else {
-                            switch filter {
-                            case .archived:
-                                ArchivedEmptyDrawerState()
-                            case .unread:
-                                UnreadEmptyDrawerState()
-                            case .invites:
-                                InvitesEmptyDrawerState()
-                            case .left:
-                                LeftEmptyDrawerState()
-                            case .active:
-                                // An account with no chats at all is told so by the detail
-                                // pane, which has room for the invitation to start one and
-                                // nothing else to say. Repeating it here left the window
-                                // holding two notices about the same nothing. When the
-                                // active drawer is empty only because everything is
-                                // archived, the detail pane is back to "Select a chat" and
-                                // this rail is the only place that fact can be stated.
-                                if !workspace.hasNoChats {
-                                    EmptyDrawerState()
+
+                            if isSearching, search?.isTruncated == true, search?.hasMoreRows == false {
+                                ChatListSearchTruncatedNote()
+                                    .listRowSeparator(.hidden)
+                                    .listRowInsets(EdgeInsets(top: 4, leading: 8, bottom: 8, trailing: 8))
+                            }
+
+                            if showsChatSearchFailure {
+                                ChatListSearchFailedState(retry: retryChatSearch)
+                                    .listRowSeparator(.hidden)
+                                    .selectionDisabled()
+                            }
+                        }
+
+                        if showsMessageSection, let messageResults {
+                            SidebarMessageResultsSection(model: messageResults) { result in
+                                onOpenGlobalSearchResult(result, messageResults.resultsQuery)
+                            }
+                        }
+                    }
+                    .listStyle(.sidebar)
+                    .focused($isChatListFocused)
+                    .textSelection(.disabled)
+                    // One native search for chats and messages (M-10, M-16, M-26). The SDK places it at
+                    // the top of the sidebar; Escape clears it, as in every Mac search field.
+                    .searchable(text: $workspace.searchText, placement: .sidebar)
+                    .searchFocused($isSearchFocused)
+                    // ↑ / ↓ step through the message matches while the search field has focus; Return
+                    // opens the one reached. With no matches the keys go on to the field.
+                    .sidebarSearchKeyRouting(isActive: isSearchFocused) { key in
+                        handleSearchKey(key, results: messageResults, proxy: proxy)
+                    }
+                    .toolbar {
+                        ToolbarItem(placement: .automatic) {
+                            ChatListFilterMenu()
+                        }
+                        // In every filter, Archived included (M-20).
+                        ToolbarItem(placement: .automatic) {
+                            Button {
+                                if globalSearch?.coversComposer == true, workspace.isNewChatComposerVisible {
+                                    // The draft is already open behind the search: go back to it
+                                    // rather than starting a new one over it.
+                                    SidebarGlobalSearchViewModel.uncoverComposer(
+                                        in: workspace, globalSearch: globalSearch)
+                                } else {
+                                    workspace.showNewChat()
+                                }
+                            } label: {
+                                Label(L10n.string("New chat", locale: locale), systemImage: "square.and.pencil")
+                            }
+                            .help(L10n.string("New chat", locale: locale))
+                        }
+                    }
+                    .accessibilityIdentifier(isShowingArchived ? "chat.archived.list" : "chat.list")
+                    .overlay {
+                        // Message matches fill the list on their own, and say for themselves when they
+                        // are still searching or failed.
+                        if visibleChats.isEmpty, !showsMessageSection {
+                            if isSearching, search?.phase != .ready, search?.phase != .failed {
+                                ProgressView()
+                                    .controlSize(.small)
+                            } else if isSearching, search?.phase == .failed {
+                                ChatListSearchFailedState(retry: retryChatSearch)
+                                    .padding()
+                            } else if isSearching {
+                                // No chats and no messages: the system's own no-results view (M-26).
+                                ContentUnavailableView.search(
+                                    text: workspace.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+                                )
+                                .controlSize(.small)
+                            } else {
+                                switch filter {
+                                case .archived:
+                                    ArchivedEmptyDrawerState()
+                                case .unread:
+                                    UnreadEmptyDrawerState()
+                                case .invites:
+                                    InvitesEmptyDrawerState()
+                                case .left:
+                                    LeftEmptyDrawerState()
+                                case .active:
+                                    // An account with no chats at all is told so by the detail
+                                    // pane, which has room for the invitation to start one and
+                                    // nothing else to say. Repeating it here left the window
+                                    // holding two notices about the same nothing. When the
+                                    // active drawer is empty only because everything is
+                                    // archived, the detail pane is back to "Select a chat" and
+                                    // this rail is the only place that fact can be stated.
+                                    if !workspace.hasNoChats {
+                                        EmptyDrawerState()
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                .onChange(of: workspace.searchText) { _, _ in
-                    // MDK's search (`ChatListSearchViewModel`) decides which chats match and owns
-                    // the progress shown in the list. This legacy search only supplies each
-                    // row's message snippet (`sidebarMessageSearchResult(for:)`), so it shows no
-                    // spinner of its own; a second one would duplicate the list's.
-                    workspace.scheduleSidebarMessageSearch()
-                }
-                .onChange(
-                    of: ChatListSearchKey(
-                        text: workspace.searchText,
-                        view: filter.chatListView,
-                        condition: filter.chatListCondition
-                    ),
-                    initial: true
-                ) { _, key in
-                    search?.search(key.text, view: key.view, condition: key.condition)
-                }
-                .onChange(
-                    of: ChatListSelectionScope(
-                        query: isSearching
-                            ? search?.matchesQuery ?? filter.unfilteredQuery
-                            : filter.unfilteredQuery,
-                        // Every tab reads Select All's universe from MDK. The inbox and search
-                        // results are bounded windows, and the other tabs are drawn by host
-                        // predicates that do not match MDK's views (MDK files a chat that is both
-                        // archived and left under Left only; the Archived tab lists it too). The
-                        // batch revalidates against MDK's view, so counting the host's rows would
-                        // promise chats it then silently drops.
-                        isWindowed: true,
-                        visibleIds: visibleChats.map(\.id)
-                    ),
-                    initial: true
-                ) { _, scope in
-                    selection?.updateVisibleChats(scope.visibleIds, query: scope.query, isWindowed: scope.isWindowed)
+                    .onChange(of: workspace.searchText) { _, _ in
+                        // MDK's search (`ChatListSearchViewModel`) decides which chats match and owns
+                        // the progress shown in the list. This legacy search only supplies each
+                        // row's message snippet (`sidebarMessageSearchResult(for:)`), so it shows no
+                        // spinner of its own; a second one would duplicate the list's. Where the
+                        // Messages section lists matches the rows show no snippet, so it doesn't run:
+                        // one history read per query.
+                        if globalSearch == nil {
+                            workspace.scheduleSidebarMessageSearch()
+                        }
+                        syncMessageSearch()
+                    }
+                    .onAppear { syncMessageSearch() }
+                    .onChange(
+                        of: ChatListSearchKey(
+                            text: workspace.searchText,
+                            view: filter.chatListView,
+                            condition: filter.chatListCondition
+                        ),
+                        initial: true
+                    ) { _, key in
+                        search?.search(key.text, view: key.view, condition: key.condition)
+                    }
+                    .onChange(
+                        of: ChatListSelectionScope(
+                            query: isSearching
+                                ? search?.matchesQuery ?? filter.unfilteredQuery
+                                : filter.unfilteredQuery,
+                            // Every tab reads Select All's universe from MDK. The inbox and search
+                            // results are bounded windows, and the other tabs are drawn by host
+                            // predicates that do not match MDK's views (MDK files a chat that is both
+                            // archived and left under Left only; the Archived tab lists it too). The
+                            // batch revalidates against MDK's view, so counting the host's rows would
+                            // promise chats it then silently drops.
+                            isWindowed: true,
+                            visibleIds: visibleChats.map(\.id)
+                        ),
+                        initial: true
+                    ) { _, scope in
+                        selection?.updateVisibleChats(scope.visibleIds, query: scope.query, isWindowed: scope.isWindowed)
+                    }
                 }
 
                 if let activeSelection {
@@ -334,13 +356,26 @@ struct ChatListDrawerView: View {
         .focusedSceneValue(
             \.sidebarSearchFocus,
             SidebarSearchFocus {
-                if let globalSearch, globalSearch.isActive {
-                    globalSearch.activate()
+                // The same action as `⇧⌘F`, so over the composer the field is on screen before it
+                // takes focus.
+                if let globalSearch {
+                    SidebarGlobalSearchViewModel.open(in: workspace, globalSearch: globalSearch)
                 } else {
-                    sidebarSearchFocusRequest = UUID()
+                    isSearchFocused = true
                 }
             }
         )
+        .onChange(of: SidebarSearchFocusRequest(model: globalSearch, request: globalSearch?.focusRequest)) {
+            old, new in
+            // Only a request the same model issued: a new account's model starts with none.
+            guard new.request != nil, new.model == old.model else { return }
+            // The request may have just brought the list in front of the composer; focus the field
+            // once the search it belongs to is on screen.
+            Task { isSearchFocused = true }
+        }
+        .onChange(of: isSearchFocused) { _, focused in
+            if !focused { syncMessageSearch(searchLostFocus: true) }
+        }
         .animation(reduceMotion ? .none : .smooth(duration: 0.18), value: selection?.isActive == true)
         .onChange(of: showsSelectableList) { _, shows in
             // Selection belongs to the list on screen: settings or the composer
@@ -350,13 +385,28 @@ struct ChatListDrawerView: View {
         // Hiding the chat list unmounts this drawer, so the `onChange` above never sees it go.
         // Selection would stay armed with no Done button on screen, and the conversation toolbar
         // leaves Escape to that missing button.
-        .onDisappear { selection?.end() }
+        .onDisappear {
+            selection?.end()
+            // Settings (or anything else) in the sidebar's place: stop the message search. The
+            // query stays in the field, and the list's `onAppear` resumes it on the way back.
+            globalSearch?.dismiss()
+        }
         .onChange(of: workspace.isNewChatComposerVisible) { _, isVisible in
             if isVisible {
                 globalSearch?.dismiss()
             } else {
                 groupDraftImage = nil
+                // A chat or result opened from the search closed the composer it covered.
+                globalSearch?.releaseComposerCover()
+                syncMessageSearch()
             }
+        }
+        // A profile link edits the draft the search covers: bring the draft back into view.
+        .onChange(of: workspace.newChatQuery) { _, _ in
+            SidebarGlobalSearchViewModel.uncoverComposer(in: workspace, globalSearch: globalSearch)
+        }
+        .onChange(of: workspace.newChatRecipients) { _, _ in
+            SidebarGlobalSearchViewModel.uncoverComposer(in: workspace, globalSearch: globalSearch)
         }
         .onChange(of: workspace.composePane) { _, pane in
             if pane == .newChat { groupDraftImage = nil }
@@ -364,8 +414,52 @@ struct ChatListDrawerView: View {
         .modifier(ChatListSelectionDialogs(model: selection))
     }
 
-    private func openGlobalMessageSearch() {
-        globalSearch?.activate(initialQuery: workspace.searchText)
+    /// Keeps the Messages section on the sidebar's query. An empty query puts message search away,
+    /// except while `⇧⌘F` holds the search open over the composer: that lasts until the field
+    /// loses focus empty.
+    private func syncMessageSearch(searchLostFocus: Bool = false) {
+        guard let globalSearch else { return }
+        let query = workspace.searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !query.isEmpty {
+            // The composer owns the sidebar unless `⇧⌘F` brought the search in front of it.
+            guard !workspace.isNewChatComposerVisible || globalSearch.coversComposer else { return }
+            globalSearch.activate(initialQuery: query)
+        } else if globalSearch.isActive {
+            if globalSearch.coversComposer, !searchLostFocus {
+                globalSearch.query = ""
+            } else {
+                globalSearch.dismiss()
+            }
+        }
+    }
+
+    /// ↑ / ↓ / Return from the focused search field: step through the message matches, scrolling
+    /// the reached one into view, and open it. The chat list's selection is not touched.
+    private func handleSearchKey(
+        _ key: SidebarSearchKey,
+        results: SidebarGlobalSearchViewModel?,
+        proxy: ScrollViewProxy
+    ) -> Bool {
+        guard let results else { return false }
+        switch key {
+        case .up, .down:
+            guard results.moveSelection(down: key == .down), let id = results.selectedResultID else { return false }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
+                proxy.scrollTo(id)
+            }
+            return true
+        case .enter:
+            guard let result = results.selectedResult() else { return false }
+            onOpenGlobalSearchResult(result, results.resultsQuery)
+            return true
+        }
+    }
+
+    private func retryChatSearch() {
+        // The search key has not changed, so `.onChange` will not rerun it; a failed search reruns
+        // the same text when asked again.
+        let filter = workspace.chatListFilter
+        search?.search(workspace.searchText, view: filter.chatListView, condition: filter.chatListCondition)
     }
 
     private var showsSelectableList: Bool {
@@ -395,6 +489,43 @@ struct ChatListDrawerView: View {
             }
         )
     }
+}
+
+/// Which model asked for sidebar search focus, and its latest request.
+private struct SidebarSearchFocusRequest: Equatable {
+    let model: ObjectIdentifier?
+    let request: UUID?
+
+    init(model: SidebarGlobalSearchViewModel?, request: UUID?) {
+        self.model = model.map(ObjectIdentifier.init)
+        self.request = request
+    }
+}
+
+/// The search's Chats section, with its header only while a title is given; otherwise the rows sit
+/// in the list as they always do.
+private struct SidebarSearchSection<Content: View>: View {
+    let title: String?
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        if let title {
+            Section(title) { content }
+        } else {
+            content
+        }
+    }
+}
+
+#Preview("SidebarSearchSection") {
+    List {
+        SidebarSearchSection(title: "Chats") {
+            Text(verbatim: "River Loop")
+            Text(verbatim: "Book Club")
+        }
+    }
+    .listStyle(.sidebar)
+    .frame(width: 300, height: 200)
 }
 
 extension ChatListDrawerView {
@@ -558,7 +689,9 @@ private struct ChatListRows: View {
     @Environment(\.appearsActive) private var appearsActive
     let chats: [ChatItem]
     let archivedIds: Set<String>
-    /// What each row offers for batch selection; `nil` while global message search owns the list.
+    /// Whether a search shows each chat's matching message in place of its last one.
+    var showsMessageSnippets = true
+    /// What each row offers for batch selection; `nil` outside selection mode.
     let rowSelection: ChatListSelectionViewModel?
     let batchSelection: ChatListSelectionViewModel?
     /// Read only here, so focus moving between the list and the composer redraws these rows, not
@@ -575,7 +708,7 @@ private struct ChatListRows: View {
             ChatSidebarRow(
                 chat: chat,
                 isArchived: archivedIds.contains(chat.id),
-                searchResult: workspace.sidebarMessageSearchResult(for: chat),
+                searchResult: showsMessageSnippets ? workspace.sidebarMessageSearchResult(for: chat) : nil,
                 selection: rowSelection,
                 selectionAppearance: .resolve(
                     isOpen: chat.id == openChatId,

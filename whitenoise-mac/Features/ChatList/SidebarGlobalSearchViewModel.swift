@@ -1,26 +1,14 @@
 import Foundation
 import Observation
 
-/// Coordinates sidebar search mode visibility against chat-list bulk selection without mutating or
-/// clearing `ChatListSelectionViewModel` when viewing individual global message matches (#1043).
-nonisolated enum SidebarSearchModeSelectionPolicy {
-    /// Bulk chat controls (`ChatListSelectAllRow`, `ChatListSelectionBar`, row checkmarks) are shown
-    /// only in the chat list — never over individual global-message search results.
-    static func showsBulkSelectionControls(
-        isSelectionActive: Bool,
-        isGlobalMessageSearchActive: Bool
-    ) -> Bool {
-        isSelectionActive && !isGlobalMessageSearchActive
-    }
-}
-
-/// Sidebar-hosted global individual-message search (`⇧⌘F` / sidebar search button, #1043).
+/// The Messages half of the one sidebar search (M-10, M-16, M-26): individual message matches for
+/// the query the sidebar's search field holds, listed under the matching chats.
 ///
 /// Owned by `AccountScope` so switching or signing out of an account tears down search tasks and
 /// state automatically without a manual reset checklist. Runs `GlobalMessageSearchEngine.search`
 /// off the main actor with task cancellation as the staleness guard, keeps a truthful 50-match cap
-/// indicator, and preserves the chat list's own search query, filter, bulk selection, and any
-/// in-progress New Chat / New Group draft underneath until the user returns.
+/// indicator, and leaves the chat list's filter, bulk selection and any in-progress New Chat / New
+/// Group draft as they are.
 @MainActor
 @Observable
 final class SidebarGlobalSearchViewModel {
@@ -29,10 +17,22 @@ final class SidebarGlobalSearchViewModel {
         [GlobalMessageSearchResult]
 
     private(set) var isActive = false
-    private(set) var results: [GlobalMessageSearchResult] = []
+    private(set) var results: [GlobalMessageSearchResult] = [] {
+        didSet {
+            if results.isEmpty { resultsQuery = "" }
+        }
+    }
+    /// The query `results` answer. While a newer query runs the older matches stay listed, and one
+    /// opened then is highlighted for the words that found it, not the words still searching.
+    private(set) var resultsQuery = ""
     private(set) var isSearching = false
     private(set) var error: String?
-    private(set) var focusRequest = UUID()
+    /// Each new value asks the sidebar to put focus in its search field (`⇧⌘F`, `⌥⌘F`). `nil`
+    /// until one is asked for, so a new account's model never takes focus on its own.
+    private(set) var focusRequest: UUID?
+    /// Search was opened with `⇧⌘F` over the New Chat / New Group composer: the sidebar shows the
+    /// list and its search in front of the draft until the search is put away.
+    private(set) var coversComposer = false
     var selectedResultID: String?
 
     var query = "" {
@@ -55,10 +55,16 @@ final class SidebarGlobalSearchViewModel {
         hasQuery && !isSearching && error == nil && !results.isEmpty
     }
 
+    /// Whether the Messages section has anything to show: progress, a failure or matches.
+    var hasSectionContent: Bool {
+        hasQuery && (isSearching || error != nil || !results.isEmpty)
+    }
+
     @ObservationIgnored private let searchRunner: SearchRunner?
     @ObservationIgnored private let debounce: Duration
     @ObservationIgnored private var searchTask: Task<Void, Never>?
-    @ObservationIgnored private var openResultTask: Task<Void, Never>?
+    /// Readable so a test can wait for an open to finish rather than guess with yields.
+    @ObservationIgnored private(set) var openResultTask: Task<Void, Never>?
     @ObservationIgnored private var searchSessionID = UUID()
     @ObservationIgnored private var lastVisibleGroupIds: Set<String>?
 
@@ -70,15 +76,32 @@ final class SidebarGlobalSearchViewModel {
         self.searchRunner = searchRunner
     }
 
-    /// Opens sidebar global message search without tearing down an active New Chat / New Group
+    /// Puts focus in the sidebar search (`⇧⌘F`, `⌥⌘F`) without tearing down an active New Chat / New Group
     /// composer draft underneath (`⇧⌘F`, #1043).
     static func open(in workspace: WorkspaceState, globalSearch: SidebarGlobalSearchViewModel?) {
         workspace.isChatListVisible = true
+        if workspace.isNewChatComposerVisible {
+            globalSearch?.coversComposer = true
+        }
         globalSearch?.activate(initialQuery: workspace.searchText)
+        globalSearch?.focusRequest = UUID()
+    }
+
+    /// The composer the search covered has closed (a chat or result opened): nothing is covered
+    /// any more, and New Chat starts a draft again.
+    func releaseComposerCover() {
+        coversComposer = false
+    }
+
+    /// Puts the covering search away so the composer and its draft are back in view (New Chat,
+    /// ⌘N or a profile link while `⇧⌘F` covers the composer). The draft itself is never touched.
+    static func uncoverComposer(in workspace: WorkspaceState, globalSearch: SidebarGlobalSearchViewModel?) {
+        guard let globalSearch, globalSearch.coversComposer else { return }
+        workspace.searchText = ""
+        globalSearch.dismiss()
     }
 
     func activate(initialQuery: String? = nil) {
-        focusRequest = UUID()
         let trimmedInitial = initialQuery?.trimmingCharacters(in: .whitespacesAndNewlines)
         if !isActive {
             openResultTask?.cancel()
@@ -107,6 +130,7 @@ final class SidebarGlobalSearchViewModel {
         openResultTask = nil
         searchSessionID = UUID()
         isActive = false
+        coversComposer = false
         query = ""
         results = []
         isSearching = false
@@ -147,7 +171,8 @@ final class SidebarGlobalSearchViewModel {
     }
 
     /// Navigates to a selected search result within the originating search session so a slow open
-    /// can never dismiss a newer search started after the user backed out.
+    /// can never touch a newer search started after the user backed out. The results stay listed
+    /// after a successful open, beside the chat it opened (M-26).
     func openResult(
         _ result: GlobalMessageSearchResult,
         query: String,
@@ -155,6 +180,7 @@ final class SidebarGlobalSearchViewModel {
     ) {
         openResultTask?.cancel()
         let originatingSessionID = searchSessionID
+        let originatingQuery = self.query
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let searchQuery = trimmed.isEmpty ? nil : trimmed
         openResultTask = Task { [weak self] in
@@ -163,9 +189,8 @@ final class SidebarGlobalSearchViewModel {
                 return
             }
             self.openResultTask = nil
-            if target != nil {
-                self.dismiss()
-            } else {
+            // A failed open refreshes the results it came from, never a newer query's.
+            if target == nil, self.query == originatingQuery {
                 self.invalidate(clearQuery: false, restartIfActive: true)
             }
         }
@@ -214,7 +239,8 @@ final class SidebarGlobalSearchViewModel {
             return
         }
 
-        results = []
+        // The previous query's matches stay listed until this one's arrive, so the section doesn't
+        // collapse to a spinner on every keystroke.
         isSearching = true
         selectedResultID = nil
         let waitDuration = debounceOverride ?? debounce
@@ -229,6 +255,7 @@ final class SidebarGlobalSearchViewModel {
                 }
                 guard !Task.isCancelled, self.isActive, self.query == currentQuery else { return }
                 self.results = found
+                self.resultsQuery = currentQuery
                 self.isSearching = false
                 self.error = nil
                 self.searchTask = nil

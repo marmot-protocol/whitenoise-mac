@@ -240,35 +240,6 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         #expect(search.canGoToNewerMatch)
     }
 
-    @Test func sidebarSearchModeHidesBulkControlsWithoutClearingChatSelection() {
-        let selection = ChatListSelectionViewModel(accountRef: "Desktop Account", runtime: nil)
-        selection.begin(with: "chat-1")
-        selection.toggle("chat-2")
-
-        #expect(selection.isActive)
-        #expect(selection.selectedIds == ["chat-1", "chat-2"])
-
-        // Normal browsing mode shows bulk controls.
-        #expect(
-            SidebarSearchModeSelectionPolicy.showsBulkSelectionControls(
-                isSelectionActive: selection.isActive,
-                isGlobalMessageSearchActive: false
-            )
-        )
-
-        // Global message search active hides bulk controls...
-        #expect(
-            !SidebarSearchModeSelectionPolicy.showsBulkSelectionControls(
-                isSelectionActive: selection.isActive,
-                isGlobalMessageSearchActive: true
-            )
-        )
-
-        // ...without clearing the user's bulk selection state.
-        #expect(selection.isActive)
-        #expect(selection.selectedIds == ["chat-1", "chat-2"])
-    }
-
     @Test func sidebarGlobalSearchViewModelSearchesJumpsAndHandsOffQuery() async {
         let hit = GlobalMessageSearchResult(
             messageId: "m42",
@@ -345,8 +316,10 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         #expect(model.selectedResultID == nil)
     }
 
-    @Test func lateResultOpenCannotDismissNewerSearchSession() async {
-        let hit = GlobalMessageSearchResult(
+    /// The sidebar search keeps one session while the query is edited, so a failed open that
+    /// finishes after the query moved on must refresh only its own query's results.
+    @Test func lateFailedOpenCannotClearANewerQuerysResults() async throws {
+        let releaseHit = GlobalMessageSearchResult(
             messageId: "m42",
             groupId: "g1",
             chatTitle: "Design",
@@ -354,40 +327,53 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
             timelineAt: 1_700_000_000,
             snippet: GlobalMessageSearchSnippet(leading: "Ship the ", match: "release", trailing: " checklist")
         )
+        let deployHit = GlobalMessageSearchResult(
+            messageId: "m43",
+            groupId: "g2",
+            chatTitle: "Ops",
+            senderName: "Bob",
+            timelineAt: 1_700_000_100,
+            snippet: GlobalMessageSearchSnippet(leading: "", match: "Deploy", trailing: " at five")
+        )
+        var runnerCalls = 0
         let model = SidebarGlobalSearchViewModel(
             debounce: .zero,
-            searchRunner: { _, _ in [hit] }
+            searchRunner: { query, _ in
+                runnerCalls += 1
+                return query == "release" ? [releaseHit] : [deployHit]
+            }
         )
         model.activate(initialQuery: "release")
-        _ = await waitForSearchIdle(model)
+        #expect(await waitForSearchIdle(model) == [releaseHit])
 
         var resumeNavigate: CheckedContinuation<GlobalMessageNavigationTarget?, Never>?
-        model.openResult(hit, query: "release") { result, query in
+        model.openResult(releaseHit, query: "release") { _, _ in
             await withCheckedContinuation { continuation in
                 resumeNavigate = continuation
             }
         }
-        // Let the openResult task suspend at navigate.
-        await Task.yield()
+        let openTask = try #require(model.openResultTask)
 
-        // User backs out and opens a fresh search session while the old open is still suspended.
-        model.dismiss()
-        model.activate(initialQuery: "newer")
-        _ = await waitForSearchIdle(model)
-        #expect(model.isActive)
-        #expect(model.query == "newer")
+        // The user edits the query while that open is still running.
+        model.activate(initialQuery: "deploy")
+        #expect(await waitForSearchIdle(model) == [deployHit])
+        #expect(runnerCalls == 2)
 
-        // The stale navigation completes now; it must NOT dismiss the newer search session.
-        resumeNavigate?.resume(
-            returning: GlobalMessageNavigationTarget(
-                requestId: UUID(), groupId: hit.groupId, messageId: hit.messageId, searchQuery: "release"
-            )
-        )
-        await Task.yield()
-        await Task.yield()
+        // The open has reached navigate and is waiting there.
+        let deadline = ContinuousClock.now + .seconds(5)
+        while resumeNavigate == nil && ContinuousClock.now < deadline {
+            try? await Task.sleep(for: .milliseconds(2))
+        }
+        #expect(resumeNavigate != nil)
 
-        #expect(model.isActive)
-        #expect(model.query == "newer")
+        // The old open now fails (the message is gone). Its recovery belongs to "release".
+        resumeNavigate?.resume(returning: nil)
+        await openTask.value
+
+        #expect(model.query == "deploy")
+        #expect(!model.isSearching)
+        #expect(model.results == [deployHit])
+        #expect(runnerCalls == 2)
     }
 
     @Test func openGlobalMessageSearchResultReturnsNilWhenChatIsMissingAndCarriesQueryWhenPresent() async throws {

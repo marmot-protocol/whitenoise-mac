@@ -9,6 +9,10 @@ struct MessengerCommandContext {
     let accountID: String
     var selectedConversation: () -> ConversationViewModel? = { nil }
     var onSearchAllMessages: () -> Void = {}
+    /// Whether the sidebar search (`⇧⌘F`) is in front of an open New Chat / New Group draft.
+    var isComposerCovered: () -> Bool = { false }
+    /// Puts that covering search away so the draft is in view again.
+    var onUncoverComposer: () -> Void = {}
 
     let isMessengerWindowTarget: () -> Bool
 
@@ -35,7 +39,12 @@ struct MessengerCommandContext {
     }
 
     func newChat() {
-        guard isAvailable, !workspace.isNewChatComposerVisible else { return }
+        guard isAvailable else { return }
+        guard !workspace.isNewChatComposerVisible else {
+            // A draft is already open, perhaps behind the sidebar search: show it, never reset it.
+            if isComposerCovered() { onUncoverComposer() }
+            return
+        }
         workspace.showNewChat()
     }
 
@@ -152,7 +161,10 @@ struct MessengerCommands: Commands {
                 messenger?.newChat()
             }
             .keyboardShortcut("n", modifiers: .command)
-            .disabled(!canUseMessenger || messenger?.workspace.isNewChatComposerVisible == true)
+            .disabled(
+                !canUseMessenger
+                    || (messenger?.workspace.isNewChatComposerVisible == true
+                        && messenger?.isComposerCovered() != true))
         }
         CommandGroup(after: .textEditing) {
             Menu(L10n.string("Find", locale: locale)) {

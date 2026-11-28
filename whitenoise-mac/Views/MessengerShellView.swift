@@ -154,6 +154,11 @@ struct MessengerShellView: View {
                     accountID: $0,
                     selectedConversation: { session.accountScope?.selectedConversationModel },
                     onSearchAllMessages: openSidebarGlobalSearch,
+                    isComposerCovered: { session.accountScope?.globalMessageSearch.coversComposer == true },
+                    onUncoverComposer: {
+                        SidebarGlobalSearchViewModel.uncoverComposer(
+                            in: workspace, globalSearch: session.accountScope?.globalMessageSearch)
+                    },
                     isMessengerWindowTarget: {
                         !settings.isPresented && MessengerCommandContext.acceptsCommandsInKeyWindow()
                     }
