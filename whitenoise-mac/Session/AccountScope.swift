@@ -54,6 +54,7 @@ final class AccountScope {
     @ObservationIgnored private var groupSafety: [String: GroupSafetyViewModel] = [:]
     @ObservationIgnored private var groupDisband: [String: GroupDisbandViewModel] = [:]
     @ObservationIgnored private var groupAccountDevices: [String: GroupAccountDevicesViewModel] = [:]
+    @ObservationIgnored private let linkedDevicesNotices: LinkedDevicesNoticeFileStore
     @ObservationIgnored private let groupDisbandHooks: GroupDisbandHooks
 
     init(
@@ -131,10 +132,13 @@ final class AccountScope {
             accountIdHex: account.accountIdHex,
             runtime: runtime
         )
+        let linkedDevicesNotices = LinkedDevicesNoticeFileStore(storageRootPath: runtime.storageRootPath)
+        self.linkedDevicesNotices = linkedDevicesNotices
         self.deviceLinking = DeviceLinkingViewModel(
             accountRef: account.accountRef,
             accountIdHex: account.accountIdHex,
-            runtime: runtime
+            runtime: runtime,
+            noticeStore: linkedDevicesNotices
         )
         self.recoveryStatus = AccountRecoveryStatusViewModel(
             accountRef: account.accountRef,
@@ -354,9 +358,11 @@ final class AccountScope {
         if let existing = groupAccountDevices[groupIdHex] { return existing }
         let model = GroupAccountDevicesViewModel(
             accountRef: account.accountRef,
+            accountIdHex: account.accountIdHex,
             groupIdHex: groupIdHex,
             runtime: runtime,
-            advisory: groupChangeAdvisory
+            advisory: groupChangeAdvisory,
+            noticeStore: linkedDevicesNotices
         )
         groupAccountDevices[groupIdHex] = model
         return model

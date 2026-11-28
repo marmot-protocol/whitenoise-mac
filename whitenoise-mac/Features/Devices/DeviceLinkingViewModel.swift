@@ -55,10 +55,22 @@ final class DeviceLinkingViewModel {
     private(set) var actionError: String?
     /// Which sheet the shell presents. Set by the user's actions and by a prompt that needs them.
     var presentedSheet: DeviceLinkSheet?
+    /// Per-chat breakdown of chats on this device that cannot yet take linked devices.
+    @ObservationIgnored lazy var closedChats: ClosedChatsViewModel = ClosedChatsViewModel(
+        accountRef: accountRef,
+        runtime: runtime,
+        isAvailable: isAvailable,
+        onDidEnable: { [weak self] in
+            await self?.refresh(.devices)
+        }
+    )
+    /// Observed: dismissing the post-link sidebar callout hides it immediately and persists per slot.
+    private var dismissedPostLinkSlotIds: Set<String> = []
 
     @ObservationIgnored private let accountRef: String
     @ObservationIgnored private let accountIdHex: String
     @ObservationIgnored private let runtime: (any MarmotRuntime)?
+    @ObservationIgnored private let noticeStore: LinkedDevicesNoticeFileStore?
     @ObservationIgnored private var eventsTask: Task<Void, Never>?
     @ObservationIgnored private var refreshers: [Part: CoalescingRead] = [:]
     /// Prompts the user closed or finished with. A prompt id is local to this runtime and MDK keeps
@@ -90,12 +102,14 @@ final class DeviceLinkingViewModel {
     /// `nameRetries` bounds how often a held name is retried while the device group is busy, at
     /// `nameRetryDelay` apart.
     init(
-        accountRef: String, accountIdHex: String, runtime: (any MarmotRuntime)?, isAvailable: Bool? = nil,
+        accountRef: String, accountIdHex: String, runtime: (any MarmotRuntime)?,
+        noticeStore: LinkedDevicesNoticeFileStore? = nil, isAvailable: Bool? = nil,
         nameRetries: Int = 20, nameRetryDelay: Duration = .seconds(3)
     ) {
         self.accountRef = accountRef
         self.accountIdHex = accountIdHex.lowercased()
         self.runtime = runtime
+        self.noticeStore = noticeStore
         self.isAvailable = isAvailable ?? (runtime?.deviceGroupsEnabled == true)
         self.nameRetries = nameRetries
         self.nameRetryDelay = nameRetryDelay
@@ -105,6 +119,40 @@ final class DeviceLinkingViewModel {
 
     /// The account's devices other than this one.
     var otherDevices: [LinkedDeviceFfi] { devices.filter { !$0.isThisDevice } }
+
+    /// Whether this Mac is linked to at least one other device and did not start fresh — used to
+    /// show the linked-aware empty state when no synced chats have arrived yet.
+    var isLinkedEmptyState: Bool {
+        isAvailable && !startedFresh && !otherDevices.isEmpty
+    }
+
+    /// The key used to persist dismissal of the post-link "Missing older chats?" notice for this
+    /// device's current linked slot.
+    private var postLinkNoticeSlotKey: String? {
+        if let slot = thisDevice?.slotIdHex, !slot.isEmpty {
+            return slot.lowercased()
+        }
+        if snapshot.newDevice == .linked {
+            return "new-device"
+        }
+        return nil
+    }
+
+    /// True on a device that was linked from another device (not the founding device) until the
+    /// user explicitly dismisses the "Missing older chats?" sidebar callout.
+    var showsPostLinkChatsNotice: Bool {
+        guard isAvailable, !startedFresh, !otherDevices.isEmpty else { return false }
+        let wasLinkedHere = snapshot.newDevice == .linked || thisDevice?.linkedBySlotIdHex != nil
+        guard wasLinkedHere, let slotKey = postLinkNoticeSlotKey else { return false }
+        if dismissedPostLinkSlotIds.contains(slotKey) { return false }
+        return !(noticeStore?.isPostLinkNoticeDismissed(accountIdHex: accountIdHex, slotIdHex: slotKey) ?? false)
+    }
+
+    func dismissPostLinkChatsNotice() {
+        guard let slotKey = postLinkNoticeSlotKey else { return }
+        dismissedPostLinkSlotIds.insert(slotKey)
+        noticeStore?.dismissPostLinkNotice(accountIdHex: accountIdHex, slotIdHex: slotKey)
+    }
 
     /// Prompts still worth listing: everything MDK lists that the user has not closed.
     var openPrompts: [DeviceLinkPromptFfi] {

@@ -33,7 +33,9 @@ nonisolated enum DeviceLinkPresentation {
         case .joining:
             L10n.string("Your other device is adding this Mac. This can take a minute.")
         case .linked:
-            L10n.string("Your chats appear here as your other devices add this Mac to them.")
+            L10n.string(
+                "Chats with linked devices turned on appear here automatically. Older chats join once everyone in them updates White Noise and a chat admin turns on linked devices."
+            )
         case .ended(let reason):
             message(for: reason)
         }

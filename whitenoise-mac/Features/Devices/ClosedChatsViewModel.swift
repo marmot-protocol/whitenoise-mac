@@ -1,0 +1,180 @@
+import Foundation
+import MarmotKit
+import Observation
+
+/// Breaks down the active chats on this device that cannot yet accept linked devices, so Settings →
+/// Devices can show *which* chats didn't sync and let admins turn on every chat that is already
+/// ready without hunting through the chat list.
+///
+/// Loaded lazily when the Devices page opens while `chatsClosedToLinkedDevices > 0`.
+@MainActor
+@Observable
+final class ClosedChatsViewModel {
+    struct Entry: Identifiable, Equatable, Sendable {
+        let groupIdHex: String
+        let title: String
+        let isDirect: Bool
+        let activation: AccountDevicesActivationFfi
+
+        var id: String { groupIdHex }
+    }
+
+    let isAvailable: Bool
+    private(set) var entries: [Entry] = []
+    private(set) var isLoading = false
+    private(set) var enablingGroupIds: Set<String> = []
+    private(set) var error: String?
+
+    @ObservationIgnored private let accountRef: String
+    @ObservationIgnored private let runtime: (any MarmotRuntime)?
+    @ObservationIgnored private let onDidEnable: (@MainActor () async -> Void)?
+
+    init(
+        accountRef: String,
+        runtime: (any MarmotRuntime)?,
+        isAvailable: Bool? = nil,
+        onDidEnable: (@MainActor () async -> Void)? = nil
+    ) {
+        self.accountRef = accountRef
+        self.runtime = runtime
+        self.isAvailable = isAvailable ?? (runtime?.deviceGroupsEnabled == true)
+        self.onDidEnable = onDidEnable
+    }
+
+    /// Active chats where everyone has updated and this account is an admin.
+    var eligible: [Entry] {
+        entries.filter { $0.activation == .eligible }
+    }
+
+    /// Active chats blocked by a member needing an update, device rejoin, or device-limit cleanup.
+    var waitingForUpdates: [Entry] {
+        entries.filter {
+            switch $0.activation {
+            case .membersNeedUpdate, .devicesNeedReplacement, .deviceLimitExceeded: true
+            case .eligible, .notAdmin, .alreadyEnabled, .legacyGroup: false
+            }
+        }
+    }
+
+    /// Active chats only an admin can turn on.
+    var waitingForAdmin: [Entry] {
+        entries.filter { $0.activation == .notAdmin }
+    }
+
+    /// Older protocol-profile chats that never support linked devices.
+    var legacy: [Entry] {
+        entries.filter { $0.activation == .legacyGroup }
+    }
+
+    var hasClosedChats: Bool { !entries.isEmpty }
+
+    func isEnabling(_ groupIdHex: String) -> Bool {
+        enablingGroupIds.contains(groupIdHex.lowercased())
+    }
+
+    func load() async {
+        guard isAvailable, let runtime else { return }
+        isLoading = true
+        defer { isLoading = false }
+
+        let rows: [ChatListRowFfi]
+        do {
+            rows = try await FFIExecutor.run {
+                try runtime.chatList(accountRef: self.accountRef, includeArchived: false)
+            }
+            try Task.checkCancellation()
+        } catch {
+            // Keep the last snapshot on a transient read failure.
+            return
+        }
+
+        let activeRows = rows.filter { row in
+            !row.archived && !row.pendingConfirmation && row.selfMembership == .member
+                && row.lifecycleState != .disbanded && row.lifecycleState != .unrecoverable
+        }
+
+        var next: [Entry] = []
+        for row in activeRows {
+            guard !Task.isCancelled else { return }
+            do {
+                let activation: AccountDevicesActivationFfi = try await runtime.accountDevicesActivation(
+                    accountRef: accountRef, groupIdHex: row.groupIdHex)
+                guard activation != AccountDevicesActivationFfi.alreadyEnabled else { continue }
+                let trimmedTitle = row.title.trimmingCharacters(in: .whitespacesAndNewlines)
+                let trimmedGroupName = row.groupName.trimmingCharacters(in: .whitespacesAndNewlines)
+                let resolvedTitle: String
+                if !trimmedTitle.isEmpty {
+                    resolvedTitle = trimmedTitle
+                } else if !trimmedGroupName.isEmpty {
+                    resolvedTitle = trimmedGroupName
+                } else {
+                    resolvedTitle = L10n.string("Untitled group")
+                }
+                next.append(
+                    Entry(
+                        groupIdHex: row.groupIdHex,
+                        title: resolvedTitle,
+                        isDirect: row.conversationKind == ChatConversationKindFfi.direct,
+                        activation: activation
+                    )
+                )
+            } catch {
+                // Skip unreadable chats rather than inventing a status.
+            }
+        }
+        guard !Task.isCancelled else { return }
+        entries = next.sorted {
+            $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
+        }
+    }
+
+    @discardableResult
+    func enable(groupIdHex: String, advisory: GroupChangeAdvisoryPrompter?) async -> Bool {
+        let normalized = groupIdHex.lowercased()
+        guard isAvailable, let runtime, !enablingGroupIds.contains(normalized) else { return false }
+        enablingGroupIds.insert(normalized)
+        error = nil
+        defer { enablingGroupIds.remove(normalized) }
+        do {
+            _ = try await GroupChangeAdvisoryRetry.perform(
+                prompter: advisory,
+                runtime: runtime,
+                accountRef: accountRef,
+                groupIdHex: groupIdHex
+            ) {
+                try await runtime.enableAccountDevices(accountRef: accountRef, groupIdHex: groupIdHex)
+            }
+            entries.removeAll { $0.groupIdHex.lowercased() == normalized }
+            await onDidEnable?()
+            return true
+        } catch is GroupChangeAdvisoryDeclined {
+            return false
+        } catch is CancellationError {
+            return false
+        } catch MarmotKitError.AccountDevicesActivationRefused(_, let reason) {
+            if let index = entries.firstIndex(where: { $0.groupIdHex.lowercased() == normalized }) {
+                let existing = entries[index]
+                if reason == .alreadyEnabled {
+                    entries.remove(at: index)
+                } else {
+                    entries[index] = Entry(
+                        groupIdHex: existing.groupIdHex,
+                        title: existing.title,
+                        isDirect: existing.isDirect,
+                        activation: reason
+                    )
+                }
+            }
+            return false
+        } catch {
+            self.error = UserFacingError.message(for: error)
+            return false
+        }
+    }
+
+    static func preview(entries: [Entry] = []) -> ClosedChatsViewModel {
+        let model = ClosedChatsViewModel(accountRef: "preview", runtime: nil, isAvailable: true)
+        model.entries = entries
+        return model
+    }
+}
