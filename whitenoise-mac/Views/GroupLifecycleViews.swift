@@ -42,6 +42,9 @@ struct GroupLifecycleComposerNotice: View {
 /// none: its row's preview line says "Group ended" instead.
 struct GroupLifecycleBadge: View {
     let lifecycle: GroupLifecycle
+    /// On the open chat's ink selection the capsule takes the row's inverted colors, as every
+    /// other badge in the row does (M-22).
+    var isOnInk = false
 
     var body: some View {
         Label(lifecycle.sidebarBadgeLabel ?? "", systemImage: lifecycle.symbolName ?? "")
@@ -49,9 +52,9 @@ struct GroupLifecycleBadge: View {
             .labelStyle(.titleAndIcon)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .foregroundStyle(WNColor.fillContentTertiary)
-            .background(WNColor.fillSecondary, in: Capsule())
-            .overlay(Capsule().strokeBorder(WNColor.borderTertiary, lineWidth: 1))
+            .foregroundStyle(isOnInk ? WNColor.fillPrimary : WNColor.fillContentTertiary)
+            .background(isOnInk ? WNColor.fillContentPrimary : WNColor.fillSecondary, in: Capsule())
+            .overlay(Capsule().strokeBorder(isOnInk ? Color.clear : WNColor.borderTertiary, lineWidth: 1))
             .help(lifecycle.composerNotice ?? "")
     }
 }

@@ -15,10 +15,13 @@ struct MessengerShellView: View {
 
     let settings: SettingsWindowCoordinator
 
+    /// The chat list can't be hidden for now (M-19): with no sidebar toggle and no View › Show
+    /// Sidebar, a collapse the split view reports (a divider dragged to the edge, a narrowed
+    /// window) would leave nothing to bring it back, so the columns always read as all shown.
     private var sidebarVisibility: Binding<NavigationSplitViewVisibility> {
         Binding(
-            get: { workspace.isChatListVisible ? .all : .detailOnly },
-            set: { workspace.isChatListVisible = $0 != .detailOnly }
+            get: { .all },
+            set: { _ in }
         )
     }
 
@@ -79,22 +82,10 @@ struct MessengerShellView: View {
                             )
                         }
                     }
-                    .navigationSplitViewColumnWidth(
-                        min: ChatListWidthPolicy.minimumExpandedWidth,
-                        ideal: max(workspace.chatListWidth, ChatListWidthPolicy.minimumExpandedWidth),
-                        max: ChatListWidthPolicy.maximumWidth
-                    )
-                    .onGeometryChange(for: CGFloat.self) { proxy in
-                        proxy.size.width.rounded()
-                    } action: { newWidth in
-                        guard workspace.isChatListVisible,
-                            let resolved = ChatListWidthPolicy.adoptedNativeSidebarWidth(
-                                proposedWidth: newWidth,
-                                storedWidth: workspace.chatListWidth
-                            )
-                        else { return }
-                        workspace.resizeChatListDrawer(toProposedWidth: resolved)
-                    }
+                    // For now one fixed width that can't be resized, collapsed or hidden (M-19). The
+                    // stored drawer width is left as it is; nothing writes it while the column is fixed.
+                    .navigationSplitViewColumnWidth(MessagesLayout.chatListColumnWidth)
+                    .toolbar(removing: .sidebarToggle)
                 } detail: {
                     Group {
                         if isShowingSettings, let scope = session.accountScope {

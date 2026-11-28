@@ -42,13 +42,13 @@ struct whitenoise_macTests: WorkspaceTestSupport {
         AppLanguage.refreshCachedLocale()
 
         let messageDate = Date(timeIntervalSince1970: 1_700_000_000)
-        let sameWeekNow = messageDate.addingTimeInterval(86_400)
+        let threeDaysLater = messageDate.addingTimeInterval(3 * 86_400)
         let expected = messageDate.formatted(
-            Date.FormatStyle.dateTime.weekday(.abbreviated)
+            Date.FormatStyle.dateTime.weekday(.wide)
                 .locale(Locale(identifier: AppLanguage.spanish.rawValue))
         )
 
-        #expect(DisplayText.relativeTimestamp(for: messageDate, now: sameWeekNow) == expected)
+        #expect(DisplayText.relativeTimestamp(for: messageDate, now: threeDaysLater) == expected)
     }
 
     @MainActor

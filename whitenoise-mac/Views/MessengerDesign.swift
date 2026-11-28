@@ -409,6 +409,14 @@ enum MessagesLayout {
     static let circleControlSize: CGFloat = 28
     /// The group's avatar at the top of group info.
     static let groupDetailsAvatarSize: CGFloat = 72
+    /// The chat list's one fixed width (owner decision M-19).
+    static let chatListColumnWidth: CGFloat = 300
+    /// Between a chat row's avatar and its text column; separators start at that column (M-21).
+    static let chatRowAvatarTextSpacing: CGFloat = 12
+    /// Inside the open chat's selection fill, between its edge and the row's avatar and badges.
+    static let chatRowSelectionPadding: CGFloat = 8
+    /// The open chat's selection fill, the rounded rectangle the system sidebar draws (M-22).
+    static let chatRowSelectionCornerRadius: CGFloat = 10
 
     /// Top padding for a header on the window's top edge, given whether a window-level notice
     /// band is already there holding the traffic lights.

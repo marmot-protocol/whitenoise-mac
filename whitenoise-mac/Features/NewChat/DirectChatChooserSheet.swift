@@ -77,6 +77,8 @@ private struct DirectChatChooserHeader: View {
 /// One existing chat. Every direct chat with the same person carries the same title, so what
 /// tells them apart is the last message and when it was sent.
 private struct DirectChatChoiceRow: View {
+    @Environment(\.locale) private var locale
+    @Environment(\.timestampReferenceDate) private var timestampReferenceDate
     let choice: DirectChatChoice
     let avatarSeed: String
     let action: () -> Void
@@ -107,7 +109,9 @@ private struct DirectChatChoiceRow: View {
                                 .accessibilityLabel(L10n.string("Archived"))
                         }
                         Spacer(minLength: 4)
-                        Text(choice.chat.timestampLabel)
+                        // Re-read against the app's day reference, as the chat list does, so the
+                        // label follows midnight instead of the moment the row was built.
+                        Text(choice.chat.timestampLabel(at: timestampReferenceDate, locale: locale))
                             .font(.caption)
                             .monospacedDigit()
                             .foregroundStyle(Color(nsColor: .tertiaryLabelColor))
