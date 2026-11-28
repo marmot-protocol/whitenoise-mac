@@ -159,20 +159,21 @@ private struct ManageStorageCacheSection: View {
                         .foregroundStyle(WNColor.backgroundContentSecondary)
                 }
             }
+            if model.failedOperation == .clearCache {
+                SettingsStatusNote(text: L10n.string("Couldn't clear the cache. Try again."), intention: .failure)
+            }
+        } footerActions: {
+            // Named for what it clears, so it is not mistaken for Data Usage's Clear Cache…, which
+            // clears attachments. No ellipsis: it clears at once, with no confirmation.
             Button {
                 Task { await model.clearCache() }
             } label: {
                 ManageStorageActionLabel(
-                    title: L10n.string("Clear Cache"),
-                    systemImage: "trash",
+                    title: L10n.string("Clear Picture Cache"),
                     inProgress: model.operation == .clearCache
                 )
             }
-            .wnSecondaryButtonStyle()
             .disabled(model.usage == nil || model.usage?.cacheBytes == 0)
-            if model.failedOperation == .clearCache {
-                SettingsStatusNote(text: L10n.string("Couldn't clear the cache. Try again."), intention: .failure)
-            }
         }
     }
 }
@@ -326,13 +327,12 @@ private struct ManageStorageChatActionsHeader: View {
             }
             HStack(spacing: 8) {
                 // Outline, not red, like Storage's Clear Cache: the system confirmation it opens is
-                // the step drawn as destructive.
+                // the step drawn as destructive, and the reason for the ellipsis.
                 Button {
                     confirmsRemoveAll = true
                 } label: {
                     ManageStorageActionLabel(
-                        title: L10n.string("Remove All Attachments"),
-                        systemImage: "trash",
+                        title: L10n.string("Remove All Attachments…"),
                         inProgress: model.operation == .removeChat(groupIdHex)
                     )
                 }
@@ -623,7 +623,6 @@ private struct ManageStorageTableFooterBar: View {
                 } label: {
                     ManageStorageActionLabel(
                         title: L10n.string("Remove"),
-                        systemImage: "trash",
                         inProgress: selectedRow.inProgress
                     )
                 }
@@ -735,7 +734,6 @@ struct ManageStorageRemoveOlderMenu: View {
         } label: {
             ManageStorageActionLabel(
                 title: L10n.string("Remove Older Attachments"),
-                systemImage: "calendar.badge.minus",
                 inProgress: inProgress
             )
         }
@@ -743,10 +741,10 @@ struct ManageStorageRemoveOlderMenu: View {
     }
 }
 
-/// Keeps progress inside the control that started it, without changing its size.
+/// Keeps progress inside the control that started it. Text only: the page's actions are text
+/// buttons (M-33).
 struct ManageStorageActionLabel: View {
     let title: String
-    let systemImage: String
     let inProgress: Bool
 
     var body: some View {
@@ -755,7 +753,7 @@ struct ManageStorageActionLabel: View {
                 ProgressView()
                     .controlSize(.small)
             }
-            Label(title, systemImage: systemImage)
+            Text(title)
         }
     }
 }
@@ -926,7 +924,7 @@ private struct ManageStorageRemoveOlderConfirmation: ViewModifier {
                     groupIdHex: "a1", bytes: 185 * ManageStoragePreviewData.mebibyte, attachmentCount: 2),
                 showsChevron: true)
             ManageStorageRemoveOlderMenu(pendingRemoval: .constant(nil), inProgress: true)
-            ManageStorageActionLabel(title: "Clear Cache", systemImage: "trash", inProgress: false)
+            ManageStorageActionLabel(title: "Clear Picture Cache", inProgress: false)
             ManageStorageByteText(bytes: 1_234_567)
             ManageStorageLoadingRow()
             ManageStorageRetryRow(message: "Couldn't load chats") {}

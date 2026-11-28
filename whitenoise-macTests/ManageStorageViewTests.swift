@@ -127,9 +127,9 @@ struct ManageStorageViewTests {
     /// Progress sits inside the control that started it, beside its label.
     @Test func progressWidensTheActionLabel() {
         let idle = Self.fittingSize(
-            ManageStorageActionLabel(title: "Clear Cache", systemImage: "trash", inProgress: false))
+            ManageStorageActionLabel(title: "Clear Picture Cache", inProgress: false))
         let busy = Self.fittingSize(
-            ManageStorageActionLabel(title: "Clear Cache", systemImage: "trash", inProgress: true))
+            ManageStorageActionLabel(title: "Clear Picture Cache", inProgress: true))
         #expect(busy.width > idle.width)
         #expect(Self.fittingSize(Self.attachmentRow(inProgress: true)).height > 0)
     }

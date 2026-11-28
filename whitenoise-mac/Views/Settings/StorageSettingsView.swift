@@ -16,16 +16,14 @@ struct StorageSettingsView: View {
     @State private var alwaysAsksWhereToSave = false
     /// The folder row says it cannot be opened only once a refresh has actually found that.
     @State private var hasRefreshedDownloadFolder = false
-    @State private var retainedMiB = 2_048
-    @State private var reserveMiB = 256
-    @State private var transferMiB = 64
+    /// `nil` while a limit's field is empty or holds something that is not a whole number.
+    @State private var retainedMiB: Int? = 2_048
+    @State private var reserveMiB: Int? = 256
+    @State private var transferMiB: Int? = 64
     let model: StorageSettingsViewModel
 
     var body: some View {
-        SettingsScaffold(
-            title: L10n.string("Data Usage"),
-            subtitle: L10n.string("Downloaded attachments stored on this Mac.")
-        ) {
+        SettingsScaffold(title: L10n.string("Data Usage")) {
             StorageDownloadsSection(
                 destinationPath: workspace.mediaDownloadDestinationPath,
                 hasRefreshedDownloadFolder: hasRefreshedDownloadFolder,
@@ -47,7 +45,8 @@ struct StorageSettingsView: View {
             )
 
             // What the limits above are spent on, chat by chat, and the bulk removals that give
-            // the space back — iOS's Settings → Manage Storage.
+            // the space back — iOS's Settings → Manage Storage. No figure before the chevron: this
+            // page reads none of Manage Storage's totals, and the row is not worth a read of its own.
             SettingsSection {
                 SettingsNavigationRow(page: .manageStorage)
             }
@@ -106,45 +105,74 @@ private struct StorageDownloadsSection: View {
         SettingsSection(title: L10n.string("Downloads")) {
             // Downloads until the user picks another folder here; without this row there would
             // be no way to see where files went or to move them elsewhere.
-            SettingsValueRow(
-                title: L10n.string("Save downloads to"),
-                value: destinationPath
-                    ?? (hasRefreshedDownloadFolder ? L10n.string("The chosen folder can’t be opened") : ""),
-                truncatesMiddle: true
-            )
+            // The folder and the button that changes it share a row (M-33); the button opens the
+            // open panel, hence the ellipsis.
+            LabeledContent(L10n.string("Save downloads to")) {
+                HStack {
+                    Text(
+                        destinationPath
+                            ?? (hasRefreshedDownloadFolder ? L10n.string("The chosen folder can’t be opened") : "")
+                    )
+                    .foregroundStyle(WNColor.backgroundContentSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
 
-            Button(L10n.string("Change Folder"), systemImage: "folder", action: onChangeFolder)
-                .wnSecondaryButtonStyle()
+                    Button(L10n.string("Change Folder…"), action: onChangeFolder)
+                        .wnSecondaryButtonStyle()
+                        .fixedSize()
+                }
+            }
 
-            WNToggle(
-                L10n.string("Always ask where to save"),
-                systemImage: "questionmark.folder",
-                isOn: $alwaysAsksWhereToSave
-            )
+            WNToggle(isOn: $alwaysAsksWhereToSave) {
+                Text(L10n.string("Always ask where to save"))
+            }
         }
     }
 }
 
 private struct StorageLimitsSection: View {
     let model: StorageSettingsViewModel
-    @Binding var retainedMiB: Int
-    @Binding var reserveMiB: Int
-    @Binding var transferMiB: Int
+    @Binding var retainedMiB: Int?
+    @Binding var reserveMiB: Int?
+    @Binding var transferMiB: Int?
+
+    /// The three limits when every field holds a whole number in its range, the automatic
+    /// download limit no larger than the storage limit; `nil` otherwise.
+    private var validLimits: (retainedMiB: Int, reserveMiB: Int, transferMiB: Int)? {
+        guard let retainedMiB, let reserveMiB, let transferMiB,
+            (256...32_768).contains(retainedMiB),
+            (0...8_192).contains(reserveMiB),
+            (1...min(512, retainedMiB)).contains(transferMiB)
+        else { return nil }
+        return (retainedMiB, reserveMiB, transferMiB)
+    }
+
+    /// The automatic download limit only while it is itself in range, so the storage limit's
+    /// lower bound, and the range its caption names, never comes from the other field's error.
+    private var validTransferMiB: Int? {
+        transferMiB.flatMap { (1...512).contains($0) ? $0 : nil }
+    }
+
+    /// The storage limit only while it is itself in range, for the same reason in the other
+    /// direction: typing a new storage limit never flashes a caption under the download limit.
+    private var validRetainedMiB: Int? {
+        retainedMiB.flatMap { (256...32_768).contains($0) ? $0 : nil }
+    }
 
     private var hasUnsavedChanges: Bool {
-        guard let policy = model.policy else { return false }
-        let mebibyte: UInt64 = 1_048_576
-        return UInt64(retainedMiB) * mebibyte != policy.retainedBytes
-            || UInt64(reserveMiB) * mebibyte != policy.diskReserve
-            || UInt64(transferMiB) * mebibyte != policy.transferLimit
+        guard let policy = model.policy, let limits = validLimits else { return false }
+        return StorageLimitUnits.bytes(fromMebibytes: limits.retainedMiB) != policy.retainedBytes
+            || StorageLimitUnits.bytes(fromMebibytes: limits.reserveMiB) != policy.diskReserve
+            || StorageLimitUnits.bytes(fromMebibytes: limits.transferMiB) != policy.transferLimit
     }
 
     var body: some View {
         SettingsSection(
             title: L10n.string("Storage"),
             footer: L10n.string(
-                "Limits apply to this profile. Downloads pause when storage is full; existing files are kept. Remove individual downloads from Message info. Automatic downloads also follow your media and network preferences."
-            )
+                "Limits apply to this profile. Downloads pause when storage is full; existing files are kept. Remove individual downloads in Manage Storage. Automatic downloads also follow your media and network preferences."
+            ),
+            showsFooterActions: model.policy != nil
         ) {
             if model.policy == nil {
                 if let error = model.error {
@@ -161,55 +189,234 @@ private struct StorageLimitsSection: View {
                         .controlSize(.small)
                 }
             } else {
-                Stepper(value: $retainedMiB, in: max(256, transferMiB)...32_768, step: 256) {
-                    LabeledContent(L10n.string("Download storage limit")) {
-                        Text(StorageLimitUnits.mebibyteCount(retainedMiB))
-                            .monospacedDigit()
-                            .foregroundStyle(WNColor.backgroundContentSecondary)
-                    }
-                }
+                // Each range keeps the stepper's bounds; the two that depend on each other are
+                // clamped so a value typed out of range in one never inverts the other's range.
+                StorageLimitRow(
+                    title: L10n.string("Download storage limit"),
+                    value: $retainedMiB,
+                    bounds: max(256, validTransferMiB ?? 256)...32_768,
+                    step: 256,
+                    onSubmit: save
+                )
 
-                Stepper(value: $reserveMiB, in: 0...8_192, step: 256) {
-                    LabeledContent(L10n.string("Keep disk space free")) {
-                        Text(StorageLimitUnits.mebibyteCount(reserveMiB))
-                            .monospacedDigit()
-                            .foregroundStyle(WNColor.backgroundContentSecondary)
-                    }
-                }
+                StorageLimitRow(
+                    title: L10n.string("Keep disk space free"),
+                    value: $reserveMiB,
+                    bounds: 0...8_192,
+                    step: 256,
+                    onSubmit: save
+                )
 
-                Stepper(value: $transferMiB, in: 1...min(512, retainedMiB), step: 1) {
-                    LabeledContent(L10n.string("Automatic download size limit")) {
-                        Text(StorageLimitUnits.mebibyteCount(transferMiB))
-                            .monospacedDigit()
-                            .foregroundStyle(WNColor.backgroundContentSecondary)
-                    }
-                }
-
-                Button {
-                    Task {
-                        await model.saveLimits(
-                            retainedBytes: StorageLimitUnits.bytes(fromMebibytes: retainedMiB),
-                            diskReserve: StorageLimitUnits.bytes(fromMebibytes: reserveMiB),
-                            transferLimit: StorageLimitUnits.bytes(fromMebibytes: transferMiB)
-                        )
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        if model.isSaving {
-                            ProgressView()
-                                .controlSize(.small)
-                        }
-                        Text(L10n.string("Save"))
-                    }
-                }
-                .wnPrimaryButtonStyle()
-                .disabled(model.isSaving || !hasUnsavedChanges)
+                StorageLimitRow(
+                    title: L10n.string("Automatic download size limit"),
+                    value: $transferMiB,
+                    bounds: 1...min(512, validRetainedMiB ?? 512),
+                    step: 1,
+                    onSubmit: save
+                )
 
                 if let error = model.error {
                     SettingsStatusNote(text: error.message, intention: .failure)
                 }
             }
+        } footerActions: {
+            Button(action: save) {
+                StorageBusyLabel(title: L10n.string("Save"), isBusy: model.isSaving)
+            }
+            .wnPrimaryButtonStyle()
+            .disabled(!canSave)
         }
+    }
+
+    private var canSave: Bool {
+        !model.isSaving && hasUnsavedChanges
+    }
+
+    /// Save, from the button or Return in a limit field; does nothing while Save is disabled.
+    private func save() {
+        guard canSave, let limits = validLimits else { return }
+        Task {
+            await model.saveLimits(
+                retainedBytes: StorageLimitUnits.bytes(fromMebibytes: limits.retainedMiB),
+                diskReserve: StorageLimitUnits.bytes(fromMebibytes: limits.reserveMiB),
+                transferLimit: StorageLimitUnits.bytes(fromMebibytes: limits.transferMiB)
+            )
+        }
+    }
+}
+
+/// One limit (M-12): an editable whole number, its unit and a stepper, together on the right of
+/// the row. A value that is empty, not a number or outside `bounds` is held as typed and leaves
+/// `value` `nil` or out of range so Save stays disabled; once the field is committed (focus
+/// leaves it or Return) the accepted range shows under the control. Return also saves.
+private struct StorageLimitRow: View {
+    @Environment(\.locale) private var locale
+    let title: String
+    @Binding var value: Int?
+    let bounds: ClosedRange<Int>
+    let step: Int
+    let onSubmit: () -> Void
+    @FocusState private var isFocused: Bool
+    /// False while the field is being typed in, so the range caption does not flash mid-number.
+    @State private var isCommitted = true
+    /// What was typed, kept until the stepper or a load replaces the value, so "2," or an empty
+    /// field is not rewritten under the cursor.
+    @State private var input: String?
+
+    private var isValid: Bool {
+        value.map(bounds.contains) == true
+    }
+
+    private var fieldText: Binding<String> {
+        Binding(
+            get: { input ?? value.map { $0.formatted(.number.locale(locale)) } ?? "" },
+            set: { text in
+                input = text
+                isCommitted = false
+                value = StorageLimitNumber.wholeNumber(text, locale: locale)
+            }
+        )
+    }
+
+    private var stepperValue: Binding<Int> {
+        Binding(
+            get: { clampedValue },
+            set: { newValue in
+                // From an empty or out-of-range value the first click lands on the nearest
+                // bound, not one step past it.
+                value = isValid ? newValue : clampedValue
+                isCommitted = true
+            }
+        )
+    }
+
+    private var clampedValue: Int {
+        min(bounds.upperBound, max(bounds.lowerBound, value ?? bounds.lowerBound))
+    }
+
+    /// The limit with its unit for assistive technologies, or what was typed while it is invalid.
+    private var spokenValue: String {
+        guard isValid, let value else { return fieldText.wrappedValue }
+        return StorageLimitNumber.measurement(value, locale: locale)
+    }
+
+    var body: some View {
+        LabeledContent(title) {
+            VStack(alignment: .trailing, spacing: 4) {
+                HStack(spacing: 8) {
+                    TextField(title, text: fieldText)
+                        .textFieldStyle(.roundedBorder)
+                        .labelsHidden()
+                        .multilineTextAlignment(.trailing)
+                        .monospacedDigit()
+                        .frame(width: StorageLimitRowMetrics.numberFieldWidth)
+                        .focused($isFocused)
+                        .onSubmit {
+                            isCommitted = true
+                            onSubmit()
+                        }
+
+                    Text(StorageLimitNumber.unitSymbol(locale: locale))
+                        .foregroundStyle(WNColor.backgroundContentSecondary)
+                        .fixedSize()
+
+                    Stepper(title, value: stepperValue, in: bounds, step: step)
+                        .labelsHidden()
+                        .accessibilityValue(spokenValue)
+                }
+
+                if !isValid && isCommitted {
+                    Text(
+                        String(
+                            format: L10n.string("Enter a value from %1$@ to %2$@."),
+                            StorageLimitNumber.measurement(bounds.lowerBound, locale: locale),
+                            StorageLimitNumber.measurement(bounds.upperBound, locale: locale)
+                        )
+                    )
+                    .font(.caption)
+                    .foregroundStyle(WNColor.backgroundContentSecondary)
+                    .multilineTextAlignment(.trailing)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .onChange(of: value) { _, newValue in
+            // The stepper or a reload changed the value: show it, not the stale typing.
+            if let input, StorageLimitNumber.wholeNumber(input, locale: locale) != newValue {
+                self.input = nil
+            }
+        }
+        .onChange(of: isFocused) { _, focused in
+            if !focused { isCommitted = true }
+        }
+        .onChange(of: locale) { _, newLocale in
+            // Re-read typing in the new locale, then redisplay a valid number in its format;
+            // invalid typing stays as typed.
+            if let input { value = StorageLimitNumber.wholeNumber(input, locale: newLocale) }
+            if isValid { input = nil }
+        }
+    }
+}
+
+private enum StorageLimitRowMetrics {
+    /// Holds the widest accepted limit, "32,768", in the body font's monospaced digits with the
+    /// rounded field's insets, so the field does not resize as the number is typed.
+    static let numberFieldWidth: CGFloat = 72
+}
+
+/// Reading and writing a limit in the reader's locale.
+private enum StorageLimitNumber {
+    /// The whole number in `text`, read strictly in the reader's locale: digits, optionally
+    /// grouped by the locale's separator in the right places ("2,048" in English, "2.048" in
+    /// German, "2 048" in French), or ungrouped ("2048"). `nil` for an empty field, a decimal,
+    /// a misplaced or doubled separator ("1.5" or "1..5" in German), a sign, or more than nine
+    /// digits.
+    static func wholeNumber(_ text: String, locale: Locale) -> Int? {
+        let formatter = NumberFormatter()
+        formatter.locale = locale
+        formatter.numberStyle = .decimal
+        formatter.isLenient = false
+        formatter.generatesDecimalNumbers = false
+        var trimmed = text.trimmingCharacters(in: .whitespaces)
+        let separator = formatter.groupingSeparator ?? ""
+        // A locale that groups with a no-break space also accepts the space a keyboard types.
+        if !separator.isEmpty, separator.unicodeScalars.allSatisfy(CharacterSet.whitespaces.contains) {
+            trimmed = trimmed.replacingOccurrences(of: " ", with: separator)
+        }
+        let scalars = trimmed.unicodeScalars
+        let digitCount = scalars.filter(CharacterSet.decimalDigits.contains).count
+        guard digitCount > 0, digitCount <= 9,
+            scalars.allSatisfy({ CharacterSet.decimalDigits.contains($0) || separator.unicodeScalars.contains($0) }),
+            let number = formatter.number(from: trimmed)
+        else { return nil }
+        let wholeNumber = number.doubleValue
+        guard wholeNumber.rounded() == wholeNumber else { return nil }
+        return Int(wholeNumber)
+    }
+
+    /// "MiB" in the reader's language.
+    static func unitSymbol(locale: Locale) -> String {
+        formatter(locale: locale).string(from: UnitInformationStorage.mebibytes)
+    }
+
+    /// "32,768 MiB" in the reader's language.
+    static func measurement(_ mebibytes: Int, locale: Locale) -> String {
+        formatter(locale: locale).string(
+            from: Measurement(value: Double(mebibytes), unit: UnitInformationStorage.mebibytes)
+        )
+    }
+
+    private static func formatter(locale: Locale) -> MeasurementFormatter {
+        let numbers = NumberFormatter()
+        numbers.locale = locale
+        numbers.numberStyle = .decimal
+        numbers.maximumFractionDigits = 0
+        let formatter = MeasurementFormatter()
+        formatter.locale = locale
+        formatter.unitStyle = .medium
+        formatter.unitOptions = .providedUnit
+        formatter.numberFormatter = numbers
+        return formatter
     }
 }
 
@@ -238,19 +445,6 @@ private struct StorageMediaCacheSection: View {
                 }
             }
 
-            Button(action: onRequestClear) {
-                SettingsBusyLabel(
-                    title: isClearingCache ? L10n.string("Clearing...") : L10n.string("Clear Cache"),
-                    systemImage: "trash",
-                    isBusy: isClearingCache
-                )
-            }
-            // Outline rather than red by explicit request, and with no destructive `role`
-            // to contradict that. The confirmation dialog it opens is system-rendered, so the
-            // irreversible step is still the one drawn in red.
-            .wnSecondaryButtonStyle()
-            .disabled(isClearingCache || isLoadingFootprint || footprintBytes == 0)
-
             if let reclaimed = reclaimedBytes {
                 SettingsStatusNote(
                     text: String(
@@ -259,6 +453,33 @@ private struct StorageMediaCacheSection: View {
                     )
                 )
             }
+        } footerActions: {
+            // A list action in the footer (M-33), with the ellipsis for the confirmation it opens.
+            // Neutral rather than red, and with no destructive `role` to contradict that: the
+            // system-rendered confirmation is the step drawn as destructive.
+            Button(action: onRequestClear) {
+                StorageBusyLabel(
+                    title: isClearingCache ? L10n.string("Clearing…") : L10n.string("Clear Cache…"),
+                    isBusy: isClearingCache
+                )
+            }
+            .disabled(isClearingCache || isLoadingFootprint || footprintBytes == 0)
+        }
+    }
+}
+
+/// A footer button's text, with a spinner beside it while its work runs.
+private struct StorageBusyLabel: View {
+    let title: String
+    let isBusy: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if isBusy {
+                ProgressView()
+                    .controlSize(.small)
+            }
+            Text(title)
         }
     }
 }
@@ -275,13 +496,6 @@ private enum StorageLimitUnits {
 
     static func byteCount(_ bytes: UInt64) -> String {
         ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .file)
-    }
-
-    static func mebibyteCount(_ mebibytes: Int) -> String {
-        ByteCountFormatter.string(
-            fromByteCount: Int64(mebibytes) * 1_048_576,
-            countStyle: .binary
-        )
     }
 
     static func bytes(fromMebibytes mebibytes: Int) -> UInt64 {
@@ -306,4 +520,40 @@ private enum StorageLimitUnits {
         .environment(WorkspaceState.preview())
         .frame(width: 760, height: 720)
     }
+
+    #Preview("Limits loaded") {
+        StorageSettingsView(
+            model: .preview(
+                policy: AttachmentDownloadPolicyFfi(
+                    automatic: true,
+                    retainedBytes: 2_048 * 1_048_576,
+                    diskReserve: 256 * 1_048_576,
+                    transferLimit: 64 * 1_048_576
+                )
+            )
+        )
+        .environment(WorkspaceState.preview())
+        .frame(width: 760, height: 720)
+    }
 #endif
+
+#Preview("Limit rows") {
+    @Previewable @State var valid: Int? = 2_048
+    @Previewable @State var outOfRange: Int? = 40_000
+    @Previewable @State var empty: Int?
+    Form {
+        StorageLimitRow(title: "Download storage limit", value: $valid, bounds: 256...32_768, step: 256) {}
+        StorageLimitRow(title: "Keep disk space free", value: $outOfRange, bounds: 0...8_192, step: 256) {}
+        StorageLimitRow(title: "Automatic download size limit", value: $empty, bounds: 1...512, step: 1) {}
+    }
+    .formStyle(.grouped)
+    .frame(width: 560)
+}
+
+#Preview("Busy label") {
+    Button {
+    } label: {
+        StorageBusyLabel(title: "Clearing…", isBusy: true)
+    }
+    .padding()
+}
