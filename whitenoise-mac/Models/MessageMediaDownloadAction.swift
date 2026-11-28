@@ -10,6 +10,9 @@ import Foundation
 struct MessageMediaDownloadAction {
     /// What to call the gesture, phrased for the number of files it will actually save.
     let title: String
+    /// The title in a menu: with an ellipsis when "Always ask where to save" is on, because a save
+    /// panel follows the choice (M-30).
+    let menuTitle: String
     /// Whether this message already has a download running. One gesture per message: a second
     /// click must not leave two copies of the same photo in the folder.
     let isInFlight: Bool
@@ -24,6 +27,14 @@ struct MessageMediaDownloadAction {
     init?(message: MessageItem, attachments: [MessageMediaAttachment], workspace: WorkspaceState) {
         guard message.canDownloadMediaAttachments, !attachments.isEmpty else { return nil }
         title = MessageItem.mediaDownloadActionTitle(forAttachmentCount: attachments.count)
+        if workspace.mediaDownloadDestinationStore.alwaysAsksWhereToSave {
+            menuTitle =
+                attachments.count > 1
+                ? L10n.string("Download attachments…")
+                : L10n.string("Download…")
+        } else {
+            menuTitle = title
+        }
         isInFlight = workspace.isDownloadingMediaAttachments(for: message)
         perform = {
             Task { await workspace.downloadMediaAttachments(attachments, for: message) }

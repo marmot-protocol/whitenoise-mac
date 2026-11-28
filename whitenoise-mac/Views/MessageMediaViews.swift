@@ -903,6 +903,19 @@ struct MessageBubble: View {
         .frame(maxWidth: 540, alignment: message.isOutgoing ? .trailing : .leading)
     }
 
+    /// Press and hold on the bubble's background for the quick-reaction bar. Applied to the
+    /// bubble's own surface, inside its positioning frame, so the bar points at the bubble and not
+    /// at the width the row could have taken.
+    private var reactionHold: MessageReactionHoldModifier {
+        MessageReactionHoldModifier(
+            presentation: $inlineActionPresentation,
+            message: message,
+            isEnabled: message.supportsChatActions && message.canReact && !workspace.isTimelineSelectionMode,
+            customEmoji: .conversation(conversationModel),
+            onReactionPick: pickReaction
+        )
+    }
+
     private var standardBubbleContent: some View {
         VStack(alignment: .leading, spacing: 8) {
             if showsDebugMetadata {
@@ -992,6 +1005,9 @@ struct MessageBubble: View {
         }
         .padding(.horizontal, bubbleHorizontalInset)
         .padding(.vertical, bubbleVerticalInset)
+        // Between the padding and the fill: the hold layer covers the whole bubble, in front of
+        // the fill and behind the content (see `MessageReactionHoldModifier`).
+        .modifier(reactionHold)
         .background { BubbleBackground(polarity: bubblePolarity) }
         .modifier(HiddenMessageMetadata(isHidden: !showsClusterFooter, label: hiddenMetadataLabel))
         // Attach controls before the positioning frame so short messages use the visible
@@ -3098,6 +3114,63 @@ struct MessageEmojiPickerPopover: View {
     }
 }
 
+/// Press and hold on a bubble shows the quick-reaction bar above it, as in Messages (M-29, T06).
+///
+/// The hold starts only on the bubble's own background and padding, never on its content: the
+/// gesture sits on a clear layer behind the content, so text (selectable or not), links, the reply
+/// quote, preview cards and media tiles keep their mouse-downs to themselves. A hold that moves
+/// is not a hold, and a right-click still opens the menu. A message whose visible content is only
+/// a media tile or a sticker has no background to hold, so it gets no bar; it keeps the hover
+/// React control and the right-click palette.
+///
+/// Apply it after the bubble's padding and before its fill, so the layer covers the whole bubble
+/// and sits in front of the fill. The bar is the hover strip's picker in a popover anchored on the
+/// bubble, sharing the strip's presentation, so only one of the two is open and a pick reaches only
+/// the message that opened it.
+struct MessageReactionHoldModifier: ViewModifier {
+    @Binding var presentation: MessageInlineActionPresentation
+    let message: MessageItem
+    /// Off in selection mode, and for a message that cannot take a reaction.
+    let isEnabled: Bool
+    var customEmoji: CustomEmojiPickerContent?
+    /// Receives the picked emoji; the bubble decides whether it reacts, retracts or confirms.
+    let onReactionPick: (String) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                Color.clear
+                    .contentShape(MessageBubbleShape())
+                    .gesture(
+                        LongPressGesture().onEnded { [message] _ in
+                            presentation.setPresented(true, .reactionBar, for: message.id)
+                        },
+                        including: isEnabled ? .all : []
+                    )
+            }
+            .popover(isPresented: isBarPresented, arrowEdge: .top) {
+                MessageEmojiPickerPopover(
+                    selectedEmojis: MessageReactionPick.selectedEmojis(in: message.reactions),
+                    customEmoji: customEmoji
+                ) { [message] emoji in
+                    // Only the message that opened the bar takes its pick.
+                    guard presentation.isPresented(.reactionBar, for: message.id) else { return }
+                    presentation.setPresented(false, .reactionBar, for: message.id)
+                    onReactionPick(emoji)
+                }
+            }
+    }
+
+    private var isBarPresented: Binding<Bool> {
+        let presentation = $presentation
+        let messageID = message.id
+        return Binding(
+            get: { presentation.wrappedValue.isPresented(.reactionBar, for: messageID) },
+            set: { presentation.wrappedValue.setPresented($0, .reactionBar, for: messageID) }
+        )
+    }
+}
+
 /// The quick-reaction strip with its "more emoji" control, taking the configured reactions as a
 /// value so a view that cannot read the workspace — the reaction details popover — can offer the
 /// same picker the hover React control does.
@@ -3182,17 +3255,47 @@ private struct QuickReactionButtonLabel: View {
 struct MessageRowAction: Identifiable {
     enum Kind { case retry, info, select, forward, edit, copy, report, block, delete }
 
+    /// The menu group an action sits in, in menu order: groups run from the most used to the
+    /// irreversible, which stands alone at the end with the destructive role (M-30, K02).
+    nonisolated enum MenuSection: CaseIterable {
+        /// Retry for a send that failed: the one thing a failed row is for.
+        case recovery
+        /// Reply (menu only), Copy Text, Forward and Edit: the everyday actions.
+        case compose
+        /// Download (menu only), Message Info and Select.
+        case manage
+        /// Report and Block: rare, each confirmed before anything happens.
+        case moderation
+        /// Delete or Remove.
+        case destructive
+    }
+
     let kind: Kind
     let title: String
-    let systemImage: String
+    /// Only the most used actions carry a symbol (M-30); the rest are text only.
+    let systemImage: String?
     let role: ButtonRole?
     let run: () -> Void
 
     var id: Kind { kind }
 
+    nonisolated var menuSection: MenuSection {
+        switch kind {
+        case .retry: .recovery
+        case .copy, .forward, .edit: .compose
+        case .info, .select: .manage
+        case .report, .block: .moderation
+        case .delete: .destructive
+        }
+    }
+
     /// `now` resolves the delivery-grace-sensitive actions. Both presentations build their list when
     /// the menu opens and throw it away when it closes, so reading the clock here is exact rather
     /// than a snapshot that could go stale under a long-lived view.
+    ///
+    /// Listed in menu order (`MenuSection`). A title ends in an ellipsis only when a sheet or an
+    /// alert follows: Forward opens the forward sheet, Report the report sheet, Block and Delete a
+    /// confirmation. Remove, for a send nobody received, goes without one.
     @MainActor
     static func all(
         for message: MessageItem,
@@ -3213,27 +3316,24 @@ struct MessageRowAction: Identifiable {
                 MessageRowAction(
                     kind: .retry,
                     title: L10n.string("Retry"),
-                    systemImage: "arrow.clockwise",
+                    systemImage: nil,
                     role: nil
                 ) {
                     Task { await workspace.retryDelivery(of: message) }
                     dismiss()
                 })
         }
-        actions.append(
-            MessageRowAction(kind: .info, title: L10n.string("Message Info"), systemImage: "info.circle", role: nil) {
-                workspace.showMessageInfo(message)
-                dismiss()
-            })
-        actions.append(
-            MessageRowAction(kind: .select, title: L10n.string("Select"), systemImage: "checkmark.circle", role: nil) {
-                workspace.beginMessageSelection(message)
-                dismiss()
-            })
+        if message.canCopyText {
+            actions.append(
+                MessageRowAction(kind: .copy, title: L10n.string("Copy Text"), systemImage: "doc.on.doc", role: nil) {
+                    workspace.copyText(of: message)
+                    dismiss()
+                })
+        }
         if message.canForward {
             actions.append(
                 MessageRowAction(
-                    kind: .forward, title: L10n.string("Forward"), systemImage: "arrowshape.turn.up.right", role: nil
+                    kind: .forward, title: L10n.string("Forward…"), systemImage: "arrowshape.turn.up.right", role: nil
                 ) {
                     workspace.startForwarding([message])
                     dismiss()
@@ -3247,19 +3347,22 @@ struct MessageRowAction: Identifiable {
                     focusComposer()
                 })
         }
-        if message.canCopyText {
-            actions.append(
-                MessageRowAction(kind: .copy, title: L10n.string("Copy Text"), systemImage: "doc.on.doc", role: nil) {
-                    workspace.copyText(of: message)
-                    dismiss()
-                })
-        }
+        actions.append(
+            MessageRowAction(kind: .info, title: L10n.string("Message Info"), systemImage: nil, role: nil) {
+                workspace.showMessageInfo(message)
+                dismiss()
+            })
+        actions.append(
+            MessageRowAction(kind: .select, title: L10n.string("Select"), systemImage: nil, role: nil) {
+                workspace.beginMessageSelection(message)
+                dismiss()
+            })
         if let moderation, moderation.eligibility.canReport {
             actions.append(
                 MessageRowAction(
                     kind: .report,
-                    title: L10n.string("Report"),
-                    systemImage: "exclamationmark.bubble",
+                    title: L10n.string("Report…"),
+                    systemImage: nil,
                     role: nil
                 ) {
                     dismiss()
@@ -3267,12 +3370,14 @@ struct MessageRowAction: Identifiable {
                 })
         }
         if let moderation, moderation.eligibility.canBlockAuthor {
+            // Not destructive: a block is confirmed first and can be undone, so it stays out of
+            // the last group, which is for what cannot be taken back (M-30).
             actions.append(
                 MessageRowAction(
                     kind: .block,
-                    title: L10n.string("Block User"),
-                    systemImage: "hand.raised",
-                    role: .destructive
+                    title: L10n.string("Block User…"),
+                    systemImage: nil,
+                    role: nil
                 ) {
                     dismiss()
                     moderation.block()
@@ -3282,14 +3387,14 @@ struct MessageRowAction: Identifiable {
             // "Remove", as for a staged send that never got out: nobody received this message, so
             // it is discarded here without a delete for everyone and without that confirmation.
             actions.append(
-                MessageRowAction(kind: .delete, title: L10n.string("Remove"), systemImage: "trash", role: .destructive)
+                MessageRowAction(kind: .delete, title: L10n.string("Remove"), systemImage: nil, role: .destructive)
                 {
                     dismiss()
                     discardFailedSend()
                 })
         } else if workspace.canDeleteMessage(message) {
             actions.append(
-                MessageRowAction(kind: .delete, title: L10n.string("Delete"), systemImage: "trash", role: .destructive)
+                MessageRowAction(kind: .delete, title: L10n.string("Delete…"), systemImage: "trash", role: .destructive)
                 {
                     dismiss()
                     workspace.messagePendingDeletion = workspace.messageDeletionTarget(for: message)
@@ -3313,14 +3418,14 @@ struct MessageRowAction: Identifiable {
     ) -> [MessageRowAction] {
         guard message.state == .failed else { return [] }
         return [
-            MessageRowAction(kind: .retry, title: L10n.string("Retry"), systemImage: "arrow.clockwise", role: nil) {
+            MessageRowAction(kind: .retry, title: L10n.string("Retry"), systemImage: nil, role: nil) {
                 dismiss()
                 workspace.retryPendingOutgoingMediaMessage(message.id)
             },
             // "Remove", not "Delete": nothing has been committed anywhere yet, so dropping the
             // bubble takes the message with it rather than hiding a message the group has. It also
             // skips the deletion confirmation the committed rows go through, for the same reason.
-            MessageRowAction(kind: .delete, title: L10n.string("Remove"), systemImage: "trash", role: .destructive) {
+            MessageRowAction(kind: .delete, title: L10n.string("Remove"), systemImage: nil, role: .destructive) {
                 dismiss()
                 workspace.discardPendingOutgoingMediaMessage(message.id)
             },
@@ -3338,11 +3443,11 @@ struct MessageRowAction: Identifiable {
     ) -> [MessageRowAction] {
         guard message.state == .failed else { return [] }
         return [
-            MessageRowAction(kind: .retry, title: L10n.string("Retry"), systemImage: "arrow.clockwise", role: nil) {
+            MessageRowAction(kind: .retry, title: L10n.string("Retry"), systemImage: nil, role: nil) {
                 dismiss()
                 workspace.retryPendingOutgoingTextMessage(message.id)
             },
-            MessageRowAction(kind: .delete, title: L10n.string("Remove"), systemImage: "trash", role: .destructive) {
+            MessageRowAction(kind: .delete, title: L10n.string("Remove"), systemImage: nil, role: .destructive) {
                 dismiss()
                 workspace.discardPendingOutgoingTextMessage(message.id)
             },
@@ -3392,34 +3497,37 @@ struct MessageOverflowPopover: View {
 /// (`PendingOutgoingMessageOverflowButton`) opens the same menu rather than a lookalike — it
 /// builds its actions from a message the core has never seen, but a failed row is a failed row and
 /// the two must not drift into different shapes.
-/// Partitions message actions into non-destructive and destructive groups while preserving relative
-/// order within each group (K02, K03).
+/// Splits message actions into their menu groups (`MessageRowAction.MenuSection`), in menu order,
+/// keeping the relative order within each group and leaving out empty groups (K02, K03, M-30).
 nonisolated enum MessageRowActionGrouping {
-    static func split(_ actions: [MessageRowAction]) -> (standard: [MessageRowAction], destructive: [MessageRowAction])
-    {
-        (
-            standard: actions.filter { $0.role != .destructive },
-            destructive: actions.filter { $0.role == .destructive }
-        )
+    static func sections(
+        _ actions: [MessageRowAction]
+    ) -> [(section: MessageRowAction.MenuSection, actions: [MessageRowAction])] {
+        MessageRowAction.MenuSection.allCases.compactMap { section in
+            let members = actions.filter { $0.menuSection == section }
+            return members.isEmpty ? nil : (section, members)
+        }
     }
 }
 
 struct MessageOverflowMenu: View {
+    /// The leading symbol column every row keeps, with or without a symbol.
+    static let symbolColumnWidth: CGFloat = 18
+
     let actions: [MessageRowAction]
 
     var body: some View {
-        let grouped = MessageRowActionGrouping.split(actions)
+        let sections = MessageRowActionGrouping.sections(actions)
         VStack(spacing: 2) {
-            ForEach(grouped.standard) { action in
-                MessageOverflowMenuItem(action: action)
-            }
-            if !grouped.standard.isEmpty, !grouped.destructive.isEmpty {
-                Divider()
-                    .padding(.vertical, 4)
-                    .padding(.horizontal, 6)
-            }
-            ForEach(grouped.destructive) { action in
-                MessageOverflowMenuItem(action: action)
+            ForEach(sections.indices, id: \.self) { index in
+                if index > 0 {
+                    Divider()
+                        .padding(.vertical, 4)
+                        .padding(.horizontal, 6)
+                }
+                ForEach(sections[index].actions) { action in
+                    MessageOverflowMenuItem(action: action)
+                }
             }
         }
         .padding(6)
@@ -3434,8 +3542,15 @@ private struct MessageOverflowMenuItem: View {
     var body: some View {
         Button(role: action.role, action: action.run) {
             HStack(spacing: 10) {
-                Image(systemName: action.systemImage)
-                    .frame(width: 18)
+                // The symbol column is kept for text-only actions too, so every title starts at
+                // the same edge, as in a native menu.
+                if let systemImage = action.systemImage {
+                    Image(systemName: systemImage)
+                        .frame(width: MessageOverflowMenu.symbolColumnWidth)
+                } else {
+                    Color.clear
+                        .frame(width: MessageOverflowMenu.symbolColumnWidth, height: 0)
+                }
                 Text(action.title)
                 Spacer(minLength: 0)
             }
@@ -3457,11 +3572,13 @@ private struct MessageOverflowMenuItem: View {
     }
 }
 
-/// The right-click menu for a chat bubble. The reaction submenu and hover popover both render
+/// The right-click menu for a chat bubble, laid out as in Messages: the quick reactions as a
+/// palette row at the top (M-29), then the actions in groups ordered by use, the irreversible one
+/// alone at the end (M-30). The palette and the hover strip's picker both render
 /// `QuickReactionButtons` from the workspace preference, while the remaining actions mirror the
 /// hover bar's overflow (`MessageRowAction.all`).
 ///
-/// React, Reply and Download are built here rather than in `MessageRowAction.all`: all three also sit in the
+/// Reply and Download are built here rather than in `MessageRowAction.all`: both also sit in the
 /// hover bar as controls of their own, and `.all` backs the bar's overflow popover, so routing
 /// them through it would show each of them twice, inches apart.
 struct MessageContextMenuItems: View {
@@ -3474,79 +3591,108 @@ struct MessageContextMenuItems: View {
     var discardFailedSend: (() -> Void)?
 
     var body: some View {
-        Group {
-            if let download = MessageMediaDownloadAction(message: message, workspace: workspace) {
-                // The hover bar's download button is revealed by pointing at the row, which leaves
-                // the right-click menu as the only path to it for a document or an audio file —
-                // neither of which opens a viewer with a save control of its own. Same action
-                // value as the bar's, so the two cannot disagree about when it is offered.
-                Button(action: download.perform) {
-                    Label(download.title, systemImage: "square.and.arrow.down")
-                }
-                .disabled(download.isInFlight)
-
-                Divider()
-            }
-
-            if message.canReact {
-                Menu {
-                    QuickReactionButtons(
-                        emojis: workspace.quickReactions,
-                        selectedEmojis: MessageReactionPick.selectedEmojis(in: message.reactions),
-                        presentation: .menu,
-                        onPick: onReactionPick
-                    ) { emoji, _ in
-                        Text(emoji)
-                    }
-                } label: {
-                    Label(L10n.string("React"), systemImage: "face.smiling")
-                }
-            }
-
-            // The hover bar's Reply is only there while the pointer is on the row; the menu is the
-            // path that does not depend on hovering (keyboard, VoiceOver, a trackpad right-click).
-            // Deliberately not a `MessageRowAction`: the hover bar's overflow popover sits beside
-            // its own Reply button and would offer it twice.
-            if message.canReply {
-                Button {
-                    workspace.startReply(to: message)
-                    composerFocusRequester.request()
-                } label: {
-                    Label(L10n.string("Reply"), systemImage: "arrowshape.turn.up.left")
-                }
-            }
-
-            if message.canReact || message.canReply {
-                Divider()
-            }
-
-            let grouped = MessageRowActionGrouping.split(
-                MessageRowAction.all(
-                    for: message,
-                    workspace: workspace,
-                    moderation: moderation,
-                    discardFailedSend: discardFailedSend,
-                    focusComposer: composerFocusRequester.request
-                )
+        let sections = MessageRowActionGrouping.sections(
+            MessageRowAction.all(
+                for: message,
+                workspace: workspace,
+                moderation: moderation,
+                discardFailedSend: discardFailedSend,
+                focusComposer: composerFocusRequester.request
             )
+        )
+        // The hover bar's download button is revealed by pointing at the row, which leaves the
+        // right-click menu as the only path to it for a document or an audio file — neither of
+        // which opens a viewer with a save control of its own. Same action value as the bar's, so
+        // the two cannot disagree about when it is offered.
+        let download = MessageMediaDownloadAction(message: message, workspace: workspace)
 
-            ForEach(grouped.standard) { action in
-                Button(role: action.role, action: action.run) {
-                    Label(action.title, systemImage: action.systemImage)
+        Group {
+            if message.canReact {
+                Section {
+                    // A native menu palette, the Mac form of the iOS reaction row. Each emoji is
+                    // drawn as a non-template image so it keeps its own colors, and a reaction the
+                    // account already holds shows the palette's own selection.
+                    ControlGroup {
+                        QuickReactionButtons(
+                            emojis: workspace.quickReactions,
+                            selectedEmojis: MessageReactionPick.selectedEmojis(in: message.reactions),
+                            presentation: .menu,
+                            onPick: onReactionPick
+                        ) { emoji, _ in
+                            Label {
+                                Text(verbatim: emoji)
+                            } icon: {
+                                Image(nsImage: MessageReactionMenuGlyph.image(for: emoji))
+                            }
+                        }
+                    }
+                    .controlGroupStyle(.palette)
+                    .labelStyle(.iconOnly)
+                    // The selection mark in monochrome, scoped to the palette, as `WNToggle` does
+                    // (M-22). The emoji images are not templates, so they keep their own colors.
+                    .tint(WNColor.switchOnTint)
                 }
             }
 
-            if !grouped.standard.isEmpty, !grouped.destructive.isEmpty {
-                Divider()
-            }
-
-            ForEach(grouped.destructive) { action in
-                Button(role: action.role, action: action.run) {
-                    Label(action.title, systemImage: action.systemImage)
+            ForEach(MessageRowAction.MenuSection.allCases, id: \.self) { section in
+                let actions = sections.first { $0.section == section }?.actions ?? []
+                // The hover bar's Reply is only there while the pointer is on the row; the menu is
+                // the path that does not depend on hovering (keyboard, VoiceOver, a trackpad
+                // right-click).
+                let showsReply = section == .compose && message.canReply
+                let sectionDownload = section == .manage ? download : nil
+                if showsReply || sectionDownload != nil || !actions.isEmpty {
+                    Section {
+                        if showsReply {
+                            Button {
+                                workspace.startReply(to: message)
+                                composerFocusRequester.request()
+                            } label: {
+                                Label(L10n.string("Reply"), systemImage: "arrowshape.turn.up.left")
+                            }
+                        }
+                        if let sectionDownload {
+                            Button(sectionDownload.menuTitle, action: sectionDownload.perform)
+                                .disabled(sectionDownload.isInFlight)
+                        }
+                        ForEach(actions) { action in
+                            Button(role: action.role, action: action.run) {
+                                if let systemImage = action.systemImage {
+                                    Label(action.title, systemImage: systemImage)
+                                } else {
+                                    Text(action.title)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
         .menuLabelIcons()
+    }
+}
+
+/// An emoji drawn into an image for the context menu's reaction palette. A menu palette shows its
+/// items' images, and a template image would lose the emoji's colors, so this one is not a template.
+nonisolated enum MessageReactionMenuGlyph {
+    /// Large enough to read as an emoji rather than a symbol, as the palette in Messages does.
+    static let textStyle: NSFont.TextStyle = .title2
+
+    static func image(for emoji: String) -> NSImage {
+        let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.preferredFont(forTextStyle: textStyle)]
+        let size = NSAttributedString(string: emoji, attributes: attributes).size()
+        let imageSize = NSSize(width: size.width.rounded(.up), height: size.height.rounded(.up))
+        let image = NSImage(size: imageSize, flipped: false) { rect in
+            NSAttributedString(
+                string: emoji,
+                attributes: [.font: NSFont.preferredFont(forTextStyle: MessageReactionMenuGlyph.textStyle)]
+            )
+            .draw(in: rect)
+            return true
+        }
+        image.isTemplate = false
+        image.accessibilityDescription = emoji
+        return image
     }
 }
 
@@ -3667,7 +3813,7 @@ struct TimelineDayHeaderView: View {
             )
             MessageOverflowMenu(
                 actions: [
-                    MessageRowAction(kind: .info, title: "Message Info", systemImage: "info.circle", role: nil) {},
+                    MessageRowAction(kind: .info, title: "Message Info", systemImage: nil, role: nil) {},
                     MessageRowAction(kind: .copy, title: "Copy Text", systemImage: "doc.on.doc", role: nil) {},
                     MessageRowAction(kind: .delete, title: "Delete", systemImage: "trash", role: .destructive) {},
                 ]

@@ -198,18 +198,20 @@ struct ConversationActionsAndRichMediaTests {
 
     // MARK: - Action grouping (K02, K03, #1104)
 
-    @Test func messageRowActionGroupingSeparatesStandardAndDestructiveWhilePreservingOrder() {
+    @Test func messageRowActionGroupingOrdersSectionsAndKeepsDeleteLastAndAlone() {
         let actions: [MessageRowAction] = [
-            MessageRowAction(kind: .info, title: "Message Info", systemImage: "info.circle", role: nil) {},
-            MessageRowAction(kind: .delete, title: "Delete", systemImage: "trash", role: .destructive) {},
+            MessageRowAction(kind: .info, title: "Message Info", systemImage: nil, role: nil) {},
+            MessageRowAction(kind: .delete, title: "Delete…", systemImage: "trash", role: .destructive) {},
             MessageRowAction(kind: .copy, title: "Copy Text", systemImage: "doc.on.doc", role: nil) {},
-            MessageRowAction(kind: .report, title: "Report", systemImage: "flag", role: .destructive) {},
-            MessageRowAction(kind: .forward, title: "Forward", systemImage: "arrowshape.turn.up.right", role: nil) {},
+            MessageRowAction(kind: .report, title: "Report…", systemImage: nil, role: nil) {},
+            MessageRowAction(kind: .forward, title: "Forward…", systemImage: "arrowshape.turn.up.right", role: nil) {},
         ]
 
-        let grouped = MessageRowActionGrouping.split(actions)
-        #expect(grouped.standard.map(\.kind) == [.info, .copy, .forward])
-        #expect(grouped.destructive.map(\.kind) == [.delete, .report])
+        // Groups follow the menu order whatever order the actions arrive in, keep their members'
+        // relative order, and leave out a group with no members (no recovery here).
+        let sections = MessageRowActionGrouping.sections(actions)
+        #expect(sections.map(\.section) == [.compose, .manage, .moderation, .destructive])
+        #expect(sections.map { $0.actions.map(\.kind) } == [[.copy, .forward], [.info], [.report], [.delete]])
     }
 
     // MARK: - Task sheet behaviors (P01, C05, E03, #1104)

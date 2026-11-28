@@ -202,7 +202,12 @@ enum MessageReactionChipPlacement: Equatable {
 nonisolated struct MessageInlineActionPresentation: Equatable, Sendable {
     enum Popover: Equatable, Sendable {
         case reactionPicker
+        /// The quick-reaction bar a press and hold on the bubble shows above it (M-29).
+        case reactionBar
         case overflow
+
+        /// Whether the popover sends a reaction pick.
+        var picksReactions: Bool { self != .overflow }
     }
 
     /// What the row currently allows. The strip's popovers close when it stops allowing them.
@@ -257,7 +262,7 @@ nonisolated struct MessageInlineActionPresentation: Equatable, Sendable {
             messageID == eligibility.messageID
             && eligibility.supportsChatActions
             && !eligibility.isSelectionMode
-            && (popover != .reactionPicker || eligibility.canReact)
+            && (!popover.picksReactions || eligibility.canReact)
         if !isStillOffered { dismiss() }
     }
 

@@ -7919,7 +7919,7 @@ struct TimelineTests: WorkspaceTestSupport {
             isOutgoing: true)
         let deliveredDelete = try #require(
             MessageRowAction.all(for: delivered, workspace: state, discardFailedSend: {}).first { $0.kind == .delete })
-        #expect(deliveredDelete.title == L10n.string("Delete"))
+        #expect(deliveredDelete.title == L10n.string("Delete…"))
     }
 
     @MainActor
