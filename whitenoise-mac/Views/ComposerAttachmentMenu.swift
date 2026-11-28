@@ -109,7 +109,7 @@ struct ComposerAttachmentMenu: View {
                 .labelStyle(.iconOnly)
                 .font(.body)
                 .foregroundStyle(.primary)
-                .frame(width: 36, height: 36)
+                .frame(width: MessagesLayout.composerControlSize, height: MessagesLayout.composerControlSize)
                 .contentShape(Circle())
                 .wnFloatingGlass(in: Circle(), interactive: true)
         }

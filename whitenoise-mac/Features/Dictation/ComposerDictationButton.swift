@@ -13,8 +13,9 @@ struct ComposerDictationButton: View {
                 .labelStyle(.iconOnly)
                 .font(.body)
                 .foregroundStyle(.primary)
-                .frame(width: 34, height: 36)
-                .contentShape(Rectangle())
+                .frame(width: MessagesLayout.composerControlSize, height: MessagesLayout.composerControlSize)
+                .contentShape(Circle())
+                .wnFloatingGlass(in: Circle(), interactive: true)
         }
         .buttonStyle(.plain)
         .disabled(isDisabled)

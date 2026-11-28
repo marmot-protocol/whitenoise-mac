@@ -1752,17 +1752,20 @@ struct TimelinePageLoadingRow: View {
 
 struct ReplyComposerContextView: View {
     let context: MessageReplyContext
+    /// Inside the composer's field container (M-28) the field draws the surface; standing on its
+    /// own above a dictation or recording bar, the context keeps its own card.
+    var isEmbedded = false
     let cancel: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             RoundedRectangle(cornerRadius: 2, style: .continuous)
                 .fill(WNColor.fillPrimary)
                 .frame(width: 3, height: 34)
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(String(format: L10n.string("Replying to %@"), context.senderName))
-                    .font(.caption.weight(.semibold))
+                Text(ComposerReplyTitle.text(senderName: context.senderName))
+                    .font(.caption)
                     .foregroundStyle(WNColor.textPrimary)
                     .lineLimit(1)
 
@@ -1775,35 +1778,36 @@ struct ReplyComposerContextView: View {
 
             Spacer(minLength: 12)
 
-            Button(action: cancel) {
-                Label(L10n.string("Cancel reply"), systemImage: "xmark")
-                    .labelStyle(.iconOnly)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 24, height: 24)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.borderless)
-            .help(L10n.string("Cancel reply"))
-            .accessibilityLabel(L10n.string("Cancel reply"))
+            ComposerContextCancelButton(title: L10n.string("Cancel reply"), action: cancel)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, 12)
-        .padding(.trailing, 8)
-        .padding(.vertical, 8)
-        .background(WNColor.fillSecondary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
+        .modifier(ComposerContextSurface(isEmbedded: isEmbedded))
+    }
+}
+
+/// "Replying to *name*" (M-28): only the name is emphasized, at the weight "Editing message" uses.
+/// The whole sentence stays one localized key, so translations keep their own word order; the
+/// emphasis goes on the substituted name itself, never on text that merely matches it.
+enum ComposerReplyTitle {
+    static func text(senderName: String) -> AttributedString {
+        let template = L10n.string("Replying to %@")
+        guard let placeholder = template.range(of: "%1$@") ?? template.range(of: "%@") else {
+            return AttributedString(String(format: template, senderName))
         }
+        var name = AttributedString(senderName)
+        name[AttributeScopes.SwiftUIAttributes.FontAttribute.self] = .caption.weight(.semibold)
+        return AttributedString(String(template[..<placeholder.lowerBound])) + name
+            + AttributedString(String(template[placeholder.upperBound...]))
     }
 }
 
 struct EditComposerContextView: View {
     let context: MessageEditContext
+    var isEmbedded = false
+    /// The one pointer route out of an edit (M-28); Escape in the field still cancels too.
+    var cancel: (() -> Void)? = nil
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Image(systemName: "pencil")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(WNColor.textPrimary)
@@ -1820,13 +1824,80 @@ struct EditComposerContextView: View {
             }
 
             Spacer(minLength: 12)
+
+            if let cancel {
+                ComposerContextCancelButton(title: L10n.string("Cancel edit"), action: cancel)
+            }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background(WNColor.fillSecondary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
+        .modifier(ComposerContextSurface(isEmbedded: isEmbedded))
+    }
+}
+
+/// The reply or the edit being composed, or nothing. One view, so the field container and the
+/// stacked layout above a dictation or recording bar show the same thing.
+struct ComposerDraftContextView: View {
+    let editing: MessageEditContext?
+    let reply: MessageReplyContext?
+    var isEmbedded = false
+    /// An edit can't be abandoned while its save is going out, as before.
+    var isCancelEditDisabled = false
+    let onCancelEdit: () -> Void
+    let onCancelReply: () -> Void
+
+    var body: some View {
+        if let editing {
+            // Only the field's own edit bar ends the edit. Stacked above a dictation or recording
+            // bar it stays read-only, as before: cancelling there would also discard the dictation.
+            EditComposerContextView(context: editing, isEmbedded: isEmbedded, cancel: isEmbedded ? onCancelEdit : nil)
+                .disabled(isCancelEditDisabled)
+        } else if let reply {
+            ReplyComposerContextView(context: reply, isEmbedded: isEmbedded, cancel: onCancelReply)
+        }
+    }
+}
+
+/// The ✕ that ends a reply or an edit.
+private struct ComposerContextCancelButton: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: "xmark")
+                .labelStyle(.iconOnly)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 24, height: 24)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .help(title)
+        .accessibilityLabel(title)
+    }
+}
+
+/// Inset to the field's text when embedded; its own filled card otherwise.
+private struct ComposerContextSurface: ViewModifier {
+    let isEmbedded: Bool
+
+    func body(content: Content) -> some View {
+        if isEmbedded {
+            content
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, MessagesLayout.composerTextInset)
+                .padding(.trailing, 8)
+                .padding(.top, 8)
+        } else {
+            content
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, 12)
+                .padding(.trailing, 8)
+                .padding(.vertical, 8)
+                .background(WNColor.fillSecondary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
+                }
         }
     }
 }
@@ -1853,6 +1924,54 @@ struct EditComposerContextView: View {
                 preservedMediaUploadStates: [:]
             )
         )
+    }
+    .padding()
+    .frame(width: 440)
+}
+
+#Preview("Context inside the field") {
+    VStack(spacing: 12) {
+        VStack(alignment: .leading, spacing: 0) {
+            ComposerDraftContextView(
+                editing: nil,
+                reply: MessageReplyContext(
+                    targetMessageId: "msg-1",
+                    senderName: "Alice",
+                    body: "See you at the station around six! Bring the tickets, I left mine at home."
+                ),
+                isEmbedded: true,
+                onCancelEdit: {},
+                onCancelReply: {}
+            )
+            Text("Message")
+                .foregroundStyle(.secondary)
+                .padding(.leading, MessagesLayout.composerTextInset)
+                .padding(.vertical, 8)
+        }
+        .background { MessagesComposerFieldBackground() }
+
+        VStack(alignment: .leading, spacing: 0) {
+            ComposerDraftContextView(
+                editing: MessageEditContext(
+                    targetMessageId: "msg-2",
+                    senderName: "You",
+                    originalBody: "Typo in the earlier note",
+                    preservedDraft: "",
+                    preservedMentionSelections: [],
+                    preservedReplyContext: nil,
+                    preservedMediaAttachments: [],
+                    preservedMediaUploadStates: [:]
+                ),
+                reply: nil,
+                isEmbedded: true,
+                onCancelEdit: {},
+                onCancelReply: {}
+            )
+            Text("Typo in the earlier note, fixed")
+                .padding(.leading, MessagesLayout.composerTextInset)
+                .padding(.vertical, 8)
+        }
+        .background { MessagesComposerFieldBackground() }
     }
     .padding()
     .frame(width: 440)

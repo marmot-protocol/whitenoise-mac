@@ -1331,36 +1331,41 @@ private struct ConversationView: View {
             VoiceRecordingNoticeView(notice: notice, onDismiss: model.dismissVoiceRecordingNotice)
         }
 
-        if let editingMessageContext = workspace.editingMessageContext {
-            EditComposerContextView(context: editingMessageContext)
-        } else if let replyDraftContext = workspace.replyDraftContext {
-            ReplyComposerContextView(context: replyDraftContext) {
-                workspace.cancelReply()
-            }
-        }
+        // Reply, edit and attachments sit inside the field's container, above the text (M-28). A
+        // dictation or recording bar takes the field's place, so there they stay stacked above it.
+        let showsTextField =
+            !model.dictation.isActive && !workspace.isRecordingVoiceMessage && workspace.stagedVoiceMessage == nil
+        let showsDraftContext = workspace.editingMessageContext != nil || workspace.replyDraftContext != nil
+        let draftContext = ComposerDraftContextView(
+            editing: workspace.editingMessageContext,
+            reply: workspace.replyDraftContext,
+            isEmbedded: showsTextField,
+            isCancelEditDisabled: workspace.isSending,
+            onCancelEdit: { workspace.cancelEditingMessage() },
+            onCancelReply: { workspace.cancelReply() }
+        )
 
         // A staged recording is presented by the voice-draft bar below, not as a thumbnail.
         // Refused files sit in the same strip as failed tiles, so a selection where every file
         // was refused still shows the strip.
         let rejectedItems = attachmentRejections.flatMap { $0.chatId == chat.id ? $0.items : nil } ?? []
-        if !workspace.pendingMediaAttachments.isEmpty || !rejectedItems.isEmpty,
-            workspace.stagedVoiceMessage == nil
-        {
-            PendingMediaDraftStrip(
-                attachments: workspace.pendingMediaAttachments,
-                uploadStates: workspace.pendingMediaUploadStates,
-                isSending: workspace.isSending,
-                onRemove: workspace.removePendingMediaAttachment,
-                onRetryUpload: workspace.retryPendingMediaUpload,
-                rejections: rejectedItems,
-                onDismissRejection: { id in
-                    attachmentRejections?.remove(id)
-                    if attachmentRejections?.items.isEmpty == true {
-                        attachmentRejections = nil
-                    }
+        let showsAttachmentStrip =
+            (!workspace.pendingMediaAttachments.isEmpty || !rejectedItems.isEmpty)
+            && workspace.stagedVoiceMessage == nil
+        let attachmentStrip = PendingMediaDraftStrip(
+            attachments: workspace.pendingMediaAttachments,
+            uploadStates: workspace.pendingMediaUploadStates,
+            isSending: workspace.isSending,
+            onRemove: workspace.removePendingMediaAttachment,
+            onRetryUpload: workspace.retryPendingMediaUpload,
+            rejections: rejectedItems,
+            onDismissRejection: { id in
+                attachmentRejections?.remove(id)
+                if attachmentRejections?.items.isEmpty == true {
+                    attachmentRejections = nil
                 }
-            )
-        }
+            }
+        )
 
         if let context = composerMentionContext {
             let candidates = mentionCandidates(for: context)
@@ -1373,6 +1378,233 @@ private struct ConversationView: View {
                     insertMention(candidate, for: context)
                 }
                 .padding(.bottom, 6)
+            }
+        }
+
+        if showsTextField || showsDraftContext || showsAttachmentStrip {
+            HStack(alignment: .bottom, spacing: 8) {
+                if showsTextField, workspace.editingMessageContext == nil {
+                    // A GIF goes out as its GIPHY text envelope, through the same durable text
+                    // send the conversation model uses, so it needs no composer state of its own.
+                    ComposerAttachmentMenu(
+                        giphyAPIKey: canUseComposer ? GiphyBuildConfig.current().apiKey : nil,
+                        isDisabled: workspace.isSending,
+                        onAttachFiles: { isFileImporterPresented = true },
+                        // Not a `sendDraft()`, so the send signal never moves; scroll to it here.
+                        sendGIF: { media in
+                            try await model.sendText(media.wireText)
+                            Task { await jumpToNewest() }
+                        },
+                        stickers: canUseComposer && !isBlockedDirectPeer && workspace.editingMessageContext == nil
+                            ? model.stickers : nil,
+                        sendSticker: { sticker in
+                            let reply = workspace.replyDraftContext?.targetMessageId
+                            try await model.stickers?.send(sticker, groupIdHex: model.groupIdHex, replyingTo: reply)
+                            if let reply, workspace.replyDraftContext?.targetMessageId == reply {
+                                workspace.cancelReply()
+                            }
+                            Task { await jumpToNewest() }
+                        },
+                        onCreatePoll: ComposerAttachmentOption.pollsAvailable(
+                            in: chat,
+                            isPeerBlocked: isBlockedDirectPeer,
+                            isEditing: workspace.editingMessageContext != nil
+                        ) ? { isPollComposerPresented = true } : nil
+                    )
+                }
+
+                // One container, so the strip keeps its identity and scroll position while a
+                // dictation or recording bar comes and goes; only its layout and surface change.
+                VStack(alignment: .leading, spacing: showsTextField ? 0 : 8) {
+                    draftContext
+                    if showsAttachmentStrip {
+                        attachmentStrip
+                            // The strip keeps a 2-pt inset of its own; together they meet the text.
+                            .padding(.leading, showsTextField ? MessagesLayout.composerTextInset - 2 : 0)
+                            .padding(.trailing, showsTextField ? 8 : 0)
+                    }
+                    if showsTextField {
+                        HStack(alignment: .bottom, spacing: 6) {
+                            ComposerMessageInputView(
+                                text: $workspace.draftText,
+                                // One placeholder: the edit bar above already says "Editing message" (M-28).
+                                placeholder: L10n.string("Message"),
+                                emojiInsertion: composerEmojiInsertion,
+                                onEmojiInsertionConsumed: { insertionID in
+                                    guard composerEmojiInsertion?.id == insertionID else { return }
+                                    composerEmojiInsertion = nil
+                                },
+                                mentionInsertion: composerMentionInsertion,
+                                onMentionInsertionConsumed: { insertionID in
+                                    guard composerMentionInsertion?.id == insertionID else { return }
+                                    composerMentionInsertion = nil
+                                },
+                                mentionSelections: $workspace.composerMentionSelections,
+                                mentionContextScope: workspace.selectedComposerDraftKey,
+                                onMentionContextChange: { context in
+                                    if context != composerMentionContext {
+                                        mentionHighlightIndex = 0
+                                    }
+                                    composerMentionContext = context
+                                    if context != nil {
+                                        workspace.ensureMentionRosterLoaded()
+                                    }
+                                },
+                                onMentionCommand: { command in
+                                    guard let context = composerMentionContext else { return false }
+                                    let candidates = mentionCandidates(for: context)
+                                    guard !candidates.isEmpty else { return false }
+                                    let index = highlightedMentionIndex(in: candidates)
+                                    if command == .accept {
+                                        return insertMention(candidates[index], for: context)
+                                    }
+                                    // The arrows stay consumed at either end, so the caret never jumps
+                                    // while the picker is showing.
+                                    mentionHighlightIndex = command.movingHighlight(index, among: candidates.count)
+                                    return true
+                                },
+                                onEditCommand: { command in
+                                    guard !workspace.isSending else { return false }
+                                    switch command {
+                                    case .editLastMessage:
+                                        guard workspace.editingMessageContext == nil,
+                                            let target = ComposerLastMessageEdit.target(
+                                                in: workspace.selectedMessages,
+                                                paging: workspace.selectedTimelinePaging
+                                            )
+                                        else { return false }
+                                        workspace.startEditingMessage(target)
+                                        // Puts the caret at the end of the loaded text, as the Edit action does.
+                                        composerFocusRequester.request()
+                                        return true
+                                    case .cancelEdit:
+                                        guard workspace.editingMessageContext != nil else { return false }
+                                        workspace.cancelEditingMessage()
+                                        return true
+                                    }
+                                },
+                                onPasteMedia: { attachments in
+                                    guard workspace.editingMessageContext == nil else { return }
+                                    Task {
+                                        await stageMediaAttachments {
+                                            await workspace.addPastedMediaAttachments(attachments)
+                                        }
+                                    }
+                                },
+                                onSend: sendComposer,
+                                focusRequestID: composerFocusRequester.requestID,
+                                onFocusRequestConsumed: composerFocusRequester.consume
+                            )
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
+                            if workspace.editingMessageContext == nil {
+                                Button {
+                                    isComposerEmojiPickerPresented.toggle()
+                                } label: {
+                                    Label(L10n.string("Emoji"), systemImage: "face.smiling")
+                                        .labelStyle(.iconOnly)
+                                        .font(.body)
+                                        .foregroundStyle(.secondary)
+                                        .frame(width: 24, height: 24)
+                                        .contentShape(Circle())
+                                }
+                                .buttonStyle(.plain)
+                                .disabled(workspace.isSending)
+                                .help(L10n.string("Emoji"))
+                                .accessibilityLabel(L10n.string("Emoji"))
+                                .popover(isPresented: $isComposerEmojiPickerPresented, arrowEdge: .bottom) {
+                                    ChatEmojiPicker(custom: .conversation(model)) { emoji in
+                                        composerEmojiInsertion = ComposerEmojiInsertion(emoji: emoji)
+                                        isComposerEmojiPickerPresented = false
+                                    }
+                                }
+                            }
+                        }
+                        .padding(.leading, MessagesLayout.composerTextInset)
+                        .padding(.trailing, 8)
+                        .padding(.vertical, 6)
+                        .frame(minHeight: MessagesLayout.composerControlSize)
+                        .accessibilityIdentifier("composer.message")
+                    }
+                }
+                .background {
+                    if showsTextField {
+                        MessagesComposerFieldBackground()
+                    }
+                }
+
+                if showsTextField {
+                    if DictationSupport.isSupportedOS, DictationPreference.shared.isEnabled {
+                        ComposerDictationButton(
+                            isDisabled: workspace.isSending || workspace.isRecordingVoiceMessage
+                                || workspace.isPreparingVoiceRecording,
+                            action: startDictation
+                        )
+                    }
+
+                    // As on iOS, an empty field offers a voice message where Send goes; typing or staging
+                    // an attachment swaps it to Send (M-28). `canRecordVoiceMessage` is exactly "nothing
+                    // to send and not editing", the complement of the content `canSend` needs, so Send
+                    // shows whenever it could be enabled and keeps its spinner until the send finishes.
+                    // The voice action and its rules are unchanged.
+                    if workspace.canRecordVoiceMessage, !workspace.isSending {
+                        Button {
+                            Task { model.showVoiceRecordingNotice(await workspace.toggleVoiceRecording()) }
+                        } label: {
+                            Label(voiceRecordingButtonHelp, systemImage: "mic")
+                                .labelStyle(.iconOnly)
+                                .font(.body)
+                                .foregroundStyle(.primary)
+                                .frame(
+                                    width: MessagesLayout.composerControlSize,
+                                    height: MessagesLayout.composerControlSize
+                                )
+                                .contentShape(Circle())
+                                .wnFloatingGlass(in: Circle(), interactive: true)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(workspace.isSending || !workspace.canRecordVoiceMessage)
+                        .help(voiceRecordingButtonHelp)
+                        .accessibilityLabel(voiceRecordingButtonHelp)
+                    } else {
+                        let sendTitle =
+                            workspace.editingMessageContext == nil
+                            ? L10n.string("Send") : L10n.string("Save edit")
+                        Button(action: sendComposer) {
+                            Group {
+                                if workspace.isSending {
+                                    ProgressView()
+                                        .controlSize(.small)
+                                        .scaleEffect(0.72)
+                                } else {
+                                    Label(
+                                        sendTitle,
+                                        systemImage: workspace.editingMessageContext == nil ? "arrow.up" : "checkmark"
+                                    )
+                                    .labelStyle(.iconOnly)
+                                    .font(.body.weight(.semibold))
+                                }
+                            }
+                            .foregroundStyle(workspace.canSend ? WNColor.fillContentPrimary : Color.secondary)
+                            .frame(
+                                width: MessagesLayout.composerControlSize,
+                                height: MessagesLayout.composerControlSize
+                            )
+                            .background {
+                                if workspace.canSend {
+                                    Circle().fill(WNColor.fillPrimary)
+                                } else {
+                                    Color.clear.wnFloatingGlass(in: Circle())
+                                }
+                            }
+                            .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(!workspace.canSend)
+                        .help(sendTitle)
+                        .accessibilityLabel(sendTitle)
+                    }
+                }
             }
         }
 
@@ -1420,233 +1652,6 @@ private struct ConversationView: View {
                     Task { await workspace.sendDraft() }
                 }
             )
-        } else {
-            HStack(alignment: .bottom, spacing: 8) {
-                if workspace.editingMessageContext == nil {
-                    // A GIF goes out as its GIPHY text envelope, through the same durable text
-                    // send the conversation model uses, so it needs no composer state of its own.
-                    ComposerAttachmentMenu(
-                        giphyAPIKey: canUseComposer ? GiphyBuildConfig.current().apiKey : nil,
-                        isDisabled: workspace.isSending,
-                        onAttachFiles: { isFileImporterPresented = true },
-                        // Not a `sendDraft()`, so the send signal never moves; scroll to it here.
-                        sendGIF: { media in
-                            try await model.sendText(media.wireText)
-                            Task { await jumpToNewest() }
-                        },
-                        stickers: canUseComposer && !isBlockedDirectPeer && workspace.editingMessageContext == nil
-                            ? model.stickers : nil,
-                        sendSticker: { sticker in
-                            let reply = workspace.replyDraftContext?.targetMessageId
-                            try await model.stickers?.send(sticker, groupIdHex: model.groupIdHex, replyingTo: reply)
-                            if let reply, workspace.replyDraftContext?.targetMessageId == reply {
-                                workspace.cancelReply()
-                            }
-                            Task { await jumpToNewest() }
-                        },
-                        onCreatePoll: ComposerAttachmentOption.pollsAvailable(
-                            in: chat,
-                            isPeerBlocked: isBlockedDirectPeer,
-                            isEditing: workspace.editingMessageContext != nil
-                        ) ? { isPollComposerPresented = true } : nil
-                    )
-                }
-
-                HStack(alignment: .bottom, spacing: 6) {
-                    ComposerMessageInputView(
-                        text: $workspace.draftText,
-                        placeholder: workspace.editingMessageContext == nil
-                            ? L10n.string("Message") : L10n.string("Edit message"),
-                        emojiInsertion: composerEmojiInsertion,
-                        onEmojiInsertionConsumed: { insertionID in
-                            guard composerEmojiInsertion?.id == insertionID else { return }
-                            composerEmojiInsertion = nil
-                        },
-                        mentionInsertion: composerMentionInsertion,
-                        onMentionInsertionConsumed: { insertionID in
-                            guard composerMentionInsertion?.id == insertionID else { return }
-                            composerMentionInsertion = nil
-                        },
-                        mentionSelections: $workspace.composerMentionSelections,
-                        mentionContextScope: workspace.selectedComposerDraftKey,
-                        onMentionContextChange: { context in
-                            if context != composerMentionContext {
-                                mentionHighlightIndex = 0
-                            }
-                            composerMentionContext = context
-                            if context != nil {
-                                workspace.ensureMentionRosterLoaded()
-                            }
-                        },
-                        onMentionCommand: { command in
-                            guard let context = composerMentionContext else { return false }
-                            let candidates = mentionCandidates(for: context)
-                            guard !candidates.isEmpty else { return false }
-                            let index = highlightedMentionIndex(in: candidates)
-                            if command == .accept {
-                                return insertMention(candidates[index], for: context)
-                            }
-                            // The arrows stay consumed at either end, so the caret never jumps
-                            // while the picker is showing.
-                            mentionHighlightIndex = command.movingHighlight(index, among: candidates.count)
-                            return true
-                        },
-                        onEditCommand: { command in
-                            guard !workspace.isSending else { return false }
-                            switch command {
-                            case .editLastMessage:
-                                guard workspace.editingMessageContext == nil,
-                                    let target = ComposerLastMessageEdit.target(
-                                        in: workspace.selectedMessages,
-                                        paging: workspace.selectedTimelinePaging
-                                    )
-                                else { return false }
-                                workspace.startEditingMessage(target)
-                                // Puts the caret at the end of the loaded text, as the Edit action does.
-                                composerFocusRequester.request()
-                                return true
-                            case .cancelEdit:
-                                guard workspace.editingMessageContext != nil else { return false }
-                                workspace.cancelEditingMessage()
-                                return true
-                            }
-                        },
-                        onPasteMedia: { attachments in
-                            guard workspace.editingMessageContext == nil else { return }
-                            Task {
-                                await stageMediaAttachments {
-                                    await workspace.addPastedMediaAttachments(attachments)
-                                }
-                            }
-                        },
-                        onSend: sendComposer,
-                        focusRequestID: composerFocusRequester.requestID,
-                        onFocusRequestConsumed: composerFocusRequester.consume
-                    )
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                    if workspace.editingMessageContext == nil {
-                        Button {
-                            isComposerEmojiPickerPresented.toggle()
-                        } label: {
-                            Label(L10n.string("Emoji"), systemImage: "face.smiling")
-                                .labelStyle(.iconOnly)
-                                .font(.body)
-                                .foregroundStyle(.secondary)
-                                .frame(width: 24, height: 24)
-                                .contentShape(Circle())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(workspace.isSending)
-                        .help(L10n.string("Emoji"))
-                        .accessibilityLabel(L10n.string("Emoji"))
-                        .popover(isPresented: $isComposerEmojiPickerPresented, arrowEdge: .bottom) {
-                            ChatEmojiPicker(custom: .conversation(model)) { emoji in
-                                composerEmojiInsertion = ComposerEmojiInsertion(emoji: emoji)
-                                isComposerEmojiPickerPresented = false
-                            }
-                        }
-                    }
-                }
-                .padding(.leading, 14)
-                .padding(.trailing, 8)
-                .padding(.vertical, 6)
-                .frame(minHeight: 36)
-                .background {
-                    MessagesComposerFieldBackground()
-                }
-                .accessibilityIdentifier("composer.message")
-
-                if workspace.editingMessageContext != nil {
-                    HStack(spacing: 0) {
-                        if DictationSupport.isSupportedOS, DictationPreference.shared.isEnabled {
-                            ComposerDictationButton(
-                                isDisabled: workspace.isSending || workspace.isRecordingVoiceMessage
-                                    || workspace.isPreparingVoiceRecording,
-                                action: startDictation
-                            )
-                        }
-
-                        Button {
-                            workspace.cancelEditingMessage()
-                        } label: {
-                            Label(L10n.string("Cancel edit"), systemImage: "xmark")
-                                .labelStyle(.iconOnly)
-                                .font(.body)
-                                .foregroundStyle(.primary)
-                                .frame(width: 34, height: 36)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(workspace.isSending)
-                        .help(L10n.string("Cancel edit"))
-                        .accessibilityLabel(L10n.string("Cancel edit"))
-                    }
-                    .padding(.horizontal, 2)
-                    .wnFloatingGlass(in: Capsule(), interactive: true)
-                } else {
-                    HStack(spacing: 0) {
-                        if DictationSupport.isSupportedOS, DictationPreference.shared.isEnabled {
-                            ComposerDictationButton(
-                                isDisabled: workspace.isSending || workspace.isRecordingVoiceMessage
-                                    || workspace.isPreparingVoiceRecording,
-                                action: startDictation
-                            )
-                        }
-
-                        Button {
-                            Task { model.showVoiceRecordingNotice(await workspace.toggleVoiceRecording()) }
-                        } label: {
-                            Label(voiceRecordingButtonHelp, systemImage: "mic")
-                                .labelStyle(.iconOnly)
-                                .font(.body)
-                                .foregroundStyle(.primary)
-                                .frame(width: 34, height: 36)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(workspace.isSending || !workspace.canRecordVoiceMessage)
-                        .help(voiceRecordingButtonHelp)
-                        .accessibilityLabel(voiceRecordingButtonHelp)
-                    }
-                    .padding(.horizontal, 2)
-                    .wnFloatingGlass(in: Capsule(), interactive: true)
-                }
-
-                let sendTitle =
-                    workspace.editingMessageContext == nil
-                    ? L10n.string("Send") : L10n.string("Save edit")
-                Button(action: sendComposer) {
-                    Group {
-                        if workspace.isSending {
-                            ProgressView()
-                                .controlSize(.small)
-                                .scaleEffect(0.72)
-                        } else {
-                            Label(
-                                sendTitle,
-                                systemImage: workspace.editingMessageContext == nil ? "arrow.up" : "checkmark"
-                            )
-                            .labelStyle(.iconOnly)
-                            .font(.body.weight(.semibold))
-                        }
-                    }
-                    .foregroundStyle(workspace.canSend ? WNColor.fillContentPrimary : Color.secondary)
-                    .frame(width: 36, height: 36)
-                    .background {
-                        if workspace.canSend {
-                            Circle().fill(WNColor.fillPrimary)
-                        } else {
-                            Color.clear.wnFloatingGlass(in: Circle())
-                        }
-                    }
-                    .contentShape(Circle())
-                }
-                .buttonStyle(.plain)
-                .disabled(!workspace.canSend)
-                .help(sendTitle)
-                .accessibilityLabel(sendTitle)
-            }
         }
     }
 

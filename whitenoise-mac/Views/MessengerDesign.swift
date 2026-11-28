@@ -409,6 +409,13 @@ enum MessagesLayout {
     static let circleControlSize: CGFloat = 28
     /// The group's avatar at the top of group info.
     static let groupDetailsAvatarSize: CGFloat = 72
+    /// The composer's round buttons and its one-line field share this height (M-28).
+    static let composerControlSize: CGFloat = 36
+    /// Half the one-line height, so a one-line field is a capsule and a taller one keeps the same
+    /// ends as it grows.
+    static let composerFieldCornerRadius: CGFloat = composerControlSize / 2
+    /// Where the field's text starts; reply, edit and attachments inside the field line up with it.
+    static let composerTextInset: CGFloat = 12
 
     /// Top padding for a header on the window's top edge, given whether a window-level notice
     /// band is already there holding the traffic lights.
@@ -538,12 +545,15 @@ struct MessagesComposerFieldBackground: View {
     var body: some View {
         if #available(macOS 26.0, *) {
             Color.clear
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 19, style: .continuous))
+                .glassEffect(
+                    .regular,
+                    in: RoundedRectangle(cornerRadius: MessagesLayout.composerFieldCornerRadius, style: .continuous)
+                )
         } else {
-            RoundedRectangle(cornerRadius: 19, style: .continuous)
+            RoundedRectangle(cornerRadius: MessagesLayout.composerFieldCornerRadius, style: .continuous)
                 .fill(.regularMaterial)
                 .overlay {
-                    RoundedRectangle(cornerRadius: 19, style: .continuous)
+                    RoundedRectangle(cornerRadius: MessagesLayout.composerFieldCornerRadius, style: .continuous)
                         .stroke(Color(nsColor: .separatorColor).opacity(0.35), lineWidth: 1)
                 }
         }
