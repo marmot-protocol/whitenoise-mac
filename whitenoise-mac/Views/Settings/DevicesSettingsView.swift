@@ -16,13 +16,15 @@ struct DevicesSettingsView: View {
     @State private var selectedDevice: LinkedDeviceSelection?
 
     var body: some View {
-        SettingsScaffold(
-            title: L10n.string("Devices"),
-            subtitle: profileName
-        ) {
+        // No page subtitle (M-33): the device list's own title names the profile being linked.
+        SettingsScaffold(title: L10n.string("Devices")) {
             if model.isAvailable {
                 DeviceWarningsSection(model: model)
-                LinkedDevicesSection(model: model, onSelect: { selectedDevice = LinkedDeviceSelection(id: $0) })
+                LinkedDevicesSection(
+                    model: model,
+                    profileName: profileName,
+                    onSelect: { selectedDevice = LinkedDeviceSelection(id: $0) }
+                )
                 DeviceLinkSection(model: model)
                 if !otherProfileRequests.isEmpty {
                     OtherProfileLinkRequestsSection(requests: otherProfileRequests, onReview: onReviewOtherProfile)
@@ -53,6 +55,8 @@ struct DevicesSettingsView: View {
         .sheet(item: $selectedDevice) { selection in
             LinkedDeviceSheet(model: model, slotIdHex: selection.id, profileName: profileName)
                 .id(ObjectIdentifier(model))
+                // Sheets keep their own shape; the footer sets its capsules itself (M-4).
+                .wnButtonShape(.rounded)
         }
     }
 }
@@ -67,49 +71,34 @@ private struct DeviceWarningsSection: View {
     let model: DeviceLinkingViewModel
     @State private var confirmingReset = false
 
+    // One section per warning, so each one's action trails under it (M-33). Monochrome (M-22): the
+    // words and the triangle carry the warning, as none of these is a failed action.
     var body: some View {
-        let showsAny =
-            !model.compromiseItems.isEmpty || model.snapshot.deviceGroupStalled || model.keyPackageRefreshOverdue
-        if showsAny {
+        if !model.compromiseItems.isEmpty {
             SettingsSection {
-                if !model.compromiseItems.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        WNCallout(
-                            title: L10n.string("Someone Else May Have Your Private Key"),
-                            message: model.compromiseItems.map { DeviceLinkPresentation.message(for: $0) }
-                                .joined(separator: "\n"),
-                            intent: .error
-                        )
-                        Button(L10n.string("Dismiss")) {
-                            Task { await model.dismissCompromiseWarning() }
-                        }
-                        .wnSecondaryButtonStyle()
-                        .disabled(model.isBusy(.dismissCompromise))
-                    }
+                DeviceWarningRow(
+                    title: L10n.string("Someone Else May Have Your Private Key"),
+                    message: model.compromiseItems.map { DeviceLinkPresentation.message(for: $0) }
+                        .joined(separator: "\n")
+                )
+            } footerActions: {
+                Button(L10n.string("Dismiss")) {
+                    Task { await model.dismissCompromiseWarning() }
                 }
-                if model.snapshot.deviceGroupStalled {
-                    VStack(alignment: .leading, spacing: 8) {
-                        WNCallout(
-                            title: L10n.string("This Mac Can’t Catch Up With Your Other Devices"),
-                            message: L10n.string(
-                                "Reset this Mac’s copy of your device list, then link it again. Your chats and messages stay on this Mac."
-                            ),
-                            intent: .warning
-                        )
-                        Button(L10n.string("Reset Device List…")) { confirmingReset = true }
-                            .wnSecondaryButtonStyle()
-                            .disabled(model.isBusy(.reset))
-                    }
-                }
-                if model.keyPackageRefreshOverdue {
-                    WNCallout(
-                        title: L10n.string("Key Package Refresh Overdue"),
-                        message: L10n.string(
-                            "Your devices couldn’t sync this Mac’s new key package. After 30 days, people may not be able to add this Mac to chats."
-                        ),
-                        intent: .warning
+                .disabled(model.isBusy(.dismissCompromise))
+            }
+        }
+        if model.snapshot.deviceGroupStalled {
+            SettingsSection {
+                DeviceWarningRow(
+                    title: L10n.string("This Mac Can’t Catch Up With Your Other Devices"),
+                    message: L10n.string(
+                        "Reset this Mac’s copy of your device list, then link it again. Your chats and messages stay on this Mac."
                     )
-                }
+                )
+            } footerActions: {
+                Button(L10n.string("Reset Device List…")) { confirmingReset = true }
+                    .disabled(model.isBusy(.reset))
             }
             .confirmationDialog(
                 L10n.string("Reset this Mac’s device list?"),
@@ -125,18 +114,54 @@ private struct DeviceWarningsSection: View {
                     ))
             }
         }
+        if model.keyPackageRefreshOverdue {
+            SettingsSection {
+                DeviceWarningRow(
+                    title: L10n.string("Key Package Refresh Overdue"),
+                    message: L10n.string(
+                        "Your devices couldn’t sync this Mac’s new key package. After 30 days, people may not be able to add this Mac to chats."
+                    )
+                )
+            }
+        }
+    }
+}
+
+/// A warning about this account's devices: the triangle, the title, and what to do, in the
+/// page's own ink rather than an amber or red box.
+private struct DeviceWarningRow: View {
+    let title: String
+    let message: String
+
+    var body: some View {
+        Label {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .font(.headline)
+                Text(message)
+                    .font(.subheadline)
+                    .foregroundStyle(WNColor.backgroundContentSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } icon: {
+            Image(systemName: "exclamationmark.triangle")
+                .foregroundStyle(.primary)
+        }
     }
 }
 
 // MARK: - Devices
 
+/// The device list, with the two ways to grow it trailing under it (M-33).
 private struct LinkedDevicesSection: View {
     let model: DeviceLinkingViewModel
+    let profileName: String?
     let onSelect: (String) -> Void
 
     var body: some View {
+        let linking = model.snapshot.newDevice.map(DeviceLinkPresentation.isActive) == true
         SettingsSection(
-            title: L10n.string("Your Devices"),
+            title: title,
             footer: footer
         ) {
             if model.devices.isEmpty {
@@ -147,10 +172,50 @@ private struct LinkedDevicesSection: View {
                     LinkedDeviceRow(model: model, device: device, onSelect: { onSelect(device.slotIdHex) })
                 }
             }
+        } footerActions: {
+            // MDK lets only the new device start a link, so offer both sides and say which is which.
+            Button(L10n.string("Add a New Device…")) {
+                model.showAddNewDevice()
+            }
+            .disabled(linking)
+            Button {
+                Task { await model.startLink() }
+            } label: {
+                DeviceActionBusyLabel(
+                    title: L10n.string("Link This Mac to Another Device…"),
+                    isBusy: model.isBusy(.startLink)
+                )
+            }
+            .disabled(linking || model.isBusy(.startLink))
         }
     }
 
-    private var footer: String? {
+    /// Names the profile whose devices these are, now that the window shows no page subtitle.
+    private var title: String {
+        let name = profileName.map(PeerDisplayText.templateFragment) ?? ""
+        return name.isEmpty ? L10n.string("Your Devices") : String(format: L10n.string("Devices for %@"), name)
+    }
+
+    /// What the list holds back, then how the two actions under it work.
+    private var footer: String {
+        var paragraphs: [String] = []
+        if let chatNotes {
+            paragraphs.append(chatNotes)
+        }
+        paragraphs.append(
+            L10n.string(
+                "To add a new device, sign in to this profile on it, then choose Link to Another Device there. You’ll be asked to approve it here."
+            ))
+        if !model.otherDevices.isEmpty {
+            paragraphs.append(
+                L10n.string(
+                    "This Mac is already linked. Linking it to a device from a different list moves it to that list."
+                ))
+        }
+        return paragraphs.joined(separator: "\n")
+    }
+
+    private var chatNotes: String? {
         var notes: [String] = []
         if model.chatsClosedToLinkedDevices > 0 {
             notes.append(
@@ -187,12 +252,7 @@ private struct LinkedDeviceRow: View {
                             Text(DeviceLinkPresentation.name(of: device))
                                 .font(.body)
                             if device.isThisDevice {
-                                Text(L10n.string("This Mac"))
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(WNColor.backgroundContentSecondary)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(WNColor.fillSecondary, in: Capsule())
+                                ThisMacTag()
                             }
                         }
                         if let detail {
@@ -243,76 +303,76 @@ private struct LinkedDeviceRow: View {
     }
 }
 
+/// "This Mac" beside a device's name: a neutral word tag, secondary text on a quiet fill.
+/// Move to `WNBadge(text:emphasis: .neutral)` once the Mac `WNBadge` lands (M-24).
+private struct ThisMacTag: View {
+    var body: some View {
+        Text(L10n.string("This Mac"))
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(WNColor.backgroundContentSecondary)
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .background(WNColor.fillSecondary, in: Capsule())
+    }
+}
+
+/// A text-only button label that swaps its title for a spinner while the action runs.
+///
+/// The title stays laid out (hidden) underneath the spinner, so the button keeps its width and
+/// the footer buttons beside it do not shift while it is busy.
+private struct DeviceActionBusyLabel: View {
+    let title: String
+    let isBusy: Bool
+
+    var body: some View {
+        ZStack {
+            Text(title)
+                .opacity(isBusy ? 0 : 1)
+            if isBusy {
+                ProgressView()
+                    .controlSize(.small)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+    }
+}
+
 // MARK: - Linking
 
+/// A link under way: the new device's own link, requests to approve, and the note about moving
+/// this Mac while one is still joining. Shown only while there is one of them.
 private struct DeviceLinkSection: View {
     let model: DeviceLinkingViewModel
 
     var body: some View {
         let newDevice = model.snapshot.newDevice
         let linking = newDevice.map(DeviceLinkPresentation.isActive) == true
-        SettingsSection(
-            title: L10n.string("Link a Device"),
-            footer: L10n.string(
-                "To add a new device, sign in to this profile on it, then choose Link to Another Device there. You’ll be asked to approve it here."
-            )
-        ) {
-            if let newDevice, linking {
-                DeviceLinkStatusRow(
-                    title: DeviceLinkPresentation.title(for: newDevice),
-                    actionTitle: L10n.string("Show"),
-                    action: { model.showNewDeviceLink() }
-                )
-            }
-            ForEach(model.openPrompts, id: \.promptId) { prompt in
-                DeviceLinkStatusRow(
-                    title: DeviceLinkPresentation.message(for: prompt.state),
-                    actionTitle: L10n.string("Review"),
-                    action: { model.showPrompt(prompt.promptId) }
-                )
-            }
-            // MDK lets only the new device start a link, so offer both sides and say which is which.
-            HStack(spacing: 8) {
-                Button {
-                    model.showAddNewDevice()
-                } label: {
-                    Label(L10n.string("Add a New Device…"), systemImage: "plus")
-                }
-                .wnSecondaryButtonStyle()
-                .disabled(linking)
-                Button {
-                    Task { await model.startLink() }
-                } label: {
-                    SettingsBusyLabel(
-                        title: L10n.string("Link This Mac to Another Device"),
-                        systemImage: "link",
-                        isBusy: model.isBusy(.startLink)
+        if linking || !model.openPrompts.isEmpty || model.approvedLinkStillJoining {
+            SettingsSection(title: L10n.string("Link a Device")) {
+                if let newDevice, linking {
+                    DeviceLinkStatusRow(
+                        title: DeviceLinkPresentation.title(for: newDevice),
+                        actionTitle: L10n.string("Show"),
+                        action: { model.showNewDeviceLink() }
                     )
                 }
-                .wnSecondaryButtonStyle()
-                .disabled(linking || model.isBusy(.startLink))
-            }
-            if !model.otherDevices.isEmpty {
-                Text(
-                    L10n.string(
-                        "This Mac is already linked. Linking it to a device from a different list moves it to that list."
+                ForEach(model.openPrompts, id: \.promptId) { prompt in
+                    DeviceLinkStatusRow(
+                        title: DeviceLinkPresentation.message(for: prompt.state),
+                        actionTitle: L10n.string("Review"),
+                        action: { model.showPrompt(prompt.promptId) }
                     )
-                )
-                .font(.subheadline)
-                .foregroundStyle(WNColor.backgroundContentSecondary)
-                .fixedSize(horizontal: false, vertical: true)
-            }
-            // A note only: moving is still allowed, but can fail a link this Mac approved.
-            if model.approvedLinkStillJoining {
-                Label(
-                    L10n.string(
-                        "Finish linking your new device before moving this Mac. Moving now can stop it from joining your chats."
-                    ),
-                    systemImage: "exclamationmark.triangle.fill"
-                )
-                .font(.subheadline)
-                .foregroundStyle(WNColor.intentionWarningContent)
-                .fixedSize(horizontal: false, vertical: true)
+                }
+                // A note only: moving is still allowed, but can fail a link this Mac approved.
+                if model.approvedLinkStillJoining {
+                    SettingsStatusNote(
+                        text: L10n.string(
+                            "Finish linking your new device before moving this Mac. Moving now can stop it from joining your chats."
+                        ),
+                        intention: .warning
+                    )
+                }
             }
         }
     }
@@ -403,25 +463,21 @@ private struct SignInsSection: View {
             ForEach(model.signIns, id: \.slotIdHex) { signIn in
                 SignInRow(model: model, signIn: signIn)
             }
-            HStack(spacing: 8) {
-                Button {
-                    Task { await model.checkSignIns() }
-                } label: {
-                    SettingsBusyLabel(
-                        title: L10n.string("Check Now"),
-                        systemImage: "arrow.clockwise",
-                        isBusy: model.isBusy(.checkSignIns)
-                    )
+        } footerActions: {
+            Button {
+                Task { await model.checkSignIns() }
+            } label: {
+                DeviceActionBusyLabel(
+                    title: L10n.string("Check Now"),
+                    isBusy: model.isBusy(.checkSignIns)
+                )
+            }
+            .disabled(model.isBusy(.checkSignIns))
+            if offersStartFresh {
+                Button(L10n.string("I Don’t Have Those Devices")) {
+                    Task { await model.startFresh() }
                 }
-                .wnSecondaryButtonStyle()
-                .disabled(model.isBusy(.checkSignIns))
-                if offersStartFresh {
-                    Button(L10n.string("I Don’t Have Those Devices")) {
-                        Task { await model.startFresh() }
-                    }
-                    .wnSecondaryButtonStyle()
-                    .disabled(model.isBusy(.startFresh))
-                }
+                .disabled(model.isBusy(.startFresh))
             }
         }
     }
@@ -442,15 +498,12 @@ private struct SignInRow: View {
                 .foregroundStyle(WNColor.backgroundContentSecondary)
                 .fixedSize(horizontal: false, vertical: true)
             if signIn.previouslyLinkedHere {
-                Label(
-                    L10n.string(
+                SettingsStatusNote(
+                    text: L10n.string(
                         "A device linked here before is missing from this Mac’s device list. Open both devices to check the link."
                     ),
-                    systemImage: "exclamationmark.triangle.fill"
+                    intention: .warning
                 )
-                .font(.subheadline)
-                .foregroundStyle(WNColor.intentionWarningContent)
-                .fixedSize(horizontal: false, vertical: true)
             }
             HStack(spacing: 8) {
                 switch signIn.state {
@@ -466,8 +519,9 @@ private struct SignInRow: View {
                     Button(L10n.string("Link This Device…")) { model.showAddNewDevice() }
                         .wnSecondaryButtonStyle()
                         .disabled(busy)
-                    Button(L10n.string("This Wasn’t Me…"), role: .destructive) { confirmingReject = true }
-                        .wnDestructiveButtonStyle()
+                    // Neutral: red belongs to the confirmation's own button (M-22).
+                    Button(L10n.string("This Wasn’t Me…")) { confirmingReject = true }
+                        .wnSecondaryButtonStyle()
                         .disabled(busy)
                 case .linkedElsewhere, .rejectedElsewhere:
                     Button(L10n.string("Dismiss")) {
@@ -516,17 +570,21 @@ struct LinkedDeviceSheet: View {
                 Divider()
                 LinkedDeviceSheetForm(model: model, device: device, label: $label)
                 Divider()
+                // Settings-style sheet: its controls apply as they change, so it ends with one Done
+                // (M-9, M-31), in the large sheet-footer capsule (M-4).
                 HStack(spacing: 8) {
                     if !device.isThisDevice && !device.removalPending {
-                        Button(L10n.string("Remove Device…"), role: .destructive) { confirmingRemoval = true }
-                            .wnDestructiveButtonStyle()
+                        // Neutral: red belongs to the confirmation's own button (M-22).
+                        Button(L10n.string("Remove Device…")) { confirmingRemoval = true }
+                            .wnSecondaryButtonStyle()
                             .disabled(busy)
                     }
                     Spacer(minLength: 0)
-                    Button(L10n.string("Close")) { dismiss() }
+                    Button(L10n.string("Done")) { dismiss() }
                         .wnSecondaryButtonStyle()
                         .keyboardShortcut(.cancelAction)
                 }
+                .modifier(LinkedDeviceSheetFooterButtons())
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
                 .confirmationDialog(
@@ -550,10 +608,11 @@ struct LinkedDeviceSheet: View {
                         .font(.body)
                     HStack {
                         Spacer(minLength: 0)
-                        Button(L10n.string("Close")) { dismiss() }
+                        Button(L10n.string("Done")) { dismiss() }
                             .wnSecondaryButtonStyle()
                             .keyboardShortcut(.cancelAction)
                     }
+                    .modifier(LinkedDeviceSheetFooterButtons())
                 }
                 .padding(20)
             }
@@ -577,7 +636,7 @@ private struct LinkedDeviceSheetHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             if let profileName, !profileName.isEmpty {
-                Label(profileName, systemImage: "person.crop.circle")
+                Text(profileName)
                     .font(.caption.weight(.medium))
                     .foregroundStyle(WNColor.backgroundContentSecondary)
             }
@@ -587,12 +646,7 @@ private struct LinkedDeviceSheetHeader: View {
                     .foregroundStyle(WNColor.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 if device.isThisDevice {
-                    Text(L10n.string("This Mac"))
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(WNColor.backgroundContentSecondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(WNColor.fillSecondary, in: Capsule())
+                    ThisMacTag()
                 }
             }
         }
@@ -710,14 +764,21 @@ private struct LinkedDeviceToggle: View {
     let onChange: (Bool) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            WNToggle(title, isOn: Binding(get: { isOn }, set: onChange))
-                .disabled(isDisabled)
-            Text(detail)
-                .font(.caption)
-                .foregroundStyle(WNColor.backgroundContentSecondary)
-                .fixedSize(horizontal: false, vertical: true)
+        WNToggle(isOn: Binding(get: { isOn }, set: onChange)) {
+            SettingsToggleLabel(title: title, subtitle: detail)
         }
+        .disabled(isDisabled)
+    }
+}
+
+/// The sheet footer's large capsules (M-4), set here because the sheet does not sit under a
+/// Settings scaffold.
+private struct LinkedDeviceSheetFooterButtons: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .wnButtonShape(.capsule)
+            .buttonBorderShape(.capsule)
+            .controlSize(.large)
     }
 }
 
@@ -745,10 +806,17 @@ private let previewDevices: [LinkedDeviceFfi] = [
                     lastSeenAt: 1_760_300_000, beforeThisDevice: false, signedIn: true, state: .prompt,
                     linkedBySlotIdHex: nil, previouslyLinkedHere: false)
             ]
-        )
+        ),
+        profileName: "Alice"
     )
     .environment(WorkspaceState.preview())
     .frame(width: 760, height: 720)
+}
+
+#Preview("Devices: this Mac only") {
+    DevicesSettingsView(model: .preview(devices: [previewDevices[0]]), profileName: "Alice")
+        .environment(WorkspaceState.preview())
+        .frame(width: 760, height: 560)
 }
 
 #Preview("Devices: warnings") {
@@ -769,6 +837,27 @@ private let previewDevices: [LinkedDeviceFfi] = [
     )
     .environment(WorkspaceState.preview())
     .frame(width: 760, height: 720)
+}
+
+#Preview("Device parts") {
+    Form {
+        Section {
+            HStack(spacing: 8) {
+                Text(verbatim: "Studio Mac")
+                ThisMacTag()
+            }
+            DeviceWarningRow(
+                title: "Key Package Refresh Overdue",
+                message: "Your devices couldn’t sync this Mac’s new key package."
+            )
+            Button {
+            } label: {
+                DeviceActionBusyLabel(title: "Check Now", isBusy: true)
+            }
+        }
+    }
+    .formStyle(.grouped)
+    .frame(width: 480, height: 260)
 }
 
 #Preview("Device") {

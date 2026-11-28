@@ -36,7 +36,13 @@ struct SettingsPanelView: View {
             case .devices:
                 DevicesSettingsView(
                     model: deviceLinking,
-                    profileName: workspace.activeAccount?.displayName,
+                    // Nil (not the shortened id an unnamed account shows) so the section falls
+                    // back to "Your Devices"; same placeholder rule as the wipe confirmation.
+                    profileName: workspace.activeAccount.flatMap { account in
+                        let name = AccountWipeConfirmation.challenge(
+                            displayName: account.displayName, accountRef: account.accountRef, fallback: "")
+                        return name.isEmpty ? nil : name
+                    },
                     otherProfileRequests: session.linkRequests.requests(
                         excluding: workspace.activeAccount?.accountIdHex, accounts: workspace.signedInAccounts),
                     onReviewOtherProfile: { request in
