@@ -43,6 +43,7 @@ struct DonateSettingsView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
+                .wnStateControlTint()
                 .fixedSize()
 
                 Spacer(minLength: 0)

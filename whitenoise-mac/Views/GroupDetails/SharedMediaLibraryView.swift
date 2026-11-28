@@ -116,6 +116,7 @@ private struct SharedMediaCategoryPicker: View {
         }
         .pickerStyle(.segmented)
         .labelsHidden()
+        .wnStateControlTint()
     }
 }
 

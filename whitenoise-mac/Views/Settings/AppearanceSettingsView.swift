@@ -30,6 +30,7 @@ struct AppearanceSettingsView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+                .wnStateControlTint()
                 .accessibilityIdentifier("settings.appearance.mode")
             }
 

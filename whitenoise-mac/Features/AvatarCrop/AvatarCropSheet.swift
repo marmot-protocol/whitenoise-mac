@@ -190,6 +190,7 @@ private struct AvatarCropZoomSlider: View {
                 value: Binding(get: { model.zoom }, set: { model.setZoom($0) }),
                 in: 1...AvatarImageCropper.maximumZoom
             )
+            .wnStateControlTint()
             .accessibilityLabel(L10n.string("Zoom"))
             .disabled(model.isSaving)
 

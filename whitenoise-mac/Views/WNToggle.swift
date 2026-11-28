@@ -37,7 +37,29 @@ struct WNToggle<Label: View>: View {
                 Toggle(isOn: $isOn) { label }.toggleStyle(.checkbox)
             }
         }
-        .tint(WNColor.switchOnTint)
+        .wnStateControlTint()
+    }
+}
+
+extension View {
+    /// Scoped monochrome tint for a native state control: switch, checkbox, radio group,
+    /// segmented picker or slider (M-22).
+    ///
+    /// On macOS the app's `AccentColor` reaches controls only when the user's system accent is
+    /// Multicolor; any other choice repaints every untinted control in that hue. Tinting the
+    /// control itself keeps its on, selected or filled state monochrome whatever the system accent
+    /// is. `switchOnTint` rather than `fillPrimary` because the native thumb, check mark and radio
+    /// dot are drawn white on top of the tint and would vanish on white in Dark appearance. Apply
+    /// it to the control, never to a window or pane root, so focus rings, selection and links keep
+    /// their system colors.
+    func wnStateControlTint() -> some View {
+        modifier(WNStateControlTint())
+    }
+}
+
+private struct WNStateControlTint: ViewModifier {
+    func body(content: Content) -> some View {
+        content.tint(WNColor.switchOnTint)
     }
 }
 

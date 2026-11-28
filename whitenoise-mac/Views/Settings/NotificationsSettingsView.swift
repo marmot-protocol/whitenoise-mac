@@ -202,6 +202,7 @@ struct NotificationPreviewSection: View {
             }
             .pickerStyle(.radioGroup)
             .labelsHidden()
+            .wnStateControlTint()
             .accessibilityIdentifier("settings.notifications.preview")
 
             NotificationPreviewExample(text: workspace.notificationPreviewMode.example)
