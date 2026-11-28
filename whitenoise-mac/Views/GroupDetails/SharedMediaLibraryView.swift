@@ -125,9 +125,6 @@ private struct SharedMediaLibraryGrid: View {
     let model: AttachmentViewModel
     let onOpen: (RetainedAttachmentItem) -> Void
 
-    /// iOS's three columns, so a tile reads as a photo rather than a thumbnail strip.
-    private let columns = Array(repeating: GridItem(.flexible(minimum: 72), spacing: 3), count: 3)
-
     var body: some View {
         if sections.isEmpty {
             VStack(spacing: 0) {
@@ -139,26 +136,59 @@ private struct SharedMediaLibraryGrid: View {
             }
             .frame(maxHeight: .infinity, alignment: .top)
         } else {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 18) {
-                    ForEach(sections) { section in
-                        VStack(alignment: .leading, spacing: 8) {
-                            SharedMediaMonthHeader(title: section.title)
-                            LazyVGrid(columns: columns, spacing: 3) {
-                                ForEach(section.items) { item in
-                                    RetainedMediaTile(item: item, model: model, onOpen: onOpen)
+            GeometryReader { viewport in
+                let columns = SharedMediaGridLayout.columns(for: viewport.size.width)
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 18) {
+                        ForEach(sections) { section in
+                            VStack(alignment: .leading, spacing: 8) {
+                                SharedMediaMonthHeader(title: section.title)
+                                LazyVGrid(columns: columns, spacing: SharedMediaGridLayout.gap) {
+                                    ForEach(section.items) { item in
+                                        RetainedMediaTile(item: item, model: model, onOpen: onOpen)
+                                    }
                                 }
                             }
                         }
+                        SharedMediaLoadMoreButton(model: model)
+                            .frame(maxWidth: .infinity)
                     }
-                    SharedMediaLoadMoreButton(model: model)
-                        .frame(maxWidth: .infinity)
+                    .padding(.horizontal, SharedMediaGridLayout.horizontalInset)
+                    .padding(.vertical, 16)
                 }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 16)
+                .scrollIndicators(.hidden)
             }
-            .scrollIndicators(.hidden)
         }
+    }
+}
+
+/// Column count for the gallery, worked out from the gallery's own width (not the window's), so the
+/// chat list and the inspector beside it are already accounted for. Columns are added as the pane
+/// widens to keep tiles near `maximumTileWidth`: about five or six across a 2,560-pt window, never
+/// more than six, so tiles may grow past that width once six columns are reached. Three columns,
+/// as on iOS, is the floor with the default pane widths; a pane too narrow to fit three
+/// `minimumTileWidth` tiles (a minimum-size window with a widened inspector) drops to two, then one.
+private enum SharedMediaGridLayout {
+    /// The page's leading and trailing inset, matching the picker above the grid.
+    static let horizontalInset: CGFloat = 20
+    /// The thin gutter between thumbnails, the same as the iOS library grid, so the photos read as
+    /// one sheet rather than separate cards.
+    static let gap: CGFloat = 3
+    static let minimumTileWidth: CGFloat = 72
+    static let maximumTileWidth: CGFloat = 340
+    static let minimumColumnCount = 3
+    static let maximumColumnCount = 6
+
+    static func columnCount(for width: CGFloat) -> Int {
+        let contentWidth = max(0, width - 2 * horizontalInset)
+        let fittingAtMinimum = max(1, Int((contentWidth + gap) / (minimumTileWidth + gap)))
+        let neededForMaximum = Int(ceil((contentWidth + gap) / (maximumTileWidth + gap)))
+        let preferred = min(maximumColumnCount, max(minimumColumnCount, neededForMaximum))
+        return min(preferred, fittingAtMinimum)
+    }
+
+    static func columns(for width: CGFloat) -> [GridItem] {
+        Array(repeating: GridItem(.flexible(minimum: 0), spacing: gap), count: columnCount(for: width))
     }
 }
 
@@ -202,7 +232,7 @@ private struct SharedMediaLoadMoreButton: View {
             .padding(.vertical, 10)
         VStack(alignment: .leading, spacing: 8) {
             SharedMediaMonthHeader(title: "September 2026")
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 3), count: 3), spacing: 3) {
+            LazyVGrid(columns: SharedMediaGridLayout.columns(for: 520), spacing: SharedMediaGridLayout.gap) {
                 ForEach(0..<7, id: \.self) { _ in
                     WNColor.backgroundTertiary
                         .aspectRatio(1, contentMode: .fit)
@@ -210,7 +240,7 @@ private struct SharedMediaLoadMoreButton: View {
                 }
             }
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, SharedMediaGridLayout.horizontalInset)
         Spacer()
     }
     .frame(width: 520, height: 420)
