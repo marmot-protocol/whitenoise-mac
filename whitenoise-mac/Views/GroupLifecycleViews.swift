@@ -38,23 +38,15 @@ struct GroupLifecycleComposerNotice: View {
     }
 }
 
-/// "Ending" capsule on a sidebar row, in the same shape as the leave capsule. An ended group wears
-/// none: its row's preview line says "Group ended" instead.
+/// "Ending" on a sidebar row: a neutral `WNBadge` status word, like the leave badge (M-24). An
+/// ended group wears none: its row's preview line says "Group ended" instead.
 struct GroupLifecycleBadge: View {
     let lifecycle: GroupLifecycle
-    /// On the open chat's ink selection the capsule takes the row's inverted colors, as every
-    /// other badge in the row does (M-22).
+    /// On the open chat's ink selection the badge takes the row's inverted colors (M-22).
     var isOnInk = false
 
     var body: some View {
-        Label(lifecycle.sidebarBadgeLabel ?? "", systemImage: lifecycle.symbolName ?? "")
-            .font(.caption2.weight(.semibold))
-            .labelStyle(.titleAndIcon)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .foregroundStyle(isOnInk ? WNColor.fillPrimary : WNColor.fillContentTertiary)
-            .background(isOnInk ? WNColor.fillContentPrimary : WNColor.fillSecondary, in: Capsule())
-            .overlay(Capsule().strokeBorder(isOnInk ? Color.clear : WNColor.borderTertiary, lineWidth: 1))
+        WNBadge(text: lifecycle.sidebarBadgeLabel ?? "", emphasis: .neutral, isOnInk: isOnInk)
             .help(lifecycle.composerNotice ?? "")
     }
 }

@@ -10,8 +10,8 @@ import AppKit
 import MarmotKit
 import SwiftUI
 
-/// The unread count, and the shape every other unread signal in the app borrows.
-/// Digits are monospaced so a count ticking 9 → 10 does not shift the pill's width mid-scroll.
+/// The unread signal: a prominent `WNBadge` with the count, capped at "99+", or a bare dot when
+/// the chat was marked unread by hand and there is nothing to count (M-24).
 struct UnreadCountBadge: View {
     let count: Int
     /// On the open chat's ink selection the fill and its content trade places, so the badge stays
@@ -19,12 +19,12 @@ struct UnreadCountBadge: View {
     var isOnInk = false
 
     var body: some View {
-        Text(verbatim: count > 99 ? "99+" : "\(count)")
-            .font(.caption.weight(.bold).monospacedDigit())
-            .foregroundStyle(isOnInk ? WNColor.fillPrimary : WNColor.fillContentPrimary)
-            .padding(.horizontal, 5)
-            .frame(minWidth: 19, minHeight: 19)
-            .background(Capsule().fill(isOnInk ? WNColor.fillContentPrimary : WNColor.fillPrimary))
+        if count > 0 {
+            WNBadge(count: count, isOnInk: isOnInk)
+        } else {
+            WNBadge(content: .dot, isOnInk: isOnInk)
+                .accessibilityLabel(L10n.string("Marked unread"))
+        }
     }
 }
 
@@ -887,27 +887,16 @@ struct ChatRowContent: View {
                     if rowStatus == .pendingInvite {
                         PendingInviteBadge(isOnInk: isOnInk)
                     } else if chat.hasUnread {
-                        // The three unread signals share `fillPrimary` with `UnreadCountBadge`: a
-                        // row can show the mention pill next to the count, and one of them in a
-                        // different fill would read as a different kind of thing than the other.
-                        // On the ink selection all of them swap to the paired content color, so
-                        // unread stays visible whether or not the chat is open (M-21).
+                        // The three unread signals are all prominent `WNBadge`s: a row can show the
+                        // mention mark next to the count, and one of them in a different fill would
+                        // read as a different kind of thing than the other (M-24). On the ink
+                        // selection all of them swap to the paired content color, so unread stays
+                        // visible whether or not the chat is open (M-21).
                         if chat.hasMention {
-                            Image(systemName: "at")
-                                .font(.caption2.weight(.bold))
-                                .foregroundStyle(isOnInk ? WNColor.fillPrimary : WNColor.fillContentPrimary)
-                                .frame(width: 19, height: 19)
-                                .background(Circle().fill(isOnInk ? WNColor.fillContentPrimary : WNColor.fillPrimary))
+                            WNBadge(symbol: "at", isOnInk: isOnInk)
                                 .help(L10n.string("You were mentioned"))
                         }
-                        if chat.unreadCount > 0 {
-                            UnreadCountBadge(count: chat.unreadCount, isOnInk: isOnInk)
-                        } else {
-                            Circle()
-                                .fill(isOnInk ? WNColor.fillContentPrimary : WNColor.fillPrimary)
-                                .frame(width: 9, height: 9)
-                                .accessibilityLabel(L10n.string("Marked unread"))
-                        }
+                        UnreadCountBadge(count: chat.unreadCount, isOnInk: isOnInk)
                     }
                 }
             }
@@ -1019,7 +1008,7 @@ private struct ChatTimestampText: View, Equatable {
 }
 
 /// An invitation waiting on an answer, drawn in the row's unread slot as a `+` on the same
-/// `fillPrimary` disc the unread count and the mention pill use.
+/// prominent `WNBadge` the unread count and the mention mark use.
 ///
 /// This is the other clients' `ChatStatusType.request`, and sharing the unread badge's shape is
 /// the whole point of it: an invite and an unread message are the same kind of claim on the
@@ -1040,30 +1029,20 @@ struct PendingInviteBadge: View {
     var isOnInk = false
 
     var body: some View {
-        Image(systemName: "plus")
-            .font(.caption2.weight(.bold))
-            .foregroundStyle(isOnInk ? WNColor.fillPrimary : WNColor.fillContentPrimary)
-            .frame(width: 18, height: 18)
-            .background(Circle().fill(isOnInk ? WNColor.fillContentPrimary : WNColor.fillPrimary))
+        WNBadge(symbol: "plus", isOnInk: isOnInk)
             .accessibilityLabel(L10n.string("Invite pending"))
             .help(L10n.string("Invite pending"))
     }
 }
 
+/// "Leaving" beside the title while a leave request is in flight: a neutral `WNBadge` status word
+/// (M-24).
 struct LeavingGroupBadge: View {
-    /// On the open chat's ink selection the capsule takes the row's inverted colors, as every
-    /// other badge in the row does (M-22).
+    /// On the open chat's ink selection the badge takes the row's inverted colors (M-22).
     var isOnInk = false
 
     var body: some View {
-        Label(L10n.string("Leaving"), systemImage: "hourglass")
-            .font(.caption2.weight(.semibold))
-            .labelStyle(.titleAndIcon)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .foregroundStyle(isOnInk ? WNColor.fillPrimary : WNColor.fillContentTertiary)
-            .background(isOnInk ? WNColor.fillContentPrimary : WNColor.fillSecondary, in: Capsule())
-            .overlay(Capsule().strokeBorder(isOnInk ? Color.clear : WNColor.borderTertiary, lineWidth: 1))
+        WNBadge(text: L10n.string("Leaving"), emphasis: .neutral, isOnInk: isOnInk)
             .help(L10n.string("Leave request pending"))
     }
 }
