@@ -15,45 +15,44 @@ struct KeyPackageSettingsView: View {
     var body: some View {
         SettingsScaffold(
             title: L10n.string("Key Packages"),
-            subtitle: L10n.string("Manage the KeyPackages this identity has published for invites."),
             back: .developerMode
         ) {
-            SettingsSection {
-                HStack(spacing: 10) {
-                    Button {
-                        Task { await model.refresh() }
-                    } label: {
-                        SettingsBusyLabel(
-                            title: L10n.string("Refresh"),
-                            systemImage: "arrow.clockwise",
-                            isBusy: model.isRefreshing
-                        )
-                    }
-                    .wnSecondaryButtonStyle()
-                    .disabled(model.isRefreshing)
-
-                    Spacer()
-                }
-            }
-
             SettingsSection(title: L10n.string("Key Packages")) {
                 if model.isLoading && model.inventory.isEmpty {
                     ProgressView()
-                        .frame(maxWidth: .infinity, minHeight: 120)
+                        .controlSize(.small)
+                        .frame(maxWidth: .infinity)
                 } else if model.inventory.isEmpty {
-                    ContentUnavailableView(L10n.string("No key packages"), systemImage: "key.slash")
-                        .frame(minHeight: 180)
+                    // One line, no art (M-33); Refresh sits in the footer.
+                    Text(L10n.string("No key packages"))
+                        .foregroundStyle(WNColor.backgroundContentSecondary)
                 } else {
                     ForEach(model.inventory, id: \.stableDisplayID) { entry in
                         KeyPackageInventoryRow(entry: entry)
                     }
                 }
+            } footerActions: {
+                // Refresh reads the relays for both lists; it trails the first one (M-33), as
+                // text — the busy label's glyph is for its spinner, not for the button at rest.
+                Button {
+                    Task { await model.refresh() }
+                } label: {
+                    SettingsBusyLabel(
+                        title: L10n.string("Refresh"),
+                        systemImage: "arrow.clockwise",
+                        isBusy: model.isRefreshing
+                    )
+                }
+                .labelStyle(.titleOnly)
+                .disabled(model.isRefreshing)
             }
 
             SettingsSection(title: L10n.string("Relay Event History")) {
                 if model.relayEvents.isEmpty {
-                    ContentUnavailableView(L10n.string("No key packages"), systemImage: "clock.arrow.circlepath")
-                        .frame(minHeight: 140)
+                    // Relay events arrive only with Refresh, so the empty list says how to fill it
+                    // rather than claiming the relays have none.
+                    Text(L10n.string("Relay events appear after Refresh."))
+                        .foregroundStyle(WNColor.backgroundContentSecondary)
                 } else {
                     ForEach(model.relayEvents, id: \.eventIdHex) { event in
                         KeyPackageRelayEventRow(event: event)
@@ -83,7 +82,7 @@ struct KeyPackageInventoryRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                KeyPackageStateBadge(state: entry.localState)
+                KeyPackageTag(text: entry.localState.displayLabel)
                 Spacer(minLength: 0)
                 Text(
                     ByteCountFormatter.string(
@@ -116,14 +115,7 @@ struct KeyPackageRelayEventRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                Label(
-                    event.isCurrent ? L10n.string("Current") : L10n.string("Superseded"),
-                    systemImage: event.isCurrent ? "checkmark.circle.fill" : "clock.arrow.circlepath"
-                )
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(
-                    event.isCurrent ? WNColor.intentionSuccessContent : WNColor.backgroundContentSecondary
-                )
+                KeyPackageTag(text: event.isCurrent ? L10n.string("Current") : L10n.string("Superseded"))
 
                 Text(KeyPackageDisplay.date(event.createdAt))
                     .font(.caption)
@@ -154,16 +146,18 @@ struct KeyPackageRelayEventRow: View {
     }
 }
 
-struct KeyPackageStateBadge: View {
-    let state: AccountKeyPackageLocalStateFfi
+/// A neutral word tag — a key package's state, or whether a relay event is current. Monochrome
+/// (M-22) and drawn like Devices' "This Mac" tag, so a status word looks the same across Settings.
+struct KeyPackageTag: View {
+    let text: String
 
     var body: some View {
-        Label(state.displayLabel, systemImage: state.symbol)
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(state.foreground)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 3)
-            .background(state.badgeBackground, in: Capsule())
+        Text(text)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(WNColor.backgroundContentSecondary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(WNColor.fillSecondary, in: Capsule())
     }
 }
 
@@ -228,34 +222,6 @@ private extension AccountKeyPackageLocalStateFfi {
     }
 
     var accessibilityLabel: String { displayLabel }
-
-    var symbol: String {
-        switch self {
-        case .notLocal: "checkmark.icloud.fill"
-        case .current: "macbook"
-        case .pendingReplacement: "arrow.triangle.2.circlepath"
-        case .retainedPrivateMaterial: "archivebox.fill"
-        case .otherOwned: "key.fill"
-        }
-    }
-
-    var foreground: Color {
-        switch self {
-        case .notLocal: WNColor.intentionSuccessContent
-        case .current: WNColor.textPrimary
-        case .pendingReplacement: WNColor.intentionWarningContent
-        case .retainedPrivateMaterial, .otherOwned: WNColor.backgroundContentSecondary
-        }
-    }
-
-    var badgeBackground: Color {
-        switch self {
-        case .notLocal: WNColor.intentionSuccessBackground
-        case .current: WNColor.fillSecondary
-        case .pendingReplacement: WNColor.intentionWarningBackground
-        case .retainedPrivateMaterial, .otherOwned: WNColor.fillSecondary
-        }
-    }
 }
 
 #Preview("Key Packages") {
@@ -270,6 +236,15 @@ private extension AccountKeyPackageLocalStateFfi {
     )
     .padding()
     .frame(width: 520)
+}
+
+#Preview("Key Package Tags") {
+    HStack {
+        KeyPackageTag(text: "Current")
+        KeyPackageTag(text: "Superseded")
+        KeyPackageTag(text: "Pending replacement on this device")
+    }
+    .padding()
 }
 
 #Preview("Key Package Relay Event") {

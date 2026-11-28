@@ -238,14 +238,14 @@ struct ProfileKeysSourceContractTests {
         // An armed wipe never survives a change of account: the host re-renders an open sheet for
         // whichever account is active, and the typed confirmation was given for the old one.
         #expect(sheet.contains(".onChange(of: account.id)"))
-        // One button, one label, in one place, armed or not.
+        // One confirm button in one place, armed or not; only its style follows the wipe.
         #expect(sheet.contains(".wnDestructiveButtonStyle()"))
         #expect(sheet.contains("AccountWipeConfirmation.matches"))
         // The teardown's progress is drawn inside that button, not in a view swapped in for the
         // form: the sheet keeps its shape while the sign-out runs.
         // The label's text never changes; the stage's wording is VoiceOver's value only.
         #expect(!sheet.contains("stage?.labelKey ?? \"Sign Out\""))
-        #expect(sheet.contains(".accessibilityValue(stage.map { Text(L10n.string($0.labelKey)) }"))
+        #expect(sheet.contains("busyLabel: stage.map { L10n.string($0.labelKey) }"))
         #expect(!sheet.contains("progress(stage)"))
         // A failed teardown has to stay on screen, and a successful one has to close the sheet.
         // Dismissal is decided from the account list, not `lastError`: after a sign-out that

@@ -15,7 +15,8 @@ struct QuarantinedGroupsSettingsView: View {
                 )
             ) {
                 if model.groups.isEmpty {
-                    Label(L10n.string("No Quarantined Groups"), systemImage: "checkmark.shield")
+                    // One line, no art (M-33).
+                    Text(L10n.string("No Quarantined Groups"))
                         .foregroundStyle(WNColor.backgroundContentSecondary)
                 } else {
                     ForEach(model.groups, id: \.groupIdHex) { group in
@@ -65,9 +66,10 @@ private struct QuarantinedGroupSettingsRow: View {
                 isSelectable: true
             )
 
-            Label(QuarantinedGroupReason.title(group.reason), systemImage: "exclamationmark.triangle.fill")
+            // Monochrome (M-22): the reason is information about the group, not an alarm.
+            Text(QuarantinedGroupReason.title(group.reason))
                 .font(.subheadline)
-                .foregroundStyle(WNColor.intentionWarningContent)
+                .foregroundStyle(WNColor.backgroundContentSecondary)
 
             if QuarantinedGroupReason.canRetry(group.reason) {
                 Button(action: onRetry) {

@@ -19,34 +19,26 @@ struct DeveloperModeSettingsView: View {
 
         SettingsScaffold(
             title: L10n.string("Developer Tools"),
-            subtitle: L10n.string("Storage and diagnostics.")
+            purpose: L10n.string(
+                "Details for troubleshooting White Noise: where it keeps data on this Mac, diagnostics, audit logs and key packages."
+            )
         ) {
             SettingsSection(title: L10n.string("Developer")) {
-                WNToggle(
-                    L10n.string("Developer mode"),
-                    systemImage: "stethoscope",
-                    isOn: $workspace.developerMode
-                )
+                WNToggle(L10n.string("Developer mode"), isOn: $workspace.developerMode)
 
-                WNToggle(
-                    L10n.string("Streaming debug"),
-                    systemImage: "waveform.path.ecg",
-                    isOn: $workspace.streamingDebugMode
-                )
-                .disabled(!workspace.developerMode)
+                WNToggle(L10n.string("Streaming debug"), isOn: $workspace.streamingDebugMode)
+                    .disabled(!workspace.developerMode)
             }
 
             // Key Packages is a destination of this page rather than a drawer row beside
-            // Profile and Relays, and it is hidden rather than disabled while the master
-            // toggle is off. Both are `wn-ios-prototype`'s: it keeps Key Packages as an
-            // isolated navigation row inside Developer Tools, and its technical sections do
-            // not appear at all until Developer Tools is enabled for the profile.
-            if workspace.developerMode {
-                SettingsSection {
-                    SettingsNavigationRow(page: .keyPackages)
-                    SettingsNavigationRow(page: .quarantinedGroups)
-                }
+            // Profile and Relays, as `wn-ios-prototype` keeps it. Like Streaming debug, the rows
+            // depend on Developer mode, so they stay in view and disabled while it is off (M-33);
+            // the coordinator refuses the same pages while it is off, too.
+            SettingsSection {
+                SettingsNavigationRow(page: .keyPackages)
+                SettingsNavigationRow(page: .quarantinedGroups)
             }
+            .disabled(!workspace.developerMode)
 
             // The path sits under the button that opens it rather than in a row of its own: it
             // is what the group is about, not a setting beside one. Selectable, because a
@@ -59,7 +51,7 @@ struct DeveloperModeSettingsView: View {
                 Button {
                     NSWorkspace.shared.open(URL(fileURLWithPath: workspace.storageRootPath, isDirectory: true))
                 } label: {
-                    Label(L10n.string("Open Storage Folder"), systemImage: "folder")
+                    Text(L10n.string("Open Storage Folder"))
                 }
                 .wnSecondaryButtonStyle()
             }
@@ -94,34 +86,6 @@ struct AuditLogFilesSection: View {
             title: L10n.string("Audit Log Files"),
             footer: L10n.string("Turn audit logging on or off, and clear these files, in Privacy & Security.")
         ) {
-            HStack(spacing: 10) {
-                Button {
-                    Task { await model.loadAuditLogs() }
-                } label: {
-                    SettingsBusyLabel(
-                        title: L10n.string("Refresh"),
-                        systemImage: "arrow.clockwise",
-                        isBusy: model.isLoadingAuditLogs
-                    )
-                }
-                .wnSecondaryButtonStyle()
-                .disabled(model.isLoadingAuditLogs)
-
-                if DiagnosticLogExport.latestFile(in: model.auditLogFiles) != nil {
-                    Button {
-                        Task { await exportLog(path: nil) }
-                    } label: {
-                        SettingsBusyLabel(
-                            title: L10n.string("Export"),
-                            systemImage: "square.and.arrow.up",
-                            isBusy: exportingPath == ""
-                        )
-                    }
-                    .wnSecondaryButtonStyle()
-                    .disabled(exportingPath != nil)
-                }
-            }
-
             if model.auditLogFiles.isEmpty {
                 Text(L10n.string("There are no logs."))
                     .foregroundStyle(WNColor.backgroundContentSecondary)
@@ -154,6 +118,35 @@ struct AuditLogFilesSection: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        } footerActions: {
+            // The list's actions trail under its note (M-33), as text: the busy label's glyph is
+            // for its spinner, not for the button at rest.
+            Button {
+                Task { await model.loadAuditLogs() }
+            } label: {
+                SettingsBusyLabel(
+                    title: L10n.string("Refresh"),
+                    systemImage: "arrow.clockwise",
+                    isBusy: model.isLoadingAuditLogs
+                )
+            }
+            .labelStyle(.titleOnly)
+            .disabled(model.isLoadingAuditLogs)
+
+            if DiagnosticLogExport.latestFile(in: model.auditLogFiles) != nil {
+                // A save panel follows, so the action keeps its ellipsis.
+                Button {
+                    Task { await exportLog(path: nil) }
+                } label: {
+                    SettingsBusyLabel(
+                        title: L10n.string("Export…"),
+                        systemImage: "square.and.arrow.up",
+                        isBusy: exportingPath == ""
+                    )
+                }
+                .labelStyle(.titleOnly)
+                .disabled(exportingPath != nil)
+            }
         }
         .task(id: ObjectIdentifier(model)) {
             await model.loadAuditLogs()
@@ -179,7 +172,7 @@ struct AuditLogFilesSection: View {
         } catch is CancellationError {
             return
         } catch {
-            exportError = L10n.string("Something went wrong")
+            exportError = L10n.string("Couldn’t export the log. Try again.")
         }
     }
 }

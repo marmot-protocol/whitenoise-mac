@@ -61,7 +61,8 @@ struct SignOutSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            SignOutSheetHeader(isBusy: stage != nil, onClose: { dismiss() })
+            Text(L10n.string("Sign Out"))
+                .font(.headline)
 
             SignOutAccountIdentity(account: account)
 
@@ -106,20 +107,18 @@ struct SignOutSheet: View {
                 .keyboardShortcut(.cancelAction)
                 .disabled(stage != nil)
 
-                Button(role: .destructive) {
-                    Task { await signOut() }
-                } label: {
-                    HStack(spacing: 8) {
-                        if stage != nil {
-                            ProgressView().controlSize(.small)
-                        }
-                        Text(L10n.string("Sign Out"))
-                    }
-                }
-                .accessibilityValue(stage.map { Text(L10n.string($0.labelKey)) } ?? Text(verbatim: ""))
-                .wnDestructiveButtonStyle()
+                SignOutConfirmButton(
+                    wipesLocalData: wipesLocalData,
+                    isBusy: stage != nil,
+                    busyLabel: stage.map { L10n.string($0.labelKey) },
+                    action: { Task { await signOut() } }
+                )
                 .disabled(stage == nil && !canSignOut)
             }
+            // Sheet footer buttons are large capsules of one height (M-4). Pinned here because
+            // the sheet does not sit under a Settings scaffold to inherit the shape from.
+            .wnButtonShape(.capsule)
+            .controlSize(.large)
 
             if let error = settings?.lastError {
                 SettingsErrorView(error: error)
@@ -181,21 +180,43 @@ struct SignOutSheet: View {
     }
 }
 
-private struct SignOutSheetHeader: View {
+/// The sheet's task button. Signing out keeps this Mac's data and can be undone by signing in
+/// again, so it is the neutral primary action with Return; only a wipe, which cannot be undone,
+/// turns it red and takes Return away (M-22, M-31).
+private struct SignOutConfirmButton: View {
+    let wipesLocalData: Bool
     let isBusy: Bool
-    let onClose: () -> Void
+    /// What is running, read out as the button's value while it runs.
+    let busyLabel: String?
+    let action: () -> Void
 
     var body: some View {
-        HStack {
-            Text(L10n.string("Sign Out"))
-                .font(.headline)
-            Spacer()
-            Button(action: onClose) {
-                Image(systemName: "xmark")
+        if wipesLocalData {
+            Button(role: .destructive, action: action) {
+                SignOutConfirmLabel(isBusy: isBusy)
             }
-            .buttonStyle(.borderless)
-            .disabled(isBusy)
-            .accessibilityLabel(Text(L10n.string("Close")))
+            .accessibilityValue(Text(busyLabel ?? ""))
+            .wnDestructiveButtonStyle()
+        } else {
+            Button(action: action) {
+                SignOutConfirmLabel(isBusy: isBusy)
+            }
+            .accessibilityValue(Text(busyLabel ?? ""))
+            .wnPrimaryButtonStyle()
+            .keyboardShortcut(.defaultAction)
+        }
+    }
+}
+
+private struct SignOutConfirmLabel: View {
+    let isBusy: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if isBusy {
+                ProgressView().controlSize(.small)
+            }
+            Text(L10n.string("Sign Out"))
         }
     }
 }
@@ -250,4 +271,15 @@ private struct SignOutWipeConfirmationField: View {
     SignOutSheet(account: AccountItem.samples[0])
         .environment(WorkspaceState.preview())
         .environment(SessionState())
+}
+
+#Preview("Sign out buttons") {
+    HStack {
+        SignOutConfirmButton(wipesLocalData: false, isBusy: false, busyLabel: nil, action: {})
+        SignOutConfirmButton(wipesLocalData: true, isBusy: false, busyLabel: nil, action: {})
+        SignOutConfirmButton(wipesLocalData: true, isBusy: true, busyLabel: "Signing out…", action: {})
+    }
+    .wnButtonShape(.capsule)
+    .controlSize(.large)
+    .padding()
 }

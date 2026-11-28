@@ -30,10 +30,7 @@ struct DeleteProfileSettingsView: View {
     }
 
     var body: some View {
-        SettingsScaffold(
-            title: L10n.string("Delete Profile"),
-            subtitle: L10n.string("This signs you out and permanently removes this profile’s data from this device.")
-        ) {
+        SettingsScaffold(title: L10n.string("Delete Profile")) {
             SettingsSection {
                 DeleteProfileIdentityRow(account: account)
             }
@@ -210,14 +207,15 @@ struct DeleteProfileConfirmationForm: View {
                     }
                     Text(L10n.string(model.isDeleting ? "Deleting…" : "Delete Profile"))
                 }
-                .frame(maxWidth: .infinity)
             }
+            // The page's one red control (M-5): a regular Settings capsule, trailing like the
+            // other pages' actions (M-4, M-33), not a full-width slab.
             .wnDestructiveButtonStyle()
-            .controlSize(.large)
             // Stays red with its spinner while the deletion runs, as iOS's loading button does,
             // rather than greying out as though the gate had closed. `submit` still ignores taps:
             // the gate is shut while busy.
             .disabled(!model.isDeleting && !canDelete)
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .padding(.vertical, 4)
     }
