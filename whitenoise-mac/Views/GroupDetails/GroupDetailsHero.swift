@@ -46,7 +46,7 @@ struct GroupDetailsHero<Avatar: View, TitleAccessory: View>: View {
     }
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 12) {
             if let onEditImage {
                 Button(action: onEditImage) {
                     avatar

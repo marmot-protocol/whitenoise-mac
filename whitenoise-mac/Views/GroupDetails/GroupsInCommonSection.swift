@@ -14,6 +14,17 @@ struct GroupsInCommonSection: View {
     let hadFailures: Bool
     let onOpen: (ChatItem) -> Void
 
+    /// The row's second line, or nil when it would be blank or only repeat the group's name, so a
+    /// shared group's name shows once (M-8).
+    static func visibleSubtitle(of group: ChatItem) -> String? {
+        let subtitle = group.subtitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = group.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !subtitle.isEmpty, subtitle.localizedCaseInsensitiveCompare(title) != .orderedSame else {
+            return nil
+        }
+        return subtitle
+    }
+
     var body: some View {
         Section(L10n.string("Groups in Common")) {
             if isLoading && groups.isEmpty {
@@ -45,10 +56,12 @@ struct GroupsInCommonSection: View {
                                     .font(.callout.weight(.semibold))
                                     .foregroundStyle(WNColor.backgroundContentPrimary)
                                     .lineLimit(1)
-                                Text(commonGroup.subtitle)
-                                    .font(.caption)
-                                    .foregroundStyle(WNColor.backgroundContentSecondary)
-                                    .lineLimit(1)
+                                if let subtitle = Self.visibleSubtitle(of: commonGroup) {
+                                    Text(subtitle)
+                                        .font(.caption)
+                                        .foregroundStyle(WNColor.backgroundContentSecondary)
+                                        .lineLimit(1)
+                                }
                             }
                             Spacer()
                             Image(systemName: "chevron.right")

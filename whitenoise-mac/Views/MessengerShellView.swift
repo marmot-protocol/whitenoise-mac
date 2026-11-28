@@ -1180,7 +1180,7 @@ private struct ConversationView: View {
                     )
                 }
             }
-            .inspectorColumnWidth(min: 280, ideal: 320, max: 420)
+            .inspectorColumnWidth(MessagesLayout.chatInfoColumnWidth)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSTextView.didChangeSelectionNotification)) { _ in
             findSelectionRevision &+= 1
@@ -2002,7 +2002,7 @@ private struct GroupDetailsPane: View {
             safetyModel: safetyModel,
             disbandModel: disbandModel,
             accountDevicesModel: accountDevicesModel,
-            isBlocked: { blockedUsersModel.isBlocked(accountID: $0) },
+            blockedUsersModel: blockedUsersModel,
             onSearchInChat: onSearchInChat,
             onOpenSharedMediaLibrary: onOpenSharedMediaLibrary,
             onOpenSharedMediaViewer: onOpenSharedMediaViewer

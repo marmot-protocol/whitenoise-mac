@@ -76,19 +76,45 @@ struct GroupDetailsSettingsSection: View {
             .disabled(workspace.isArchivingGroup)
         }
         .confirmationDialog(
-            L10n.string(snapshot.archived ? "Unarchive this group?" : "Archive this group?"),
+            archiveQuestion,
             isPresented: $showArchiveConfirmation,
             titleVisibility: .visible
         ) {
-            Button(
-                L10n.string(snapshot.archived ? "Unarchive Group" : "Archive Group"),
-                role: snapshot.archived ? nil : .destructive
-            ) {
+            // No destructive role: archiving is reversible and notifies no one (M-31).
+            Button(archiveActionTitle) {
                 Task { await workspace.setSelectedGroupArchived(!snapshot.archived) }
             }
             Button(L10n.string("Cancel"), role: .cancel) {}
         } message: {
-            Text(L10n.string("Archived groups are hidden from the active chat list."))
+            // The explanation is about archiving; unarchiving needs none.
+            if !snapshot.archived {
+                Text(
+                    L10n.string(
+                        isDirect
+                            ? "Archived chats are hidden from the active chat list."
+                            : "Archived groups are hidden from the active chat list."
+                    )
+                )
+            }
+        }
+    }
+
+    /// A direct chat is a chat, not a group, in every archive label (M-8).
+    private var archiveActionTitle: String {
+        switch (isDirect, snapshot.archived) {
+        case (true, true): L10n.string("Unarchive Chat")
+        case (true, false): L10n.string("Archive Chat")
+        case (false, true): L10n.string("Unarchive Group")
+        case (false, false): L10n.string("Archive Group")
+        }
+    }
+
+    private var archiveQuestion: String {
+        switch (isDirect, snapshot.archived) {
+        case (true, true): L10n.string("Unarchive this chat?")
+        case (true, false): L10n.string("Archive this chat?")
+        case (false, true): L10n.string("Unarchive this group?")
+        case (false, false): L10n.string("Archive this group?")
         }
     }
 
@@ -96,6 +122,6 @@ struct GroupDetailsSettingsSection: View {
         if workspace.isArchivingGroup {
             return L10n.string(snapshot.archived ? "Unarchiving..." : "Archiving...")
         }
-        return L10n.string(snapshot.archived ? "Unarchive Group" : "Archive Group")
+        return archiveActionTitle
     }
 }

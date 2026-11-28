@@ -7,6 +7,9 @@ struct ContactBlockingSection: View {
     let accountID: String
     /// Adds Block and Report when this build can reach the White Noise team.
     var reporter: ModerationReporter? = nil
+    /// Draws the control as a chat info row, matching the inspector's Leave row beneath it, instead
+    /// of a default form button. The confirmation and actions are the same either way.
+    var drawsAsDetailsRow = false
 
     @State private var pendingIntent: Bool?
 
@@ -31,6 +34,22 @@ struct ContactBlockingSection: View {
                     )
                     .foregroundStyle(WNColor.backgroundContentSecondary)
                 }
+            } else if drawsAsDetailsRow, !isBlocked {
+                DetailsDestructiveRow(title: L10n.string("Block User"), systemImage: "hand.raised") {
+                    pendingIntent = true
+                }
+                .disabled(model?.canMutate(accountID: accountID) != true)
+            } else if drawsAsDetailsRow {
+                // Unblocking is not destructive: a neutral full-width row, like Archive.
+                Button {
+                    pendingIntent = false
+                } label: {
+                    Label(L10n.string("Unblock User"), systemImage: "person.crop.circle.badge.checkmark")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .disabled(model?.canMutate(accountID: accountID) != true)
             } else {
                 Button(role: isBlocked ? nil : .destructive) {
                     pendingIntent = !isBlocked

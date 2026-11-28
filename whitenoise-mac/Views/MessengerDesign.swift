@@ -409,6 +409,8 @@ enum MessagesLayout {
     static let circleControlSize: CGFloat = 28
     /// The group's avatar at the top of group info.
     static let groupDetailsAvatarSize: CGFloat = 72
+    /// Chat info's one fixed width: it does not resize, like the chat list (owner decision M-19).
+    static let chatInfoColumnWidth: CGFloat = 300
 
     /// Top padding for a header on the window's top edge, given whether a window-level notice
     /// band is already there holding the traffic lights.
