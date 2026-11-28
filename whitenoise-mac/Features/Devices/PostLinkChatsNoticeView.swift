@@ -33,7 +33,7 @@ struct PostLinkChatsNoticeBannerContent: View {
             WNCallout(
                 title: L10n.string("Missing older chats?", locale: locale),
                 message: L10n.string(
-                    "Only chats with linked devices turned on sync automatically. Older chats appear here once everyone updates White Noise and a chat admin turns it on.",
+                    "Chats that support linked devices sync when “Add to all my chats” is on. Older chats may not appear until everyone updates White Noise and a chat admin turns it on.",
                     locale: locale
                 ),
                 intent: .primary

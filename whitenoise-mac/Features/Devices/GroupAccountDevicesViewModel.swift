@@ -2,16 +2,6 @@ import Foundation
 import MarmotKit
 import Observation
 
-/// Whether one chat lets each member's own linked devices join it, and the admin action that turns
-/// that on (MDK's `marmot.group.account-devices.v1`).
-///
-/// A linked device is added only to chats that carry the component: older chats need an admin to
-/// turn it on once, and it can never be turned off. MDK's answer is about the whole chat and never
-/// names who holds it back. The change is a group commit, so it runs through
-/// `GroupChangeAdvisoryRetry` with the account's shared prompter, which `ContentView` hosts: group
-/// details is a pane, not a sheet.
-///
-/// Inert unless the runtime reports `deviceGroupsEnabled`. Owned per group by `AccountScope`.
 /// Copy for each `AccountDevicesActivationFfi` status so Group Info and Devices Settings describe
 /// the chat's linked-devices state consistently.
 nonisolated enum GroupAccountDevicesPresentation {
@@ -55,6 +45,56 @@ nonisolated enum GroupAccountDevicesPresentation {
     }
 }
 
+/// Runs `enableAccountDevices` through `GroupChangeAdvisoryRetry` and classifies every outcome in
+/// one place so both the conversation/inspector model and Settings → Devices behave identically.
+@MainActor
+enum AccountDevicesEnable {
+    enum Outcome {
+        case enabled
+        case declined
+        case cancelled
+        case refused(AccountDevicesActivationFfi)
+        case failed(String)
+    }
+
+    static func perform(
+        runtime: any MarmotRuntime,
+        accountRef: String,
+        groupIdHex: String,
+        advisory: GroupChangeAdvisoryPrompter?
+    ) async -> Outcome {
+        do {
+            _ = try await GroupChangeAdvisoryRetry.perform(
+                prompter: advisory,
+                runtime: runtime,
+                accountRef: accountRef,
+                groupIdHex: groupIdHex
+            ) {
+                try await runtime.enableAccountDevices(accountRef: accountRef, groupIdHex: groupIdHex)
+            }
+            return .enabled
+        } catch is GroupChangeAdvisoryDeclined {
+            return .declined
+        } catch is CancellationError {
+            return .cancelled
+        } catch MarmotKitError.AccountDevicesActivationRefused(_, let reason) {
+            return .refused(reason)
+        } catch {
+            return .failed(UserFacingError.message(for: error))
+        }
+    }
+}
+
+/// Whether one chat lets each member's own linked devices join it, and the admin action that turns
+/// that on (MDK's `marmot.group.account-devices.v1`).
+///
+/// A linked device is added only to chats that carry the component: older chats need an admin to
+/// turn it on once, and it can never be turned off. MDK's answer is about the whole chat and never
+/// names who holds it back. The change is a group commit, so it runs through
+/// `GroupChangeAdvisoryRetry` with the account's shared prompter, which `ContentView` hosts: group
+/// details is a pane, not a sheet.
+///
+/// Inert unless the runtime reports `deviceGroupsEnabled`. Owned per group by `AccountScope`.
 @MainActor
 @Observable
 final class GroupAccountDevicesViewModel {
@@ -74,7 +114,7 @@ final class GroupAccountDevicesViewModel {
 
     init(
         accountRef: String,
-        accountIdHex: String = "",
+        accountIdHex: String,
         groupIdHex: String,
         runtime: (any MarmotRuntime)?,
         advisory: GroupChangeAdvisoryPrompter?,
@@ -82,7 +122,7 @@ final class GroupAccountDevicesViewModel {
         isAvailable: Bool? = nil
     ) {
         self.accountRef = accountRef
-        self.accountIdHex = accountIdHex.isEmpty ? accountRef.lowercased() : accountIdHex.lowercased()
+        self.accountIdHex = accountIdHex.lowercased()
         self.groupIdHex = groupIdHex
         self.runtime = runtime
         self.advisory = advisory
@@ -110,10 +150,6 @@ final class GroupAccountDevicesViewModel {
             let next = try await runtime.accountDevicesActivation(accountRef: accountRef, groupIdHex: groupIdHex)
             try Task.checkCancellation()
             activation = next
-            if next == .alreadyEnabled && isBannerDismissed {
-                isBannerDismissed = false
-                noticeStore?.clearReadyBannerDismissal(accountIdHex: accountIdHex, groupIdHex: groupIdHex)
-            }
         } catch {
             // Keep the last answer; an unreadable refresh is not evidence the chat changed.
         }
@@ -126,34 +162,26 @@ final class GroupAccountDevicesViewModel {
         isEnabling = true
         error = nil
         defer { isEnabling = false }
-        do {
-            _ = try await GroupChangeAdvisoryRetry.perform(
-                prompter: advisory,
-                runtime: runtime,
-                accountRef: accountRef,
-                groupIdHex: groupIdHex
-            ) {
-                try await runtime.enableAccountDevices(accountRef: accountRef, groupIdHex: groupIdHex)
-            }
+        switch await AccountDevicesEnable.perform(
+            runtime: runtime,
+            accountRef: accountRef,
+            groupIdHex: groupIdHex,
+            advisory: advisory
+        ) {
+        case .enabled:
             // Recorded now: a re-read that fails would otherwise leave Turn On offered again.
             activation = .alreadyEnabled
-            if isBannerDismissed {
-                isBannerDismissed = false
-                noticeStore?.clearReadyBannerDismissal(accountIdHex: accountIdHex, groupIdHex: groupIdHex)
-            }
             await load()
             return true
-        } catch is GroupChangeAdvisoryDeclined {
+        case .declined, .cancelled:
             // Choosing Wait is a note, not an error.
             return false
-        } catch is CancellationError {
-            return false
-        } catch MarmotKitError.AccountDevicesActivationRefused(_, let reason) {
+        case .refused(let reason):
             // MDK checked again and said why; show that state instead of a generic failure.
             activation = reason
             return false
-        } catch {
-            self.error = UserFacingError.message(for: error)
+        case .failed(let message):
+            self.error = message
             return false
         }
     }
@@ -163,7 +191,13 @@ final class GroupAccountDevicesViewModel {
         isBannerDismissed: Bool = false
     ) -> GroupAccountDevicesViewModel {
         let model = GroupAccountDevicesViewModel(
-            accountRef: "preview", groupIdHex: "preview", runtime: nil, advisory: nil, isAvailable: true)
+            accountRef: "preview",
+            accountIdHex: "preview",
+            groupIdHex: "preview",
+            runtime: nil,
+            advisory: nil,
+            isAvailable: true
+        )
         model.activation = activation
         model.isBannerDismissed = isBannerDismissed
         return model

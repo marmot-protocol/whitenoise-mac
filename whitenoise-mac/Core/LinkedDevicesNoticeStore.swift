@@ -43,7 +43,7 @@ nonisolated final class LinkedDevicesNoticeFileStore: @unchecked Sendable {
         let account = accountIdHex.lowercased()
         let group = groupIdHex.lowercased()
         return lock.withLock {
-            loadIfNeededLocked()
+            guard loadIfNeededLocked() else { return false }
             return cache[account]?.dismissedReadyGroupIds.contains(group) == true
         }
     }
@@ -52,24 +52,10 @@ nonisolated final class LinkedDevicesNoticeFileStore: @unchecked Sendable {
         let account = accountIdHex.lowercased()
         let group = groupIdHex.lowercased()
         lock.withLock {
-            loadIfNeededLocked()
-            var record =
-                cache[account]
-                ?? Record(
-                    version: 1, accountIdHex: account, dismissedReadyGroupIds: [], dismissedPostLinkSlotIds: [])
+            guard loadIfNeededLocked() else { return }
+            var record = recordLocked(for: account)
             guard !record.dismissedReadyGroupIds.contains(group) else { return }
             record.dismissedReadyGroupIds = Array(Set(record.dismissedReadyGroupIds + [group])).sorted()
-            saveLocked(record)
-        }
-    }
-
-    func clearReadyBannerDismissal(accountIdHex: String, groupIdHex: String) {
-        let account = accountIdHex.lowercased()
-        let group = groupIdHex.lowercased()
-        lock.withLock {
-            loadIfNeededLocked()
-            guard var record = cache[account], record.dismissedReadyGroupIds.contains(group) else { return }
-            record.dismissedReadyGroupIds.removeAll { $0 == group }
             saveLocked(record)
         }
     }
@@ -78,7 +64,7 @@ nonisolated final class LinkedDevicesNoticeFileStore: @unchecked Sendable {
         let account = accountIdHex.lowercased()
         let slot = slotIdHex.lowercased()
         return lock.withLock {
-            loadIfNeededLocked()
+            guard loadIfNeededLocked() else { return false }
             return cache[account]?.dismissedPostLinkSlotIds.contains(slot) == true
         }
     }
@@ -87,34 +73,37 @@ nonisolated final class LinkedDevicesNoticeFileStore: @unchecked Sendable {
         let account = accountIdHex.lowercased()
         let slot = slotIdHex.lowercased()
         lock.withLock {
-            loadIfNeededLocked()
-            var record =
-                cache[account]
-                ?? Record(
-                    version: 1, accountIdHex: account, dismissedReadyGroupIds: [], dismissedPostLinkSlotIds: [])
+            guard loadIfNeededLocked() else { return }
+            var record = recordLocked(for: account)
             guard !record.dismissedPostLinkSlotIds.contains(slot) else { return }
             record.dismissedPostLinkSlotIds = Array(Set(record.dismissedPostLinkSlotIds + [slot])).sorted()
             saveLocked(record)
         }
     }
 
-    private func loadIfNeededLocked() {
-        guard !loaded else { return }
-        loaded = true
-        guard let all = try? records.loadAll() else { return }
+    private func recordLocked(for accountIdHex: String) -> Record {
+        cache[accountIdHex]
+            ?? Record(
+                version: 1,
+                accountIdHex: accountIdHex,
+                dismissedReadyGroupIds: [],
+                dismissedPostLinkSlotIds: []
+            )
+    }
+
+    private func loadIfNeededLocked() -> Bool {
+        if loaded { return true }
+        guard let all = try? records.loadAll() else { return false }
         for record in all where record.version == 1 {
             cache[record.accountIdHex.lowercased()] = record
         }
+        loaded = true
+        return true
     }
 
     private func saveLocked(_ record: Record) {
         let key = record.accountIdHex.lowercased()
-        if record.dismissedReadyGroupIds.isEmpty && record.dismissedPostLinkSlotIds.isEmpty {
-            cache.removeValue(forKey: key)
-            try? records.remove(forKey: key)
-        } else {
-            cache[key] = record
-            try? records.write(record, forKey: key)
-        }
+        cache[key] = record
+        try? records.write(record, forKey: key)
     }
 }

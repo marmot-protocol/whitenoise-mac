@@ -6,7 +6,8 @@ import Observation
 /// Devices can show *which* chats didn't sync and let admins turn on every chat that is already
 /// ready without hunting through the chat list.
 ///
-/// Loaded lazily when the Devices page opens while `chatsClosedToLinkedDevices > 0`.
+/// Loaded lazily and kept current while the Devices page is open by observing group-state events
+/// for this account.
 @MainActor
 @Observable
 final class ClosedChatsViewModel {
@@ -26,16 +27,19 @@ final class ClosedChatsViewModel {
     private(set) var error: String?
 
     @ObservationIgnored private let accountRef: String
+    @ObservationIgnored private let accountIdHex: String
     @ObservationIgnored private let runtime: (any MarmotRuntime)?
-    @ObservationIgnored private let onDidEnable: (@MainActor () async -> Void)?
+    @ObservationIgnored private let onDidEnable: (@MainActor (String) async -> Void)?
 
     init(
         accountRef: String,
+        accountIdHex: String,
         runtime: (any MarmotRuntime)?,
         isAvailable: Bool? = nil,
-        onDidEnable: (@MainActor () async -> Void)? = nil
+        onDidEnable: (@MainActor (String) async -> Void)? = nil
     ) {
         self.accountRef = accountRef
+        self.accountIdHex = accountIdHex.lowercased()
         self.runtime = runtime
         self.isAvailable = isAvailable ?? (runtime?.deviceGroupsEnabled == true)
         self.onDidEnable = onDidEnable
@@ -72,9 +76,33 @@ final class ClosedChatsViewModel {
         enablingGroupIds.contains(groupIdHex.lowercased())
     }
 
+    /// Subscribes to account group events before loading so a member updating while Devices
+    /// settings is open moves their chat from "Waiting" to "Ready to turn on" even though the
+    /// total closed-chat count does not change.
+    func observe(loadInitially: Bool) async {
+        guard isAvailable, let runtime else { return }
+        let subscription = runtime.subscribeEvents()
+        if loadInitially {
+            await load()
+        }
+        while !Task.isCancelled {
+            let event: MarmotEventFfi?
+            do {
+                event = try await runtime.nextEvent(subscription: subscription)
+            } catch {
+                return
+            }
+            guard let event else { return }
+            if shouldRefresh(for: event) {
+                await load()
+            }
+        }
+    }
+
     func load() async {
         guard isAvailable, let runtime else { return }
         isLoading = true
+        error = nil
         defer { isLoading = false }
 
         let rows: [ChatListRowFfi]
@@ -89,7 +117,7 @@ final class ClosedChatsViewModel {
         }
 
         let activeRows = rows.filter { row in
-            !row.archived && !row.pendingConfirmation && row.selfMembership == .member
+            !row.pendingConfirmation && row.selfMembership == .member
                 && row.lifecycleState != .disbanded && row.lifecycleState != .unrecoverable
         }
 
@@ -135,23 +163,19 @@ final class ClosedChatsViewModel {
         enablingGroupIds.insert(normalized)
         error = nil
         defer { enablingGroupIds.remove(normalized) }
-        do {
-            _ = try await GroupChangeAdvisoryRetry.perform(
-                prompter: advisory,
-                runtime: runtime,
-                accountRef: accountRef,
-                groupIdHex: groupIdHex
-            ) {
-                try await runtime.enableAccountDevices(accountRef: accountRef, groupIdHex: groupIdHex)
-            }
+        switch await AccountDevicesEnable.perform(
+            runtime: runtime,
+            accountRef: accountRef,
+            groupIdHex: groupIdHex,
+            advisory: advisory
+        ) {
+        case .enabled:
             entries.removeAll { $0.groupIdHex.lowercased() == normalized }
-            await onDidEnable?()
+            await onDidEnable?(groupIdHex)
             return true
-        } catch is GroupChangeAdvisoryDeclined {
+        case .declined, .cancelled:
             return false
-        } catch is CancellationError {
-            return false
-        } catch MarmotKitError.AccountDevicesActivationRefused(_, let reason) {
+        case .refused(let reason):
             if let index = entries.firstIndex(where: { $0.groupIdHex.lowercased() == normalized }) {
                 let existing = entries[index]
                 if reason == .alreadyEnabled {
@@ -166,14 +190,26 @@ final class ClosedChatsViewModel {
                 }
             }
             return false
-        } catch {
-            self.error = UserFacingError.message(for: error)
+        case .failed(let message):
+            self.error = message
             return false
         }
     }
 
+    private func shouldRefresh(for event: MarmotEventFfi) -> Bool {
+        switch event {
+        case .groupJoined(let id, _, _),
+            .groupStateUpdated(let id, _, _),
+            .linkedDevicesChanged(let id, _):
+            id.lowercased() == accountIdHex
+        default:
+            false
+        }
+    }
+
     static func preview(entries: [Entry] = []) -> ClosedChatsViewModel {
-        let model = ClosedChatsViewModel(accountRef: "preview", runtime: nil, isAvailable: true)
+        let model = ClosedChatsViewModel(
+            accountRef: "preview", accountIdHex: "preview", runtime: nil, isAvailable: true)
         model.entries = entries
         return model
     }

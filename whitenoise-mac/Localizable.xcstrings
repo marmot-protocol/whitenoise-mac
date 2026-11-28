@@ -137534,72 +137534,6 @@
         }
       }
     },
-    "Chats with linked devices turned on appear here automatically. Older chats join once everyone in them updates White Noise and a chat admin turns on linked devices." : {
-      "comment" : "Device linking: new device completion message explaining why older chats may not appear yet.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Chats mit eingeschalteten verknüpften Geräten erscheinen hier automatisch. Ältere Chats folgen, sobald alle White Noise aktualisiert haben und ein Chat-Admin verknüpfte Geräte einschaltet."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Los chats con dispositivos vinculados activados aparecen aquí automáticamente. Los chats antiguos se unirán cuando todos actualicen White Noise y un administrador active los dispositivos vinculados."
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keskustelut, joissa linkitetyt laitteet ovat käytössä, näkyvät täällä automaattisesti. Vanhemmat keskustelut liittyvät mukaan, kun kaikki päivittävät White Noisen ja ylläpitäjä ottaa linkitetyt laitteet käyttöön."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les discussions où les appareils liés sont activés apparaissent ici automatiquement. Les plus anciennes rejoindront dès que tout le monde aura mis à jour White Noise et qu’un administrateur les aura activés."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Le chat con i dispositivi collegati attivi appaiono qui automaticamente. Le chat precedenti si aggiungeranno quando tutti avranno aggiornato White Noise e un amministratore li avrà attivati."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Os chats com dispositivos vinculados ativados aparecem aqui automaticamente. Os chats antigos entram assim que todos atualizarem o White Noise e um administrador ativar os dispositivos vinculados."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Чаты с включёнными связанными устройствами появляются здесь автоматически. Старые чаты добавятся, когда все участники обновят White Noise и администратор включит связанные устройства."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bağlı cihazların açık olduğu sohbetler burada otomatik olarak görünür. Eski sohbetler, herkes White Noise’u güncelleyip bir yönetici bağlı cihazları açtığında katılır."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已开启关联设备的聊天会自动显示在这里。较早的聊天会在所有成员更新 White Noise 并由聊天管理员开启关联设备后自动加入。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "已開啟連結裝置的聊天會自動顯示在這裡。較早的聊天會在所有成員更新 White Noise 並由聊天管理員開啟連結裝置後自動加入。"
-          }
-        }
-      }
-    },
     "Checking chats…" : {
       "comment" : "Progress text while Settings -> Devices checks per-chat linked-devices readiness.",
       "extractionState" : "manual",
@@ -138590,72 +138524,6 @@
         }
       }
     },
-    "Only chats with linked devices turned on sync automatically. Older chats appear here once everyone updates White Noise and a chat admin turns it on." : {
-      "comment" : "Device linking: body of dismissible sidebar callout on a newly linked Mac.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nur Chats mit eingeschalteten verknüpften Geräten werden automatisch synchronisiert. Ältere Chats erscheinen hier, sobald alle White Noise aktualisieren und ein Chat-Admin es einschaltet."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Solo los chats con dispositivos vinculados activados se sincronizan automáticamente. Los chats antiguos aparecerán aquí cuando todos actualicen White Noise y un administrador lo active."
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vain keskustelut, joissa linkitetyt laitteet ovat päällä, synkronoituvat automaattisesti. Vanhemmat keskustelut näkyvät täällä, kun kaikki päivittävät White Noisen ja ylläpitäjä ottaa sen käyttöön."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Seules les discussions avec les appareils liés activés se synchronisent automatiquement. Les discussions plus anciennes apparaîtront ici dès que tout le monde aura mis à jour White Noise et qu’un administrateur l’aura activé."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Solo le chat con i dispositivi collegati attivi si sincronizzano automaticamente. Le chat precedenti appariranno qui quando tutti avranno aggiornato White Noise e un amministratore li avrà attivati."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apenas chats com dispositivos vinculados ativados sincronizam automaticamente. Chats antigos aparecem aqui assim que todos atualizarem o White Noise e um administrador ativar."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Автоматически синхронизируются только чаты с включёнными связанными устройствами. Старые чаты появятся здесь, когда все обновят White Noise и администратор включит эту функцию."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Yalnızca bağlı cihazların açık olduğu sohbetler otomatik olarak eşitlenir. Eski sohbetler, herkes White Noise’u güncelleyip bir yönetici açtığında burada görünür."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "只有已开启关联设备的聊天会自动同步。较早的聊天会在所有人更新 White Noise 并由聊天管理员开启后显示在这里。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "只有已開啟連結裝置的聊天會自動同步。較早的聊天會在所有人更新 White Noise 並由聊天管理員開啟後顯示在這裡。"
-          }
-        }
-      }
-    },
     "Open Devices Settings" : {
       "comment" : "Button in empty detail pane opening Settings -> Devices.",
       "extractionState" : "manual",
@@ -138850,72 +138718,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此聊天中有成員已達到 20 台裝置上限。請先移除一台裝置，再開啟已連結裝置。"
-          }
-        }
-      }
-    },
-    "This Mac is linked, but none of your existing chats have linked devices turned on yet. Turn on linked devices for a chat on your other device once everyone updates, or start a new chat here." : {
-      "comment" : "Empty detail pane description on a newly linked Mac with no synced chats yet.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dieser Mac ist verknüpft, aber in keinem deiner bestehenden Chats sind verknüpfte Geräte eingeschaltet. Schalte verknüpfte Geräte auf deinem anderen Gerät ein, sobald alle aktualisiert haben, oder starte hier einen neuen Chat."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Este Mac está vinculado, pero ninguno de tus chats existentes tiene activados los dispositivos vinculados todavía. Actívalos para un chat en tu otro dispositivo cuando todos actualicen, o inicia un chat nuevo aquí."
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tämä Mac on linkitetty, mutta missään olemassa olevista keskusteluistasi ei ole vielä linkitettyjä laitteita käytössä. Ota ne käyttöön toisella laitteellasi, kun kaikki ovat päivittäneet, tai aloita uusi keskustelu täällä."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ce Mac est lié, mais aucune de vos discussions existantes n’a encore activé les appareils liés. Activez-les pour une discussion sur votre autre appareil dès que tout le monde aura mis à jour, ou démarrez une nouvelle discussion ici."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Questo Mac è collegato, ma nessuna delle tue chat esistenti ha ancora i dispositivi collegati attivi. Attivali per una chat sull’altro dispositivo quando tutti avranno aggiornato, oppure avvia una nuova chat qui."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Este Mac está vinculado, mas nenhum dos seus chats existentes tem dispositivos vinculados ativados ainda. Ative os dispositivos vinculados em um chat no seu outro dispositivo assim que todos atualizarem, ou inicie um novo chat aqui."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Этот Mac связан, но ни в одном из ваших существующих чатов ещё не включены связанные устройства. Включите их в чате на другом устройстве, когда все обновятся, или начните новый чат здесь."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu Mac bağlı, ancak mevcut sohbetlerinizin hiçbirinde bağlı cihazlar henüz açık değil. Herkes güncellediğinde diğer cihazınızda bir sohbet için bağlı cihazları açın veya burada yeni bir sohbet başlatın."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此 Mac 已关联，但你现有的聊天都尚未开启关联设备。请在所有成员更新后，在另一台设备上为聊天开启关联设备，或在此开始新聊天。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "此 Mac 已連結，但你現有的聊天都尚未開啟連結裝置。請在所有成員更新後，在另一台裝置上為聊天開啟連結裝置，或在此開始新聊天。"
           }
         }
       }
@@ -139312,6 +139114,336 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "等待成員更新"
+          }
+        }
+      }
+    },
+    "No chats on this Mac yet" : {
+      "comment" : "Empty detail pane title on a linked Mac when 'Add to all my chats' is turned off.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch keine Chats auf diesem Mac"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aún no hay chats en este Mac"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ei vielä keskusteluja tässä Macissa"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune discussion sur ce Mac pour l’instant"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessuna chat su questo Mac ancora"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhum chat neste Mac ainda"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На этом Mac пока нет чатов"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Mac’te henüz sohbet yok"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Mac 上尚无聊天"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Mac 上尚無聊天"
+          }
+        }
+      }
+    },
+    "“Add to all my chats” is turned off for this Mac. Turn it on in Devices settings to bring over eligible chats, or start a new chat here." : {
+      "comment" : "Empty detail pane description on a linked Mac when 'Add to all my chats' is turned off.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Zu allen meinen Chats hinzufügen“ ist für diesen Mac ausgeschaltet. Schalte es in den Geräteeinstellungen ein, um berechtigte Chats zu übernehmen, oder starte hier einen neuen Chat."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Añadir a todos mis chats» está desactivado para este Mac. Actívalo en los ajustes de Dispositivos para traer los chats compatibles o inicia un chat nuevo aquí."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "”Lisää kaikkiin keskusteluihini” on pois päältä tässä Macissa. Ota se käyttöön Laitteet-asetuksissa tuodaksesi yhteensopivat keskustelut tai aloita uusi keskustelu täällä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« Ajouter à toutes mes discussions » est désactivé pour ce Mac. Activez-le dans les réglages Appareils pour importer les discussions compatibles, ou démarrez une nouvelle discussion ici."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Aggiungi a tutte le mie chat” è disattivato per questo Mac. Attivalo nelle impostazioni Dispositivi per importare le chat compatibili o avvia una nuova chat qui."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Adicionar a todos os meus chats” está desativado para este Mac. Ative-o nos ajustes de Dispositivos para trazer chats compatíveis ou inicie um novo chat aqui."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Параметр «Добавлять во все мои чаты» выключен для этого Mac. Включите его в настройках «Устройства», чтобы перенести поддерживаемые чаты, или начните новый чат здесь."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Tüm sohbetlerime ekle” bu Mac için kapalı. Uygun sohbetleri getirmek için Cihazlar ayarlarından açın veya burada yeni bir sohbet başlatın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Mac 的“添加到我的所有聊天”已关闭。请在“设备”设置中将其开启以同步符合条件的聊天，或在此开始新聊天。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Mac 的「加入我的所有聊天」已關閉。請在「裝置」設定中將其開啟以同步符合條件的聊天，或在此開始新聊天。"
+          }
+        }
+      }
+    },
+    "Chats that support linked devices arrive here from your other devices while automatic syncing is on. Older chats may not appear until everyone in them updates White Noise and a chat admin turns on linked devices." : {
+      "comment" : "Empty detail pane description on a linked Mac when automatic chat additions are on.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chats, die verknüpfte Geräte unterstützen, erscheinen hier von deinen anderen Geräten, solange die automatische Synchronisierung aktiv ist. Ältere Chats erscheinen möglicherweise erst, wenn alle White Noise aktualisieren und ein Chat-Admin verknüpfte Geräte einschaltet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los chats compatibles con dispositivos vinculados llegan aquí desde tus otros dispositivos mientras la sincronización automática está activada. Es posible que los chats antiguos no aparezcan hasta que todos actualicen White Noise y un administrador active los dispositivos vinculados."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linkitettyjä laitteita tukevat keskustelut saapuvat tänne muilta laitteiltasi, kun automaattinen synkronointi on päällä. Vanhemmat keskustelut eivät välttämättä näy ennen kuin kaikki päivittävät White Noisen ja keskustelun ylläpitäjä ottaa linkitetyt laitteet käyttöön."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les discussions compatibles avec les appareils liés arrivent ici depuis vos autres appareils lorsque la synchronisation automatique est activée. Les anciennes discussions peuvent ne pas apparaître tant que tout le monde n’a pas mis à jour White Noise et qu’un administrateur n’a pas activé les appareils liés."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le chat che supportano i dispositivi collegati arrivano qui dagli altri tuoi dispositivi finché la sincronizzazione automatica è attiva. Le chat precedenti potrebbero non apparire finché tutti non aggiornano White Noise e un amministratore non attiva i dispositivi collegati."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os chats compatíveis com dispositivos vinculados chegam aqui dos seus outros dispositivos enquanto a sincronização automática estiver ativada. Chats antigos podem não aparecer até que todos atualizem o White Noise e um administrador ative os dispositivos vinculados."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чаты с поддержкой связанных устройств поступают сюда с других ваших устройств, пока включена автоматическая синхронизация. Старые чаты могут не появляться, пока все участники не обновят White Noise и администратор не включит связанные устройства."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bağlı cihazları destekleyen sohbetler, otomatik eşitleme açıkken diğer cihazlarınızdan buraya gelir. Eski sohbetler, içindeki herkes White Noise’u güncelleyip bir yönetici bağlı cihazları açana kadar görünmeyebilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启自动同步后，支持关联设备的聊天会从你的其他设备同步到这里。较早的聊天可能需要等所有成员更新 White Noise 并由聊天管理员开启关联设备后才会显示。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟自動同步後，支援連結裝置的聊天會從你的其他裝置同步到這裡。較早的聊天可能需要等所有成員更新 White Noise 並由聊天管理員開啟連結裝置後才會顯示。"
+          }
+        }
+      }
+    },
+    "Chats that support linked devices sync when “Add to all my chats” is on. Older chats may not appear until everyone updates White Noise and a chat admin turns it on." : {
+      "comment" : "Device linking: body of dismissible sidebar callout on a newly linked Mac.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chats, die verknüpfte Geräte unterstützen, werden synchronisiert, wenn „Zu allen meinen Chats hinzufügen“ eingeschaltet ist. Ältere Chats erscheinen möglicherweise erst, wenn alle White Noise aktualisieren und ein Chat-Admin es einschaltet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los chats compatibles con dispositivos vinculados se sincronizan cuando «Añadir a todos mis chats» está activado. Es posible que los chats antiguos no aparezcan hasta que todos actualicen White Noise y un administrador lo active."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linkitettyjä laitteita tukevat keskustelut synkronoituvat, kun ”Lisää kaikkiin keskusteluihini” on päällä. Vanhemmat keskustelut eivät välttämättä näy ennen kuin kaikki päivittävät White Noisen ja ylläpitäjä ottaa sen käyttöön."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les discussions compatibles avec les appareils liés se synchronisent lorsque « Ajouter à toutes mes discussions » est activé. Les discussions plus anciennes peuvent ne pas apparaître tant que tout le monde n’a pas mis à jour White Noise et qu’un administrateur ne l’a pas activé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le chat compatibili con i dispositivi collegati si sincronizzano quando “Aggiungi a tutte le mie chat” è attivo. Le chat precedenti potrebbero non apparire finché tutti non aggiornano White Noise e un amministratore non lo attiva."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chats compatíveis com dispositivos vinculados sincronizam quando “Adicionar a todos os meus chats” está ativado. Chats antigos podem não aparecer até que todos atualizem o White Noise e um administrador ative."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чаты с поддержкой связанных устройств синхронизируются, когда включён параметр «Добавлять во все мои чаты». Старые чаты могут не появляться, пока все не обновят White Noise и администратор не включит эту функцию."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bağlı cihazları destekleyen sohbetler, “Tüm sohbetlerime ekle” açıkken eşitlenir. Eski sohbetler, herkes White Noise’u güncelleyip bir yönetici açana kadar görünmeyebilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启“添加到我的所有聊天”后，支持关联设备的聊天会同步。较早的聊天可能需要等所有人更新 White Noise 并由聊天管理员开启后才会显示。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟「加入我的所有聊天」後，支援連結裝置的聊天會同步。較早的聊天可能需要等所有人更新 White Noise 並由聊天管理員開啟後才會顯示。"
+          }
+        }
+      }
+    },
+    "Chats that support linked devices appear here when “Add to all my chats” is on. Older chats may not appear until everyone updates White Noise and a chat admin turns on linked devices." : {
+      "comment" : "Device linking: new device completion message explaining why older chats may not appear yet.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chats, die verknüpfte Geräte unterstützen, erscheinen hier, wenn „Zu allen meinen Chats hinzufügen“ eingeschaltet ist. Ältere Chats erscheinen möglicherweise erst, wenn alle White Noise aktualisieren und ein Chat-Admin verknüpfte Geräte einschaltet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los chats compatibles con dispositivos vinculados aparecen aquí cuando «Añadir a todos mis chats» está activado. Es posible que los chats antiguos no aparezcan hasta que todos actualicen White Noise y un administrador active los dispositivos vinculados."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linkitettyjä laitteita tukevat keskustelut näkyvät täällä, kun ”Lisää kaikkiin keskusteluihini” on päällä. Vanhemmat keskustelut eivät välttämättä näy ennen kuin kaikki päivittävät White Noisen ja ylläpitäjä ottaa linkitetyt laitteet käyttöön."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les discussions compatibles avec les appareils liés apparaissent ici lorsque « Ajouter à toutes mes discussions » est activé. Les anciennes discussions peuvent ne pas apparaître tant que tout le monde n’a pas mis à jour White Noise et qu’un administrateur n’a pas activé les appareils liés."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le chat compatibili con i dispositivi collegati appaiono qui quando “Aggiungi a tutte le mie chat” è attivo. Le chat precedenti potrebbero non apparire finché tutti non aggiornano White Noise e un amministratore non attiva i dispositivi collegati."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os chats compatíveis com dispositivos vinculados aparecem aqui quando “Adicionar a todos os meus chats” está ativado. Chats antigos podem não aparecer até que todos atualizem o White Noise e um administrador ative os dispositivos vinculados."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чаты с поддержкой связанных устройств появляются здесь, когда включён параметр «Добавлять во все мои чаты». Старые чаты могут не появляться, пока все не обновят White Noise и администратор не включит связанные устройства."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bağlı cihazları destekleyen sohbetler, “Tüm sohbetlerime ekle” açıkken burada görünür. Eski sohbetler, herkes White Noise’u güncelleyip bir yönetici bağlı cihazları açana kadar görünmeyebilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启“添加到我的所有聊天”后，支持关联设备的聊天会显示在这里。较早的聊天可能需要等所有人更新 White Noise 并由聊天管理员开启关联设备后才会显示。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開啟「加入我的所有聊天」後，支援連結裝置的聊天會顯示在這裡。較早的聊天可能需要等所有人更新 White Noise 並由聊天管理員開啟連結裝置後才會顯示。"
           }
         }
       }

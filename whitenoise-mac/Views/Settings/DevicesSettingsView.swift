@@ -52,6 +52,7 @@ struct DevicesSettingsView: View {
         }
         .task(id: ObjectIdentifier(model)) {
             await model.refreshAll()
+            await model.closedChats.observe(loadInitially: model.chatsClosedToLinkedDevices > 0)
         }
         .task(id: ClosedChatsLoadKey(model: ObjectIdentifier(model), closedCount: model.chatsClosedToLinkedDevices)) {
             guard model.chatsClosedToLinkedDevices > 0 else { return }

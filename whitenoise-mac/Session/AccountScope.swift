@@ -134,11 +134,15 @@ final class AccountScope {
         )
         let linkedDevicesNotices = LinkedDevicesNoticeFileStore(storageRootPath: runtime.storageRootPath)
         self.linkedDevicesNotices = linkedDevicesNotices
+        var refreshGroupAccountDevices: (@MainActor (String) async -> Void)?
         self.deviceLinking = DeviceLinkingViewModel(
             accountRef: account.accountRef,
             accountIdHex: account.accountIdHex,
             runtime: runtime,
-            noticeStore: linkedDevicesNotices
+            noticeStore: linkedDevicesNotices,
+            onDidEnableGroupAccountDevices: { groupIdHex in
+                await refreshGroupAccountDevices?(groupIdHex)
+            }
         )
         self.recoveryStatus = AccountRecoveryStatusViewModel(
             accountRef: account.accountRef,
@@ -165,6 +169,9 @@ final class AccountScope {
         )
         chatListSelection.isEnding = { [weak self] groupIdHex in
             self?.endingGroupIds.contains(groupIdHex) == true
+        }
+        refreshGroupAccountDevices = { [weak self] groupIdHex in
+            await self?.groupAccountDevices[groupIdHex]?.load()
         }
     }
 

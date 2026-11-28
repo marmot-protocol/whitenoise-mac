@@ -2123,18 +2123,25 @@ private struct EmptyDetailView: View {
                     L10n.string("No accounts", locale: locale),
                     systemImage: "person.crop.circle.badge.questionmark"
                 )
-            } else if workspace.hasNoChats, deviceLinking?.isLinkedEmptyState == true {
+            } else if workspace.hasNoChats, let linkedEmptyState = deviceLinking?.linkedEmptyState {
                 ContentUnavailableView {
                     Label(
-                        L10n.string("No synced chats yet", locale: locale),
+                        linkedEmptyState == .addToAllChatsDisabled
+                            ? L10n.string("No chats on this Mac yet", locale: locale)
+                            : L10n.string("No synced chats yet", locale: locale),
                         systemImage: "laptopcomputer.and.iphone"
                     )
                 } description: {
                     Text(
-                        L10n.string(
-                            "This Mac is linked, but none of your existing chats have linked devices turned on yet. Turn on linked devices for a chat on your other device once everyone updates, or start a new chat here.",
-                            locale: locale
-                        )
+                        linkedEmptyState == .addToAllChatsDisabled
+                            ? L10n.string(
+                                "“Add to all my chats” is turned off for this Mac. Turn it on in Devices settings to bring over eligible chats, or start a new chat here.",
+                                locale: locale
+                            )
+                            : L10n.string(
+                                "Chats that support linked devices arrive here from your other devices while automatic syncing is on. Older chats may not appear until everyone in them updates White Noise and a chat admin turns on linked devices.",
+                                locale: locale
+                            )
                     )
                 } actions: {
                     HStack(spacing: 8) {
