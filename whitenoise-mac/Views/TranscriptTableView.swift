@@ -65,7 +65,12 @@ nonisolated struct TranscriptViewport: Equatable {
 ///   the foot instead.
 /// - **Only visible rows are hosted.** Cells are reused, and while the window is being resized only
 ///   visible rows are re-measured; the rest catch up when the resize ends, under the same anchor.
-struct TranscriptTableView<Row: Identifiable & Equatable, Cell: View>: NSViewRepresentable
+///
+/// On macOS 26 and later the conversation footer (composer and notices) can ride along as
+/// `bottomBar`: it is hosted in a bottom split-item accessory, so AppKit draws its native scroll
+/// edge effect where messages pass behind it (M-3, M-17). The table keeps reserving the footer's
+/// height itself, through its foot row, exactly as with the floating overlay used before 26.
+struct TranscriptTableView<Row: Identifiable & Equatable, Cell: View>: NSViewControllerRepresentable
 where Row.ID == String {
     let rows: [Row]
     /// Applied once per request `id`, after the rows of the same update.
@@ -76,20 +81,94 @@ where Row.ID == String {
     let onViewportChanged: (TranscriptViewport) -> Void
     let onLiveScrollChanged: (Bool) -> Void
     let onScrollRequestApplied: (UUID) -> Void
+    /// The conversation footer, hosted below the rows in a split-item accessory on macOS 26 and
+    /// later so the system scroll edge effect sits behind it. Ignored before 26, where the caller
+    /// keeps the footer as an overlay.
+    var bottomBar: AnyView? = nil
+    /// What the rows belong to (the chat). A new value starts the table over, as a fresh mount
+    /// would, while the table, its scroll view and the footer host stay in place.
+    var contentID: String? = nil
     /// Whether a row may anchor the reader's position. Chrome that does not travel with the
     /// messages (loading indicators, the foot) must not: an older page lands below a loading row,
     /// so holding that row still would move every message under it.
     var anchorsPosition: (Row) -> Bool = { _ in true }
     @ViewBuilder let cell: (Row) -> Cell
 
-    func makeCoordinator() -> TranscriptTableCoordinator<Row, Cell> {
-        TranscriptTableCoordinator()
+    func makeCoordinator() -> TranscriptTableHost<Row, Cell> {
+        TranscriptTableHost()
     }
 
-    func makeNSView(context: Context) -> NSScrollView {
-        let coordinator = context.coordinator
+    func makeNSViewController(context: Context) -> NSViewController {
+        let host = context.coordinator
+        host.contentID = contentID
+        let scrollView = makeTable(for: host.table)
+        let tableController = NSViewController()
+        if #available(macOS 26, *), let bottomBar {
+            // The scroll view sits in a container so each chat can get its own while the
+            // accessory, and the composer in it, stays (`updateNSViewController`).
+            let container = NSView()
+            tableController.view = container
+            host.container = container
+            Self.install(scrollView, in: container)
+            let controller = TranscriptSplitViewController()
+            let item = NSSplitViewItem(viewController: tableController)
+            controller.addSplitViewItem(item)
+            // AppKit draws the bottom scroll edge effect under a split item's accessories, sized to
+            // them as they grow and shrink (a reply, attachments, an edit), so the footer goes in
+            // one rather than floating over the scroll view.
+            let accessory = NSSplitViewItemAccessoryViewController()
+            // The footer lays out its own margins.
+            accessory.automaticallyAppliesContentInsets = false
+            let footerHost = NSHostingView(rootView: Self.footer(bottomBar, environment: context.environment))
+            footerHost.sizingOptions = [.intrinsicContentSize]
+            accessory.view = footerHost
+            if #available(macOS 26.1, *) {
+                accessory.preferredScrollEdgeEffectStyle = .soft
+            }
+            host.bottomBarHost = footerHost
+            item.addBottomAlignedAccessoryViewController(accessory)
+            return controller
+        }
+        tableController.view = scrollView
+        return tableController
+    }
+
+    func updateNSViewController(_ controller: NSViewController, context: Context) {
+        let host = context.coordinator
+        if let bottomBar, let footerHost = host.bottomBarHost {
+            footerHost.rootView = Self.footer(bottomBar, environment: context.environment)
+        }
+        // Where the table also hosts the footer it outlives a chat, and stands behind an empty
+        // one. The transcript inside it still lives as it did when it was mounted per chat and
+        // only with rows: another chat, or the last row going, replaces the scroll view, table
+        // and coordinator with fresh ones (no position, request, heights or gesture carried
+        // over), while the footer accessory stays.
+        if let container = host.container,
+            contentID != host.contentID || (rows.isEmpty && host.table.hasRows)
+        {
+            host.table.detach()
+            host.contentID = contentID
+            host.table = TranscriptTableCoordinator()
+            let scrollView = makeTable(for: host.table)
+            container.subviews.forEach { $0.removeFromSuperview() }
+            Self.install(scrollView, in: container)
+            return
+        }
+        host.table.configuration = self
+        host.table.apply(rows: rows, followsBottom: followsBottom, scrollRequest: scrollRequest)
+    }
+
+    static func dismantleNSViewController(_ controller: NSViewController, coordinator: TranscriptTableHost<Row, Cell>) {
+        coordinator.table.detach()
+    }
+
+    /// A fresh scroll view and table driven by `coordinator`, with this update's rows applied.
+    private func makeTable(for coordinator: TranscriptTableCoordinator<Row, Cell>) -> NSScrollView {
         coordinator.configuration = self
         let tableView = TranscriptNSTableView()
+        // The table is not the representable's own view once it sits in a split item, so it
+        // carries the identifier UI tests find it by (`app.tables["conversation.transcript"]`).
+        tableView.setAccessibilityIdentifier("conversation.transcript")
         tableView.headerView = nil
         tableView.style = .plain
         tableView.backgroundColor = .clear
@@ -120,14 +199,48 @@ where Row.ID == String {
         return scrollView
     }
 
-    func updateNSView(_ scrollView: NSScrollView, context: Context) {
-        let coordinator = context.coordinator
-        coordinator.configuration = self
-        coordinator.apply(rows: rows, followsBottom: followsBottom, scrollRequest: scrollRequest)
+    /// Fills `container` with `scrollView`. The table places every row against the clip view's
+    /// bounds with no insets, and its foot row already reserves the footer's height, so AppKit
+    /// must not add an inset for the accessory on top of that.
+    private static func install(_ scrollView: NSScrollView, in container: NSView) {
+        scrollView.automaticallyAdjustsContentInsets = false
+        scrollView.contentInsets = NSEdgeInsetsZero
+        scrollView.frame = container.bounds
+        scrollView.autoresizingMask = [.width, .height]
+        container.addSubview(scrollView)
     }
 
-    static func dismantleNSView(_ scrollView: NSScrollView, coordinator: TranscriptTableCoordinator<Row, Cell>) {
-        coordinator.detach()
+    /// The footer hosted in its own `NSHostingView` sees none of the conversation's environment
+    /// unless it is handed over: the workspace, session, locale and the rest come from here.
+    private static func footer(_ footer: AnyView, environment: EnvironmentValues) -> AnyView {
+        AnyView(footer.environment(\.self, environment))
+    }
+}
+
+/// What `TranscriptTableView` keeps for its whole life: the coordinator of the table currently
+/// shown, and, on macOS 26 and later, the container it sits in and the footer's host.
+@MainActor
+final class TranscriptTableHost<Row: Identifiable & Equatable, Cell: View> where Row.ID == String {
+    var table = TranscriptTableCoordinator<Row, Cell>()
+    /// The chat the current table belongs to; see `TranscriptTableView.contentID`.
+    var contentID: String?
+    weak var container: NSView?
+    weak var bottomBarHost: NSHostingView<AnyView>?
+}
+
+/// The one-pane split that hosts the footer accessory on macOS 26 and later.
+///
+/// `NSSplitViewController` implements `toggleSidebar(_:)` and `toggleInspector(_:)`. With the
+/// caret in the composer this controller is the first split controller on the responder chain,
+/// so View › Show Inspector (and the sidebar command) would reach this one-pane split and do
+/// nothing, instead of the conversation's own split around it that owns the chat list and chat
+/// info. Declining both selectors lets AppKit pass them on up the chain to that split.
+private final class TranscriptSplitViewController: NSSplitViewController {
+    override func responds(to selector: Selector!) -> Bool {
+        if selector == #selector(toggleSidebar(_:)) || selector == #selector(toggleInspector(_:)) {
+            return false
+        }
+        return super.responds(to: selector)
     }
 }
 
@@ -234,6 +347,8 @@ where Row.ID == String {
         let id: String
         let offset: CGFloat
     }
+
+    var hasRows: Bool { !rows.isEmpty }
 
     func attach(scrollView: NSScrollView, tableView: NSTableView) {
         self.scrollView = scrollView
@@ -368,7 +483,7 @@ where Row.ID == String {
     }
 
     private func confirmRequestIfLaidOut() {
-        guard !unconfirmedRequestIds.isEmpty, let clip = scrollView?.contentView,
+        guard !rows.isEmpty, !unconfirmedRequestIds.isEmpty, let clip = scrollView?.contentView,
             clip.bounds.width > 0, clip.bounds.height > 0
         else { return }
         let ids = unconfirmedRequestIds
@@ -612,7 +727,9 @@ where Row.ID == String {
     }
 
     private func viewportMoved() {
-        guard let tableView, let scrollView else { return }
+        // An empty table has no viewport to speak of; it keeps a fresh table's state (not at the
+        // foot) until rows arrive.
+        guard !rows.isEmpty, let tableView, let scrollView else { return }
         let visible = scrollView.contentView.bounds
         let range = tableView.rows(in: visible)
         var ids: [String] = []
@@ -633,9 +750,13 @@ where Row.ID == String {
     /// Hands a report to the SwiftUI side on the next main-queue turn. Reports raised while the
     /// table applies an update (including the bounds change its own scroll causes) would
     /// otherwise write SwiftUI state during a view update; the main queue keeps them in order.
+    ///
+    /// An empty table reports nothing: it only stands behind the caller's placeholder (and hosts
+    /// its footer), and must not steer the conversation.
     private func report(_ send: @escaping (TranscriptTableView<Row, Cell>) -> Void) {
+        guard !rows.isEmpty else { return }
         DispatchQueue.main.async { [weak self] in
-            guard let configuration = self?.configuration else { return }
+            guard let self, !self.rows.isEmpty, let configuration = self.configuration else { return }
             send(configuration)
         }
     }
