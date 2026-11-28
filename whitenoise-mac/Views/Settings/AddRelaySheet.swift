@@ -23,7 +23,6 @@ struct AddRelaySheet: View {
     @State private var relayURL = ""
     /// "Every new relay role starts selected."
     @State private var selectedRoles = Set(RelayRole.allCases)
-    @FocusState private var isURLFocused: Bool
 
     /// The URL as it would be stored: trimmed, with any trailing slash dropped.
     private var normalizedURL: String {
@@ -56,7 +55,6 @@ struct AddRelaySheet: View {
             AddRelaySheetForm(
                 relayURL: $relayURL,
                 selectedRoles: $selectedRoles,
-                isURLFocused: $isURLFocused,
                 validationError: validationError,
                 onSubmit: add
             )
@@ -67,8 +65,10 @@ struct AddRelaySheet: View {
                 onAdd: add
             )
         }
-        .frame(minWidth: 440, idealWidth: 480, minHeight: 360, idealHeight: 420)
-        .onAppear { isURLFocused = true }
+        // One short-editor column that sizes to its content (M-31). The validation line replaces
+        // the helper line under the field, so the sheet grows by at most a line when it wraps.
+        .frame(minWidth: 440, idealWidth: 460)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var validationError: String? {
@@ -93,7 +93,7 @@ struct AddRelaySheet: View {
 private struct AddRelaySheetHeader: View {
     var body: some View {
         HStack {
-            Text(L10n.string("Add relay"))
+            Text(L10n.string("Add Relay"))
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(WNColor.textPrimary)
                 .accessibilityAddTraits(.isHeader)
@@ -108,7 +108,6 @@ private struct AddRelaySheetHeader: View {
 private struct AddRelaySheetForm: View {
     @Binding var relayURL: String
     @Binding var selectedRoles: Set<RelayRole>
-    var isURLFocused: FocusState<Bool>.Binding
     let validationError: String?
     let onSubmit: () -> Void
 
@@ -125,7 +124,7 @@ private struct AddRelaySheetForm: View {
                 )
                 .labelsHidden()
                 .textFieldStyle(.roundedBorder)
-                .focused(isURLFocused)
+                // Not focused when the sheet opens (M-31); Tab reaches it first.
                 .onSubmit(onSubmit)
 
                 if let validationError {
@@ -136,16 +135,12 @@ private struct AddRelaySheetForm: View {
                 }
             }
 
-            // The same one-section-per-role shape `RelayDetailSettingsView` uses, so the choice
-            // made here and the choice edited later are visibly the same choice.
-            ForEach(Array(RelayRole.allCases.enumerated()), id: \.element) { index, role in
-                SettingsSection(
-                    title: index == 0 ? L10n.string("Use for") : nil,
-                    footer: role.explanation
-                ) {
+            // The same `Use for` section `RelayDetailSettingsView` draws, so the choice made here
+            // and the choice edited later are visibly the same choice: one switch per role, each
+            // explained in its subtitle, no glyphs (M-33).
+            SettingsSection(title: L10n.string("Use for")) {
+                ForEach(RelayRole.allCases) { role in
                     WNToggle(
-                        role.label,
-                        systemImage: role.symbol,
                         isOn: Binding(
                             get: { selectedRoles.contains(role) },
                             set: { isSelected in
@@ -156,12 +151,15 @@ private struct AddRelaySheetForm: View {
                                 }
                             }
                         )
-                    )
+                    ) {
+                        SettingsToggleLabel(title: role.label, subtitle: role.explanation)
+                    }
                 }
             }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
+        .scrollDisabled(true)
     }
 }
 
@@ -171,7 +169,7 @@ private struct AddRelaySheetFooter: View {
     let onAdd: () -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack {
             Spacer()
 
             Button(L10n.string("Cancel"), action: onCancel)
@@ -183,6 +181,11 @@ private struct AddRelaySheetFooter: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(!canAdd)
         }
+        // Large capsules of one height in a sheet footer (M-4, M-31), set on the footer itself so
+        // they do not depend on what the presenting Settings page sets.
+        .wnButtonShape(.capsule)
+        .buttonBorderShape(.capsule)
+        .controlSize(.large)
         .padding(.horizontal, 20)
         .padding(.vertical, 12)
     }
