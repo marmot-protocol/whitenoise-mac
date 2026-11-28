@@ -3,7 +3,7 @@
 //  whitenoise-mac
 //
 //  The drawer's new-chat flow: pick a person to message, or step through
-//  choose-members → name-group to create a group.
+//  New Group (choose members) → Set Up Group to create a group.
 //
 
 import AppKit
@@ -26,7 +26,7 @@ struct NewChatPanelView: View {
         @Bindable var workspace = workspace
 
         VStack(spacing: 0) {
-            ComposePaneHeader(title: L10n.string("New chat")) {
+            ComposePaneHeader(title: L10n.string("New Chat")) {
                 workspace.composeGoBack()
             }
 
@@ -34,7 +34,8 @@ struct NewChatPanelView: View {
                 text: $workspace.newChatQuery,
                 accessibilityIdentifier: "compose.search",
                 placeholder: L10n.string("Name or npub"),
-                autofocus: true
+                autofocus: true,
+                onPaste: pasteIntoSearch
             )
             .padding(.horizontal, 12)
             .padding(.bottom, 12)
@@ -56,14 +57,10 @@ struct NewChatPanelView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     if trimmedQuery.isEmpty {
-                        ComposeActionRow(symbol: "person.2.fill", title: L10n.string("New group")) {
+                        ComposeActionRow(symbol: "person.2.fill", title: L10n.string("New Group")) {
                             workspace.composeShowChooseMembers()
                         }
                         .accessibilityIdentifier("compose.newGroup")
-
-                        ComposeActionRow(symbol: "doc.on.clipboard", title: L10n.string("Paste npub")) {
-                            pasteIntoSearch()
-                        }
 
                         if !workspace.composeContacts.isEmpty {
                             ComposeSectionHeader(title: L10n.string("Contacts"))
@@ -194,14 +191,14 @@ struct NewChatPanelView: View {
     }
 }
 
-// MARK: - Choose members
+// MARK: - New Group (choose members)
 
 struct ChooseMembersPanelView: View {
     @Environment(WorkspaceState.self) private var workspace
 
     var body: some View {
         VStack(spacing: 0) {
-            ComposePaneHeader(title: L10n.string("Choose members")) {
+            ComposePaneHeader(title: L10n.string("New Group")) {
                 workspace.composeGoBack()
             }
 
@@ -234,7 +231,15 @@ struct ChooseMembersPanelView: View {
                     .monospacedDigit()
                     .foregroundStyle(Color(nsColor: .secondaryLabelColor))
                 Spacer()
-                Button(L10n.string("Next")) {
+                Button(L10n.string("Cancel")) {
+                    workspace.closeNewChatComposer()
+                }
+                .wnSecondaryButtonStyle()
+                .disabled(workspace.isCreatingChat)
+                .accessibilityIdentifier("compose.members.cancel")
+                // No Return shortcut: the conversation beside this pane stays mounted, and a
+                // window-level default action would win over its focused message field.
+                Button(L10n.string("Continue")) {
                     workspace.composeShowNameGroup()
                 }
                 .wnPrimaryButtonStyle()
@@ -254,7 +259,7 @@ struct ChooseMembersPanelView: View {
 
 // MARK: - Member search
 
-// Choose members and the group add-members sheet run one people search: known contacts (direct-chat
+// The New Group member picker and the add-members sheet run one people search: known contacts (direct-chat
 // peers, group rosters, follows) filtered by name, web-of-trust discovery for strangers, and the
 // identifier resolver for a pasted npub / NIP-05 / profile link. Both read the workspace's single
 // compose query. They never contend for it: group details belong to a selected chat, and selecting a
@@ -415,7 +420,7 @@ struct SelectedMemberChips: View {
     .environment(SessionState())
 }
 
-// MARK: - Name group
+// MARK: - Set Up Group
 
 struct NameGroupPanelView: View {
     @Environment(WorkspaceState.self) private var workspace
@@ -432,54 +437,59 @@ struct NameGroupPanelView: View {
         @Bindable var workspace = workspace
 
         VStack(spacing: 0) {
-            ComposePaneHeader(title: L10n.string("Name group")) {
+            ComposePaneHeader(title: L10n.string("Set Up Group")) {
                 workspace.composeGoBack()
             }
 
-            ScrollView {
-                VStack(spacing: 16) {
+            Form {
+                // In an empty section's header, the clear row group info gives its hero: a macOS
+                // grouped `Form` ignores `listRowBackground`, so a row would draw a card around
+                // it (see `GroupDetailsIdentitySection`, including why the empty footer stays).
+                Section {
+                } header: {
                     GroupDraftImagePicker(
                         name: workspace.newChatName,
                         image: $draftImage,
                         isEnabled: !workspace.isCreatingChat,
                         onError: { workspace.reportUserActionError($0) }
                     )
-                    .padding(.top, 8)
+                } footer: {
+                    Color.clear.frame(height: 1)
+                }
 
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(L10n.string("Group name"))
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(Color(nsColor: .labelColor))
-
-                        TextField(
-                            "",
-                            text: $workspace.newChatName,
-                            prompt: Text(L10n.string("Group name (required)"))
-                        )
-                        .labelsHidden()
-                        .textFieldStyle(.roundedBorder)
-                        .font(.body)
-                        .focused($isNameFocused)
-                        .onSubmit {
-                            Task { await workspace.createGroupFromDraft(image: draftImage) }
-                        }
-                        .accessibilityLabel(L10n.string("Group name"))
-                        .accessibilityIdentifier("compose.groupName")
+                Section {
+                    TextField(
+                        L10n.string("Group name"),
+                        text: $workspace.newChatName,
+                        prompt: Text(L10n.string("Group name (required)"))
+                    )
+                    .labelsHidden()
+                    .focused($isNameFocused)
+                    .onSubmit {
+                        Task { await workspace.createGroupFromDraft(image: draftImage) }
                     }
+                    .accessibilityIdentifier("compose.groupName")
 
-                    disappearingRow(retentionSecs: $workspace.groupDraftRetentionSecs)
+                    Picker(L10n.string("Disappearing messages"), selection: $workspace.groupDraftRetentionSecs) {
+                        ForEach(DisappearingMessageOption.presets) { option in
+                            Text(option.label).tag(option.seconds)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .accessibilityIdentifier("compose.disappearing")
+                }
 
-                    GroupDraftMembersSection()
+                GroupDraftMembersSection()
 
-                    if let lastError = workspace.lastError {
+                if let lastError = workspace.lastError {
+                    Section {
                         Text(lastError)
-                            .font(.subheadline)
                             .foregroundStyle(WNColor.intentionErrorContent)
-                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                .padding(12)
             }
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
 
             Divider()
 
@@ -499,14 +509,14 @@ struct NameGroupPanelView: View {
             }
 
             HStack {
+                Spacer()
+
                 Button(L10n.string("Cancel")) {
                     workspace.closeNewChatComposer()
                 }
                 .wnSecondaryButtonStyle()
                 .disabled(workspace.isCreatingChat)
                 .accessibilityIdentifier("compose.cancel")
-
-                Spacer()
 
                 Button {
                     Task { await workspace.createGroupFromDraft(image: draftImage) }
@@ -522,6 +532,9 @@ struct NameGroupPanelView: View {
                     }
                 }
                 .wnPrimaryButtonStyle()
+                // No `.defaultAction`: Return creates through the name field's `onSubmit`. The
+                // conversation beside this pane stays mounted, and a window-level Return would win
+                // over its focused message field.
                 .disabled(trimmedName.isEmpty || workspace.isCreatingChat || workspace.reachableDraftMembers.isEmpty)
                 .accessibilityIdentifier("compose.create")
             }
@@ -529,36 +542,13 @@ struct NameGroupPanelView: View {
         }
         // Focus-scoped rather than window-wide `.keyboardShortcut(.cancelAction)`: the adjacent
         // conversation pane stays interactive (e.g., Search messages), so Escape must only affect
-        // Name group when focus is inside this pane, and returns to Choose members keeping the draft.
+        // Set Up Group when focus is inside this pane, and returns to the member picker keeping the draft.
         .onExitCommand {
             workspace.composeGoBack()
         }
         .task {
             isNameFocused = true
         }
-    }
-
-    private func disappearingRow(retentionSecs: Binding<UInt64>) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
-        return HStack {
-            Text(L10n.string("Disappearing messages"))
-                .font(.body)
-                .foregroundStyle(Color(nsColor: .labelColor))
-            Spacer(minLength: 8)
-            Picker(L10n.string("Disappearing messages"), selection: retentionSecs) {
-                ForEach(DisappearingMessageOption.presets) { option in
-                    Text(option.label).tag(option.seconds)
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .fixedSize()
-            .accessibilityIdentifier("compose.disappearing")
-        }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(Color(nsColor: .controlBackgroundColor), in: shape)
-        .overlay(shape.strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1))
     }
 
 }
@@ -575,33 +565,28 @@ private struct GroupDraftMembersSection: View {
         let reachable = workspace.reachableDraftMembers
         let unreachable = workspace.unreachableDraftMembers
 
-        VStack(alignment: .leading, spacing: 16) {
-            if !reachable.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(L10n.plural("%lld members", Int64(reachable.count)))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-                    ForEach(reachable, id: \.accountIdHex) { member in
-                        GroupDraftMemberRow(member: member)
-                    }
+        if !reachable.isEmpty {
+            Section {
+                ForEach(reachable, id: \.accountIdHex) { member in
+                    GroupDraftMemberRow(member: member)
                 }
-            }
-
-            if !unreachable.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(L10n.string("Not on White Noise yet"))
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-                    ForEach(unreachable, id: \.accountIdHex) { member in
-                        GroupDraftMemberRow(member: member, isExcluded: true)
-                    }
-                    // The explanation and the invite action live in the pinned footer notice, so
-                    // this section stays a plain roster and the two never disagree.
-                }
-                .accessibilityIdentifier("compose.notOnWhiteNoise")
+            } header: {
+                Text(L10n.plural("%lld members", Int64(reachable.count)))
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+
+        if !unreachable.isEmpty {
+            // The explanation and the invite action live in the pinned footer notice, so this
+            // section stays a plain roster and the two never disagree.
+            Section {
+                ForEach(unreachable, id: \.accountIdHex) { member in
+                    GroupDraftMemberRow(member: member, isExcluded: true)
+                }
+            } header: {
+                Text(L10n.string("Not on White Noise yet"))
+                    .accessibilityIdentifier("compose.notOnWhiteNoise")
+            }
+        }
     }
 }
 
@@ -833,6 +818,9 @@ private struct ComposeIdentifierResults: View {
     }
 }
 
+/// The pane's back route and title, the way the sidebar's message search header lays them out:
+/// a borderless icon-only Back, then the title on the leading edge, where a long localized title
+/// truncates at its own edge instead of running under the chevron.
 private struct ComposePaneHeader: View {
     let title: String
     let onBack: () -> Void
@@ -840,32 +828,21 @@ private struct ComposePaneHeader: View {
     var body: some View {
         HStack(spacing: 8) {
             Button(action: onBack) {
-                Image(systemName: "chevron.backward")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(width: 14, height: 14)
+                Label(L10n.string("Back"), systemImage: "chevron.backward")
+                    .labelStyle(.iconOnly)
+                    // Primary, not the system accent (M-22): the window supplies no monochrome tint.
+                    .foregroundStyle(.primary)
             }
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.circle)
-            .controlSize(.regular)
+            .buttonStyle(.borderless)
             .help(L10n.string("Back"))
             .accessibilityLabel(L10n.string("Back"))
+            .accessibilityIdentifier("compose.back")
 
-            // Laid out beside the back button rather than centred as an overlay over it. As an
-            // overlay the title had no width to fit into, so a long localized title grew until it
-            // ran under the chevron — Spanish and Italian titles overlapped it even at the pane's
-            // full width. Here the title gets the space that is actually free and truncates at its
-            // own edge instead.
             Text(title)
                 .font(.headline)
-                .foregroundStyle(Color(nsColor: .labelColor))
                 .lineLimit(1)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
-
-            // Mirrors the back button's footprint so the title stays centred in the pane rather
-            // than in what is left of it.
-            Color.clear
-                .frame(width: MessagesLayout.circleControlSize, height: MessagesLayout.circleControlSize)
         }
         .padding(.horizontal, 12)
         .sidebarTitlebarClearance()
@@ -1165,21 +1142,21 @@ nonisolated private struct ChipFlowLayout: Layout {
     }
 }
 
-#Preview("New chat") {
+#Preview("New Chat") {
     NewChatPanelView()
         .frame(width: 320, height: 520)
         .environment(WorkspaceState.preview())
         .environment(SessionState())
 }
 
-#Preview("Choose members") {
+#Preview("New Group") {
     ChooseMembersPanelView()
         .frame(width: 320, height: 520)
         .environment(WorkspaceState.preview())
         .environment(SessionState())
 }
 
-#Preview("Name group") {
+#Preview("Set Up Group") {
     @Previewable @State var draftImage: GroupDraftImage?
     NameGroupPanelView(draftImage: $draftImage)
         .frame(width: 320, height: 520)

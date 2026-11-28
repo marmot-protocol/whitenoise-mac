@@ -436,6 +436,9 @@ struct MessagesSearchField: View {
     var autofocus = false
     /// Each new value puts focus back in the field, for a search reopened while already showing.
     var focusRequest: UUID?
+    /// Fills the field from the clipboard. When set, the field shows a Paste button while it is
+    /// empty; once it has text, the clear button takes that trailing slot instead (as on iOS).
+    var onPaste: (() -> Void)?
     @FocusState private var isFocused: Bool
     @Environment(\.isEnabled) private var isEnabled
     /// The field had focus when a `.disabled` ancestor took it. AppKit resigns a disabled field's
@@ -471,6 +474,16 @@ struct MessagesSearchField: View {
                 }
                 .buttonStyle(.borderless)
                 .help(L10n.string("Clear search"))
+            } else if let onPaste {
+                Button(action: onPaste) {
+                    Label(L10n.string("Paste"), systemImage: "doc.on.clipboard")
+                        .labelStyle(.iconOnly)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .help(L10n.string("Paste"))
+                .accessibilityIdentifier("\(accessibilityIdentifier ?? "search.field").paste")
             }
         }
         .padding(.horizontal, 10)
