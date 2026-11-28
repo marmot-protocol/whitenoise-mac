@@ -8926,8 +8926,6 @@ struct TimelineTests: WorkspaceTestSupport {
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
-        // Launch opens no Left chat on its own; the user opens it from the Left filter.
-        state.selectChat(try #require(state.activeChats.first { $0.id == "group" }))
 
         let chat = try #require(state.selectedChat)
         #expect(chat.id == "group")
