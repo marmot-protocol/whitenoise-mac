@@ -2047,11 +2047,8 @@ struct EmptyDrawerState: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        WNEmptyStateView(
-            title: L10n.string("No chats", locale: locale),
-            systemImage: "bubble.left.and.bubble.right"
-        )
-        .padding()
+        WNEmptyStateView(title: L10n.string("No Chats", locale: locale))
+            .padding()
     }
 }
 
@@ -2059,10 +2056,9 @@ private struct EmptyConversationView: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        ContentUnavailableView(
-            L10n.string("No messages", locale: locale),
-            systemImage: "text.bubble"
-        )
+        ContentUnavailableView {
+            Text(L10n.string("No Messages", locale: locale))
+        }
         .frame(maxWidth: .infinity, minHeight: 360)
     }
 }
@@ -2071,7 +2067,7 @@ private struct EmptyConversationView: View {
 ///
 /// Which of the three things it has to say is decided here rather than in the rail,
 /// because the rail cannot say the useful one: an account with no chats at all has
-/// nothing to select, so "Select a chat" would be pointing at an empty list. In that
+/// nothing to select, so "No Chat Selected" would be pointing at an empty list. In that
 /// case the invitation to start one takes this pane — the widest, most legible space
 /// in the window — and `ChatListDrawerView` leaves its own copy of the notice off so
 /// the window carries the message once instead of twice.
@@ -2081,33 +2077,26 @@ private struct EmptyDetailView: View {
 
     var body: some View {
         Group {
+            // Text only, as Mail's "No Message Selected" (M-25): no glyph, and a button only
+            // where the action exists.
             if workspace.accounts.isEmpty {
-                ContentUnavailableView(
-                    L10n.string("No accounts", locale: locale),
-                    systemImage: "person.crop.circle.badge.questionmark"
-                )
+                ContentUnavailableView {
+                    Text(L10n.string("No Profiles", locale: locale))
+                }
             } else if workspace.hasNoChats {
                 ContentUnavailableView {
-                    Label(
-                        L10n.string("No chats yet", locale: locale),
-                        systemImage: "bubble.left.and.bubble.right"
-                    )
-                } description: {
-                    Text(L10n.string("Start a conversation", locale: locale))
+                    Text(L10n.string("No Chats", locale: locale))
                 } actions: {
-                    Button {
+                    Button(L10n.string("New Chat", locale: locale)) {
                         workspace.showNewChat()
-                    } label: {
-                        Label(L10n.string("New chat", locale: locale), systemImage: "square.and.pencil")
                     }
                     .wnPrimaryButtonStyle()
                     .disabled(workspace.isNewChatComposerVisible)
                 }
             } else {
-                ContentUnavailableView(
-                    L10n.string("Select a chat", locale: locale),
-                    systemImage: "bubble.left.and.bubble.right"
-                )
+                ContentUnavailableView {
+                    Text(L10n.string("No Chat Selected", locale: locale))
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

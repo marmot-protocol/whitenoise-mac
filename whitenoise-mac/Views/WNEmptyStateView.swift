@@ -2,8 +2,9 @@
 //  WNEmptyStateView.swift
 //  whitenoise-mac
 //
-//  The quiet notice a pane shows when it has nothing to list: a glyph, a line
-//  of title, and an optional line of detail.
+//  The quiet notice a pane shows when it has nothing to list: a line of title,
+//  an optional line of detail and an optional glyph. The chat list's own empty
+//  states pass no glyph, as Apple's lists do (M-25).
 //
 //  It exists because `ContentUnavailableView` is drawn for a full iPhone screen
 //  — a ~50pt glyph over a title in the `.title2` range — and the panes that use
@@ -18,11 +19,15 @@ import SwiftUI
 struct WNEmptyStateView: View {
     let title: String
     var description: String?
-    let systemImage: String
+    var systemImage: String?
 
     var body: some View {
         ContentUnavailableView {
-            Label(title, systemImage: systemImage)
+            if let systemImage {
+                Label(title, systemImage: systemImage)
+            } else {
+                Text(title)
+            }
         } description: {
             if let description {
                 Text(description)
@@ -41,4 +46,8 @@ struct WNEmptyStateView: View {
         systemImage: "bubble.left.and.bubble.right"
     )
     .frame(width: 320, height: 220)
+}
+
+#Preview("Empty state, title only") {
+    WNEmptyStateView(title: L10n.string("No Unread Chats"))
 }

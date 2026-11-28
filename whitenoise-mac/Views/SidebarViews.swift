@@ -269,7 +269,7 @@ struct ChatListDrawerView: View {
                                 // nothing else to say. Repeating it here left the window
                                 // holding two notices about the same nothing. When the
                                 // active drawer is empty only because everything is
-                                // archived, the detail pane is back to "Select a chat" and
+                                // archived, the detail pane is back to "No Chat Selected" and
                                 // this rail is the only place that fact can be stated.
                                 if !workspace.hasNoChats {
                                     EmptyDrawerState()
@@ -510,7 +510,7 @@ private struct ArchivedEmptyDrawerState: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        WNEmptyStateView(title: L10n.string("No archived chats", locale: locale), systemImage: "archivebox")
+        WNEmptyStateView(title: L10n.string("No Archived Chats", locale: locale))
             .padding()
     }
 }
@@ -519,7 +519,7 @@ private struct InvitesEmptyDrawerState: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        WNEmptyStateView(title: L10n.string("No pending invites", locale: locale), systemImage: "envelope")
+        WNEmptyStateView(title: L10n.string("No Pending Invites", locale: locale))
             .padding()
     }
 }
@@ -533,7 +533,7 @@ private struct UnreadEmptyDrawerState: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        WNEmptyStateView(title: L10n.string("No unread chats", locale: locale), systemImage: "bubble.left")
+        WNEmptyStateView(title: L10n.string("No Unread Chats", locale: locale))
             .padding()
     }
 }
@@ -542,11 +542,8 @@ private struct LeftEmptyDrawerState: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        WNEmptyStateView(
-            title: L10n.string("No chats", locale: locale),
-            systemImage: "rectangle.portrait.and.arrow.right"
-        )
-        .padding()
+        WNEmptyStateView(title: L10n.string("No Left Chats", locale: locale))
+            .padding()
     }
 }
 

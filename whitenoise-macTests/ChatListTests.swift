@@ -3475,7 +3475,7 @@ struct ChatListTests: WorkspaceTestSupport {
         #expect(!state.hasNoChats)
 
         // Archiving can empty the active drawer while leaving something to select, which is
-        // what keeps the empty detail pane on "Select a chat" instead of inviting a first
+        // what keeps the empty detail pane on "No Chat Selected" instead of inviting a first
         // conversation the account has already had.
         await state.setChatArchived(chat, archived: true)
         #expect(!state.archivedChats.isEmpty)
