@@ -411,6 +411,12 @@ enum MessagesLayout {
     static let groupDetailsAvatarSize: CGFloat = 72
     /// The chat list's one fixed width (owner decision M-19).
     static let chatListColumnWidth: CGFloat = 300
+    /// The glass pill over the chat list (Filter, New Chat, Search) and the search field it morphs
+    /// into: one height for both shapes.
+    static let sidebarToolbarPillHeight: CGFloat = 36
+    /// The search field the pill morphs into: the chat list's width less the traffic lights' strip
+    /// and the pill's 12pt margin on either side.
+    static let sidebarToolbarSearchFieldWidth: CGFloat = chatListColumnWidth - windowTrafficLightZoneWidth - 24
     /// Between a chat row's avatar and its text column; separators start at that column (M-21).
     static let chatRowAvatarTextSpacing: CGFloat = 12
     /// Inside the open chat's selection fill, between its edge and the row's avatar and badges.

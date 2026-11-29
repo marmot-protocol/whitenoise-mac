@@ -2103,7 +2103,7 @@ private struct EmptyDetailView: View {
                     Button {
                         workspace.showNewChat()
                     } label: {
-                        Label(L10n.string("New chat", locale: locale), systemImage: "square.and.pencil")
+                        Label(L10n.string("New chat", locale: locale), systemImage: "plus.bubble")
                     }
                     .wnPrimaryButtonStyle()
                     .disabled(workspace.isNewChatComposerVisible)

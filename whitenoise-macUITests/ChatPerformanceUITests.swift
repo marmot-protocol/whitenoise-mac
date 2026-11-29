@@ -66,7 +66,11 @@ final class ChatPerformanceUITests: XCTestCase {
 
     func testChatSearchFilterPerformance() {
         let app = launchFixture()
-        let searchField = app.searchFields.firstMatch
+        // The sidebar search opens from the loupe in the chat list's toolbar pill.
+        let openSearch = app.buttons["chat.list.search.open"]
+        XCTAssertTrue(openSearch.waitForExistence(timeout: 5))
+        openSearch.click()
+        let searchField = app.textFields["chat.list.search"]
         XCTAssertTrue(searchField.waitForExistence(timeout: 5))
 
         searchField.click()

@@ -49,8 +49,11 @@ struct ChatListDrawerView: View {
     /// the composer leaves the group flow: closed (on Create, on cancel, on the account switch that
     /// closes it) or back on its first pane, which is also where New Chat restarts a draft.
     @State private var groupDraftImage: GroupDraftImage?
-    /// The sidebar's native search field (`searchable(placement: .sidebar)`, M-26).
+    /// The sidebar's one search field, in the toolbar pill (M-26).
     @FocusState private var isSearchFocused: Bool
+    /// Whether the toolbar pill shows the search field rather than its buttons. A query in the
+    /// field keeps it open as well.
+    @State private var isSearchExpanded = false
 
     init(
         model: ChatListViewModel? = nil,
@@ -221,35 +224,36 @@ struct ChatListDrawerView: View {
                     .listStyle(.sidebar)
                     .focused($isChatListFocused)
                     .textSelection(.disabled)
-                    // One native search for chats and messages (M-10, M-16, M-26). The SDK places it at
-                    // the top of the sidebar; Escape clears it, as in every Mac search field.
-                    .searchable(text: $workspace.searchText, placement: .sidebar)
-                    .searchFocused($isSearchFocused)
                     // ↑ / ↓ step through the message matches while the search field has focus; Return
                     // opens the one reached. With no matches the keys go on to the field.
                     .sidebarSearchKeyRouting(isActive: isSearchFocused) { key in
                         handleSearchKey(key, results: messageResults, proxy: proxy)
                     }
                     .toolbar {
+                        // Filter, New Chat (in every filter, Archived included) and Search in one
+                        // glass pill; Search morphs it into the one search field for chats and
+                        // messages (M-10, M-16, M-26). The pill draws its own glass.
                         ToolbarItem(placement: .automatic) {
-                            ChatListFilterMenu()
-                        }
-                        // In every filter, Archived included (M-20).
-                        ToolbarItem(placement: .automatic) {
-                            Button {
-                                if globalSearch?.coversComposer == true, workspace.isNewChatComposerVisible {
-                                    // The draft is already open behind the search: go back to it
-                                    // rather than starting a new one over it.
-                                    SidebarGlobalSearchViewModel.uncoverComposer(
-                                        in: workspace, globalSearch: globalSearch)
-                                } else {
-                                    workspace.showNewChat()
-                                }
-                            } label: {
-                                Label(L10n.string("New chat", locale: locale), systemImage: "square.and.pencil")
+                            SidebarToolbarPill(
+                                searchText: $workspace.searchText,
+                                isSearchExpanded: $isSearchExpanded,
+                                isSearchFocused: $isSearchFocused,
+                                onNewChat: {
+                                    if globalSearch?.coversComposer == true, workspace.isNewChatComposerVisible {
+                                        // The draft is already open behind the search: go back to
+                                        // it rather than starting a new one over it.
+                                        SidebarGlobalSearchViewModel.uncoverComposer(
+                                            in: workspace, globalSearch: globalSearch)
+                                    } else {
+                                        workspace.showNewChat()
+                                    }
+                                },
+                                onSearchDismissed: { isChatListFocused = true }
+                            ) {
+                                ChatListFilterMenu()
                             }
-                            .help(L10n.string("New chat", locale: locale))
                         }
+                        .sharedBackgroundVisibilityIfAvailable(.hidden)
                     }
                     .accessibilityIdentifier(isShowingArchived ? "chat.archived.list" : "chat.list")
                     .overlay {
@@ -361,7 +365,8 @@ struct ChatListDrawerView: View {
                 if let globalSearch {
                     SidebarGlobalSearchViewModel.open(in: workspace, globalSearch: globalSearch)
                 } else {
-                    isSearchFocused = true
+                    isSearchExpanded = true
+                    Task { isSearchFocused = true }
                 }
             }
         )
@@ -370,11 +375,17 @@ struct ChatListDrawerView: View {
             // Only a request the same model issued: a new account's model starts with none.
             guard new.request != nil, new.model == old.model else { return }
             // The request may have just brought the list in front of the composer; focus the field
-            // once the search it belongs to is on screen.
+            // once the search it belongs to is on screen, the pill opened into the field.
+            isSearchExpanded = true
             Task { isSearchFocused = true }
         }
         .onChange(of: isSearchFocused) { _, focused in
-            if !focused { syncMessageSearch(searchLostFocus: true) }
+            guard !focused else { return }
+            syncMessageSearch(searchLostFocus: true)
+            // An empty field that loses focus folds back into the pill.
+            if workspace.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                isSearchExpanded = false
+            }
         }
         .animation(reduceMotion ? .none : .smooth(duration: 0.18), value: selection?.isActive == true)
         .onChange(of: showsSelectableList) { _, shows in
@@ -607,7 +618,7 @@ extension ChatListDrawerView {
 
 /// Native menu Picker exposing the five real chat-list filters: Chats, Unread, Invites, Archived,
 /// and Left chats (N08, C07, #1037).
-private struct ChatListFilterMenu: View {
+struct ChatListFilterMenu: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.locale) private var locale
 
@@ -625,8 +636,8 @@ private struct ChatListFilterMenu: View {
         } label: {
             Label(
                 L10n.string("Filter chats", locale: locale),
-                // Unframed template glyph (M-20). A filter in use is named by the row under the
-                // sidebar search, so the glyph no longer switches to a filled variant.
+                // Unframed template glyph (M-20). A filter in use is named by the row above the
+                // chat list, so the glyph no longer switches to a filled variant.
                 systemImage: "line.3.horizontal.decrease"
             )
         }

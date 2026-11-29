@@ -9,10 +9,10 @@ enum SidebarSearchKey {
 }
 
 extension View {
-    /// Routes ↑, ↓ and Return from the sidebar's native search field to its message results.
+    /// Routes ↑, ↓ and Return from the sidebar's search field to its message results.
     ///
-    /// The field `searchable(placement: .sidebar)` draws belongs to the navigation column, not to
-    /// any view the app writes, so `onKeyPress` on the list never sees a key typed into it. While
+    /// The field sits in the toolbar pill (`SidebarToolbarPill`), outside the list, so
+    /// `onKeyPress` on the list never sees a key typed into it. While
     /// `isActive` (the field has focus) a local key-down monitor reads plain ↑ / ↓ / Return in the
     /// window that had focus, and passes each to `handle`; a key `handle` declines goes on to the
     /// field as usual.
