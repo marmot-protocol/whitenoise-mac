@@ -23,12 +23,21 @@ struct AccountCatchingUpRow: View {
 
     var body: some View {
         if model.isCatchingUp {
-            CatchingUpLabel(text: L10n.string("Catching up on messages…"))
-                .font(.caption)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
-                .help(L10n.string("White Noise is fetching messages from while this device was offline."))
+            // On the chat rows' grid: the spinner centered in their avatar column, the text in
+            // their text column.
+            HStack(spacing: MessagesLayout.chatRowAvatarTextSpacing) {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(width: MessagesLayout.chatRowAvatarSize)
+                Text(L10n.string("Catching up on messages…"))
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            .accessibilityElement(children: .combine)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
+            .padding(.vertical, 8)
+            .help(L10n.string("White Noise is fetching messages from while this device was offline."))
         }
     }
 }

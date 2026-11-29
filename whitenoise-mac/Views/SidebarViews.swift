@@ -148,21 +148,6 @@ struct ChatListDrawerView: View {
                     Divider()
                 }
 
-                if let deviceLinking {
-                    AccountDeviceWarningsBanner(
-                        model: deviceLinking,
-                        onOpenDevicesSettings: onOpenDevicesSettings
-                    )
-                }
-
-                if let historyNotices {
-                    AccountHistoryNoticesView(model: historyNotices)
-                }
-
-                if let recoveryStatus {
-                    AccountCatchingUpRow(model: recoveryStatus)
-                }
-
                 if let activeSelection {
                     // Under the search field and beside the rows' checkmarks it acts on, rather
                     // than in place of the title row.
@@ -174,6 +159,16 @@ struct ChatListDrawerView: View {
                 }
 
                 List(selection: openChatSelection(in: visibleChats)) {
+                    // Account notices are the list's first rows, so they scroll with it and can
+                    // never push the column past the window: stacked above the list, a tall
+                    // wrapped notice overflowed the column.
+                    SidebarAccountNoticeRows(
+                        deviceLinking: deviceLinking,
+                        historyNotices: historyNotices,
+                        recoveryStatus: recoveryStatus,
+                        onOpenDevicesSettings: onOpenDevicesSettings
+                    )
+
                     ChatListRows(
                         chats: visibleChats,
                         archivedIds: listing.archivedIds,
@@ -471,6 +466,36 @@ extension ChatListDrawerView {
             archivedIds = []
         }
         return (chats, archivedIds)
+    }
+}
+
+/// The account's notices as the list's first rows: device warnings, history notices and the
+/// catching-up line. Each view keeps its own inset; the rows add none and draw no fill or separator.
+private struct SidebarAccountNoticeRows: View {
+    let deviceLinking: DeviceLinkingViewModel?
+    let historyNotices: HistoryNoticesViewModel?
+    let recoveryStatus: AccountRecoveryStatusViewModel?
+    let onOpenDevicesSettings: () -> Void
+
+    var body: some View {
+        Group {
+            if let deviceLinking {
+                AccountDeviceWarningsBanner(model: deviceLinking, onOpenDevicesSettings: onOpenDevicesSettings)
+            }
+            if let historyNotices {
+                AccountHistoryNoticesView(model: historyNotices)
+            }
+            if let recoveryStatus {
+                AccountCatchingUpRow(model: recoveryStatus)
+            }
+        }
+        // The callouts sit on the chat rows' avatar and title columns and wrap in full, so each
+        // notice reads as one of the list's rows.
+        .environment(\.wnCalloutPlacement, .sidebarRow)
+        .listRowInsets(EdgeInsets())
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+        .selectionDisabled()
     }
 }
 

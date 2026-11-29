@@ -11,18 +11,19 @@ struct HistoryNoticeBanner: View {
     let onDismiss: () -> Void
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 8) {
-            WNCallout(
-                title: L10n.string("History may be incomplete"),
-                message: message,
-                intent: .warning
+        // Monochrome (M-22): the neutral surface with a primary-color warning triangle; Dismiss
+        // inside the notice it dismisses; Title Case like the other sidebar notices.
+        WNCallout(
+            title: L10n.string("History May Be Incomplete"),
+            message: message,
+            intent: .primary,
+            systemImage: "exclamationmark.triangle",
+            action: WNCalloutAction(
+                title: L10n.string("Dismiss"),
+                isDisabled: isDismissing,
+                perform: onDismiss
             )
-
-            Button(L10n.string("Dismiss"), action: onDismiss)
-                .wnSecondaryButtonStyle()
-                .controlSize(.small)
-                .disabled(isDismissing)
-        }
+        )
     }
 }
 
@@ -51,8 +52,7 @@ struct AccountHistoryNoticesView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
+            // A row of the chat list: the callout's own 8 pt is the row's only vertical padding.
         }
     }
 }
