@@ -200,24 +200,26 @@ struct ConversationToolbarModifier: ViewModifier {
     }
 }
 
-/// Shared leading header content (28pt chat avatar + title + subtitle) used by both the live
+/// Shared leading header content (chat avatar + title + subtitle) used by both the live
 /// conversation toolbar and the 1-frame switching placeholder so chat switches never flash.
+/// The avatar is the iOS header size, with room on every side, so the header reads as the chat's
+/// identity rather than a cramped toolbar glyph.
 struct ConversationToolbarHeaderLabel: View {
     let chat: ChatItem
     let subtitle: String
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 12) {
             ProfileImageAvatarView(
                 seed: chat.avatarSeed,
                 initials: chat.title,
                 sanitizedPictureURL: chat.sanitizedPictureURL,
                 localImagePayload: chat.groupImagePayload,
-                size: 28,
+                size: MessagesLayout.conversationHeaderAvatarSize,
                 isSelected: false
             )
 
-            VStack(alignment: .leading, spacing: 1) {
+            VStack(alignment: .leading, spacing: 0) {
                 Text(chat.title)
                     .font(.headline)
                     .foregroundStyle(.primary)
@@ -232,7 +234,7 @@ struct ConversationToolbarHeaderLabel: View {
                 }
             }
         }
-        .padding(.horizontal, 4)
+        .padding(MessagesLayout.conversationHeaderInset)
         .frame(minWidth: 0, alignment: .leading)
         .layoutPriority(-1)
         .contentShape(Rectangle())
@@ -482,6 +484,11 @@ private struct ConversationSelectionDoneButton: View {
     )
     .environment(WorkspaceState.preview())
     .padding()
+}
+
+#Preview("Conversation header label") {
+    ConversationToolbarHeaderLabel(chat: ChatItem.samples[0], subtitle: "3 members")
+        .padding()
 }
 
 #Preview("Selection toolbar title") {

@@ -409,6 +409,12 @@ enum MessagesLayout {
     static let circleControlSize: CGFloat = 28
     /// The group's avatar at the top of group info.
     static let groupDetailsAvatarSize: CGFloat = 72
+    /// The open chat's avatar in the conversation header, the size iOS uses in its header bar,
+    /// so the chat reads as the window's subject rather than a toolbar glyph.
+    static let conversationHeaderAvatarSize: CGFloat = 40
+    /// Room around the conversation header's identity, so the avatar clears the toolbar's leading
+    /// and top edges instead of sitting flush against them.
+    static let conversationHeaderInset: CGFloat = 8
 
     /// Top padding for a header on the window's top edge, given whether a window-level notice
     /// band is already there holding the traffic lights.
