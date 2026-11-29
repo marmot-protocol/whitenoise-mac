@@ -148,36 +148,24 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(!bubbleSource.contains("workspace.react(to: message"))
     }
 
-    @Test func reactionChipRidesOnlyASurfaceWithAnEdge() {
-        // A caption bubble and a bare media card both give the pill an edge to ride on.
+    @Test func reactionPillsSitUnderTheContentTowardTheMiddleOfTheTranscript() {
+        // A row 300 wide, content (the bubble) 200 wide, pills 80 wide. Outgoing content hugs the
+        // trailing edge, so the pills start at its leading edge (x 100); incoming content hugs the
+        // leading edge, so the pills end at its trailing edge (x 200).
         #expect(
-            MessageReactionChipPlacement.value(usesSurface: true, usesStickerStyle: false)
-                == .ridingSurfaceEdge
-        )
-        // A sticker is drawn with no surface behind it, so the pill sits below it.
+            MessageRowContentStack.reactionsMinX(
+                in: 0...300, contentWidth: 200, reactionsWidth: 80, isOutgoing: true) == 100)
         #expect(
-            MessageReactionChipPlacement.value(usesSurface: true, usesStickerStyle: true) == .ownRow
-        )
-        // Nothing above the pill but a timestamp: the case that drew reactions over the time on an
-        // image with no caption.
+            MessageRowContentStack.reactionsMinX(
+                in: 0...300, contentWidth: 200, reactionsWidth: 80, isOutgoing: false) == 120)
+        // Pills wider than a short bubble stay inside the row instead of running past the
+        // message's own edge.
         #expect(
-            MessageReactionChipPlacement.value(usesSurface: false, usesStickerStyle: false) == .ownRow
-        )
-    }
-
-    @Test func reactionChipOverlapCancelsTheStackSpacingBeforeBiting() {
-        // The pill's negative top padding has to eat the stack's own spacing first, or the overlap
-        // it actually achieves is short by that spacing.
+            MessageRowContentStack.reactionsMinX(
+                in: 0...300, contentWidth: 40, reactionsWidth: 120, isOutgoing: true) == 180)
         #expect(
-            MessageReactionChipPlacement.ridingSurfaceEdge.topPadding(contentSpacing: 6, overlap: 7)
-                == -13
-        )
-        #expect(MessageReactionChipPlacement.ownRow.topPadding(contentSpacing: 6, overlap: 7) == 0)
-        // The shipped overlap is the chip's own metric, not a number restated at the call site.
-        #expect(
-            MessageReactionChipPlacement.ridingSurfaceEdge.topPadding(contentSpacing: 6)
-                == -(6 + MessageReactionChips.bubbleOverlap)
-        )
+            MessageRowContentStack.reactionsMinX(
+                in: 0...300, contentWidth: 40, reactionsWidth: 120, isOutgoing: false) == 0)
     }
 
     @Test func reactionChipsDrawOnePillPerEmojiRatherThanOneMergedCluster() {
@@ -261,20 +249,14 @@ struct TimelineTests: WorkspaceTestSupport {
     }
 
     @Test func mediaOnlyRowsDrawReactionsAboveTheStandaloneTimestamp() throws {
-        // The reaction pill overlaps whatever is above it. On a message with no caption the row's
-        // last element used to be the compact timestamp, so the pill was pulled up over the time
-        // itself. Guard the order: the standalone metadata row is emitted after the chips, which
-        // leaves the pill riding the media card's bottom edge instead.
+        // On a message with no caption the compact timestamp closes the row, after the pills, so
+        // the reactions stay attached to the media they answer rather than below the time.
         let bubbleSource = try SourceContract.declaration("MessageBubble")
 
         let chips = try #require(bubbleSource.range(of: "MessageReactionChips("))
         let standaloneMetadata = try #require(
             bubbleSource.range(of: "if !message.hasBubbleContent, showsBubbleMetadata {"))
         #expect(chips.lowerBound < standaloneMetadata.lowerBound)
-
-        // And the overlap is decided by the placement helper above rather than by an inline
-        // ternary that cannot be tested.
-        #expect(bubbleSource.contains("reactionChipPlacement.topPadding(contentSpacing: Self.contentSpacing)"))
     }
 
     @MainActor

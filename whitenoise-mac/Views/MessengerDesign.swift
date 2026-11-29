@@ -297,7 +297,7 @@ nonisolated enum MessageTypography {
     static let footer: Font = .caption
     static let quoteSender: Font = .callout.weight(.semibold)
     static let quoteBody: Font = .callout
-    static let dayDivider: Font = .subheadline.weight(.semibold)
+    static let dayDivider: Font = .footnote.weight(.medium)
 }
 
 /// Shared color roles for cards embedded inside a message bubble (link previews, Nostr event
@@ -669,16 +669,14 @@ struct GlassCardModifier: ViewModifier {
 }
 
 struct GlassCapsuleBackground: View {
-    /// The pill's surface. Defaults to the secondary fill, which is what a day header or a system
-    /// notice sits on; a reaction chip overrides it because it is drawn *on a bubble* rather than
-    /// on the app surface, and `fillSecondary` is the received bubble's own value.
+    /// The pill's surface. Defaults to the secondary fill; a reaction chip passes its own.
     var fill: Color = WNColor.fillSecondary
     var borderColor: Color?
 
     var body: some View {
         // Flat fill instead of `.ultraThinMaterial`. A material capsule renders a
         // `CABackdropLayer` blur per instance — fine once, but these are per-row chrome
-        // (day headers, system notices), and rendering every visible one was a measurable slice
+        // (reaction pills), and rendering every visible one was a measurable slice
         // of initial-render / scroll cost (Instruments: CA::Render::copy_image / -[CAFilter
         // CA_copyRenderValue]). See the #205 scroll-performance work. `fillSecondary` keeps that
         // property — it is a plain opaque color, so there is no backdrop pass at all — and it is

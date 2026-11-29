@@ -33,14 +33,7 @@ struct MessageReactionChips: View {
                     if reaction.count > 1 {
                         Text(verbatim: MessageReactionChipRow.countLabel(for: reaction.count))
                             .font(.caption2.weight(.semibold).monospacedDigit())
-                            // Paired with the pill's own fill: the resting pill is a `background*`
-                            // surface, the selected one a `fill*`. The two tokens resolve alike
-                            // today, which is exactly why naming the right one matters — see the
-                            // pairing rule in `WNNSColor`.
-                            .foregroundStyle(
-                                reaction.isOwn
-                                    ? WNColor.fillContentSecondary
-                                    : WNColor.textPrimary)
+                            .foregroundStyle(WNColor.textPrimary)
                     }
                 }
             }
@@ -64,14 +57,9 @@ struct MessageReactionChips: View {
 }
 
 extension MessageReactionChips {
-    /// The visible pill, sized as the prototype sizes it. The chip overlaps the bubble's bottom
-    /// edge by `bubbleOverlap`, so these two together are what the caller's negative top padding
-    /// is computed from.
+    /// The visible pill, sized as iOS sizes it.
     static let pillHeight: CGFloat = 22
     static let horizontalInset: CGFloat = 7
-    /// How far the pill rides up onto the bubble — about a third of it, enough to read as bound to
-    /// the message rather than floating under it.
-    static let bubbleOverlap: CGFloat = 7
     /// Gap between adjacent pills. Tight enough that the row still reads as one attachment to the
     /// bubble rather than as separate buttons.
     static let pillSpacing: CGFloat = 3
@@ -96,12 +84,10 @@ private struct MessageReactionChipPill<Label: View>: View {
             .padding(.horizontal, MessageReactionChips.horizontalInset)
             .frame(height: MessageReactionChips.pillHeight)
             .background {
+                // iOS's pill: your own reaction is the deeper fill, both keep the system hairline.
                 GlassCapsuleBackground(
-                    fill: isSelected ? WNColor.fillSecondaryActive : WNColor.backgroundPrimary,
-                    // The selection signal. A fill step alone is too quiet here — one neutral rung
-                    // off the surface is roughly 1.2:1 — so the state is carried by the palette's
-                    // selected outline, which is what `borderPrimary` is for.
-                    borderColor: isSelected ? WNColor.borderPrimary : WNColor.borderTertiary
+                    fill: isSelected ? WNColor.reactionChipOwnFill : WNColor.reactionChipFill,
+                    borderColor: WNColor.reactionChipBorder
                 )
             }
         }
@@ -148,41 +134,71 @@ nonisolated struct MessageReactionChipRow: Equatable {
     }
 }
 
-/// What the reaction pill hangs on in a message row.
+/// The stacked parts of a message row (sender name, media, bubble, reactions, metadata), each
+/// pinned to the message's own side, with the reaction pills under the content toward the middle
+/// of the transcript, as on iOS: under an outgoing bubble they start at its leading edge, under an
+/// incoming one they end at its trailing edge.
 ///
-/// The pill is bubble-bound: it rides `MessageReactionChips.bubbleOverlap` up onto the bottom edge
-/// of the thing above it. That thing is the caption bubble when the message has one and the media
-/// card when it does not — never the compact timestamp, which is a bare line of text with no edge
-/// to ride onto. Pulling the pill up over *that* is what drew the reactions on top of the time on
-/// an image sent without a caption: the row ended with the timestamp, so the overlap meant for a
-/// bubble's padding bit into the metadata instead. The row now emits the chips before the
-/// standalone timestamp, and this decides whether they overlap at all.
-enum MessageReactionChipPlacement: Equatable {
-    /// Overlapping the bottom edge of the bubble or media card above it.
-    case ridingSurfaceEdge
-    /// Its own row at the stack's normal spacing, because nothing above it has an edge to take the
-    /// pill: a sticker is drawn with no surface behind it, and a row that is only a timestamp has
-    /// nothing to hang on.
-    case ownRow
+/// A `VStack` can only align every part to one edge, and the pills' edge depends on the content's
+/// width, which a sibling cannot read. One deterministic pass with no measured state keeps the
+/// transcript's row measurement stable (whitenoise-mac#205).
+struct MessageRowContentStack: Layout {
+    let isOutgoing: Bool
+    let spacing: CGFloat
 
-    static func value(usesSurface: Bool, usesStickerStyle: Bool) -> Self {
-        usesSurface && !usesStickerStyle ? .ridingSurfaceEdge : .ownRow
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = Self.sizes(of: subviews, width: proposal.width)
+        let width = sizes.map(\.width).max() ?? 0
+        let height = sizes.map(\.height).reduce(0, +) + spacing * CGFloat(max(0, sizes.count - 1))
+        return CGSize(width: width, height: height)
     }
 
-    /// Top padding for the pill inside a stack of `contentSpacing`. The overlap has to cancel that
-    /// spacing before it can bite into the surface, so the two are one number here rather than a
-    /// subtraction repeated at the call site.
-    func topPadding(
-        contentSpacing: CGFloat,
-        overlap: CGFloat = MessageReactionChips.bubbleOverlap
-    ) -> CGFloat {
-        switch self {
-        case .ownRow:
-            return 0
-        case .ridingSurfaceEdge:
-            return -(contentSpacing + overlap)
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let sizes = Self.sizes(of: subviews, width: bounds.width)
+        let contentWidth = zip(subviews, sizes)
+            .filter { !$0.0[MessageRowReactionsKey.self] }
+            .map(\.1.width)
+            .max() ?? 0
+        var y = bounds.minY
+        for (subview, size) in zip(subviews, sizes) {
+            let x: CGFloat
+            if subview[MessageRowReactionsKey.self] {
+                x = Self.reactionsMinX(
+                    in: bounds.minX...bounds.maxX, contentWidth: contentWidth,
+                    reactionsWidth: size.width, isOutgoing: isOutgoing)
+            } else {
+                x = isOutgoing ? bounds.maxX - size.width : bounds.minX
+            }
+            subview.place(
+                at: CGPoint(x: x, y: y), anchor: .topLeading,
+                proposal: ProposedViewSize(width: bounds.width, height: nil))
+            y += size.height + spacing
         }
     }
+
+    /// Where the pills start: on the content's inner edge (the side facing the middle of the
+    /// transcript), and kept inside the row when they are wider than the content.
+    nonisolated static func reactionsMinX(
+        in horizontal: ClosedRange<CGFloat>,
+        contentWidth: CGFloat,
+        reactionsWidth: CGFloat,
+        isOutgoing: Bool
+    ) -> CGFloat {
+        if isOutgoing {
+            return max(horizontal.lowerBound, min(horizontal.upperBound - contentWidth, horizontal.upperBound - reactionsWidth))
+        }
+        let contentMaxX = horizontal.lowerBound + contentWidth
+        return min(horizontal.upperBound, max(contentMaxX, horizontal.lowerBound + reactionsWidth)) - reactionsWidth
+    }
+
+    private static func sizes(of subviews: Subviews, width: CGFloat?) -> [CGSize] {
+        subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)) }
+    }
+}
+
+/// Marks the reaction pills inside a `MessageRowContentStack`.
+struct MessageRowReactionsKey: LayoutValueKey {
+    static let defaultValue = false
 }
 
 /// Whether a bubble's hover strip is drawn, and which of its popovers is open for which message.

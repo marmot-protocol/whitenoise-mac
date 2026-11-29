@@ -80,6 +80,9 @@ where Row.ID == String {
     /// messages (loading indicators, the foot) must not: an older page lands below a loading row,
     /// so holding that row still would move every message under it.
     var anchorsPosition: (Row) -> Bool = { _ in true }
+    /// The row under the top edge of the viewport, and whether its top has scrolled above that
+    /// edge. Reported only when either changes, for the floating date at the top of the transcript.
+    var onTopRowChanged: ((Row?, Bool) -> Void)?
     @ViewBuilder let cell: (Row) -> Cell
 
     func makeCoordinator() -> TranscriptTableCoordinator<Row, Cell> {
@@ -221,6 +224,7 @@ where Row.ID == String {
     private var followsBottom = false
     private var isAtBottom = false
     private var lastViewport: TranscriptViewport?
+    private var lastTopRow: TopRow?
     private var measuredWidth: CGFloat = 0
     private var observers: [NSObjectProtocol] = []
 
@@ -228,6 +232,11 @@ where Row.ID == String {
         let row: Row
         let width: CGFloat
         let height: CGFloat
+    }
+
+    private struct TopRow: Equatable {
+        let id: String?
+        let startsAbove: Bool
     }
 
     private struct Anchor {
@@ -624,10 +633,37 @@ where Row.ID == String {
         }
         isAtBottom = tableView.bounds.height - visible.maxY <= 2
         updateCellVisibility(visibleRange: range)
+        reportTopRow(in: visible, of: tableView, insetBy: scrollView.contentInsets.top)
         let viewport = TranscriptViewport(visibleRowIds: ids, isAtBottom: isAtBottom)
         guard viewport != lastViewport else { return }
         lastViewport = viewport
         report { $0.onViewportChanged(viewport) }
+    }
+
+    /// The row under the viewport's top edge, below any content inset, for the floating date.
+    private func reportTopRow(in visible: NSRect, of tableView: NSTableView, insetBy topInset: CGFloat) {
+        guard configuration?.onTopRowChanged != nil else { return }
+        let topY = visible.minY + topInset
+        let tableRow = tableView.row(at: NSPoint(x: tableView.bounds.midX, y: topY))
+        let row = tableRow > Self.fillerRow && tableRow - 1 < rows.count ? rows[tableRow - 1] : nil
+        let startsAbove = row != nil && tableView.rect(ofRow: tableRow).minY < topY - 0.5
+        let topRow = TopRow(id: row?.id, startsAbove: startsAbove)
+        guard topRow != lastTopRow else { return }
+        lastTopRow = topRow
+        // The row is looked up again on the next turn, as the other reports are delivered then:
+        // only its id and index cross into the deferred closure.
+        let index = tableRow - 1
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let configuration = self.configuration else { return }
+            let current: Row?
+            if let id = topRow.id {
+                current = self.rows.indices.contains(index) && self.rows[index].id == id
+                    ? self.rows[index] : self.rows.first { $0.id == id }
+            } else {
+                current = nil
+            }
+            configuration.onTopRowChanged?(current, topRow.startsAbove)
+        }
     }
 
     /// Hands a report to the SwiftUI side on the next main-queue turn. Reports raised while the

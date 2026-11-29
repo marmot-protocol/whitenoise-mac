@@ -177,12 +177,7 @@ struct ConversationMessageRow: View {
                 }
             }
         } else {
-            TimelineNoticeRow(
-                message: message,
-                showsDebugMetadata: showsDebugMetadata,
-                timestampReferenceDate: timestampReferenceDate,
-                timestampLocale: timestampLocale
-            )
+            TimelineNoticeRow(message: message, showsDebugMetadata: showsDebugMetadata)
         }
     }
 }
@@ -219,39 +214,24 @@ struct TimelineNoticeRow: View {
     @Environment(WorkspaceState.self) private var workspace
     let message: MessageItem
     let showsDebugMetadata: Bool
-    let timestampReferenceDate: Date
-    let timestampLocale: Locale
 
+    // Plain centered secondary text, as iOS draws a system event: no capsule, glyph or time.
     var body: some View {
         HStack {
             Spacer(minLength: 24)
 
-            VStack(spacing: 5) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Image(systemName: message.presentation.systemImage)
-                        .font(.caption.weight(.semibold))
-                        .symbolRenderingMode(.hierarchical)
-
-                    Text(message.body)
-                        .font(.caption)
-                        .lineLimit(3)
-                        .multilineTextAlignment(.center)
-
-                    Text(message.timeLabel(at: timestampReferenceDate, locale: timestampLocale))
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(WNColor.backgroundContentTertiary)
-                }
+            VStack(spacing: 4) {
+                Text(message.body)
+                    .font(.caption.weight(.medium))
+                    .lineLimit(3)
+                    .multilineTextAlignment(.center)
 
                 if showsDebugMetadata {
                     MessageDebugMetadataView(message: message, isOutgoing: false)
                 }
             }
-            .foregroundStyle(WNColor.messageReceivedSecondaryContent)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background {
-                GlassCapsuleBackground()
-            }
+            .foregroundStyle(.secondary)
+            .padding(.vertical, 4)
             .frame(maxWidth: 520)
             .contextMenu {
                 Button {
@@ -335,8 +315,7 @@ struct MessageBubble: View {
     let onOpenImageGallery: (MessageImageGalleryPresentation) -> Void
     let onNavigateToMessage: (String) -> Void
 
-    /// Gap between the row's stacked parts — sender name, media, bubble, reactions. Named because
-    /// the reaction chips' negative top padding has to cancel it before it can overlap the bubble.
+    /// Gap between the row's stacked parts — sender name, media, bubble, reactions.
     private static let contentSpacing: CGFloat = 6
 
     var body: some View {
@@ -347,7 +326,7 @@ struct MessageBubble: View {
         // of those per row while resolving the bottom scroll anchor. Frame-alignment is a
         // single deterministic pass with the same result: bubble pinned to its side, ≥72pt
         // gutter opposite. See whitenoise-mac#205 (scroll-layout hangs).
-        VStack(alignment: message.isOutgoing ? .trailing : .leading, spacing: Self.contentSpacing) {
+        MessageRowContentStack(isOutgoing: message.isOutgoing, spacing: Self.contentSpacing) {
             if showsSenderIdentity, cluster.startsCluster {
                 if showsSenderContactLink {
                     Button {
@@ -416,12 +395,9 @@ struct MessageBubble: View {
                 .task(id: message.reactions) {
                     customEmojiImages.loadReactions(message.reactions)
                 }
-                // Hang the chips on the bubble's bottom edge (a slight upward overlap) instead of
-                // floating as a detached row, matching the sibling clients' bubble-bound reactions.
-                // The overlap comes from the chip so the pill's height and how much of it rides on
-                // the bubble stay one decision.
+                // Their own row under the bubble, toward the middle of the transcript, as on iOS
+                // (`MessageRowContentStack`).
                 .padding(.horizontal, 10)
-                .padding(.top, reactionChipPlacement.topPadding(contentSpacing: Self.contentSpacing))
                 .popover(isPresented: $isReactionViewerPresented, arrowEdge: .bottom) {
                     MessageReactionDetailsPopoverContent(
                         conversationModel: conversationModel,
@@ -441,11 +417,10 @@ struct MessageBubble: View {
                 .onDisappear {
                     conversationModel.dismissReactionDetails(messageIdHex: message.id)
                 }
+                .layoutValue(key: MessageRowReactionsKey.self, value: true)
             }
 
-            // After the chips, not before them: the pill rides up onto whatever precedes it, and a
-            // caption-less row's metadata is a bare line of text rather than a surface with an edge
-            // to spare. Emitted first, it was what the pill overlapped.
+            // A caption-less row's time comes after its reactions, closing the row.
             if !message.hasBubbleContent, showsBubbleMetadata {
                 compactMetadata(onBubble: false)
                     .padding(.horizontal, 5)
@@ -716,10 +691,6 @@ struct MessageBubble: View {
         return (shortcode, attachment)
     }
 
-    private var usesStickerStyle: Bool {
-        stickerEmoji != nil || customStickerEmoji != nil
-    }
-
     private var reactionDetailsDependencies: MessageReactionDetailsDependencies {
         MessageReactionDetailsDependencies(
             reactor: { [workspace] in workspace.reactionReactorDisplay(accountIdHex: $0) },
@@ -761,16 +732,6 @@ struct MessageBubble: View {
             if let image = customEmojiImages.reactionImage(for: reaction) { images[reaction.emoji] = image }
         }
         return images
-    }
-
-    /// The pill rides the caption bubble when there is one and the media card when there is not.
-    /// A sticker carries no surface, and a row that is only a timestamp offers no edge — both take
-    /// their own row instead of overlapping the text above them.
-    private var reactionChipPlacement: MessageReactionChipPlacement {
-        .value(
-            usesSurface: usesBubbleSurface || !message.contentMediaAttachments.isEmpty,
-            usesStickerStyle: usesStickerStyle
-        )
     }
 
     /// Incoming messages in a group carry the sender's name above the bubble and their avatar in a
@@ -3752,22 +3713,19 @@ struct MessageReplyContextView: View {
     }
 }
 
+/// A day's inline header: plain centered secondary text, as on iOS. Once it scrolls away, the
+/// transcript's floating date (`TranscriptPinnedDateView`) carries the day instead.
 struct TimelineDayHeaderView: View {
     let title: String
 
     var body: some View {
-        HStack {
-            Spacer(minLength: 24)
-            Text(title)
-                .font(MessageTypography.dayDivider)
-                .foregroundStyle(WNColor.backgroundContentSecondary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background { GlassCapsuleBackground() }
-                .accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 24)
-        }
-        .padding(.vertical, 2)
+        Text(title)
+            .font(MessageTypography.dayDivider)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 4)
+            .accessibilityAddTraits(.isHeader)
     }
 }
 

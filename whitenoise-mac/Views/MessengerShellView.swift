@@ -546,6 +546,23 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
         }
     }
 
+    /// The day the floating date shows while this row is the top one on screen: its own day, unless
+    /// it carries that day's header and the header is still on screen.
+    func pinnedDayLabel(startsAboveViewport: Bool, now: Date, locale: Locale) -> String? {
+        switch self {
+        case .message(let item, _, _, _, _, _):
+            TranscriptPinnedDate.label(
+                sentAt: item.message.sentAt, beginsDay: item.dayLabel != nil,
+                startsAboveViewport: startsAboveViewport, now: now, locale: locale)
+        case .pending(let row, _):
+            TranscriptPinnedDate.label(
+                sentAt: row.createdAt, beginsDay: false,
+                startsAboveViewport: startsAboveViewport, now: now, locale: locale)
+        case .loadingOlder, .loadingNewer, .footer:
+            nil
+        }
+    }
+
     /// Room above and below the row's content. Rows in one run sit close together and a run keeps
     /// a wider gap from whatever comes next, as on iOS; every other row keeps the standard gap.
     var verticalInsets: (top: CGFloat, bottom: CGFloat) {
@@ -690,6 +707,8 @@ private struct ConversationView: View {
     /// Whether an open subagent thread is scrolled to its own foot. Kept apart from
     /// `isPinnedToBottom`, the main chat's, which a thread never moves.
     @State private var isThreadAtBottom = false
+    /// The floating date at the top of the transcript (iOS's pinned date).
+    @State private var pinnedDate = TranscriptPinnedDate()
     /// The open's starting scroll (the unread divider, the newest message, or a search target).
     /// The open has landed once the table confirms it applied this request; until then neither
     /// paging nor read marking acts on what is on screen.
@@ -872,6 +891,10 @@ private struct ConversationView: View {
                             },
                             onScrollRequestApplied: scrollRequestApplied,
                             anchorsPosition: \.anchorsPosition,
+                            onTopRowChanged: { row, startsAbove in
+                                pinnedDate.label = row?.pinnedDayLabel(
+                                    startsAboveViewport: startsAbove, now: timestampReferenceDate, locale: locale)
+                            },
                             cell: { row in
                                 TranscriptRowCell(
                                     row: row,
@@ -992,6 +1015,10 @@ private struct ConversationView: View {
                 }
                 .onChange(of: model.search.isActive ? searchExclusions : nil) { _, exclusions in
                     if let exclusions { model.search.exclusions = exclusions }
+                }
+                .overlay(alignment: .top) {
+                    TranscriptPinnedDateView(model: pinnedDate)
+                        .padding(.top, 8)
                 }
                 .overlay(alignment: .bottomTrailing) {
                     if hasLanded && !isPinnedToBottom && !isShowingThread {
@@ -1790,6 +1817,7 @@ private struct ConversationView: View {
     }
 
     private func resetForNewChat() {
+        pinnedDate.label = nil
         searchRevealTask?.cancel()
         searchRevealTask = nil
         if let openedSearch, openedSearch !== model.search { openedSearch.end() }
