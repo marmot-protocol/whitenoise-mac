@@ -226,6 +226,10 @@
         private var current: ConversationWindowSnapshotFfi?
         private var updates: [ConversationWindowSnapshotFfi]
         private let updateDelayNanoseconds: UInt64
+        // The showcase pages through a fixed history. Each page keeps the already loaded rows.
+        private let history: ConversationWindowSnapshotFfi?
+        private let pageRows: Int
+        private var visibleRows = 0..<0
         private(set) var cancelled = false
         /// Window commands in call order (`anchor:<id>`, `page:older`, `page:newer`, `latest`), so a
         /// test can assert that a visible anchor was reported before a page.
@@ -250,18 +254,67 @@
             current = nil
             updates = []
             updateDelayNanoseconds = 0
+            history = nil
+            pageRows = 0
             super.init(unsafeFromRawPointer: pointer)
         }
 
         init(
             initial: ConversationWindowSnapshotFfi,
             updates: [ConversationWindowSnapshotFfi] = [],
-            updateDelayNanoseconds: UInt64 = 0
+            updateDelayNanoseconds: UInt64 = 0,
+            pageRows: Int? = nil,
+            openingMessageId: String? = nil
         ) {
             current = initial
             self.updates = updates
             self.updateDelayNanoseconds = updateDelayNanoseconds
+            history = pageRows == nil ? nil : initial
+            self.pageRows = max(1, pageRows ?? 1)
             super.init(noPointer: NoPointer())
+            if let history {
+                if let openingMessageId, let index = messageIndex(openingMessageId, in: history) {
+                    current = window(around: index, in: history)
+                } else {
+                    current = latestWindow(in: history)
+                }
+            }
+        }
+
+        private func messageIndex(_ id: String, in history: ConversationWindowSnapshotFfi) -> Int? {
+            history.messages.firstIndex { $0.timeline.messageIdHex == id }
+        }
+
+        private func latestWindow(in history: ConversationWindowSnapshotFfi) -> ConversationWindowSnapshotFfi {
+            let end = history.messages.count
+            return window(in: history, rows: max(0, end - pageRows)..<end, anchor: history.anchor)
+        }
+
+        private func window(around index: Int, in history: ConversationWindowSnapshotFfi)
+            -> ConversationWindowSnapshotFfi
+        {
+            let start = max(0, min(index - pageRows / 2, history.messages.count - pageRows))
+            let end = min(history.messages.count, start + pageRows)
+            return window(
+                in: history,
+                rows: start..<end,
+                anchor: ConversationAnchorOutcomeFfi(kind: .message, index: UInt32(index - start))
+            )
+        }
+
+        private func window(
+            in history: ConversationWindowSnapshotFfi,
+            rows: Range<Int>,
+            anchor: ConversationAnchorOutcomeFfi
+        ) -> ConversationWindowSnapshotFfi {
+            visibleRows = rows
+            var replacement = history
+            replacement.revision.sequence = (current?.revision.sequence ?? history.revision.sequence) + 1
+            replacement.messages = Array(history.messages[rows])
+            replacement.anchor = anchor
+            replacement.hasMoreBefore = rows.lowerBound > 0
+            replacement.hasMoreAfter = rows.upperBound < history.messages.count
+            return replacement
         }
 
         override func cancel() async {
@@ -295,6 +348,11 @@
                 throw MarmotKitError.ConversationWindowStale
             }
             if let jumpError { throw jumpError }
+            if let history, let index = messageIndex(messageIdHex, in: history) {
+                let replacement = window(around: index, in: history)
+                current = replacement
+                return replacement
+            }
             guard let current else { throw FakeMarmotRuntimeError.unused }
             return current
         }
@@ -312,6 +370,19 @@
                 throw MarmotKitError.ConversationWindowStale
             }
             guard let current else { throw FakeMarmotRuntimeError.unused }
+            if let history {
+                let start = direction == .older ? max(0, visibleRows.lowerBound - Int(count)) : visibleRows.lowerBound
+                let end =
+                    direction == .newer
+                    ? min(history.messages.count, visibleRows.upperBound + Int(count)) : visibleRows.upperBound
+                let replacement = window(
+                    in: history,
+                    rows: start..<end,
+                    anchor: ConversationAnchorOutcomeFfi(kind: .retained, index: nil)
+                )
+                self.current = replacement
+                return replacement
+            }
             return current
         }
 
@@ -324,7 +395,11 @@
                 staleReturnsRemaining -= 1
                 throw MarmotKitError.ConversationWindowStale
             }
-            if let latestSnapshot { current = latestSnapshot }
+            if let latestSnapshot {
+                current = latestSnapshot
+            } else if let history {
+                current = latestWindow(in: history)
+            }
             guard let current else { throw FakeMarmotRuntimeError.unused }
             return current
         }

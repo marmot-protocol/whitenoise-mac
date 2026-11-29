@@ -347,6 +347,8 @@
         var accountAttentionInitialSnapshot: AccountAttentionSnapshotFfi?
         var accountAttentionUpdates: [AccountAttentionSnapshotFfi] = []
         var conversationWindowInitialSnapshots: [String: ConversationWindowSnapshotFfi] = [:]
+        /// Treat the installed snapshot as full history and slice it on window commands.
+        var pagedConversationWindowIds: Set<String> = []
         var conversationWindowUpdates: [String: [ConversationWindowSnapshotFfi]] = [:]
         var conversationWindowUpdateDelayNanoseconds: UInt64 = 0
         private(set) var openedConversationWindowModes: [String: [ConversationOpenModeFfi]] = [:]
@@ -3926,10 +3928,13 @@
             guard let initial = conversationWindowInitialSnapshots[groupIdHex] else {
                 throw FakeMarmotRuntimeError.unused
             }
+            let pageRows = pagedConversationWindowIds.contains(groupIdHex) ? Int(initialRows ?? 50) : nil
             let subscription = FakeConversationWindowSubscription(
                 initial: initial,
                 updates: conversationWindowUpdates[groupIdHex] ?? [],
-                updateDelayNanoseconds: conversationWindowUpdateDelayNanoseconds
+                updateDelayNanoseconds: conversationWindowUpdateDelayNanoseconds,
+                pageRows: pageRows,
+                openingMessageId: mode == .message ? messageIdHex : nil
             )
             openedConversationWindows[groupIdHex] = subscription
             return subscription

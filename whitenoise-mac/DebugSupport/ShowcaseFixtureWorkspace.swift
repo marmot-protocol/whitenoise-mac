@@ -31,9 +31,10 @@
             runtime.usageSettings.decision = .declined
 
             let script = ShowcaseScript(clock: ShowcaseClock(now: Date()))
+            let chatsByViewer = script.chatsByViewer
             var groups: [AppGroupRecordFfi] = []
             var attention: [AccountAttentionEntryFfi] = []
-            for (viewer, chats) in script.chatsByViewer {
+            for (viewer, chats) in chatsByViewer {
                 let built = chats.map { ShowcaseChatBuilder(chat: $0) }
                 groups += built.map(\.groupRecord)
                 // Keyed by the account ref the app opens the list with, which is the account's
@@ -44,11 +45,14 @@
                 attention.append(attentionEntry(for: viewer, rows: built.map(\.chatListRow)))
             }
             runtime.installGroups(groups)
-            for (_, chats) in script.chatsByViewer {
+            for (_, chats) in chatsByViewer {
                 for chat in chats {
                     let builder = ShowcaseChatBuilder(chat: chat)
                     runtime.installGroupDetailsRecord(builder.groupDetails)
                     runtime.conversationWindowInitialSnapshots[chat.id] = builder.conversationSnapshot
+                    if chat.lines.count > 50 {
+                        runtime.pagedConversationWindowIds.insert(chat.id)
+                    }
                     builder.installMedia(in: runtime)
                 }
             }
@@ -280,7 +284,15 @@
                 description: "Sunday walk: the river loop, clockwise.",
                 members: [.mara, .theo, .june, .samir, .ivo],
                 admins: [.mara],
-                lines: [
+                lines: history(senders: [.mara, .theo, .june, .samir, .ivo], startingTopic: 0) + [
+                    pastDeparture(.leena, daysAgo: 9),
+                    Line(
+                        key: "history-itinerary",
+                        sender: .mara,
+                        text: "Here’s the itinerary for anyone who wants a paper copy.",
+                        at: clock.day(4, 16, 0),
+                        attachments: [.itinerary]
+                    ),
                     Line(
                         key: "plan",
                         sender: .mara,
@@ -360,7 +372,14 @@
                 viewer: .mara,
                 members: [.mara, .ivo],
                 admins: [.mara, .ivo],
-                lines: [
+                lines: history(senders: [.mara, .ivo], startingTopic: 4) + [
+                    Line(
+                        key: "history-breakfast-plan",
+                        sender: .mara,
+                        text: "Here’s where breakfast fits in the morning plan.",
+                        at: clock.day(5, 16, 0),
+                        attachments: [.itinerary]
+                    ),
                     Line(
                         key: "stove",
                         sender: .mara,
@@ -404,7 +423,23 @@
                 title: "East Trail Recon",
                 members: [.mara, .theo, .june],
                 admins: [.mara],
-                lines: [
+                lines: history(senders: [.mara, .theo, .june], startingTopic: 5) + [
+                    pastDeparture(.samir, daysAgo: 8),
+                    pastDeparture(.ivo, daysAgo: 5),
+                    Line(
+                        key: "history-map",
+                        sender: .june,
+                        text: "Here’s the wide map with the crossing marked.",
+                        at: clock.day(2, 16, 0),
+                        attachments: [.wideMap]
+                    ),
+                    Line(
+                        key: "history-bridge",
+                        sender: .theo,
+                        text: "And a closer look at the footbridge.",
+                        at: clock.day(1, 16, 0),
+                        attachments: [.footbridgeDetail]
+                    ),
                     Line(
                         key: "routes",
                         sender: .mara,
@@ -862,6 +897,94 @@
             )
         }
 
+        // MARK: Long conversations
+
+        private static let historyTopics = [
+            "the north entrance", "the stone steps", "the river path", "the overlook",
+            "the orchard gate", "the café", "the footbridge", "the picnic clearing",
+        ]
+
+        private func history(senders: [Person], startingTopic: Int) -> [Line] {
+            // Morning check-ins on earlier days, and before the original closing exchange today.
+            (0...13).reversed().flatMap { daysAgo in
+                let topics = Self.historyTopics
+                let topic = topics[(daysAgo + startingTopic) % topics.count]
+                let followUp = topics[(daysAgo + startingTopic + 3) % topics.count]
+                return historyMessages(near: topic, and: followUp, variant: (daysAgo + startingTopic) % 3)
+                    .enumerated().map { index, message in
+                        let senderIndex = (daysAgo + index) % senders.count
+                        return Line(
+                            key: "history-\(daysAgo)-\(index)",
+                            sender: senders[senderIndex],
+                            text: message,
+                            at: daysAgo == 0 ? clock.today(300 - 8 * index) : clock.day(daysAgo, 7, 10 + 4 * index),
+                            replyTo: index == 6 ? "history-\(daysAgo)-5" : nil,
+                            reactions: index == 8 ? [("👍", [senders[(senderIndex + 1) % senders.count]])] : []
+                        )
+                    }
+            }
+        }
+
+        private func historyMessages(near topic: String, and followUp: String, variant: Int) -> [String] {
+            switch variant {
+            case 0:
+                [
+                    "Have you been past \(topic) this week?",
+                    "I went by yesterday. It was quiet before nine.",
+                    "Good to know.",
+                    "I’ve marked \(topic) on my paper map. The turn is easy to miss if you’re coming from the river.",
+                    "Thanks! I’ll check on my way back.",
+                    "Was there anywhere dry to sit near \(followUp)?",
+                    "There’s a bench a little further along. I’d bring something dry to sit on anyway.",
+                    "I can pack a spare.",
+                    "One thing I noticed on the last walk: people tend to pause right where the path narrows. If we stop near \(topic), there’s room to step aside and let bikes pass.\n\nI’d keep the first stop short and save the photos and snacks for somewhere with a bit more room. We can decide where that is once we see how busy it gets.",
+                    "That works for me.",
+                    "I’ll check the light near \(followUp) next time I’m out that way.",
+                    "Send a photo if you get a chance.",
+                ]
+            case 1:
+                [
+                    "Morning! Clear skies here.",
+                    "The path by \(topic) was still damp when I went out.",
+                    "I’ll wear the old boots.",
+                    "That’s what I did. I put a dry pair of socks in the top pocket too.",
+                    "Good call.",
+                    "Do you want to take photos near \(followUp) if it clears?",
+                    "Yes, let’s try it from the path first. There’s a gap where you can see right across.",
+                    "I’ll bring a lens cloth.",
+                    "I sorted through the photos from the last walk. The wide shots are a nice record of where we went, especially the one near \(topic) with the trail marker in the corner.\n\nI’m keeping a separate folder for the closer shots so they’re easier to find later. I’ll bring a couple of small prints next time.",
+                    "I’d love to see those.",
+                    "The small prints fit in the back of my notebook.",
+                    "Perfect.",
+                ]
+            default:
+                [
+                    "I’ll be out near \(topic) later.",
+                    "Let me know how busy it gets.",
+                    "Will do.",
+                    "It was quiet at this hour last time. Most people seemed to come through around lunch.",
+                    "Earlier sounds good.",
+                    "Should we bring a thermos or pick up coffee near \(followUp)?",
+                    "I’d bring a thermos. That gives us more time to get started while it’s quiet.",
+                    "Tea for me, please.",
+                    "I made a little list for the next walk. I’ve got water, something to sit on, and a spare bag for anything that gets muddy. I’ll bring enough snacks to share.\n\nThe only thing I’m still deciding is where we’ll stop. We can take a look near \(topic) when we pass it.",
+                    "Sounds good.",
+                    "I found the small cups in the kitchen drawer.",
+                    "Those will do nicely.",
+                ]
+            }
+        }
+
+        private func pastDeparture(_ person: Person, daysAgo: Int) -> Line {
+            Line(
+                key: "history-left-\(daysAgo)",
+                sender: nil,
+                text: "",
+                at: clock.day(daysAgo, 16, 0),
+                system: SystemEvent(type: "member_left", text: "\(person.name) left", subject: person)
+            )
+        }
+
         // MARK: Theo and June
 
         private var sunriseShots: Chat {
@@ -927,6 +1050,14 @@
     private struct ShowcaseChatBuilder {
         let chat: Chat
 
+        // Keep the script's order for equal timestamps, which can occur near midnight.
+        private let lines: [Line]
+
+        init(chat: Chat) {
+            self.chat = chat
+            lines = chat.lines.sorted { $0.at < $1.at }
+        }
+
         private var isPendingInvite: Bool { chat.invitedBy != nil }
         private var isActive: Bool { chat.membership == .member && !isPendingInvite }
         private var viewerIsAdmin: Bool { chat.admins.contains(chat.viewer) }
@@ -938,7 +1069,7 @@
 
         private func messageId(_ key: String) -> String { "\(chat.id)-\(key)" }
 
-        private func line(_ key: String) -> Line? { chat.lines.first { $0.key == key } }
+        private func line(_ key: String) -> Line? { lines.first { $0.key == key } }
 
         // MARK: Group
 
@@ -986,16 +1117,16 @@
         // MARK: Chat list
 
         private var readState: (firstUnread: Line?, lastRead: Line?) {
-            guard chat.unread > 0 else { return (nil, chat.lines.last) }
-            let incoming = chat.lines.enumerated().filter {
+            guard chat.unread > 0 else { return (nil, lines.last) }
+            let incoming = lines.enumerated().filter {
                 $0.element.sender != nil && $0.element.sender != chat.viewer
             }
-            guard let first = incoming.suffix(chat.unread).first else { return (nil, chat.lines.last) }
-            return (first.element, first.offset > 0 ? chat.lines[first.offset - 1] : nil)
+            guard let first = incoming.suffix(chat.unread).first else { return (nil, lines.last) }
+            return (first.element, first.offset > 0 ? lines[first.offset - 1] : nil)
         }
 
         var chatListRow: ChatListRowFfi {
-            let last = chat.lines.last
+            let last = lines.last
             let (firstUnread, lastRead) = readState
             var row = ChatListRowFfi(
                 groupIdHex: chat.id,
@@ -1053,7 +1184,7 @@
         // MARK: Conversation window
 
         var conversationSnapshot: ConversationWindowSnapshotFfi {
-            let messages = chat.lines.map(conversationMessage(for:))
+            let messages = lines.map(conversationMessage(for:))
             let (firstUnread, lastRead) = readState
             return ConversationWindowSnapshotFfi(
                 revision: ConversationWindowRevisionFfi(generation: "showcase", sequence: 1),
@@ -1279,7 +1410,7 @@
         /// Serves every attachment through the runtime, so the transcript and Shared Media load them
         /// on the same download path a real attachment takes.
         func installMedia(in runtime: FakeMarmotRuntime) {
-            for line in chat.lines where !line.attachments.isEmpty {
+            for line in lines where !line.attachments.isEmpty {
                 let record = timelineRecord(for: line)
                 for case .accepted(let index, let reference) in record.media {
                     let asset = line.attachments[Int(index)]
