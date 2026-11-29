@@ -43,7 +43,7 @@ nonisolated enum ChatRowMenuAction: String, CaseIterable, Identifiable, Sendable
         case .clearUnread: "Clear Unread Reminder"
         case .mute: "Mute"
         case .unmute: "Unmute"
-        case .pin: "Pin to Top"
+        case .pin: "Pin"
         case .unpin: "Unpin"
         case .archive: "Archive"
         case .unarchive: "Unarchive"

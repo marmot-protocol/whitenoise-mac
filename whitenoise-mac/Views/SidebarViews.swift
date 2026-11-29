@@ -50,6 +50,9 @@ struct ChatListDrawerView: View {
     /// closes it) or back on its first pane, which is also where New Chat restarts a draft.
     @State private var groupDraftImage: GroupDraftImage?
     @State private var sidebarSearchFocusRequest: UUID?
+    /// The active-filter strip's height above the list, so the list's empty states can center on the
+    /// whole column rather than on the list below the strip (M-41).
+    @State private var filterStripHeight: CGFloat = 0
 
     init(
         model: ChatListViewModel? = nil,
@@ -127,25 +130,14 @@ struct ChatListDrawerView: View {
                 .padding(.bottom, 8)
 
                 if filter != .active {
-                    HStack(spacing: 6) {
-                        Label(filter.title, systemImage: filter.systemImage)
-                            .font(.subheadline.weight(.medium))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                        Spacer(minLength: 4)
-                        Button {
-                            workspace.chatListFilter = .active
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .help(L10n.string("Clear", locale: locale))
+                    ChatListActiveFilterStrip(filter: filter) {
+                        workspace.chatListFilter = .active
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    Divider()
+                    .onGeometryChange(for: CGFloat.self) {
+                        $0.size.height
+                    } action: {
+                        filterStripHeight = $0
+                    }
                 }
 
                 if let deviceLinking {
@@ -232,51 +224,57 @@ struct ChatListDrawerView: View {
                 }
                 .accessibilityIdentifier(isShowingArchived ? "chat.archived.list" : "chat.list")
                 .overlay {
-                    if visibleChats.isEmpty {
-                        if isSearching, search?.phase != .ready, search?.phase != .failed {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else if isSearching, search?.phase == .failed {
-                            ChatListSearchFailedState {
-                                // The search key has not changed, so `.onChange` will not rerun it;
-                                // a failed search reruns the same text when asked again.
-                                search?.search(
-                                    workspace.searchText,
-                                    view: filter.chatListView,
-                                    condition: filter.chatListCondition
+                    // Centered on the whole column, not the list's own frame: lifting by half the
+                    // filter strip above keeps the empty states level while the strip shows (M-41).
+                    Group {
+                        if visibleChats.isEmpty {
+                            if isSearching, search?.phase != .ready, search?.phase != .failed {
+                                ProgressView()
+                                    .controlSize(.small)
+                            } else if isSearching, search?.phase == .failed {
+                                ChatListSearchFailedState {
+                                    // The search key has not changed, so `.onChange` will not rerun it;
+                                    // a failed search reruns the same text when asked again.
+                                    search?.search(
+                                        workspace.searchText,
+                                        view: filter.chatListView,
+                                        condition: filter.chatListCondition
+                                    )
+                                }
+                                .padding()
+                            } else if isSearching {
+                                WNEmptyStateView(
+                                    title: L10n.string("No matching chats", locale: locale),
+                                    systemImage: "magnifyingglass"
                                 )
-                            }
-                            .padding()
-                        } else if isSearching {
-                            WNEmptyStateView(
-                                title: L10n.string("No matching chats", locale: locale),
-                                systemImage: "magnifyingglass"
-                            )
-                            .padding()
-                        } else {
-                            switch filter {
-                            case .archived:
-                                ArchivedEmptyDrawerState()
-                            case .unread:
-                                UnreadEmptyDrawerState()
-                            case .invites:
-                                InvitesEmptyDrawerState()
-                            case .left:
-                                LeftEmptyDrawerState()
-                            case .active:
-                                // An account with no chats at all is told so by the detail
-                                // pane, which has room for the invitation to start one and
-                                // nothing else to say. Repeating it here left the window
-                                // holding two notices about the same nothing. When the
-                                // active drawer is empty only because everything is
-                                // archived, the detail pane is back to "Select a chat" and
-                                // this rail is the only place that fact can be stated.
-                                if !workspace.hasNoChats {
-                                    EmptyDrawerState()
+                                .padding()
+                            } else {
+                                switch filter {
+                                case .archived:
+                                    ArchivedEmptyDrawerState()
+                                case .unread:
+                                    UnreadEmptyDrawerState()
+                                case .invites:
+                                    InvitesEmptyDrawerState()
+                                case .left:
+                                    LeftEmptyDrawerState()
+                                case .active:
+                                    // An account with no chats at all is told so by the detail
+                                    // pane, which has room for the invitation to start one and
+                                    // nothing else to say. Repeating it here left the window
+                                    // holding two notices about the same nothing. When the
+                                    // active drawer is empty only because everything is
+                                    // archived, the detail pane is back to "Select a chat" and
+                                    // this rail is the only place that fact can be stated.
+                                    if !workspace.hasNoChats {
+                                        EmptyDrawerState()
+                                    }
                                 }
                             }
                         }
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .offset(y: filter == .active ? 0 : -filterStripHeight / 2)
                 }
                 .onChange(of: workspace.searchText) { _, _ in
                     // MDK's search (`ChatListSearchViewModel`) decides which chats match and owns
@@ -474,37 +472,155 @@ extension ChatListDrawerView {
     }
 }
 
-/// Native menu Picker exposing the five real chat-list filters: Chats, Unread, Invites, Archived,
-/// and Left Chats (N08, C07, #1037).
+/// The five chat-list filters (Chats, Unread, Invites, Archived, Left Chats; N08, C07, #1037) as a
+/// native pull-down. The toolbar button pops an AppKit `NSMenu` whose top-left sits just below the
+/// control's bottom edge, at its leading edge, so the menu drops from the control instead of opening
+/// over it and its neighbours. Text-only checkmark items (M-30).
 private struct ChatListFilterMenu: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.locale) private var locale
+    @State private var anchor = ChatListFilterMenuAnchor()
 
     var body: some View {
-        @Bindable var workspace = workspace
-
-        Menu {
-            Picker(L10n.string("Filter chats", locale: locale), selection: $workspace.chatListFilter) {
-                // Checkmark items, text only (M-30).
-                ForEach(ChatListFilter.allCases, id: \.self) { filter in
-                    Text(filter.title)
-                        .tag(filter)
-                }
-            }
-            .pickerStyle(.inline)
+        Button {
+            anchor.popUp(current: workspace.chatListFilter) { workspace.chatListFilter = $0 }
         } label: {
             Label(
                 L10n.string("Filter chats", locale: locale),
-                // Unframed template glyph (M-20). A filter in use is named by the row under the
-                // sidebar search, so the glyph no longer switches to a filled variant.
+                // Unframed template glyph (M-20). A filter in use is named by the row above the
+                // chat list, so the glyph does not switch to a filled variant.
                 systemImage: "line.3.horizontal.decrease"
             )
         }
-        .menuIndicator(.hidden)
+        .background(ChatListFilterMenuAnchorView(anchor: anchor))
         .help(L10n.string("Filter chats", locale: locale))
         .accessibilityLabel(L10n.string("Filter chats", locale: locale))
+        .accessibilityValue(workspace.chatListFilter.title)
         .accessibilityIdentifier("chat.list.filter")
     }
+}
+
+/// Holds the AppKit view the filter menu is positioned from, and builds and runs the menu.
+@MainActor
+private final class ChatListFilterMenuAnchor {
+    weak var view: NSView?
+
+    /// The gap between the control's bottom edge and the menu, as a toolbar pull-down leaves.
+    private static let gap: CGFloat = 4
+
+    func popUp(current: ChatListFilter, onSelect: @escaping (ChatListFilter) -> Void) {
+        guard let view else { return }
+        let target = ChatListFilterMenuTarget(onSelect: onSelect)
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for filter in ChatListFilter.allCases {
+            let item = NSMenuItem(
+                title: filter.title,
+                action: #selector(ChatListFilterMenuTarget.choose(_:)),
+                keyEquivalent: ""
+            )
+            item.target = target
+            item.representedObject = filter.rawValue
+            item.state = filter == current ? .on : .off
+            menu.addItem(item)
+            // Chats, Unread and Invites narrow the main list; Archived and Left Chats are buckets
+            // of their own, so a separator keeps the two kinds apart.
+            if filter == .invites { menu.addItem(.separator()) }
+        }
+        // Top-left of the menu, in the anchor view's own coordinates: below the control's bottom
+        // edge, at its leading edge.
+        let location = NSPoint(
+            x: view.bounds.minX,
+            y: view.isFlipped ? view.bounds.maxY + Self.gap : view.bounds.minY - Self.gap
+        )
+        // Tracking is synchronous, so `target` stays alive for the whole menu.
+        withExtendedLifetime(target) {
+            _ = menu.popUp(positioning: nil, at: location, in: view)
+        }
+    }
+}
+
+/// The menu items' target: hands the chosen filter back to SwiftUI.
+@MainActor
+private final class ChatListFilterMenuTarget: NSObject {
+    let onSelect: (ChatListFilter) -> Void
+
+    init(onSelect: @escaping (ChatListFilter) -> Void) {
+        self.onSelect = onSelect
+    }
+
+    @objc func choose(_ item: NSMenuItem) {
+        guard let raw = item.representedObject as? String, let filter = ChatListFilter(rawValue: raw) else {
+            return
+        }
+        onSelect(filter)
+    }
+}
+
+/// A zero-content view behind the filter button, so the menu can be positioned from its frame.
+private struct ChatListFilterMenuAnchorView: NSViewRepresentable {
+    let anchor: ChatListFilterMenuAnchor
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        anchor.view = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        anchor.view = view
+    }
+}
+
+/// The filter in use, named above the list with a way back to all chats. It sits on the sidebar
+/// itself, aligned with the rows' avatars and with no rule under it (M-36); one outline glyph per
+/// filter, and a regular-size Clear button rather than a tiny ✕.
+private struct ChatListActiveFilterStrip: View {
+    @Environment(\.locale) private var locale
+    let filter: ChatListFilter
+    let onClear: () -> Void
+
+    /// The sidebar list's own inset from the column edge to a row's selection fill.
+    private static let listRowInset: CGFloat = 16
+
+    var body: some View {
+        // The glyph centred in the rows' avatar column and the name on their title column, like the
+        // catching-up row, so the strip's x does not move with each glyph's width.
+        HStack(spacing: MessagesLayout.chatRowAvatarTextSpacing) {
+            // The filter's name is the strip's subject, so it is at least the size of its Clear
+            // button and in primary ink; Clear stays a borderless secondary action.
+            Image(systemName: Self.glyph(for: filter))
+                .font(.body)
+                .symbolRenderingMode(.monochrome)
+                .foregroundStyle(.secondary)
+                .frame(width: MessagesLayout.chatRowAvatarSize)
+                .accessibilityHidden(true)
+            Text(filter.title)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+            Spacer(minLength: 4)
+            Button(L10n.string("Clear", locale: locale), action: onClear)
+                .buttonStyle(.borderless)
+                .controlSize(.regular)
+        }
+        .padding(.horizontal, Self.listRowInset + MessagesLayout.chatRowSelectionPadding)
+        .padding(.vertical, 4)
+    }
+
+    /// Outline glyphs only: Unread's model glyph is a filled dot, which reads as a status mark.
+    static func glyph(for filter: ChatListFilter) -> String {
+        filter == .unread ? "message.badge" : filter.systemImage
+    }
+}
+
+#Preview("Active filter strip") {
+    VStack(spacing: 0) {
+        ForEach([ChatListFilter.unread, .invites, .archived, .left], id: \.self) { filter in
+            ChatListActiveFilterStrip(filter: filter, onClear: {})
+        }
+    }
+    .frame(width: MessagesLayout.chatListColumnWidth)
 }
 
 private struct ArchivedEmptyDrawerState: View {
