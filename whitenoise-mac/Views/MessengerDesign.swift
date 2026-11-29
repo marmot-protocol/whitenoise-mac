@@ -411,6 +411,9 @@ enum MessagesLayout {
     static let groupDetailsAvatarSize: CGFloat = 72
     /// The composer's round buttons and its one-line field share this height (M-28).
     static let composerControlSize: CGFloat = 36
+    /// The controls inside the composer field (+, Emoji, Dictate, Send): one size, so the
+    /// field's one-line height is this plus 4 pt above and below.
+    static let composerInlineControlSize: CGFloat = 28
     /// Half the one-line height, so a one-line field is a capsule and a taller one keeps the same
     /// ends as it grows.
     static let composerFieldCornerRadius: CGFloat = composerControlSize / 2
@@ -557,6 +560,17 @@ struct MessagesComposerFieldBackground: View {
                         .stroke(Color(nsColor: .separatorColor).opacity(0.35), lineWidth: 1)
                 }
         }
+    }
+}
+
+extension View {
+    /// The look every symbol inside the composer field shares (+, Emoji, Dictate): a plain
+    /// secondary glyph on the field's own glass, never a second glass disc on top of it.
+    func composerInlineControlLabel() -> some View {
+        font(.body)
+            .foregroundStyle(.secondary)
+            .frame(width: MessagesLayout.composerInlineControlSize, height: MessagesLayout.composerInlineControlSize)
+            .contentShape(Circle())
     }
 }
 

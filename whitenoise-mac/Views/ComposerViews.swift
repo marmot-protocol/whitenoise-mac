@@ -945,6 +945,55 @@ final class ComposerPasteInterceptingTextView: NSTextView {
     }
 }
 
+/// Send (or Save, while editing) at the trailing end of the composer field. It appears once
+/// there is something to send, as on iOS: a filled monochrome disc when the message can go, a dim
+/// glyph with no disc while an edit is unchanged, a spinner while the send runs. Return still
+/// sends from the field; this is the pointer route.
+struct ComposerInlineSendButton: View {
+    let title: String
+    let systemImage: String
+    let isSending: Bool
+    let canSend: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Group {
+                if isSending {
+                    ProgressView()
+                        .controlSize(.small)
+                } else {
+                    Label(title, systemImage: systemImage)
+                        .labelStyle(.iconOnly)
+                        .font(.body.weight(.semibold))
+                }
+            }
+            .foregroundStyle(canSend ? WNColor.fillContentPrimary : Color.secondary)
+            .frame(width: MessagesLayout.composerInlineControlSize, height: MessagesLayout.composerInlineControlSize)
+            .background {
+                if canSend {
+                    Circle().fill(WNColor.fillPrimary)
+                }
+            }
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!canSend)
+        .help(title)
+        .accessibilityLabel(title)
+        .accessibilityIdentifier("composer.send")
+    }
+}
+
+#Preview("Composer send button") {
+    HStack {
+        ComposerInlineSendButton(title: "Send", systemImage: "arrow.up", isSending: false, canSend: true) {}
+        ComposerInlineSendButton(title: "Save edit", systemImage: "checkmark", isSending: false, canSend: false) {}
+        ComposerInlineSendButton(title: "Send", systemImage: "arrow.up", isSending: true, canSend: false) {}
+    }
+    .padding()
+}
+
 /// The files staged for the next message, followed by any the last selection refused. A refused
 /// file stays in line with the ones that made it, as a failed tile, until the user dismisses it,
 /// stages again, or sends.

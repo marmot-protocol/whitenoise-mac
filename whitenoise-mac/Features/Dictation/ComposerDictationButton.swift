@@ -1,21 +1,17 @@
 import SwiftUI
 
-/// Starts dictation from the composer row. A waveform rather than a microphone, because the mic
-/// beside it already means "record a voice message", and the two must not be confused: this one
-/// sends no audio, only the words it hears.
+/// Starts dictation from inside the composer field, beside Emoji. The microphone, as in macOS's
+/// own dictation key: voice messages moved into the `+` menu under the waveform symbol, so the two
+/// stay apart — this one sends no audio, only the words it hears.
 struct ComposerDictationButton: View {
     let isDisabled: Bool
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Label(L10n.string("Dictate"), systemImage: "waveform")
+            Label(L10n.string("Dictate"), systemImage: "mic")
                 .labelStyle(.iconOnly)
-                .font(.body)
-                .foregroundStyle(.primary)
-                .frame(width: MessagesLayout.composerControlSize, height: MessagesLayout.composerControlSize)
-                .contentShape(Circle())
-                .wnFloatingGlass(in: Circle(), interactive: true)
+                .composerInlineControlLabel()
         }
         .buttonStyle(.plain)
         .disabled(isDisabled)

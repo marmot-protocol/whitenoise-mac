@@ -14,25 +14,32 @@ import SwiftUI
 /// behind: there is no camera or camera roll here (the open panel already takes photos and
 /// videos), and no location or contact sends. Declaration order is the presented order, and
 /// `available(gifsAvailable:pollsAvailable:)` is the whole decision the menu makes, so it stays
-/// assertable without a view.
+/// assertable without a view. **Voice Message** is the Mac's addition: the field keeps its trailing
+/// edge for Emoji, Dictate and Send, so recording a voice message starts here instead.
 nonisolated enum ComposerAttachmentOption: String, CaseIterable, Hashable, Sendable {
     case files
     case gifs
     case stickers
     case poll
+    case voiceMessage
 
     /// `pollsAvailable` is false only where the menu has no poll composer behind it; MDK 0.13
     /// accepts polls in direct conversations as well as groups. `stickersAvailable` is false where
     /// the conversation cannot send or has no account's sticker library behind it.
-    static func available(gifsAvailable: Bool, stickersAvailable: Bool = false, pollsAvailable: Bool = false)
-        -> [Self]
-    {
+    /// `voiceMessageAvailable` is false where the composer has no recorder behind it.
+    static func available(
+        gifsAvailable: Bool,
+        stickersAvailable: Bool = false,
+        pollsAvailable: Bool = false,
+        voiceMessageAvailable: Bool = false
+    ) -> [Self] {
         allCases.filter { option in
             switch option {
             case .files: true
             case .gifs: gifsAvailable
             case .stickers: stickersAvailable
             case .poll: pollsAvailable
+            case .voiceMessage: voiceMessageAvailable
             }
         }
     }
@@ -50,6 +57,7 @@ nonisolated enum ComposerAttachmentOption: String, CaseIterable, Hashable, Senda
         case .gifs: "GIFs"
         case .stickers: "Stickers"
         case .poll: "Poll"
+        case .voiceMessage: "Voice Message"
         }
     }
 
@@ -59,11 +67,15 @@ nonisolated enum ComposerAttachmentOption: String, CaseIterable, Hashable, Senda
         case .gifs: "rectangle.stack.badge.play"
         case .stickers: "face.dashed"
         case .poll: "chart.bar.xaxis"
+        // The iOS composer's voice symbol; the microphone belongs to Dictate in the field.
+        case .voiceMessage: "waveform"
         }
     }
 }
 
-/// The composer's `+` menu and the popovers its picker entries open (T08, C03, P02).
+/// The composer's `+` menu and the popovers its picker entries open (T08, C03, P02). It sits at
+/// the leading edge inside the composer field, as a plain symbol: the field's glass is the only
+/// surface, so the controls on it carry none of their own (no glass on glass).
 ///
 /// A native macOS `Menu` provides standard keyboard navigation, VoiceOver menu semantics, and
 /// pointer feedback. Choosing **GIFs** or **Stickers** dismisses the menu and opens the picker in
@@ -83,6 +95,12 @@ struct ComposerAttachmentMenu: View {
     var stickers: StickerLibrary? = nil
     var sendSticker: (StickerFfi) async throws -> Void = { _ in }
     var onCreatePoll: (() -> Void)? = nil
+    /// Nil where no voice message can be recorded, which leaves the entry out. Present but
+    /// `isVoiceMessageEnabled` false while the composer holds text, an attachment or an edit: a
+    /// recording is sent on its own, so the entry stays visible and dimmed rather than discarding
+    /// the draft.
+    var onRecordVoiceMessage: (() -> Void)? = nil
+    var isVoiceMessageEnabled = true
 
     @State private var popoverPage: ComposerAttachmentPopoverPage?
 
@@ -90,28 +108,30 @@ struct ComposerAttachmentMenu: View {
         ComposerAttachmentOption.available(
             gifsAvailable: giphyAPIKey != nil,
             stickersAvailable: stickers != nil,
-            pollsAvailable: onCreatePoll != nil
+            pollsAvailable: onCreatePoll != nil,
+            voiceMessageAvailable: onRecordVoiceMessage != nil
         )
     }
 
     var body: some View {
         Menu {
             ForEach(availableOptions, id: \.self) { option in
+                if option == .voiceMessage {
+                    // Recording is its own kind of send, kept apart from the things that join a message.
+                    Divider()
+                }
                 Button {
                     select(option)
                 } label: {
                     Label(L10n.string(option.titleKey), systemImage: option.systemImage)
                 }
+                .disabled(option == .voiceMessage && !isVoiceMessageEnabled)
                 .accessibilityIdentifier("composer.attachments.\(option.rawValue)")
             }
         } label: {
-            Label(L10n.string("Add attachment"), systemImage: "paperclip")
+            Label(L10n.string("Add attachment"), systemImage: "plus")
                 .labelStyle(.iconOnly)
-                .font(.body)
-                .foregroundStyle(.primary)
-                .frame(width: MessagesLayout.composerControlSize, height: MessagesLayout.composerControlSize)
-                .contentShape(Circle())
-                .wnFloatingGlass(in: Circle(), interactive: true)
+                .composerInlineControlLabel()
         }
         .menuLabelIcons()
         .menuStyle(.button)
@@ -147,6 +167,9 @@ struct ComposerAttachmentMenu: View {
         case .poll:
             popoverPage = nil
             onCreatePoll?()
+        case .voiceMessage:
+            popoverPage = nil
+            onRecordVoiceMessage?()
         case .stickers:
             popoverPage = stickers.map(ComposerAttachmentPopoverPage.stickers)
         case .gifs:
@@ -180,7 +203,8 @@ private enum ComposerAttachmentPopoverPage {
             onAttachFiles: {},
             sendGIF: { _ in },
             stickers: .preview(),
-            onCreatePoll: {}
+            onCreatePoll: {},
+            onRecordVoiceMessage: {}
         )
         ComposerAttachmentMenu(
             giphyAPIKey: nil,
