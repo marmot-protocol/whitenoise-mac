@@ -109,16 +109,6 @@ struct ChatListDrawerView: View {
                 )
                 let activeSelection = showsBulkControls ? selection : nil
 
-                SidebarProfileSwitcherView(
-                    signedInAccounts: workspace.signedInAccounts,
-                    activeAccount: workspace.activeAccount,
-                    isAccountMutationInProgress: workspace.isAccountMutationInProgress,
-                    attentionModel: attentionModel,
-                    onSelectAccount: { workspace.selectAccount($0) },
-                    onAddProfile: { workspace.showAccountOnboarding() },
-                    onOpenSettings: onOpenSettings
-                )
-
                 MessagesSearchField(
                     text: $workspace.searchText,
                     accessibilityIdentifier: "chat.search",
@@ -328,6 +318,17 @@ struct ChatListDrawerView: View {
                     )
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 }
+
+                // At the foot of the sidebar, opening upward over the list.
+                SidebarProfileSwitcherView(
+                    signedInAccounts: workspace.signedInAccounts,
+                    activeAccount: workspace.activeAccount,
+                    isAccountMutationInProgress: workspace.isAccountMutationInProgress,
+                    attentionModel: attentionModel,
+                    onSelectAccount: { workspace.selectAccount($0) },
+                    onAddProfile: { workspace.showAccountOnboarding() },
+                    onOpenSettings: onOpenSettings
+                )
             }
         }
         .focusedSceneValue(

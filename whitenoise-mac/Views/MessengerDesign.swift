@@ -420,6 +420,17 @@ enum MessagesLayout {
     static let chatRowSelectionPadding: CGFloat = 8
     /// The open chat's selection fill, the rounded rectangle the system sidebar draws (M-22).
     static let chatRowSelectionCornerRadius: CGFloat = 10
+    /// The sidebar list's own inset from the column edge to a row's selection fill. The profile
+    /// switcher at the foot of the sidebar starts at the same edge, so its avatar sits in the chat
+    /// rows' avatar column.
+    static let sidebarListRowInset: CGFloat = 16
+    /// The active profile's avatar in the sidebar's profile switcher, centered in the chat rows'
+    /// avatar column.
+    static let sidebarProfileAvatarSize: CGFloat = 28
+    /// The profile switcher's glass, the same for the bar and the panel it morphs into, so the
+    /// shape keeps its corners through the morph. Close to half the bar's height: the resting bar
+    /// reads as a capsule.
+    static let sidebarProfileSwitcherCornerRadius: CGFloat = 20
 
     /// Top padding for a header on the window's top edge, given whether a window-level notice
     /// band is already there holding the traffic lights.
