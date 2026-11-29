@@ -31,8 +31,10 @@ struct ChatListSelectionBar: View {
         let canLeave = allResolved && !leavable.isEmpty
         let canDelete = allResolved && ChatListSelection.canDeleteLocally(selected)
 
-        // The count and the busy spinner sit in the Select All row at the top of the list.
-        HStack(spacing: 16) {
+        // The count and the busy spinner sit in the Select All row at the top of the list. The
+        // actions are named, not bare symbols, so Leave never reads as another Archive. Borderless
+        // text on the bar's one glass surface: no capsules inside the capsule.
+        HStack(spacing: 0) {
             ChatListSelectionActionButton(
                 title: L10n.string(archiveAction == .archive ? "Archive" : "Unarchive", locale: locale),
                 systemImage: archiveAction == .archive ? "archivebox" : "tray.and.arrow.up",
@@ -60,18 +62,17 @@ struct ChatListSelectionBar: View {
 
             if canDelete {
                 ChatListSelectionActionButton(
-                    title: L10n.string("Delete Chats", locale: locale),
+                    // A confirmation follows, so the name ends in an ellipsis (M-30).
+                    title: L10n.string("Delete…", locale: locale),
                     systemImage: "trash",
-                    role: .destructive,
                     identifier: "chat.selection.delete"
                 ) {
                     model.requestDelete(selected)
                 }
             } else {
                 ChatListSelectionActionButton(
-                    title: L10n.string("Leave Chats", locale: locale),
+                    title: L10n.string("Leave…", locale: locale),
                     systemImage: "rectangle.portrait.and.arrow.right",
-                    role: .destructive,
                     identifier: "chat.selection.leave"
                 ) {
                     model.requestLeave(selected)
@@ -81,31 +82,43 @@ struct ChatListSelectionBar: View {
         }
         .frame(maxWidth: .infinity)
         .disabled(model.isBusy)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
+        // The switcher's own surface, height and insets: it takes the profile switcher's foot slot
+        // while selecting, so the slot keeps one silhouette and material, and rows scrolling under
+        // the foot never show through the actions. The bar has no vertical padding of its own: each
+        // control fills the bar's full height, so a click anywhere on a visible cell lands on it.
+        .sidebarFootGlass()
+        .padding(.horizontal, MessagesLayout.sidebarListRowInset)
+        .padding(.top, 8)
+        .padding(.bottom, SidebarProfileSwitcherView.footBottomPadding)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.selection.bar")
     }
 }
 
-/// Native bordered icon button for bulk actions in the chat-list selection bar.
+/// Borderless text button for a bulk action in the chat-list selection bar, sharing the bar's
+/// width equally with the others so longer names (Unarchive, Unmute, Delete…) keep their room. Leave
+/// and Delete are neutral here, as in a row's menu; the confirmation that follows carries the red
+/// destructive button (M-22, M-31).
 private struct ChatListSelectionActionButton: View {
     let title: String
     let systemImage: String
-    var role: ButtonRole?
     let identifier: String
     let action: () -> Void
 
     var body: some View {
-        Button(role: role, action: action) {
+        Button(action: action) {
             Label(title, systemImage: systemImage)
-                .labelStyle(.iconOnly)
-                .frame(width: 24, height: 22)
+                .labelStyle(.titleOnly)
+                .lineLimit(1)
+                // The bar's full height inside the hit area, not around it.
+                .frame(maxWidth: .infinity, minHeight: MessagesLayout.sidebarFootBarHeight)
+                .contentShape(Rectangle())
         }
-        .wnSecondaryButtonStyle()
+        .buttonStyle(.borderless)
+        .foregroundStyle(.primary)
         .controlSize(.regular)
-        .help(title)
-        .accessibilityLabel(title)
+        .frame(maxWidth: .infinity)
         .accessibilityIdentifier(identifier)
     }
 }
@@ -125,15 +138,26 @@ private struct ChatListSelectionMuteButton: View {
                 }
             }
         } label: {
-            Label(L10n.string("Mute", locale: locale), systemImage: "bell.slash")
-                .labelStyle(.iconOnly)
-                .frame(width: 24, height: 22)
+            // Primary ink and the whole cell, like Archive and Leave…: the borderless menu style
+            // dimmed the title to secondary and took clicks only on its own label. The chevron is
+            // the visible indicator that it opens the durations rather than muting at once.
+            HStack(spacing: 4) {
+                Text(L10n.string("Mute", locale: locale))
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .accessibilityHidden(true)
+            }
+            .foregroundStyle(.primary)
+            // The bar's full height inside the hit area, like Archive and Leave….
+            .frame(maxWidth: .infinity, minHeight: MessagesLayout.sidebarFootBarHeight)
+            .contentShape(Rectangle())
         }
-        .menuStyle(.borderedButton)
+        .menuStyle(.button)
+        .buttonStyle(.plain)
         .menuIndicator(.hidden)
-        .fixedSize()
-        .help(L10n.string("Mute", locale: locale))
-        .accessibilityLabel(L10n.string("Mute", locale: locale))
+        .controlSize(.regular)
+        .frame(maxWidth: .infinity)
         .accessibilityIdentifier("chat.selection.mute")
     }
 }

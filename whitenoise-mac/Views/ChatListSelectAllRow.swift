@@ -1,9 +1,9 @@
 import SwiftUI
 
-/// The row at the top of the chat list in selection mode, under the search field and in the same
-/// column as the rows' checkmarks. Its checkbox selects every chat (or clears them once all are
-/// selected), its box says how many are selected, the chevron offers Select All and Deselect All
-/// outright, and Done ends selection mode. Escape is Done.
+/// The row at the top of the chat list in selection mode, its mark over the rows' avatar
+/// selection badges. Its one control is the mark over that column: it selects every chat, or clears them
+/// once all are selected. Beside it the count is plain text, and Done, the one prominent action,
+/// ends selection mode (M-20). Escape is Done.
 struct ChatListSelectAllRow: View {
     @Environment(\.locale) private var locale
     let model: ChatListSelectionViewModel
@@ -11,12 +11,12 @@ struct ChatListSelectAllRow: View {
     var body: some View {
         let state = model.selectAllState
         let count = model.orderedSelection.count
-        let title =
-            state == .empty
-            ? L10n.string("Select All", locale: locale)
-            : L10n.plural("%lld selected", Int64(count), locale: locale)
+        let toggleTitle =
+            state == .all
+            ? L10n.string("Deselect All", locale: locale)
+            : L10n.string("Select All", locale: locale)
 
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             Button {
                 model.toggleAll()
             } label: {
@@ -24,106 +24,52 @@ struct ChatListSelectAllRow: View {
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .padding(.leading, 4)
-            // The box beside it is the same control, named; reading both would announce it twice.
-            .accessibilityHidden(true)
-
-            HStack(spacing: 4) {
-                Button {
-                    model.toggleAll()
-                } label: {
-                    HStack(spacing: 6) {
-                        if model.isBusy {
-                            ProgressView()
-                                .controlSize(.small)
-                        }
-                        Text(title)
-                            .font(.subheadline.weight(.medium))
-                            .monospacedDigit()
-                            .contentTransition(.numericText())
-                            .lineLimit(1)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .animation(.default, value: count)
-                .accessibilityIdentifier("chat.selection.selectAll")
-
-                ChatListSelectAllOptionsButton(model: model)
-            }
-            .padding(.leading, 10)
-            .padding(.trailing, 6)
-            .padding(.vertical, 6)
-            .background {
-                ChatListSelectAllBoxBackground(isFilled: state != .empty)
-            }
+            // Centered on the rows' avatar selection badges: this row starts at the avatars' leading
+            // edge, and the mark is 20 pt wide.
+            .padding(.leading, MessagesLayout.chatAvatarSelectionBadgeCenter - 10)
             // Off until MDK has listed the whole view: selecting only the loaded window would act
             // on fewer chats than "all".
             .disabled(!model.canToggleAll)
+            .help(toggleTitle)
+            .accessibilityLabel(toggleTitle)
+            .accessibilityIdentifier("chat.selection.selectAll")
+
+            Text(
+                state == .empty
+                    ? L10n.string("Select All", locale: locale)
+                    : L10n.plural("%lld selected", Int64(count), locale: locale)
+            )
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(state == .empty ? .secondary : .primary)
+            .monospacedDigit()
+            .contentTransition(.numericText())
+            .lineLimit(1)
+            .animation(.default, value: count)
+            // The mark already speaks for itself; the count is read with the list's selection.
+            .accessibilityHidden(state == .empty)
+
+            if model.isBusy {
+                ProgressView()
+                    .controlSize(.small)
+            }
+
+            Spacer(minLength: 8)
 
             Button(L10n.string("Done", locale: locale)) {
                 model.end()
             }
-            .wnSecondaryButtonStyle()
-            .controlSize(.small)
+            .wnPrimaryButtonStyle()
+            // A pill, like the batch bar's actions below it (M-4).
+            .wnButtonShape(.capsule)
+            .controlSize(.regular)
             .keyboardShortcut(.cancelAction)
             .accessibilityIdentifier("chat.selection.done")
         }
+        // The drawer insets this row by the selection fill's padding (8 pt); this adds the list's
+        // own row inset, so the mark sits over the rows' checkmarks and Done ends at the rows' time
+        // column.
+        .padding(.horizontal, MessagesLayout.sidebarListRowInset)
         .disabled(model.isBusy)
-    }
-}
-
-/// The box drawn like a chat row: filled the way the open chat's row is once something is
-/// selected, outlined while nothing is, since a row's resting fill is transparent.
-private struct ChatListSelectAllBoxBackground: View {
-    let isFilled: Bool
-
-    var body: some View {
-        RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .fill(isFilled ? WNColor.fillTertiaryHover : WNColor.fillTertiary)
-            .overlay {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(WNColor.borderTertiary, lineWidth: 1)
-            }
-    }
-}
-
-/// Native menu in the Select All box offering Select All and Deselect All.
-private struct ChatListSelectAllOptionsButton: View {
-    @Environment(\.locale) private var locale
-    let model: ChatListSelectionViewModel
-
-    var body: some View {
-        Menu {
-            Button {
-                model.selectAll()
-            } label: {
-                Label(L10n.string("Select All", locale: locale), systemImage: "checkmark.circle")
-            }
-            .disabled(model.selectAllState == .all)
-            .accessibilityIdentifier("chat.selection.options.selectAll")
-
-            Button {
-                model.deselectAll()
-            } label: {
-                Label(L10n.string("Deselect All", locale: locale), systemImage: "circle")
-            }
-            .disabled(model.selectAllState == .empty)
-            .accessibilityIdentifier("chat.selection.options.deselectAll")
-        } label: {
-            Image(systemName: "chevron.down")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 20, height: 20)
-                .contentShape(.rect)
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help(L10n.string("Options", locale: locale))
-        .accessibilityLabel(L10n.string("Options", locale: locale))
-        .accessibilityIdentifier("chat.selection.options")
     }
 }
 

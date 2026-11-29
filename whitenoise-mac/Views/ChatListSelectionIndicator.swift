@@ -1,17 +1,7 @@
 import SwiftUI
 
-/// The checkmark a chat row shows in selection mode. Its own view so that toggling one chat
-/// re-renders only these indicators — the row around it observes nothing but `isActive`.
-struct ChatListSelectionIndicator: View {
-    let model: ChatListSelectionViewModel
-    let groupIdHex: String
-
-    var body: some View {
-        ChatListSelectionMark(isSelected: model.isSelected(groupIdHex))
-    }
-}
-
-/// The mark itself, separated from the model so it can be previewed and measured on its own.
+/// Select All's mark. Rows show `ChatAvatarSelectionBadge` on the avatar instead, so picking never
+/// moves a row's avatar or narrows its title.
 struct ChatListSelectionMark: View {
     let isSelected: Bool
     /// Select All's mixed state: some chats selected, not all.
