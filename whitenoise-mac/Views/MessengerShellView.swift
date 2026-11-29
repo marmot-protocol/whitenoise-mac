@@ -84,7 +84,14 @@ struct MessengerShellView: View {
                     }
                     // For now one fixed width that can't be resized, collapsed or hidden (M-19). The
                     // stored drawer width is left as it is; nothing writes it while the column is fixed.
-                    .navigationSplitViewColumnWidth(MessagesLayout.chatListColumnWidth)
+                    // Minimum, ideal and maximum all pinned, and the AppKit split item too: on
+                    // macOS 26 the single-value form left the column free to grow past 300 pt.
+                    .navigationSplitViewColumnWidth(
+                        min: MessagesLayout.chatListColumnWidth,
+                        ideal: MessagesLayout.chatListColumnWidth,
+                        max: MessagesLayout.chatListColumnWidth
+                    )
+                    .background(SplitColumnThicknessPin(width: MessagesLayout.chatListColumnWidth))
                     .toolbar(removing: .sidebarToggle)
                 } detail: {
                     Group {
