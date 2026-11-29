@@ -69,7 +69,7 @@
                 workspace.composeShowChooseMembers()
                 // The picker's own contacts, as clicking two rows would.
                 for _ in 0..<20 where workspace.composeContacts.count < 2 {
-                    try? await Task.sleep(for: .milliseconds(150))
+                    guard await pause(milliseconds: 150) else { return }
                 }
                 for contact in workspace.composeContacts
                 where ["Theo Alder", "June Calder"].contains(contact.displayName ?? "") {
@@ -94,7 +94,7 @@
             if CouncilLaunch.opensSwitcher {
                 // The profile switcher at the sidebar's foot, opened as a click would.
                 openSwitcher()
-                try? await Task.sleep(for: .milliseconds(600))
+                guard await pause(milliseconds: 600) else { return }
             }
             switch id {
             case "switcher-highlight":
@@ -104,12 +104,12 @@
                 // hold the window active until the capture has run.
                 for _ in 0..<3 {
                     reactivate()
-                    try? await Task.sleep(for: .milliseconds(400))
+                    guard await pause(milliseconds: 400) else { return }
                 }
                 key(code: 125)
                 key(code: 125)
                 for _ in 0..<16 {
-                    try? await Task.sleep(for: .milliseconds(500))
+                    guard await pause(milliseconds: 500) else { return }
                     reactivate()
                 }
             default: break
