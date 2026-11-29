@@ -90,7 +90,8 @@ struct SidebarProfileSwitcherView: View {
                             highlightsFirstRow: openedByKeyboard,
                             maxHeight: panelMaxHeight,
                             onChoose: choose,
-                            onDismiss: dismissPanel
+                            onDismiss: dismissPanel,
+                            onResign: { setOpen(false) }
                         )
                         .profileSwitcherGlass(namespace: glassNamespace)
                         .fixedSize(horizontal: false, vertical: true)
@@ -129,8 +130,8 @@ struct SidebarProfileSwitcherView: View {
             .padding(.bottom, Self.footBottomPadding)
             // The panel's top above the foot's bottom edge, for the list's foot fade; 0 when closed.
             .preference(key: SidebarFootPanelHeightKey.self, value: isOpen ? panelHeight + Self.footBottomPadding : 0)
-        // Closes like a menu: a click outside, Escape, or choosing a row. The window going to the
-        // background on its own leaves it open, so coming back finds it where it was.
+        // Closes like a menu: a click outside, Escape, choosing a row, the window no longer being
+        // key (another app, the Settings window), or keyboard focus moving to another control.
     }
 
     /// The foot's padding under the bar; the batch bar uses the same.
@@ -270,6 +271,9 @@ struct SidebarProfileSwitcherPanel: View {
     var maxHeight: CGFloat?
     let onChoose: (Item) -> Void
     let onDismiss: () -> Void
+    /// Closes the panel without moving focus: its window stopped being key, or keyboard focus left
+    /// the panel for another control (the sidebar search field, say), as a menu closes.
+    let onResign: () -> Void
     @State private var highlighted: Item?
     @FocusState private var isFocused: Bool
     @State private var accountRowsHeight: CGFloat = 0
@@ -356,10 +360,13 @@ struct SidebarProfileSwitcherPanel: View {
             }
         }
         .padding(MessagesLayout.sidebarProfileSwitcherPanelInset)
-        .background { OutsideClickMonitor(onOutsideClick: onDismiss) }
+        .background { OutsideClickMonitor(onOutsideClick: onDismiss, onWindowResignKey: onResign) }
         .focusable()
         .focusEffectDisabled()
         .focused($isFocused)
+        .onChange(of: isFocused) { wasFocused, focused in
+            if wasFocused && !focused { onResign() }
+        }
         .onKeyPress(.downArrow) {
             moveHighlight(by: 1)
             return .handled
@@ -492,6 +499,9 @@ private struct SidebarProfileSwitcherRow<Content: View>: View {
                 }
         }
         .buttonStyle(.plain)
+        // The panel holds keyboard focus and moves the highlight with the arrow keys, as a menu
+        // does; a row taking focus itself would read as focus leaving the panel and close it.
+        .focusable(false)
         .disabled(!isEnabled)
         .onHover(perform: onHover)
     }
@@ -622,19 +632,24 @@ struct SidebarFootPanelHeightKey: PreferenceKey {
     }
 }
 
-/// Closes the panel on a click anywhere outside it, in its own window or another one. The click
-/// still goes through, so clicking a chat both closes the panel and opens the chat.
+/// Closes the panel on a click anywhere outside it, in its own window or another one, and when its
+/// window stops being key (another app or the Settings window comes forward), which a click monitor
+/// local to the app cannot see. The click still goes through, so clicking a chat both closes the
+/// panel and opens the chat.
 private struct OutsideClickMonitor: NSViewRepresentable {
     let onOutsideClick: () -> Void
+    let onWindowResignKey: () -> Void
 
     func makeNSView(context: Context) -> MonitorView {
         let view = MonitorView()
         view.onOutsideClick = onOutsideClick
+        view.onWindowResignKey = onWindowResignKey
         return view
     }
 
     func updateNSView(_ view: MonitorView, context: Context) {
         view.onOutsideClick = onOutsideClick
+        view.onWindowResignKey = onWindowResignKey
     }
 
     static func dismantleNSView(_ view: MonitorView, coordinator: ()) {
@@ -643,12 +658,21 @@ private struct OutsideClickMonitor: NSViewRepresentable {
 
     final class MonitorView: NSView {
         var onOutsideClick: () -> Void = {}
+        var onWindowResignKey: () -> Void = {}
         private var monitor: Any?
+        private var resignKeyObserver: NSObjectProtocol?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             stopMonitoring()
-            guard window != nil else { return }
+            guard let window else { return }
+            resignKeyObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.didResignKeyNotification,
+                object: window,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.onWindowResignKey() }
+            }
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) {
                 [weak self] event in
                 guard let self else { return event }
@@ -663,6 +687,8 @@ private struct OutsideClickMonitor: NSViewRepresentable {
         func stopMonitoring() {
             if let monitor { NSEvent.removeMonitor(monitor) }
             monitor = nil
+            if let resignKeyObserver { NotificationCenter.default.removeObserver(resignKeyObserver) }
+            resignKeyObserver = nil
         }
     }
 }
@@ -692,9 +718,29 @@ private struct OutsideClickMonitor: NSViewRepresentable {
         activeAccountId: workspace.activeAccount?.id,
         isAccountMutationInProgress: false,
         onChoose: { _ in },
-        onDismiss: {}
+        onDismiss: {},
+        onResign: {}
     )
     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: MessagesLayout.sidebarProfileSwitcherCornerRadius))
+    .environment(workspace)
+    .padding(MessagesLayout.sidebarListRowInset)
+    .frame(width: MessagesLayout.chatListColumnWidth)
+}
+
+#Preview("Profile switcher rows") {
+    let workspace = WorkspaceState.preview()
+    let accounts = workspace.signedInAccounts
+    SidebarProfileSwitcherAccountRows(
+        entries: accounts.enumerated().map { index, account in
+            .init(account: account, unreadCount: [0, 5, 142][index % 3])
+        },
+        activeAccountId: workspace.activeAccount?.id,
+        highlighted: accounts.dropFirst().first.map { SidebarProfileSwitcherPanel.Item.account($0.id) },
+        isEnabled: { _ in true },
+        onHover: { _, _ in },
+        onChoose: { _ in },
+        onHeightChange: { _ in }
+    )
     .environment(workspace)
     .padding(MessagesLayout.sidebarListRowInset)
     .frame(width: MessagesLayout.chatListColumnWidth)
