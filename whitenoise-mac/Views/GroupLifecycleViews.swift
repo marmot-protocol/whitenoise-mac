@@ -42,11 +42,9 @@ struct GroupLifecycleComposerNotice: View {
 /// ended group wears none: its row's preview line says "Group ended" instead.
 struct GroupLifecycleBadge: View {
     let lifecycle: GroupLifecycle
-    /// On the open chat's ink selection the badge takes the row's inverted colors (M-22).
-    var isOnInk = false
 
     var body: some View {
-        WNBadge(text: lifecycle.sidebarBadgeLabel ?? "", emphasis: .neutral, isOnInk: isOnInk)
+        WNBadge(text: lifecycle.sidebarBadgeLabel ?? "", emphasis: .neutral)
             .help(lifecycle.composerNotice ?? "")
     }
 }

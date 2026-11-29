@@ -27,11 +27,14 @@ struct WNBadge: View {
     }
 
     nonisolated enum Metrics {
+        /// A neutral word's padding; a prominent count or glyph is sized by `circleDiameter` alone.
         static let verticalPadding: CGFloat = 2
-        /// Around a word or a count; a glyph sits centered in the minimum footprint instead.
         static let horizontalPadding: CGFloat = 6
-        /// A single digit and a glyph both render as a circle of this diameter.
-        static let minimumHeight: CGFloat = 20
+        /// Around a count wider than one digit, so "12" and "99+" stay a short capsule.
+        static let countHorizontalPadding: CGFloat = 4
+        /// A single digit and a glyph both render as a circle of this diameter: small, as in
+        /// Messages and Signal, so the mark sits under the row's time instead of competing with it.
+        static let circleDiameter: CGFloat = 14
         static let dotDiameter: CGFloat = 8
         /// The hairline that keeps a neutral capsule visible on the light sidebar.
         static let neutralBorderWidth: CGFloat = 1
@@ -42,32 +45,27 @@ struct WNBadge: View {
         }
     }
 
-    @ScaledMetric(relativeTo: .caption2) private var minimumHeight = Metrics.minimumHeight
+    @ScaledMetric(relativeTo: .caption2) private var circleDiameter = Metrics.circleDiameter
 
     let content: Content
     var emphasis = Emphasis.prominent
-    /// On the open chat's ink selection (`ChatRowSelectionAppearance.isOnInk`) a prominent badge's
-    /// fill and content trade places, and a neutral one turns into a quiet wash of the row's inverted
-    /// content color, so both stay readable and keep their difference in weight (M-22).
-    var isOnInk = false
 
-    init(text: String, emphasis: Emphasis = .prominent, isOnInk: Bool = false) {
-        self.init(content: .text(text), emphasis: emphasis, isOnInk: isOnInk)
+    init(text: String, emphasis: Emphasis = .prominent) {
+        self.init(content: .text(text), emphasis: emphasis)
     }
 
-    init(symbol: String, emphasis: Emphasis = .prominent, isOnInk: Bool = false) {
-        self.init(content: .symbol(symbol), emphasis: emphasis, isOnInk: isOnInk)
+    init(symbol: String, emphasis: Emphasis = .prominent) {
+        self.init(content: .symbol(symbol), emphasis: emphasis)
     }
 
     /// A count, capped at "99+".
-    init(count: Int, isOnInk: Bool = false) {
-        self.init(content: .text(Metrics.countLabel(count)), emphasis: .prominent, isOnInk: isOnInk)
+    init(count: Int) {
+        self.init(content: .text(Metrics.countLabel(count)), emphasis: .prominent)
     }
 
-    init(content: Content, emphasis: Emphasis = .prominent, isOnInk: Bool = false) {
+    init(content: Content, emphasis: Emphasis = .prominent) {
         self.content = content
         self.emphasis = emphasis
-        self.isOnInk = isOnInk
     }
 
     var body: some View {
@@ -81,27 +79,29 @@ struct WNBadge: View {
                 .lineLimit(1)
                 .fixedSize()
                 .foregroundStyle(foreground)
-                .padding(.horizontal, isSymbol ? 0 : Metrics.horizontalPadding)
-                .padding(.vertical, Metrics.verticalPadding)
+                .padding(.horizontal, horizontalPadding)
+                .padding(.vertical, emphasis == .prominent ? 0 : Metrics.verticalPadding)
                 // Counts and glyphs are at least a circle; a neutral word keeps its padded height so a
                 // status beside a row title does not make that row taller than its neighbours (M-21).
-                .frame(minWidth: circleDiameter, minHeight: circleDiameter)
+                .frame(minWidth: minimumDiameter, minHeight: minimumDiameter)
                 .background(fill, in: Capsule())
                 .overlay {
-                    if showsBorder {
+                    if emphasis == .neutral {
                         Capsule().strokeBorder(WNColor.borderTertiary, lineWidth: Metrics.neutralBorderWidth)
                     }
                 }
         }
     }
 
-    private var isSymbol: Bool {
-        if case .symbol = content { true } else { false }
+    private var horizontalPadding: CGFloat {
+        switch (emphasis, content) {
+        case (.neutral, _): Metrics.horizontalPadding
+        case (.prominent, .text): Metrics.countHorizontalPadding
+        case (.prominent, _): 0
+        }
     }
 
-    private var circleDiameter: CGFloat? { emphasis == .prominent ? minimumHeight : nil }
-
-    private var showsBorder: Bool { emphasis == .neutral && !isOnInk }
+    private var minimumDiameter: CGFloat? { emphasis == .prominent ? circleDiameter : nil }
 
     /// The glyph or words, in the caption style; a count's digits are monospaced so the capsule
     /// does not change width as the number ticks.
@@ -112,38 +112,38 @@ struct WNBadge: View {
             case .symbol(let name): Text(Image(systemName: name))
             case .dot: Text(verbatim: "")
             }
-        let styled = glyph.font(.caption2.weight(emphasis == .prominent ? .bold : .semibold))
-        return emphasis == .prominent ? styled.monospacedDigit() : styled
+        switch emphasis {
+        case .prominent:
+            return glyph.font(.caption2.weight(.bold)).monospacedDigit()
+        case .neutral:
+            return glyph.font(.caption2.weight(.semibold))
+        }
     }
 
     private var fill: AnyShapeStyle {
-        switch (emphasis, isOnInk) {
-        case (.prominent, false): AnyShapeStyle(WNColor.fillPrimary)
-        case (.prominent, true): AnyShapeStyle(WNColor.fillContentPrimary)
-        case (.neutral, false): AnyShapeStyle(WNColor.fillSecondary)
-        case (.neutral, true): AnyShapeStyle(WNColor.fillContentPrimary.quaternary)
+        switch emphasis {
+        case .prominent: AnyShapeStyle(WNColor.fillPrimary)
+        case .neutral: AnyShapeStyle(WNColor.fillSecondary)
         }
     }
 
     private var foreground: AnyShapeStyle {
-        switch (emphasis, isOnInk) {
-        case (.prominent, false): AnyShapeStyle(WNColor.fillContentPrimary)
-        case (.prominent, true): AnyShapeStyle(WNColor.fillPrimary)
-        case (.neutral, false): AnyShapeStyle(WNColor.fillContentTertiary)
-        case (.neutral, true): AnyShapeStyle(WNColor.fillContentPrimary)
+        switch emphasis {
+        case .prominent: AnyShapeStyle(WNColor.fillContentPrimary)
+        case .neutral: AnyShapeStyle(WNColor.fillContentTertiary)
         }
     }
 }
 
-/// Every badge, once on the sidebar and once on the open chat's ink selection.
+/// Every badge, on the sidebar and on the open chat's quiet selection fill.
 private struct WNBadgePreviewGallery: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            WNBadgePreviewRow(isOnInk: false)
-            WNBadgePreviewRow(isOnInk: true)
+            WNBadgePreviewRow()
+            WNBadgePreviewRow()
                 .padding(MessagesLayout.chatRowSelectionPadding)
                 .background {
-                    ChatRowSelectionBackground(appearance: .emphasized)
+                    ChatRowSelectionBackground(appearance: .selected)
                 }
         }
         .padding()
@@ -151,19 +151,17 @@ private struct WNBadgePreviewGallery: View {
 }
 
 private struct WNBadgePreviewRow: View {
-    let isOnInk: Bool
-
     var body: some View {
         HStack(spacing: 8) {
-            WNBadge(count: 1, isOnInk: isOnInk)
-            WNBadge(count: 12, isOnInk: isOnInk)
-            WNBadge(count: 120, isOnInk: isOnInk)
-            WNBadge(symbol: "at", isOnInk: isOnInk)
-            WNBadge(symbol: "plus", isOnInk: isOnInk)
-            WNBadge(content: .dot, isOnInk: isOnInk)
-            WNBadge(text: "Leaving", emphasis: .neutral, isOnInk: isOnInk)
-            WNBadge(text: "Ending", emphasis: .neutral, isOnInk: isOnInk)
-            WNBadge(text: "This Mac", emphasis: .neutral, isOnInk: isOnInk)
+            WNBadge(count: 1)
+            WNBadge(count: 12)
+            WNBadge(count: 120)
+            WNBadge(symbol: "at")
+            WNBadge(symbol: "plus")
+            WNBadge(content: .dot)
+            WNBadge(text: "Leaving", emphasis: .neutral)
+            WNBadge(text: "Ending", emphasis: .neutral)
+            WNBadge(text: "This Mac", emphasis: .neutral)
         }
     }
 }

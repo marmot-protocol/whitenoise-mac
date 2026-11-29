@@ -15,7 +15,7 @@ struct AvatarView: View {
     let initials: String
     let size: CGFloat
     let isSelected: Bool
-    /// Whether this view draws its own ring + drop shadow. Set to `false` when a wrapper
+    /// Whether this view draws its own selection ring. Set to `false` when a wrapper
     /// (e.g. `ProfileImageAvatarView`) already owns the chrome, to avoid double-drawing it.
     var drawsChrome = true
 
@@ -35,7 +35,8 @@ struct AvatarView: View {
     }
 }
 
-/// Applies the shared avatar ring + drop shadow. Centralized so `AvatarView` and
+/// Applies the shared avatar selection ring and scale; avatars draw no drop shadow anywhere.
+/// Centralized so `AvatarView` and
 /// `ProfileImageAvatarView` stay visually identical and only one of them draws it.
 struct AvatarChromeModifier: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
@@ -57,19 +58,15 @@ struct AvatarChromeModifier: ViewModifier {
     /// neighbour is pushed around when the selection moves.
     static let selectedScale: CGFloat = 1.15
 
-    /// Blur radius of the drop shadow. Named because `overhang(forAvatarSize:)` has to add it —
-    /// a literal here and a literal there would drift apart.
-    static let shadowRadius: CGFloat = 2
-
     /// How far this chrome reaches *outside* the avatar's own frame, per side: half of the width
-    /// `selectedScale` adds, plus the shadow's blur.
+    /// `selectedScale` adds.
     ///
-    /// Both effects draw beyond the frame they are applied to, so an avatar seated flush against
+    /// The scaled ring draws beyond the frame they are applied to, so an avatar seated flush against
     /// a clipping container's edge loses that much of its ring — a circle with a flat side, which
     /// is what it looks like rather than a subtle one. Any container that clips (a `ScrollView`,
     /// a `clipShape`) has to leave this much slack around an avatar on its edge.
     static func overhang(forAvatarSize size: CGFloat) -> CGFloat {
-        size * (selectedScale - 1) / 2 + shadowRadius
+        size * (selectedScale - 1) / 2
     }
 
     @ViewBuilder
@@ -82,7 +79,6 @@ struct AvatarChromeModifier: ViewModifier {
                             .strokeBorder(strokeColor, lineWidth: 3)
                     }
                 }
-                .shadow(color: WNColor.shadow.opacity(0.1), radius: Self.shadowRadius, y: 1)
                 .scaleEffect(isSelected ? Self.selectedScale : 1)
         } else {
             content
