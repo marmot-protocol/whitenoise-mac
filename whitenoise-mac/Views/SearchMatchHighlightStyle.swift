@@ -104,8 +104,10 @@ nonisolated enum SearchMatchHighlightStyle {
 
 extension GlobalMessageSearchSnippet {
     /// The same snippet for display, its elided leading context starting at a whole word: "…e near the
-    /// stone steps" becomes "…near the stone steps". Unelided context is left as it is.
+    /// stone steps" becomes "…near the stone steps". Unelided context is left as it is, including a
+    /// message that itself starts with "…": only text the snippet cut is trimmed.
     nonisolated func trimmedToWords() -> GlobalMessageSearchSnippet {
+        guard omitsLeadingText else { return self }
         // The engine may elide with "…" or with ASCII "..."; either becomes one "…".
         let context: Substring
         if leading.hasPrefix("…") {
@@ -116,10 +118,12 @@ extension GlobalMessageSearchSnippet {
             return self
         }
         // A lead that is one partial word keeps its fragment rather than vanishing.
-        let fragment = GlobalMessageSearchSnippet(leading: "…" + context, match: match, trailing: trailing)
+        let fragment = GlobalMessageSearchSnippet(
+            leading: "…" + context, match: match, trailing: trailing, omitsLeadingText: true)
         guard let space = context.firstIndex(where: \.isWhitespace) else { return fragment }
         let rest = context[context.index(after: space)...]
         guard !rest.isEmpty else { return fragment }
-        return GlobalMessageSearchSnippet(leading: "…" + rest, match: match, trailing: trailing)
+        return GlobalMessageSearchSnippet(
+            leading: "…" + rest, match: match, trailing: trailing, omitsLeadingText: true)
     }
 }

@@ -25,6 +25,9 @@ struct GlobalMessageSearchSnippet: Equatable, Sendable {
     let leading: String
     let match: String
     let trailing: String
+    /// The snippet starts partway into the message, so `leading` opens with an added "…". A message
+    /// that itself starts with "…" is not cut and leaves this false.
+    var omitsLeadingText = false
 }
 
 struct GlobalMessageNavigationTarget: Equatable, Sendable {
@@ -137,7 +140,8 @@ nonisolated enum GlobalMessageSearchText {
         return GlobalMessageSearchSnippet(
             leading: leadingEllipsis + String(flat[leadStart..<matchRange.lowerBound]),
             match: String(flat[matchRange.lowerBound..<visibleMatchEnd]),
-            trailing: elidedMatch + String(flat[matchRange.upperBound..<tailEnd]) + trailingEllipsis
+            trailing: elidedMatch + String(flat[matchRange.upperBound..<tailEnd]) + trailingEllipsis,
+            omitsLeadingText: leadStart != flat.startIndex
         )
     }
 

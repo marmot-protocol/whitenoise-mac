@@ -530,19 +530,22 @@ struct MessagesSearchField<Accessory: View>: View {
                 // the key window.
                 .background {
                     if autofocus || onEditingChanged != nil {
-                        SearchFieldFirstResponderBridge(wantsInitialFocus: autofocus) { editing in
-                            if editing {
-                                isFocused = true
-                                hasAppKitEdited = true
-                            } else if hasAppKitEdited {
-                                // AppKit moved first responder elsewhere (the composer, another
-                                // control): drop SwiftUI's focus too, so the halo can't stay lit on
-                                // a field nobody is typing in. Only after editing had
-                                // begun, so the bridge's first "not yet" report can't undo autofocus.
-                                isFocused = false
+                        SearchFieldFirstResponderBridge(
+                            wantsInitialFocus: autofocus,
+                            onEditingChanged: { editing in
+                                if editing {
+                                    isFocused = true
+                                    hasAppKitEdited = true
+                                } else if hasAppKitEdited {
+                                    // AppKit moved first responder elsewhere (the composer, another
+                                    // control): drop SwiftUI's focus too, so the halo can't stay lit
+                                    // on a field nobody is typing in. Only after editing had begun,
+                                    // so the bridge's first "not yet" report can't undo autofocus.
+                                    isFocused = false
+                                }
+                                onEditingChanged?(editing)
                             }
-                            onEditingChanged?(editing)
-                        }
+                        )
                     }
                 }
 
@@ -583,12 +586,6 @@ struct MessagesSearchField<Accessory: View>: View {
             if autofocus {
                 isFocused = true
             }
-        }
-        .onAppear {
-            if autofocus { AutofocusSearchFieldPresence.count += 1 }
-        }
-        .onDisappear {
-            if autofocus { AutofocusSearchFieldPresence.count = max(0, AutofocusSearchFieldPresence.count - 1) }
         }
         .onChange(of: focusRequest) { _, _ in
             isFocused = true
@@ -673,21 +670,25 @@ extension View {
     }
 }
 
-/// How many autofocusing search fields are on screen (New Chat, New Group, member pickers). The
-/// composer reads it and leaves the caret where the person is about to type a name.
-@MainActor
-enum AutofocusSearchFieldPresence {
-    static var count = 0
-    static var isActive: Bool { count > 0 }
-}
-
 /// Finds the nearest editable text field around it once it is in a window, makes it AppKit's first
-/// responder once per appearance when asked, and reports whether it is really being edited by
-/// watching the window's first responder. A few short retries cover the field attaching after
-/// SwiftUI's update.
-private struct SearchFieldFirstResponderBridge: NSViewRepresentable {
-    /// Make the field first responder once it is in the key window (autofocus).
+/// responder when asked, and reports whether it is really being edited by watching the window's
+/// first responder (KVO-compliant), so a focus cue follows AppKit's real focus whether it came from
+/// here, a click or the keyboard. A few short retries cover the field attaching after SwiftUI's
+/// update (a toolbar item reaches its window late). Shared by `MessagesSearchField` and the sidebar
+/// search field in the toolbar pill.
+struct SearchFieldFirstResponderBridge: NSViewRepresentable {
+    /// Make the field first responder once it is in the window, once per appearance (autofocus).
+    /// Turning this off and on again asks once more.
     let wantsInitialFocus: Bool
+    /// A pending request to put focus in the field, honoured whether or not it holds text: each new
+    /// non-nil value makes the field first responder once more. `nil` asks for nothing.
+    var focusRequest: UUID?
+    /// Called once a `focusRequest` has been honoured, so its owner can clear it; a request left
+    /// set would otherwise focus the field again whenever it next appears.
+    var onFocusRequestHandled: (UUID) -> Void = { _ in }
+    /// How many superviews up to look for the field. The toolbar pill sits deeper in its item's
+    /// hosting views than an inline field does.
+    var ancestorSearchDepth = 6
     /// Called with the field's real editing state whenever it changes.
     let onEditingChanged: (Bool) -> Void
 
@@ -696,7 +697,13 @@ private struct SearchFieldFirstResponderBridge: NSViewRepresentable {
     func updateNSView(_ view: NSView, context: Context) {
         let coordinator = context.coordinator
         coordinator.onEditingChanged = onEditingChanged
+        coordinator.onFocusRequestHandled = onFocusRequestHandled
+        coordinator.ancestorSearchDepth = ancestorSearchDepth
+        if !wantsInitialFocus { coordinator.didFocus = false }
         coordinator.wantsInitialFocus = wantsInitialFocus
+        if let focusRequest, focusRequest != coordinator.handledFocusRequest {
+            coordinator.pendingFocusRequest = focusRequest
+        }
         coordinator.attach(from: view, remaining: 8)
     }
 
@@ -708,9 +715,13 @@ private struct SearchFieldFirstResponderBridge: NSViewRepresentable {
 
     @MainActor
     final class Coordinator {
+        var didFocus = false
         var wantsInitialFocus = false
+        var pendingFocusRequest: UUID?
+        private(set) var handledFocusRequest: UUID?
+        var ancestorSearchDepth = 6
         var onEditingChanged: (Bool) -> Void = { _ in }
-        private var didFocus = false
+        var onFocusRequestHandled: (UUID) -> Void = { _ in }
         private weak var field: NSTextField?
         private var observation: NSKeyValueObservation?
         private var lastReported: Bool?
@@ -727,7 +738,7 @@ private struct SearchFieldFirstResponderBridge: NSViewRepresentable {
                 guard let self else { return }
                 self.isAttaching = false
                 guard let view else { return }
-                if let window = view.window, let field = Self.nearestTextField(to: view) {
+                if let window = view.window, let field = self.nearestTextField(to: view) {
                     self.field = field
                     self.observe(window)
                     self.focusIfWanted()
@@ -743,9 +754,16 @@ private struct SearchFieldFirstResponderBridge: NSViewRepresentable {
         }
 
         private func focusIfWanted() {
-            if wantsInitialFocus, !didFocus, let field, let window = field.window {
-                if field.currentEditor() != nil || window.makeFirstResponder(field) {
-                    didFocus = true
+            let wantsFocus = (wantsInitialFocus && !didFocus) || pendingFocusRequest != nil
+            if wantsFocus, let field, let window = field.window,
+                field.currentEditor() != nil || window.makeFirstResponder(field)
+            {
+                didFocus = true
+                if let request = pendingFocusRequest {
+                    pendingFocusRequest = nil
+                    handledFocusRequest = request
+                    // Out of the view update this may run in: the owner clears SwiftUI state.
+                    DispatchQueue.main.async { [weak self] in self?.onFocusRequestHandled(request) }
                 }
             }
             report()
@@ -773,11 +791,11 @@ private struct SearchFieldFirstResponderBridge: NSViewRepresentable {
             return false
         }
 
-        private static func nearestTextField(to view: NSView) -> NSTextField? {
+        private func nearestTextField(to view: NSView) -> NSTextField? {
             var ancestor = view.superview
             var depth = 0
-            while let current = ancestor, depth < 6 {
-                if let field = firstEditableTextField(in: current) { return field }
+            while let current = ancestor, depth < ancestorSearchDepth {
+                if let field = Self.firstEditableTextField(in: current) { return field }
                 ancestor = current.superview
                 depth += 1
             }

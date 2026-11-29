@@ -1,4 +1,3 @@
-import AppKit
 import SwiftUI
 
 /// The glass pill over the chat list: Filter, New Chat and Search. Search morphs the pill into the
@@ -12,6 +11,10 @@ struct SidebarToolbarPill<FilterMenu: View>: View {
     @Binding var searchText: String
     @Binding var isSearchExpanded: Bool
     let isSearchFocused: FocusState<Bool>.Binding
+    /// A pending request to put the caret in the field (Search, `⇧⌘F`), honoured whether or not the
+    /// field already holds a query, then cleared. A field opened with a restored query and no
+    /// request leaves focus where it is.
+    @Binding var searchFocusRequest: UUID?
     let onNewChat: () -> Void
     /// After Escape or the clear button has put the field away.
     let onSearchDismissed: () -> Void
@@ -25,6 +28,7 @@ struct SidebarToolbarPill<FilterMenu: View>: View {
         searchText: Binding<String>,
         isSearchExpanded: Binding<Bool>,
         isSearchFocused: FocusState<Bool>.Binding,
+        searchFocusRequest: Binding<UUID?>,
         onNewChat: @escaping () -> Void,
         onSearchDismissed: @escaping () -> Void,
         @ViewBuilder filterMenu: () -> FilterMenu
@@ -32,6 +36,7 @@ struct SidebarToolbarPill<FilterMenu: View>: View {
         _searchText = searchText
         _isSearchExpanded = isSearchExpanded
         self.isSearchFocused = isSearchFocused
+        _searchFocusRequest = searchFocusRequest
         self.onNewChat = onNewChat
         self.onSearchDismissed = onSearchDismissed
         self.filterMenu = filterMenu()
@@ -47,6 +52,10 @@ struct SidebarToolbarPill<FilterMenu: View>: View {
                 SidebarToolbarSearchField(
                     text: $searchText,
                     isFocused: isSearchFocused,
+                    focusRequest: searchFocusRequest,
+                    onFocusRequestHandled: { handled in
+                        if searchFocusRequest == handled { searchFocusRequest = nil }
+                    },
                     onDismiss: dismissSearch
                 )
                 .sidebarToolbarGlass(in: glassNamespace)
@@ -60,15 +69,17 @@ struct SidebarToolbarPill<FilterMenu: View>: View {
     }
 
     private func openSearch() {
-        // The field takes focus itself once it is on screen (`SidebarToolbarSearchField.onAppear`):
+        // The field takes focus itself once it is on screen, through its first-responder bridge:
         // focusing it from here would land before the field exists and leave the caret elsewhere.
         isSearchExpanded = true
+        searchFocusRequest = UUID()
     }
 
     private func dismissSearch() {
         searchText = ""
         isSearchExpanded = false
         isSearchFocused.wrappedValue = false
+        searchFocusRequest = nil
         onSearchDismissed()
     }
 }
@@ -130,6 +141,8 @@ private extension View {
 private struct SidebarToolbarSearchField: View {
     @Binding var text: String
     let isFocused: FocusState<Bool>.Binding
+    let focusRequest: UUID?
+    let onFocusRequestHandled: (UUID) -> Void
     let onDismiss: () -> Void
 
     @Environment(\.locale) private var locale
@@ -171,10 +184,15 @@ private struct SidebarToolbarSearchField: View {
                 .focused(isFocused)
                 // SwiftUI focus inside a toolbar item is set before the item reaches the key
                 // window and is then lost to the composer; the bridge makes the field AppKit's
-                // first responder once it is attached.
+                // first responder once it is attached, and again on each focus request.
                 .background(
-                    SidebarSearchFirstResponderBridge(
+                    SearchFieldFirstResponderBridge(
                         wantsInitialFocus: wantsInitialFocus,
+                        focusRequest: focusRequest,
+                        onFocusRequestHandled: onFocusRequestHandled,
+                        // The field sits deeper in the toolbar item's hosting views than an
+                        // inline search field does.
+                        ancestorSearchDepth: 8,
                         onEditingChanged: { editing in
                             // SwiftUI's focus follows AppKit's both ways: set when editing begins,
                             // cleared when it ends, so key routing and the empty-field collapse
@@ -195,6 +213,7 @@ private struct SidebarToolbarSearchField: View {
             // the pill, as Escape is the keyboard's.
             Button(action: onDismiss) {
                 Image(systemName: "xmark.circle.fill")
+                    .font(.callout)
                     .foregroundStyle(.secondary)
             }
             .buttonStyle(.borderless)
@@ -219,138 +238,14 @@ private struct SidebarToolbarSearchField: View {
         // Focus once the field exists. Opening the field with a query already in it (a search
         // restored from elsewhere) leaves focus where it is.
         .onAppear {
-            SidebarSearchPresence.isExpanded = true
             if text.isEmpty {
                 wantsInitialFocus = true
                 isFocused.wrappedValue = true
             }
         }
         .onDisappear {
-            SidebarSearchPresence.isExpanded = false
             wantsInitialFocus = false
             isEditing = false
-        }
-    }
-}
-
-/// Whether the sidebar search field is on screen. Read by the composer, which otherwise takes
-/// focus when a chat opens and would pull the caret out of a search the person just opened.
-@MainActor
-enum SidebarSearchPresence {
-    static var isExpanded = false
-}
-
-/// Finds the nearest text field in the same toolbar item once the item is in a window. When asked,
-/// it makes that field AppKit's first responder (a few short retries cover the toolbar attaching the
-/// item after SwiftUI's update). It also watches the window's first responder (KVO-compliant) and
-/// reports whether the field is being edited, so the focus ring follows AppKit's real focus whether
-/// it came from the bridge, a click or the keyboard.
-private struct SidebarSearchFirstResponderBridge: NSViewRepresentable {
-    let wantsInitialFocus: Bool
-    let onEditingChanged: (Bool) -> Void
-
-    func makeNSView(context: Context) -> NSView { NSView(frame: .zero) }
-
-    func updateNSView(_ view: NSView, context: Context) {
-        let coordinator = context.coordinator
-        coordinator.onEditingChanged = onEditingChanged
-        if !wantsInitialFocus { coordinator.didFocus = false }
-        coordinator.wantsInitialFocus = wantsInitialFocus
-        coordinator.attach(from: view, remaining: 8)
-    }
-
-    static func dismantleNSView(_ view: NSView, coordinator: Coordinator) {
-        coordinator.stopObserving()
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    @MainActor
-    final class Coordinator {
-        var didFocus = false
-        var wantsInitialFocus = false
-        var onEditingChanged: (Bool) -> Void = { _ in }
-        private weak var field: NSTextField?
-        private var observation: NSKeyValueObservation?
-        private var lastReported: Bool?
-        private var isAttaching = false
-
-        func attach(from view: NSView, remaining: Int) {
-            if let field, field.window != nil {
-                focusIfWanted()
-                return
-            }
-            guard !isAttaching else { return }
-            isAttaching = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self, weak view] in
-                guard let self else { return }
-                self.isAttaching = false
-                guard let view else { return }
-                if let window = view.window, let field = Self.nearestTextField(to: view) {
-                    self.field = field
-                    self.observe(window)
-                    self.focusIfWanted()
-                } else if remaining > 0 {
-                    self.attach(from: view, remaining: remaining - 1)
-                }
-            }
-        }
-
-        func stopObserving() {
-            observation?.invalidate()
-            observation = nil
-        }
-
-        private func focusIfWanted() {
-            guard wantsInitialFocus, !didFocus, let field, let window = field.window else {
-                report()
-                return
-            }
-            if field.currentEditor() != nil || window.makeFirstResponder(field) {
-                didFocus = true
-            }
-            report()
-        }
-
-        private func observe(_ window: NSWindow) {
-            observation?.invalidate()
-            observation = window.observe(\.firstResponder, options: [.new]) { [weak self] _, _ in
-                DispatchQueue.main.async { self?.report() }
-            }
-        }
-
-        private func report() {
-            let editing = isEditing
-            guard editing != lastReported else { return }
-            lastReported = editing
-            onEditingChanged(editing)
-        }
-
-        /// The field is being edited when it, or the field editor working for it, is first responder.
-        private var isEditing: Bool {
-            guard let field, let responder = field.window?.firstResponder else { return false }
-            if responder === field { return true }
-            if let editor = responder as? NSTextView, editor.delegate === field { return true }
-            return false
-        }
-
-        private static func nearestTextField(to view: NSView) -> NSTextField? {
-            var ancestor = view.superview
-            var depth = 0
-            while let current = ancestor, depth < 8 {
-                if let field = firstEditableTextField(in: current) { return field }
-                ancestor = current.superview
-                depth += 1
-            }
-            return nil
-        }
-
-        private static func firstEditableTextField(in view: NSView) -> NSTextField? {
-            if let field = view as? NSTextField, field.isEditable { return field }
-            for child in view.subviews {
-                if let field = firstEditableTextField(in: child) { return field }
-            }
-            return nil
         }
     }
 }
@@ -386,11 +281,13 @@ private extension View {
     @Previewable @State var text = ""
     @Previewable @State var isExpanded = false
     @Previewable @FocusState var isFocused: Bool
+    @Previewable @State var focusRequest: UUID?
 
     SidebarToolbarPill(
         searchText: $text,
         isSearchExpanded: $isExpanded,
         isSearchFocused: $isFocused,
+        searchFocusRequest: $focusRequest,
         onNewChat: {},
         onSearchDismissed: {}
     ) {

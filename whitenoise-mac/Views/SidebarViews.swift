@@ -57,6 +57,9 @@ struct ChatListDrawerView: View {
     /// Whether the toolbar pill shows the search field rather than its buttons. A query in the
     /// field keeps it open as well.
     @State private var isSearchExpanded = false
+    /// A pending request (`⇧⌘F`, the pill's Search) to put the caret in the search field, even when
+    /// it already shows a query. The field clears it once it has taken focus.
+    @State private var searchFieldFocusRequest: UUID?
 
     init(
         model: ChatListViewModel? = nil,
@@ -226,6 +229,9 @@ struct ChatListDrawerView: View {
                         if showsMessageSection, let messageResults {
                             SidebarMessageResultsSection(
                                 model: messageResults,
+                                // A result is marked as reached only while the field the arrow keys
+                                // reach it from has focus, as the chats' highlight is (M-43).
+                                showsReachedResult: isSearchFocused,
                                 // "You:" by account, not by a display name others can share (M-43).
                                 selfAccountId: workspace.activeAccount?.accountIdHex,
                                 chat: { [model, nicknames = workspace.activeContactNicknames] groupId in
@@ -258,6 +264,7 @@ struct ChatListDrawerView: View {
                                 searchText: $workspace.searchText,
                                 isSearchExpanded: $isSearchExpanded,
                                 isSearchFocused: $isSearchFocused,
+                                searchFocusRequest: $searchFieldFocusRequest,
                                 onNewChat: {
                                     if globalSearch?.coversComposer == true, workspace.isNewChatComposerVisible {
                                         // The draft is already open behind the search: go back to
@@ -387,6 +394,7 @@ struct ChatListDrawerView: View {
                     SidebarGlobalSearchViewModel.open(in: workspace, globalSearch: globalSearch)
                 } else {
                     isSearchExpanded = true
+                    searchFieldFocusRequest = UUID()
                     Task { isSearchFocused = true }
                 }
             }
@@ -396,8 +404,10 @@ struct ChatListDrawerView: View {
             // Only a request the same model issued: a new account's model starts with none.
             guard new.request != nil, new.model == old.model else { return }
             // The request may have just brought the list in front of the composer; focus the field
-            // once the search it belongs to is on screen, the pill opened into the field.
+            // once the search it belongs to is on screen, the pill opened into the field. The
+            // request reaches AppKit too, so a field already showing a query takes the caret back.
             isSearchExpanded = true
+            searchFieldFocusRequest = UUID()
             Task { isSearchFocused = true }
         }
         .onChange(of: isSearchFocused) { _, focused in
@@ -514,9 +524,14 @@ struct ChatListDrawerView: View {
             return messageResultsShown ? reachMessage(down: true) : false
         case .up:
             if reachedMessage, let results {
-                // From the first message match, up goes back to the last matching chat.
-                if results.results.first?.id == results.selectedResultID, let last = chats.last {
-                    reach(chat: last.id)
+                // From the first message match, up goes back to the last matching chat, or to the
+                // field with nothing reached when no chat matched.
+                if results.results.first?.id == results.selectedResultID {
+                    if let last = chats.last {
+                        reach(chat: last.id)
+                    } else {
+                        results.selectedResultID = nil
+                    }
                     return true
                 }
                 return reachMessage(down: false)
@@ -533,8 +548,14 @@ struct ChatListDrawerView: View {
             return false
         case .enter:
             if let chatIndex {
-                workspace.selectChat(chats[chatIndex])
-                searchHighlightedChatId = nil
+                // Return does what a click on the reached row does: while a batch is being picked
+                // it toggles the chat, otherwise it opens it.
+                if let selection, selection.isActive {
+                    selection.toggle(chats[chatIndex].id)
+                } else {
+                    workspace.selectChat(chats[chatIndex])
+                    searchHighlightedChatId = nil
+                }
                 return true
             }
             guard let results, let result = results.selectedResult() else { return false }

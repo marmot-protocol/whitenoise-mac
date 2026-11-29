@@ -6,6 +6,9 @@ import SwiftUI
 struct SidebarMessageResultsSection: View {
     @Environment(\.locale) private var locale
     let model: SidebarGlobalSearchViewModel
+    /// Whether the result the arrow keys reached is drawn as reached: only while the search field
+    /// has focus, so it never stays filled beside the open chat's fill (M-43).
+    var showsReachedResult = true
     /// The active profile's account, so its own matches read "You:" (decided by id, not name).
     var selfAccountId: String?
     /// The chat a match belongs to, for its avatar and whether it is a direct chat.
@@ -26,7 +29,7 @@ struct SidebarMessageResultsSection: View {
                     .selectionDisabled()
             } else {
                 ForEach(model.results) { result in
-                    let isSelected = result.id == model.selectedResultID
+                    let isSelected = showsReachedResult && result.id == model.selectedResultID
                     // No separators between matches, as between chat rows (M-36).
                     SidebarGlobalSearchRow(
                         result: result,
@@ -34,7 +37,9 @@ struct SidebarMessageResultsSection: View {
                         isOwn: selfAccountId.map { !$0.isEmpty && $0 == result.senderId } ?? false,
                         isSelected: isSelected,
                         onOpen: {
-                            model.selectedResultID = result.id
+                            // A click opens the match without reaching it: the opened chat's fill is
+                            // the only one left, as when Return opens a reached chat.
+                            model.selectedResultID = nil
                             onOpenResult(result)
                         }
                     )
