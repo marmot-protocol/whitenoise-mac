@@ -1,10 +1,10 @@
 import MarmotKit
 import SwiftUI
 
-/// Group details' nudge to let each member's own linked devices join this chat. Shown only while MDK
-/// answers `eligible` (to an admin, when every device in the chat supports it) and nothing in any
-/// other state: there is no on/off control, because turning it on can't be undone. Matches
-/// `whitenoise-ios`'s "Linked Devices Are Ready".
+/// Group details' actionable nudge to let each member's own linked devices join this chat.
+/// Shown near identity while MDK answers `eligible` (to an admin, when every device in the chat
+/// supports it), so even if an admin dismissed the conversation's top banner, Turn On stays
+/// immediately reachable.
 struct GroupLinkedDevicesSection: View {
     let model: GroupAccountDevicesViewModel
     @State private var confirming = false
@@ -30,7 +30,7 @@ struct GroupLinkedDevicesSection: View {
             } header: {
                 Text(L10n.string("Linked Devices Are Ready"))
             } footer: {
-                Text(L10n.string("Lets each member’s own linked devices join this chat without an admin."))
+                Text(GroupAccountDevicesPresentation.detailMessage(for: .eligible))
             }
             .confirmationDialog(L10n.string("Turn on linked devices for this chat?"), isPresented: $confirming) {
                 Button(L10n.string("Turn On")) {
@@ -46,12 +46,43 @@ struct GroupLinkedDevicesSection: View {
     }
 }
 
-#Preview {
+/// Quiet informational Linked Devices status row for all non-eligible states (On, Waiting for
+/// updates, Admin required, Not supported), shown to every member in Group Info so anyone can
+/// check whether the chat supports linked devices or why it is still waiting.
+struct GroupLinkedDevicesStatusSection: View {
+    let model: GroupAccountDevicesViewModel
+
+    var body: some View {
+        if model.isAvailable, let activation = model.activation, activation != .eligible {
+            Section {
+                LabeledContent {
+                    Text(GroupAccountDevicesPresentation.statusLabel(for: activation))
+                        .foregroundStyle(.secondary)
+                } label: {
+                    Label(L10n.string("Linked devices"), systemImage: "laptopcomputer.and.iphone")
+                }
+            } footer: {
+                Text(GroupAccountDevicesPresentation.detailMessage(for: activation))
+            }
+        }
+    }
+}
+
+#Preview("Eligible") {
     Form {
         GroupLinkedDevicesSection(model: .preview(.eligible))
-        // Every other state draws nothing.
-        GroupLinkedDevicesSection(model: .preview(.alreadyEnabled))
     }
     .formStyle(.grouped)
-    .frame(width: 480, height: 240)
+    .frame(width: 480, height: 180)
+}
+
+#Preview("Informational statuses") {
+    Form {
+        GroupLinkedDevicesStatusSection(model: .preview(.alreadyEnabled))
+        GroupLinkedDevicesStatusSection(model: .preview(.membersNeedUpdate))
+        GroupLinkedDevicesStatusSection(model: .preview(.notAdmin))
+        GroupLinkedDevicesStatusSection(model: .preview(.legacyGroup))
+    }
+    .formStyle(.grouped)
+    .frame(width: 480, height: 360)
 }
