@@ -20,7 +20,7 @@ final class TranscriptPinnedDate {
 
     /// The label for a top row: hidden while the row carries its day's header and that header is
     /// still on screen, otherwise the row's day.
-    static func label(
+    nonisolated static func label(
         sentAt: Date?,
         beginsDay: Bool,
         startsAboveViewport: Bool,
