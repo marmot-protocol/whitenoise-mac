@@ -399,6 +399,8 @@ enum MessagesLayout {
     /// slides the text right rather than under the buttons.
     static let windowTrafficLightZoneWidth: CGFloat = 78
     static let chatRowAvatarSize: CGFloat = 38
+    /// The pin disc on a pinned chat's avatar, small enough to sit on its edge clear of the initials.
+    static let chatAvatarPinBadgeSize: CGFloat = 16
     /// The active profile's avatar in Settings' sidebar.
     ///
     /// Deliberately the same value as `chatRowAvatarSize`: those are the app's identity rows, and
@@ -409,6 +411,21 @@ enum MessagesLayout {
     static let circleControlSize: CGFloat = 28
     /// The group's avatar at the top of group info.
     static let groupDetailsAvatarSize: CGFloat = 72
+    /// The capsule search fields' focus halo, drawn outside the capsule (`capsuleFocusHalo`).
+    static let focusHaloWidth: CGFloat = 2.5
+    /// How strongly the focus halo shows: light enough to read as a glow beside the system's own
+    /// rings rather than a dark border.
+    static let focusHaloOpacity: Double = 0.18
+    /// The outline on the compose picker row the keyboard reached from the field.
+    static let composeKeyboardOutlineWidth: CGFloat = 1.25
+    /// Between a chat row's avatar and its text column; separators start at that column (M-21).
+    static let chatRowAvatarTextSpacing: CGFloat = 12
+    /// Inside the open chat's selection fill, between its edge and the row's avatar and badges.
+    static let chatRowSelectionPadding: CGFloat = 8
+    /// The open chat's selection fill, the rounded rectangle the system sidebar draws (M-22).
+    static let chatRowSelectionCornerRadius: CGFloat = 10
+    /// The sidebar list's own inset from the column edge to a row's selection fill.
+    static let sidebarListRowInset: CGFloat = 16
 
     /// Top padding for a header on the window's top edge, given whether a window-level notice
     /// band is already there holding the traffic lights.
@@ -439,7 +456,12 @@ struct MessagesSearchField: View {
     /// Fills the field from the clipboard. When set, the field shows a Paste button while it is
     /// empty; once it has text, the clear button takes that trailing slot instead (as on iOS).
     var onPaste: (() -> Void)?
+    /// Reports whether the field's editor really has focus, read from the window's first responder
+    /// (SwiftUI focus does not follow focus that AppKit hands over).
+    var onEditingChanged: ((Bool) -> Void)?
     @FocusState private var isFocused: Bool
+    /// Whether AppKit has reported this field as being edited at least once (see the bridge below).
+    @State private var hasAppKitEdited = false
     @Environment(\.isEnabled) private var isEnabled
     /// The field had focus when a `.disabled` ancestor took it. AppKit resigns a disabled field's
     /// editor and SwiftUI never hands it back, so without this the user has to click back in after
@@ -462,6 +484,26 @@ struct MessagesSearchField: View {
                 // letter offered over "npub1…" is never what the user meant.
                 .autocorrectionDisabled()
                 .accessibilityIdentifier(accessibilityIdentifier ?? "search.field")
+                // SwiftUI focus alone loses to the open chat's composer, which already holds the
+                // caret when New Chat opens; AppKit's first responder is set once the field is in
+                // the key window.
+                .background {
+                    if autofocus || onEditingChanged != nil {
+                        SearchFieldFirstResponderBridge(wantsInitialFocus: autofocus) { editing in
+                            if editing {
+                                isFocused = true
+                                hasAppKitEdited = true
+                            } else if hasAppKitEdited {
+                                // AppKit moved first responder elsewhere (the composer, another
+                                // control): drop SwiftUI's focus too, so the halo can't stay lit on
+                                // a field nobody is typing in. Only after editing had begun, so the
+                                // bridge's first "not yet" report can't undo autofocus.
+                                isFocused = false
+                            }
+                            onEditingChanged?(editing)
+                        }
+                    }
+                }
 
             if !text.isEmpty {
                 Button {
@@ -469,7 +511,7 @@ struct MessagesSearchField: View {
                     isFocused = true
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.caption)
+                        .font(.callout)
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.borderless)
@@ -478,7 +520,7 @@ struct MessagesSearchField: View {
                 Button(action: onPaste) {
                     Label(L10n.string("Paste"), systemImage: "doc.on.clipboard")
                         .labelStyle(.iconOnly)
-                        .font(.caption)
+                        .font(.callout)
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.borderless)
@@ -491,10 +533,19 @@ struct MessagesSearchField: View {
         .background {
             MessagesSearchFieldBackground()
         }
+        // A plain text field draws no focus ring; the shared soft monochrome halo says where typing
+        // goes, the same as the sidebar search field (M-22).
+        .capsuleFocusHalo(isFocused)
         .task {
             if autofocus {
                 isFocused = true
             }
+        }
+        .onAppear {
+            if autofocus { AutofocusSearchFieldPresence.count += 1 }
+        }
+        .onDisappear {
+            if autofocus { AutofocusSearchFieldPresence.count = max(0, AutofocusSearchFieldPresence.count - 1) }
         }
         .onChange(of: focusRequest) { _, _ in
             isFocused = true
@@ -534,14 +585,153 @@ struct MessagesCircleControlBackground: View {
     }
 }
 
+extension View {
+    /// The keyboard-focus cue for the app's capsule search fields: a soft monochrome halo just
+    /// outside the capsule, like the system focus ring but in the app's ink instead of the accent
+    /// color (M-22). One modifier for the sidebar search and `MessagesSearchField`; an inner stroke
+    /// read as a heavy black border.
+    func capsuleFocusHalo(_ isFocused: Bool) -> some View {
+        overlay {
+            if isFocused {
+                Capsule(style: .continuous)
+                    .stroke(
+                        Color.primary.opacity(MessagesLayout.focusHaloOpacity), lineWidth: MessagesLayout.focusHaloWidth
+                    )
+                    // Centred on a path half its width outside the capsule: the halo runs from the
+                    // capsule's edge outward, leaving the field's own fill and glass untouched.
+                    .padding(-MessagesLayout.focusHaloWidth / 2)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+/// How many autofocusing search fields are on screen (New Chat, New Group, member pickers). The
+/// composer reads it and leaves the caret where the person is about to type a name.
+@MainActor
+enum AutofocusSearchFieldPresence {
+    static var count = 0
+    static var isActive: Bool { count > 0 }
+}
+
+/// Finds the nearest editable text field around it once it is in a window, makes it AppKit's first
+/// responder once per appearance when asked, and reports whether it is really being edited by
+/// watching the window's first responder. A few short retries cover the field attaching after
+/// SwiftUI's update.
+private struct SearchFieldFirstResponderBridge: NSViewRepresentable {
+    /// Make the field first responder once it is in the key window (autofocus).
+    let wantsInitialFocus: Bool
+    /// Called with the field's real editing state whenever it changes.
+    let onEditingChanged: (Bool) -> Void
+
+    func makeNSView(context: Context) -> NSView { NSView(frame: .zero) }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.onEditingChanged = onEditingChanged
+        coordinator.wantsInitialFocus = wantsInitialFocus
+        coordinator.attach(from: view, remaining: 8)
+    }
+
+    static func dismantleNSView(_ view: NSView, coordinator: Coordinator) {
+        coordinator.stopObserving()
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    @MainActor
+    final class Coordinator {
+        var wantsInitialFocus = false
+        var onEditingChanged: (Bool) -> Void = { _ in }
+        private var didFocus = false
+        private weak var field: NSTextField?
+        private var observation: NSKeyValueObservation?
+        private var lastReported: Bool?
+        private var isAttaching = false
+
+        func attach(from view: NSView, remaining: Int) {
+            if let field, field.window != nil {
+                focusIfWanted()
+                return
+            }
+            guard !isAttaching else { return }
+            isAttaching = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self, weak view] in
+                guard let self else { return }
+                self.isAttaching = false
+                guard let view else { return }
+                if let window = view.window, let field = Self.nearestTextField(to: view) {
+                    self.field = field
+                    self.observe(window)
+                    self.focusIfWanted()
+                } else if remaining > 0 {
+                    self.attach(from: view, remaining: remaining - 1)
+                }
+            }
+        }
+
+        func stopObserving() {
+            observation?.invalidate()
+            observation = nil
+        }
+
+        private func focusIfWanted() {
+            if wantsInitialFocus, !didFocus, let field, let window = field.window {
+                if field.currentEditor() != nil || window.makeFirstResponder(field) {
+                    didFocus = true
+                }
+            }
+            report()
+        }
+
+        private func observe(_ window: NSWindow) {
+            observation?.invalidate()
+            observation = window.observe(\.firstResponder, options: [.new]) { [weak self] _, _ in
+                DispatchQueue.main.async { self?.report() }
+            }
+        }
+
+        private func report() {
+            let editing = isEditing
+            guard editing != lastReported else { return }
+            lastReported = editing
+            onEditingChanged(editing)
+        }
+
+        /// The field is being edited when it, or the field editor working for it, is first responder.
+        private var isEditing: Bool {
+            guard let field, let responder = field.window?.firstResponder else { return false }
+            if responder === field { return true }
+            if let editor = responder as? NSTextView, editor.delegate === field { return true }
+            return false
+        }
+
+        private static func nearestTextField(to view: NSView) -> NSTextField? {
+            var ancestor = view.superview
+            var depth = 0
+            while let current = ancestor, depth < 6 {
+                if let field = firstEditableTextField(in: current) { return field }
+                ancestor = current.superview
+                depth += 1
+            }
+            return nil
+        }
+
+        private static func firstEditableTextField(in view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.isEditable { return field }
+            for child in view.subviews {
+                if let field = firstEditableTextField(in: child) { return field }
+            }
+            return nil
+        }
+    }
+}
+
 struct MessagesSearchFieldBackground: View {
     var body: some View {
+        // A filled capsule with no outline, the same quiet field as the sidebar search.
         Capsule(style: .continuous)
             .fill(Color(nsColor: .quaternarySystemFill))
-            .overlay {
-                Capsule(style: .continuous)
-                    .stroke(Color(nsColor: .separatorColor).opacity(0.35), lineWidth: 1)
-            }
     }
 }
 

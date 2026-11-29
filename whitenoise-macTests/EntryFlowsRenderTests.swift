@@ -175,21 +175,21 @@ import Testing
         #expect(workspace.newChatName == "Field Notes")
         #expect(workspace.newChatRecipients == [member])
 
-        // Header Back (the leading borderless chevron in `ComposePaneHeader`: 12pt horizontal
-        // padding, 12pt titlebar clearance under `hasWindowTopNoticeBand == true`, centred on the
-        // headline row) returns to the member picker while preserving the staged draft.
-        host.click(at: CGPoint(x: 19, y: 21))
+        // Back lives in the sidebar's window toolbar, which this borderless host window does not
+        // show, so the test runs Back's own route: it returns to the member picker while
+        // preserving the staged draft.
+        workspace.composeGoBack()
         #expect(await host.settle { workspace.composePane == .chooseMembers })
         #expect(workspace.isNewChatComposerVisible)
         #expect(workspace.newChatName == "Field Notes")
         #expect(workspace.newChatRecipients == [member])
 
-        // Re-entering Set Up Group and clicking Cancel (trailing footer with 12pt padding: Cancel
-        // sits just before the ~60pt Create button and its 8pt gap) closes the composer and
+        // Re-entering Set Up Group and clicking Cancel (trailing footer at the rows' 16pt inset:
+        // Cancel sits just before the ~60pt Create button and its 8pt gap) closes the composer and
         // discards the draft.
         workspace.composeShowNameGroup()
         _ = await host.steadyDrawing()
-        host.click(at: CGPoint(x: size.width - 12 - 60 - 8 - 32, y: size.height - 24))
+        host.click(at: CGPoint(x: size.width - MessagesLayout.sidebarListRowInset - 60 - 8 - 32, y: size.height - 24))
         #expect(await host.settle { !workspace.isNewChatComposerVisible })
         #expect(workspace.newChatName.isEmpty)
         #expect(workspace.newChatRecipients.isEmpty)
