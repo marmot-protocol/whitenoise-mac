@@ -77,6 +77,11 @@ struct AvatarChromeModifier: ViewModifier {
                     if isSelected {
                         Circle()
                             .strokeBorder(strokeColor, lineWidth: 3)
+                    } else {
+                        // The resting hairline, so a pale initials disc reads as an object on the
+                        // light sidebar rather than dissolving into it. No shadow (M-36).
+                        Circle()
+                            .strokeBorder(ringColor, lineWidth: 1)
                     }
                 }
                 .scaleEffect(isSelected ? Self.selectedScale : 1)
@@ -395,6 +400,8 @@ enum MessagesLayout {
     /// slides the text right rather than under the buttons.
     static let windowTrafficLightZoneWidth: CGFloat = 78
     static let chatRowAvatarSize: CGFloat = 38
+    /// The pin disc on a pinned chat's avatar, small enough to sit on its edge clear of the initials.
+    static let chatAvatarPinBadgeSize: CGFloat = 16
     /// The active profile's avatar in Settings' sidebar.
     ///
     /// Deliberately the same value as `chatRowAvatarSize`: those are the app's identity rows, and
@@ -721,7 +728,8 @@ struct MessageBubbleShape: Shape {
 }
 
 /// The pin marker on a pinned chat's avatar: the glyph on a `backgroundPrimary` disc inside a
-/// `borderTertiary` hairline, nudged onto the avatar's bottom-trailing corner.
+/// `borderTertiary` hairline, sitting on the avatar's edge past its bottom-trailing corner so it
+/// never covers the initials.
 ///
 /// It sits on the avatar rather than beside the title — the prototype's placement — for two
 /// reasons. The title line is where a chat's *name* competes with its timestamp and its status
@@ -736,8 +744,12 @@ struct ChatAvatarPinBadge: View {
     var body: some View {
         Image(systemName: "pin.fill")
             .font(.caption2.weight(.semibold))
+            .imageScale(.small)
             .foregroundStyle(WNColor.backgroundContentPrimary)
-            .padding(3)
+            .frame(
+                width: MessagesLayout.chatAvatarPinBadgeSize,
+                height: MessagesLayout.chatAvatarPinBadgeSize
+            )
             .background {
                 Circle()
                     .fill(WNColor.backgroundPrimary)
@@ -746,7 +758,7 @@ struct ChatAvatarPinBadge: View {
                             .strokeBorder(WNColor.borderTertiary, lineWidth: 1)
                     }
             }
-            .offset(x: 2, y: 2)
+            .offset(x: 4, y: 4)
             .accessibilityLabel(L10n.string("Pinned"))
     }
 }

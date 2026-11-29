@@ -14,9 +14,16 @@ import SwiftUI
 /// the chat was marked unread by hand and there is nothing to count (M-24).
 struct UnreadCountBadge: View {
     let count: Int
+    /// A muted chat's count is quiet: the same 14 pt circle in the neutral fill, so muting quiets
+    /// the list as it quiets notifications. A mention mark beside it stays prominent (M-24).
+    var isMuted = false
 
     var body: some View {
-        if count > 0 {
+        if count > 0, isMuted {
+            // Through WNBadge itself, so the quiet count keeps the scaled circle and the neutral
+            // hairline that keeps it visible on the light sidebar.
+            WNBadge(count: count, emphasis: .quiet)
+        } else if count > 0 {
             WNBadge(count: count)
         } else {
             WNBadge(content: .dot)
@@ -805,6 +812,8 @@ struct ChatRowContent: View {
                         .font(.body.weight(.semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
+                        // A truncated name stays readable in full on hover.
+                        .help(chat.title)
                     // Precedence lives in `ChatRowStatus` so the badge and the row's
                     // destructive menu item are decided by one rule.
                     switch rowStatus {
@@ -856,14 +865,13 @@ struct ChatRowContent: View {
                     if rowStatus == .pendingInvite {
                         PendingInviteBadge()
                     } else if chat.hasUnread {
-                        // The three unread signals are all prominent `WNBadge`s: a row can show the
-                        // mention mark next to the count, and one of them in a different fill would
-                        // read as a different kind of thing than the other (M-24).
+                        // The unread signals are prominent `WNBadge`s (M-24); a muted chat's count is
+                        // the one quiet exception, while its mention mark stays prominent.
                         if chat.hasMention {
                             WNBadge(symbol: "at")
                                 .help(L10n.string("You were mentioned"))
                         }
-                        UnreadCountBadge(count: chat.unreadCount)
+                        UnreadCountBadge(count: chat.unreadCount, isMuted: chat.muted)
                     }
                 }
             }
@@ -888,8 +896,11 @@ struct ChatRowContent: View {
             }
             return Self.attributedPreview(for: chat)
         }
-        return Text(verbatim: "\(searchResult.senderName): ").font(.callout.weight(.semibold))
-            + SearchMatchHighlightStyle.text(searchResult.snippet)
+        // A direct chat's title already names the sender.
+        let prefix: Text =
+            !chat.isDirect
+            ? Text(verbatim: "\(searchResult.senderName): ").font(.callout.weight(.semibold)) : Text(verbatim: "")
+        return prefix + SearchMatchHighlightStyle.text(searchResult.snippet)
     }
 
     /// Recovers the sender prefix from the composed preview line rather than rebuilding it from
@@ -904,6 +915,10 @@ struct ChatRowContent: View {
         guard let parts = chat.previewAttributionParts else {
             return glyph + Text(chat.preview)
         }
+        // A direct chat's title already names the one person who can have written it.
+        if chat.isDirect {
+            return glyph + Text(parts.body)
+        }
         return Text(verbatim: parts.senderName).font(.callout.weight(.semibold))
             + Text(verbatim: ": ")
             + glyph
@@ -917,22 +932,29 @@ private struct ChatDeliveryStateIcon: View {
     private var markStyle: AnyShapeStyle { AnyShapeStyle(WNColor.backgroundContentSecondary) }
 
     var body: some View {
-        switch state {
-        case .notApplicable:
-            EmptyView()
-        case .pending:
-            Image(systemName: "clock")
-                .foregroundStyle(markStyle)
-                .help(L10n.string("Sending"))
-        case .delivered:
-            Image(systemName: "checkmark")
-                .foregroundStyle(markStyle)
-                .help(L10n.string("Delivered"))
-        case .failed:
-            Image(systemName: "exclamationmark.circle.fill")
-                .foregroundStyle(WNColor.intentionErrorContent)
-                .help(L10n.string("Not delivered"))
+        // At the 14 pt badges' scale, quieter than them: it describes the line, it asks for nothing.
+        Group {
+            switch state {
+            case .notApplicable:
+                EmptyView()
+            case .pending:
+                Image(systemName: "clock")
+                    .foregroundStyle(markStyle)
+                    .help(L10n.string("Sending"))
+            case .delivered:
+                Image(systemName: "checkmark")
+                    .foregroundStyle(markStyle)
+                    .help(L10n.string("Delivered"))
+            case .failed:
+                Image(systemName: "exclamationmark.circle.fill")
+                    .foregroundStyle(WNColor.intentionErrorContent)
+                    .help(L10n.string("Not delivered"))
+            }
         }
+        .font(.caption.weight(.medium))
+        // In a badge-high box, so the mark sits on the 14 pt badges' centerline in the top-aligned
+        // preview row rather than riding above it.
+        .frame(minHeight: WNBadge.Metrics.circleDiameter)
     }
 }
 

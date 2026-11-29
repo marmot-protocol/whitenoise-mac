@@ -17,6 +17,9 @@ struct WNBadge: View {
     nonisolated enum Emphasis: Equatable, Sendable {
         case prominent
         case neutral
+        /// A count with the prominent circle's geometry, scaled size and bold digits, in the neutral
+        /// fill with its hairline: a muted chat's unread count, quieted but still read (M-24).
+        case quiet
     }
 
     nonisolated enum Content: Equatable, Sendable {
@@ -58,9 +61,9 @@ struct WNBadge: View {
         self.init(content: .symbol(symbol), emphasis: emphasis)
     }
 
-    /// A count, capped at "99+".
-    init(count: Int) {
-        self.init(content: .text(Metrics.countLabel(count)), emphasis: .prominent)
+    /// A count, capped at "99+". `.quiet` keeps the count's circle in the neutral fill.
+    init(count: Int, emphasis: Emphasis = .prominent) {
+        self.init(content: .text(Metrics.countLabel(count)), emphasis: emphasis)
     }
 
     init(content: Content, emphasis: Emphasis = .prominent) {
@@ -71,22 +74,25 @@ struct WNBadge: View {
     var body: some View {
         switch content {
         case .dot:
+            // Centred in a count circle's box, so the dot sits on the same line as the 14 pt counts
+            // and `+` beside it instead of riding at the top of the preview row.
             Circle()
                 .fill(fill)
                 .frame(width: Metrics.dotDiameter, height: Metrics.dotDiameter)
+                .frame(width: circleDiameter, height: circleDiameter)
         case .text, .symbol:
             label
                 .lineLimit(1)
                 .fixedSize()
                 .foregroundStyle(foreground)
                 .padding(.horizontal, horizontalPadding)
-                .padding(.vertical, emphasis == .prominent ? 0 : Metrics.verticalPadding)
+                .padding(.vertical, emphasis == .neutral ? Metrics.verticalPadding : 0)
                 // Counts and glyphs are at least a circle; a neutral word keeps its padded height so a
                 // status beside a row title does not make that row taller than its neighbours (M-21).
                 .frame(minWidth: minimumDiameter, minHeight: minimumDiameter)
                 .background(fill, in: Capsule())
                 .overlay {
-                    if emphasis == .neutral {
+                    if emphasis != .prominent {
                         Capsule().strokeBorder(WNColor.borderTertiary, lineWidth: Metrics.neutralBorderWidth)
                     }
                 }
@@ -96,12 +102,18 @@ struct WNBadge: View {
     private var horizontalPadding: CGFloat {
         switch (emphasis, content) {
         case (.neutral, _): Metrics.horizontalPadding
+        case (.quiet, .text(let value)) where value.count <= 1: 0
+        case (.quiet, .text): Metrics.countHorizontalPadding
+        case (.quiet, _): 0
+        // A single digit is the same 14 pt circle as the mention and invite glyphs beside it; padding
+        // would make "2" 1 pt wider than "@". Two digits and "99+" widen into a capsule.
+        case (.prominent, .text(let value)) where value.count <= 1: 0
         case (.prominent, .text): Metrics.countHorizontalPadding
         case (.prominent, _): 0
         }
     }
 
-    private var minimumDiameter: CGFloat? { emphasis == .prominent ? circleDiameter : nil }
+    private var minimumDiameter: CGFloat? { emphasis == .neutral ? nil : circleDiameter }
 
     /// The glyph or words, in the caption style; a count's digits are monospaced so the capsule
     /// does not change width as the number ticks.
@@ -113,7 +125,7 @@ struct WNBadge: View {
             case .dot: Text(verbatim: "")
             }
         switch emphasis {
-        case .prominent:
+        case .prominent, .quiet:
             return glyph.font(.caption2.weight(.bold)).monospacedDigit()
         case .neutral:
             return glyph.font(.caption2.weight(.semibold))
@@ -123,14 +135,14 @@ struct WNBadge: View {
     private var fill: AnyShapeStyle {
         switch emphasis {
         case .prominent: AnyShapeStyle(WNColor.fillPrimary)
-        case .neutral: AnyShapeStyle(WNColor.fillSecondary)
+        case .neutral, .quiet: AnyShapeStyle(WNColor.fillSecondary)
         }
     }
 
     private var foreground: AnyShapeStyle {
         switch emphasis {
         case .prominent: AnyShapeStyle(WNColor.fillContentPrimary)
-        case .neutral: AnyShapeStyle(WNColor.fillContentTertiary)
+        case .neutral, .quiet: AnyShapeStyle(WNColor.fillContentTertiary)
         }
     }
 }
@@ -156,6 +168,7 @@ private struct WNBadgePreviewRow: View {
             WNBadge(count: 1)
             WNBadge(count: 12)
             WNBadge(count: 120)
+            WNBadge(count: 3, emphasis: .quiet)
             WNBadge(symbol: "at")
             WNBadge(symbol: "plus")
             WNBadge(content: .dot)
