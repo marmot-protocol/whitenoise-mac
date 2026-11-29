@@ -55,8 +55,11 @@ nonisolated enum ChatListRowClickPolicy {
 
     /// Preserves sidebar keyboard focus when opening a chat via arrow-key navigation in the
     /// sidebar `List`, while still focusing the composer for pointer clicks and explicit opens.
+    /// A chat opened while a single-line field is being edited (the sidebar search, the New Chat
+    /// picker, Find) leaves the caret in that field (M-42); explicit Reply and Edit still focus.
     @MainActor
     static func shouldFocusComposerOnChatOpen(firstResponder: NSResponder?) -> Bool {
+        if let editor = firstResponder as? NSTextView, editor.isFieldEditor { return false }
         guard let tableView = firstResponder as? NSTableView else { return true }
         return tableView.accessibilityIdentifier() == "conversation.transcript"
     }

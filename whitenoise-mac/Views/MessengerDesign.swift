@@ -541,12 +541,6 @@ struct MessagesSearchField: View {
                 isFocused = true
             }
         }
-        .onAppear {
-            if autofocus { AutofocusSearchFieldPresence.count += 1 }
-        }
-        .onDisappear {
-            if autofocus { AutofocusSearchFieldPresence.count = max(0, AutofocusSearchFieldPresence.count - 1) }
-        }
         .onChange(of: focusRequest) { _, _ in
             isFocused = true
         }
@@ -604,14 +598,6 @@ extension View {
             }
         }
     }
-}
-
-/// How many autofocusing search fields are on screen (New Chat, New Group, member pickers). The
-/// composer reads it and leaves the caret where the person is about to type a name.
-@MainActor
-enum AutofocusSearchFieldPresence {
-    static var count = 0
-    static var isActive: Bool { count > 0 }
 }
 
 /// Finds the nearest editable text field around it once it is in a window, makes it AppKit's first

@@ -16,6 +16,8 @@ struct GroupAddMembersSheet: View {
     @Environment(\.dismiss) private var dismiss
     /// Owned and hosted here: the window cannot show an alert from under this sheet.
     @State private var advisory = GroupChangeAdvisoryPrompter()
+    /// The member picker's keyboard route (↑ / ↓ / Return from the search field), this sheet's own.
+    @State private var keyboard = ComposePickerKeyboard()
 
     let existingMemberIds: Set<String>
     /// Whether the account blocked this account id hex. A blocked person is refused at Invite.
@@ -52,11 +54,15 @@ struct GroupAddMembersSheet: View {
                 // actions, so the search field must not paint a red line there, nor wipe one.
                 // Invite itself still goes through `inviteMembers`, which does both; that goes
                 // away with `lastError` as a global channel.
-                MemberSearchField(accessibilityIdentifier: "addMembers.search", reportsErrors: false)
-                    // Invite has committed to the text it is resolving; an edit now would be
-                    // ambiguous between "invite that one too" and "not that one". Focus comes back
-                    // when the resolve ends, so an error can be fixed in place.
-                    .disabled(isFoldingIdentifier)
+                // Opening the sheet does not focus a field (M-31): the person clicks into it.
+                MemberSearchField(
+                    accessibilityIdentifier: "addMembers.search", keyboard: keyboard, reportsErrors: false,
+                    autofocus: false
+                )
+                // Invite has committed to the text it is resolving; an edit now would be
+                // ambiguous between "invite that one too" and "not that one". Focus comes back
+                // when the resolve ends, so an error can be fixed in place.
+                .disabled(isFoldingIdentifier)
                 if !staged.isEmpty {
                     SelectedMemberChips(members: staged, isDimmed: isUnreachable) { member in
                         staged.removeAll { $0.accountIdHex == member.accountIdHex }
@@ -87,6 +93,7 @@ struct GroupAddMembersSheet: View {
             Divider()
             MemberSearchResults(
                 listAccessibilityIdentifier: "addMembers.list",
+                keyboard: keyboard,
                 isSelected: { hex in staged.contains { $0.accountIdHex == hex } },
                 isLocked: { lockedMemberIds.contains($0.lowercased()) },
                 onToggle: toggle

@@ -545,15 +545,7 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
             // request writes observable state that must not change during a view update.
             DispatchQueue.main.async { [self] in
                 inFlightFocusRequestID = nil
-                guard let window = textView.window else { return }
-                // While New Chat / New Group's name field is on screen, the caret stays where the
-                // person is about to type a name; any other moment focuses as before.
-                guard !AutofocusSearchFieldPresence.isActive else {
-                    if latestFocusRequestID == requestID { latestFocusRequestID = nil }
-                    onFocusRequestConsumed(requestID)
-                    return
-                }
-                guard window.makeFirstResponder(textView) else { return }
+                guard let window = textView.window, window.makeFirstResponder(textView) else { return }
                 let end = (textView.string as NSString).length
                 textView.setSelectedRange(NSRange(location: end, length: 0))
                 if latestFocusRequestID == requestID { latestFocusRequestID = nil }

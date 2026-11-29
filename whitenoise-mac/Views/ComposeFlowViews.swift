@@ -108,7 +108,7 @@ struct NewChatPanelView: View {
                             Text(lastError)
                                 .font(.subheadline)
                                 .foregroundStyle(WNColor.intentionErrorContent)
-                                .padding(.horizontal, 12)
+                                .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
                                 .padding(.top, 6)
                         }
                     }
@@ -251,12 +251,14 @@ struct NewChatPanelView: View {
 
 struct ChooseMembersPanelView: View {
     @Environment(WorkspaceState.self) private var workspace
+    @State private var keyboard = ComposePickerKeyboard()
 
     var body: some View {
         VStack(spacing: 0) {
             // One chip row sits 8 pt under the search field.
             VStack(spacing: 8) {
-                MemberSearchField(accessibilityIdentifier: "compose.members.search", showsPaste: true)
+                MemberSearchField(
+                    accessibilityIdentifier: "compose.members.search", keyboard: keyboard, showsPaste: true)
 
                 if !workspace.newChatRecipients.isEmpty {
                     SelectedMemberChips(members: workspace.newChatRecipients) { member in
@@ -270,6 +272,7 @@ struct ChooseMembersPanelView: View {
 
             MemberSearchResults(
                 listAccessibilityIdentifier: "compose.members.list",
+                keyboard: keyboard,
                 isSelected: { hex in workspace.newChatRecipients.contains { $0.accountIdHex == hex } },
                 fadesAboveFooter: true
             ) { recipient in
@@ -322,12 +325,11 @@ struct ChooseMembersPanelView: View {
 
 /// The member picker's keyboard route. The "Name or npub" field and its results are sibling views
 /// (and the add-members sheet reuses both), so the field hands its ↑ / ↓ / Return here, the results
-/// register the rows they show, and both read the reached row from here. One picker is on screen
-/// at a time: group details belong to a selected chat, and selecting a chat closes the composer.
+/// register the rows they show, and both read the reached row from here. Each picker (New Group's
+/// pane, the add-members sheet) owns its own, so one can't take over or clear the other's route.
 @MainActor
 @Observable
 final class ComposePickerKeyboard {
-    static let shared = ComposePickerKeyboard()
     /// The row ↑ / ↓ from the field reached; Return toggles it. Cleared when the query changes or
     /// the field loses focus, so the outline shows only while the field has the keyboard.
     var highlightedID: String?
@@ -345,11 +347,16 @@ final class ComposePickerKeyboard {
 struct MemberSearchField: View {
     @Environment(WorkspaceState.self) private var workspace
     let accessibilityIdentifier: String
+    /// The picker's keyboard route, shared with its `MemberSearchResults`.
+    let keyboard: ComposePickerKeyboard
     /// Whether a failed lookup is reported through `lastError`. Off where the field sits over a
     /// pane that renders `lastError` for its own actions.
     var reportsErrors = true
     /// The trailing Paste button New Chat's field has, for the same "Name or npub" field in New Group.
     var showsPaste = false
+    /// Whether the field takes the keyboard when it appears. On in the New Group pane; off in a
+    /// sheet, where opening it does not focus a field (M-31).
+    var autofocus = true
 
     var body: some View {
         @Bindable var workspace = workspace
@@ -358,13 +365,13 @@ struct MemberSearchField: View {
             text: $workspace.newChatQuery,
             accessibilityIdentifier: accessibilityIdentifier,
             placeholder: L10n.string("Name or npub"),
-            autofocus: true,
+            autofocus: autofocus,
             onPaste: showsPaste ? { pasteIntoSearch() } : nil,
             onEditingChanged: { editing in
-                if !editing { ComposePickerKeyboard.shared.highlightedID = nil }
+                if !editing { keyboard.highlightedID = nil }
             }
         )
-        .composeKeyboardKeys { ComposePickerKeyboard.shared.handle($0) }
+        .composeKeyboardKeys { keyboard.handle($0) }
         .debouncedNewChatQueryResolution(for: workspace.newChatQuery, reportingErrors: reportsErrors)
         .userDiscovery(for: workspace.newChatQuery)
     }
@@ -386,6 +393,8 @@ struct MemberSearchResults: View {
     @Environment(SessionState.self) private var session
 
     let listAccessibilityIdentifier: String
+    /// The picker's keyboard route, shared with its `MemberSearchField`.
+    let keyboard: ComposePickerKeyboard
     let isSelected: (String) -> Bool
     var isLocked: (String) -> Bool = { _ in false }
     /// Fades the results out above a footer drawn right under them (New Group's Cancel / Continue)
@@ -394,7 +403,6 @@ struct MemberSearchResults: View {
     let onToggle: (NewChatRecipient) -> Void
     /// How far above the footer the rows fade out.
     private let footerFadeHeight: CGFloat = 24
-    private let keyboard = ComposePickerKeyboard.shared
 
     private var trimmedQuery: String {
         workspace.newChatQuery.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -456,6 +464,10 @@ struct MemberSearchResults: View {
         }
         .onAppear {
             keyboard.highlightedID = nil
+        }
+        // Registered again whenever the rows on offer change, so the route always walks this
+        // value's rows with its current `isLocked` and `onToggle`, not the first appearance's.
+        .onChange(of: keyboardEntries.map(\.id), initial: true) { _, _ in
             keyboard.entries = { keyboardEntries }
         }
         .onDisappear {
@@ -537,7 +549,9 @@ struct SelectedMemberChips: View {
     /// is one chip high) and only scrolls past the cap.
     @State private var contentHeight: CGFloat = 0
 
-    private static let maxHeight: CGFloat = 88
+    /// Two rows of chips and the gap between them; a third row scrolls (M-48).
+    private static let maxHeight: CGFloat =
+        MemberChipMetrics.height * 2 + MemberChipMetrics.rowSpacing
 
     var body: some View {
         ScrollView(.vertical) {
@@ -562,7 +576,7 @@ private struct SelectedMemberChipFlow: View {
     let onRemove: (NewChatRecipient) -> Void
 
     var body: some View {
-        ChipFlowLayout(spacing: 6) {
+        ChipFlowLayout(spacing: MemberChipMetrics.rowSpacing) {
             ForEach(members, id: \.accountIdHex) { member in
                 MemberChip(member: member, isDimmed: isDimmed(member)) {
                     onRemove(member)
@@ -573,11 +587,37 @@ private struct SelectedMemberChipFlow: View {
     }
 }
 
+#Preview("Member chips") {
+    let names = ["Ada", "Grace Hopper", "Linus", "Margaret Hamilton", "Ken", "Barbara Liskov", "Dennis"]
+    let members = names.enumerated().map { index, name in
+        NewChatRecipient(
+            sourceQuery: "",
+            memberRef: "",
+            accountIdHex: String(repeating: String(index), count: 64),
+            npub: "",
+            displayName: name,
+            pictureURL: nil
+        )
+    }
+    VStack(alignment: .leading, spacing: 16) {
+        // Every row, as the flow lays them out.
+        SelectedMemberChipFlow(members: members, isDimmed: { $0.displayName == "Ken" }, onRemove: { _ in })
+        Divider()
+        // The same chips capped at two rows.
+        SelectedMemberChips(members: members) { _ in }
+    }
+    .padding(16)
+    .frame(width: 300)
+}
+
 #Preview("Member search") {
+    let keyboard = ComposePickerKeyboard()
     VStack(spacing: 0) {
-        MemberSearchField(accessibilityIdentifier: "preview.search")
+        MemberSearchField(accessibilityIdentifier: "preview.search", keyboard: keyboard)
             .padding(12)
-        MemberSearchResults(listAccessibilityIdentifier: "preview.list", isSelected: { _ in false }) { _ in }
+        MemberSearchResults(
+            listAccessibilityIdentifier: "preview.list", keyboard: keyboard, isSelected: { _ in false }
+        ) { _ in }
     }
     .frame(width: 320, height: 420)
     .environment(WorkspaceState.preview())
@@ -1175,6 +1215,17 @@ private struct ComposeRowBackground: View {
     }
 }
 
+#Preview("Compose row backgrounds") {
+    VStack(spacing: 4) {
+        ComposeRowBackground(isKeyboardHighlighted: false, isHovered: true)
+        ComposeRowBackground(isPicked: true, isKeyboardHighlighted: false, isHovered: false)
+        ComposeRowBackground(isKeyboardHighlighted: true, isHovered: false)
+        ComposeRowBackground(isPicked: true, isKeyboardHighlighted: true, isHovered: false)
+    }
+    .frame(width: 280, height: 200)
+    .padding(16)
+}
+
 private struct ComposeContactRow: View {
     let title: String
     let subtitle: String
@@ -1350,6 +1401,16 @@ private struct ComposeNoMatchesView: View {
     }
 }
 
+/// A member chip's fixed measures, shared by the chip and the area that caps how many rows show.
+private enum MemberChipMetrics {
+    static let avatarSize: CGFloat = 18
+    static let verticalPadding: CGFloat = 4
+    /// Between chips, across a row and between rows.
+    static let rowSpacing: CGFloat = 6
+    /// The avatar sets the chip's height; its name and ✕ are shorter.
+    static let height = avatarSize + verticalPadding * 2
+}
+
 private struct MemberChip: View {
     let member: NewChatRecipient
     var isDimmed = false
@@ -1364,7 +1425,7 @@ private struct MemberChip: View {
                     seed: member.accountIdHex,
                     initials: member.title,
                     sanitizedPictureURL: member.sanitizedPictureURL,
-                    size: 18,
+                    size: MemberChipMetrics.avatarSize,
                     isSelected: false
                 )
                 Text(member.title)
@@ -1377,7 +1438,7 @@ private struct MemberChip: View {
             }
             .padding(.leading, 4)
             .padding(.trailing, 8)
-            .padding(.vertical, 4)
+            .padding(.vertical, MemberChipMetrics.verticalPadding)
             .background(Color(nsColor: .quaternarySystemFill), in: shape)
             .contentShape(shape)
         }
