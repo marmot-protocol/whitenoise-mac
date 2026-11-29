@@ -95,7 +95,7 @@ struct GroupAddMembersSheet: View {
                 listAccessibilityIdentifier: "addMembers.list",
                 keyboard: keyboard,
                 isSelected: { hex in staged.contains { $0.accountIdHex == hex } },
-                isLocked: { lockedMemberIds.contains($0.lowercased()) },
+                isLocked: { [lockedMemberIds] in lockedMemberIds.contains($0.lowercased()) },
                 onToggle: toggle
             )
             Divider()
