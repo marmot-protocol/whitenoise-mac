@@ -42,13 +42,16 @@
     enum CouncilStateDriver {
         private static var hasApplied = false
 
-        /// Runs once, after the active account's scope is online.
+        /// Runs once, after the active account's scope is online, and only for a launch that asked
+        /// for a council state: an ordinary Debug launch never has its window moved or resized.
         static func apply(workspace: WorkspaceState, scope: AccountScope?) async {
+            guard let id = CouncilLaunch.stateId else { return }
             applyWindow()
-            guard !hasApplied, let id = CouncilLaunch.stateId, let scope else { return }
+            guard !hasApplied, let scope else { return }
+            // Let the chat list's first window land. A profile switch cancels this task; the
+            // state is then applied by the next account's task instead.
+            guard await pause(milliseconds: 900) else { return }
             hasApplied = true
-            // Let the chat list's first window land.
-            try? await Task.sleep(for: .milliseconds(900))
             applyWindow()
             selectKnownChat(id: id, workspace: workspace, scope: scope)
             switch id {
@@ -81,9 +84,9 @@
             default:
                 break
             }
-            try? await Task.sleep(for: .milliseconds(300))
+            guard await pause(milliseconds: 300) else { return }
             applyWindow()
-            try? await Task.sleep(for: .milliseconds(1200))
+            guard await pause(milliseconds: 1200) else { return }
             if id.hasSuffix("menu") || id.hasSuffix("menus") {
                 reportOwnWindowsWhenMenuOpens { openMenu(id) }
                 openMenu(id)
@@ -111,6 +114,12 @@
                 }
             default: break
             }
+        }
+
+        /// Sleeps, then reports whether the task is still wanted.
+        private static func pause(milliseconds: Int) async -> Bool {
+            try? await Task.sleep(for: .milliseconds(milliseconds))
+            return !Task.isCancelled
         }
 
         private static let riverLoopId = "showcase-mara-river-loop-weekend"
