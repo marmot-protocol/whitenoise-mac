@@ -7,6 +7,9 @@ struct ChatListSelectionMark: View {
     /// Select All's mixed state: some chats selected, not all.
     var isPartial = false
 
+    /// The mark's fixed width, so Select All can center it over the rows' avatar badges.
+    static let width: CGFloat = 20
+
     var body: some View {
         Group {
             if isPartial {
@@ -23,7 +26,7 @@ struct ChatListSelectionMark: View {
             }
         }
         .font(.body)
-        .frame(width: 20)
+        .frame(width: Self.width)
         .contentTransition(.symbolEffect(.replace))
         .accessibilityHidden(true)
     }

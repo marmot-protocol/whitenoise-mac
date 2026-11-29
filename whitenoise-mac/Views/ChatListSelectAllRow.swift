@@ -1,9 +1,9 @@
 import SwiftUI
 
 /// The row at the top of the chat list in selection mode, its mark over the rows' avatar
-/// selection badges. Its one control is the mark over that column: it selects every chat, or clears them
-/// once all are selected. Beside it the count is plain text, and Done, the one prominent action,
-/// ends selection mode (M-20). Escape is Done.
+/// selection badges. Its one control is the mark and its title together: Select All selects every
+/// chat, Deselect All clears them once all are selected. Beside it the count is plain text, and
+/// Done, the one prominent action, ends selection mode (M-20, M-47). Escape is Done.
 struct ChatListSelectAllRow: View {
     @Environment(\.locale) private var locale
     let model: ChatListSelectionViewModel
@@ -20,33 +20,33 @@ struct ChatListSelectAllRow: View {
             Button {
                 model.toggleAll()
             } label: {
-                ChatListSelectionMark(isSelected: state == .all, isPartial: state == .partial)
-                    .contentShape(.rect)
+                HStack(spacing: 8) {
+                    ChatListSelectionMark(isSelected: state == .all, isPartial: state == .partial)
+                    Text(toggleTitle)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                }
+                .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.borderless)
             // Centered on the rows' avatar selection badges: this row starts at the avatars' leading
-            // edge, and the mark is 20 pt wide.
-            .padding(.leading, MessagesLayout.chatAvatarSelectionBadgeCenter - 10)
+            // edge.
+            .padding(.leading, MessagesLayout.chatAvatarSelectionBadgeCenter - ChatListSelectionMark.width / 2)
             // Off until MDK has listed the whole view: selecting only the loaded window would act
             // on fewer chats than "all".
             .disabled(!model.canToggleAll)
-            .help(toggleTitle)
-            .accessibilityLabel(toggleTitle)
             .accessibilityIdentifier("chat.selection.selectAll")
 
-            Text(
-                state == .empty
-                    ? L10n.string("Select All", locale: locale)
-                    : L10n.plural("%lld selected", Int64(count), locale: locale)
-            )
-            .font(.subheadline.weight(.medium))
-            .foregroundStyle(state == .empty ? .secondary : .primary)
-            .monospacedDigit()
-            .contentTransition(.numericText())
-            .lineLimit(1)
-            .animation(.default, value: count)
-            // The mark already speaks for itself; the count is read with the list's selection.
-            .accessibilityHidden(state == .empty)
+            if state != .empty {
+                Text(L10n.plural("%lld selected", Int64(count), locale: locale))
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+                    .lineLimit(1)
+                    .animation(.default, value: count)
+            }
 
             if model.isBusy {
                 ProgressView()

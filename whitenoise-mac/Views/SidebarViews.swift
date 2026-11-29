@@ -159,7 +159,7 @@ struct ChatListDrawerView: View {
                     // Under the search field and beside the rows' checkmarks it acts on, rather
                     // than in place of the title row.
                     ChatListSelectAllRow(model: activeSelection)
-                        .padding(.horizontal, 8)
+                        .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
                         .padding(.top, 8)
                         .padding(.bottom, 4)
                         .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
@@ -1184,4 +1184,16 @@ private struct ChatListSearchTruncatedNote: View {
     .padding()
     .frame(width: 320)
     .environment(WorkspaceState.preview())
+}
+
+#Preview("ChatListPickedRowFill") {
+    let model = ChatListSelectionViewModel(accountRef: "preview", runtime: nil)
+    model.updateVisibleChats(["a", "b"])
+    model.begin(with: "a")
+    return VStack(spacing: 4) {
+        ChatListPickedRowFill(model: model, groupIdHex: "a")
+        ChatListPickedRowFill(model: model, groupIdHex: "b")
+    }
+    .frame(width: 280, height: 120)
+    .padding()
 }
