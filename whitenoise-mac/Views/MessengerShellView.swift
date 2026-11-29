@@ -291,6 +291,14 @@ private struct DetailPaneView: View {
             guard workspace.phase == .ready, workspace.activeAccount != nil else { return }
             session.accountScope?.onboarding.chatsAreShowing()
         }
+        #if DEBUG
+            // Design-council tooling: puts the demo into the `-councilState` state once the
+            // account is online (DebugSupport/CouncilStateLauncher.swift). Inert without the flag.
+            .task(id: ChatsShowingKey(accountId: session.accountScope?.account.id, isReady: workspace.phase == .ready)) {
+                guard workspace.phase == .ready else { return }
+                await CouncilStateDriver.apply(workspace: workspace, scope: session.accountScope)
+            }
+        #endif
         .task(
             id: OnboardingEntryTrigger(
                 revision: session.accountScope?.onboarding.snapshot?.revision,

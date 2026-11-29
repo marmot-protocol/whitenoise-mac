@@ -1,0 +1,283 @@
+// coverage:ignore-file
+//  Design-council tooling (DEBUG only, never shipped): launch arguments that put the showcase demo
+//  straight into one state of a surface, so the council's screenshots need no UI scripting:
+//  `-councilState <id>`, `-councilAppearance light|dark`, `-councilWindowSize WxH`,
+//  `-councilWindowIdFile <path>`. State ids per surface are listed in the `wn-design-council`
+//  skill (`surfaces/<surface>.md`); a new surface adds its cases to `apply` below.
+
+#if DEBUG
+    import AppKit
+    import MarmotKit
+    import SwiftUI
+
+    enum CouncilLaunch {
+        static let stateId: String? = value(after: "-councilState")
+        static let appearance: String? = value(after: "-councilAppearance")
+        static let windowSize: String? = value(after: "-councilWindowSize")
+        /// Where to write the main window's number, which `screencapture -l` takes.
+        static let windowIdFile: String? = value(after: "-councilWindowIdFile")
+
+        static func `is`(_ ids: String...) -> Bool { stateId.map(ids.contains) ?? false }
+
+        /// The search text a search state starts with; nil when the state shows no search.
+        static var searchText: String? {
+            switch stateId {
+            case "search-open", "search-focused": ""
+            case "search-results": "trail"
+            case "search-none": "zzqx"
+            default: nil
+            }
+        }
+
+        static var opensSwitcher: Bool { self.is("switcher-open", "switcher-highlight") }
+
+        private static func value(after flag: String) -> String? {
+            let arguments = ProcessInfo.processInfo.arguments
+            guard let index = arguments.firstIndex(of: flag), index + 1 < arguments.count else { return nil }
+            return arguments[index + 1]
+        }
+    }
+
+    @MainActor
+    enum CouncilStateDriver {
+        private static var hasApplied = false
+
+        /// Runs once, after the active account's scope is online.
+        static func apply(workspace: WorkspaceState, scope: AccountScope?) async {
+            applyWindow()
+            guard !hasApplied, let id = CouncilLaunch.stateId, let scope else { return }
+            hasApplied = true
+            // Let the chat list's first window land.
+            try? await Task.sleep(for: .milliseconds(900))
+            applyWindow()
+            selectKnownChat(id: id, workspace: workspace, scope: scope)
+            switch id {
+            case "filter-unread": workspace.chatListFilter = .unread
+            case "filter-invites": workspace.chatListFilter = .invites
+            case "filter-archived", "filter-empty": workspace.chatListFilter = .archived
+            case "filter-left": workspace.chatListFilter = .left
+            case "search-open", "search-focused", "search-results", "search-none":
+                workspace.searchText = CouncilLaunch.searchText ?? ""
+                SidebarGlobalSearchViewModel.open(in: workspace, globalSearch: scope.globalMessageSearch)
+            case "new-chat":
+                workspace.showNewChat()
+            case "new-group":
+                workspace.showNewChat()
+                workspace.composeShowChooseMembers()
+                // The picker's own contacts, as clicking two rows would.
+                for _ in 0..<20 where workspace.composeContacts.count < 2 {
+                    try? await Task.sleep(for: .milliseconds(150))
+                }
+                for contact in workspace.composeContacts
+                where ["Theo Alder", "June Calder"].contains(contact.displayName ?? "") {
+                    workspace.toggleComposeMember(contact.recipient)
+                }
+            case "batch-select", "batch-menus", "batch-mute-menu":
+                let ids = scope.chatListModel.presentedRows.map(\.row.groupIdHex).filter { !$0.isEmpty }
+                if let first = ids.first {
+                    scope.chatListSelection.begin(with: first)
+                    if ids.count > 2 { scope.chatListSelection.toggle(ids[2]) }
+                }
+            default:
+                break
+            }
+            try? await Task.sleep(for: .milliseconds(300))
+            applyWindow()
+            try? await Task.sleep(for: .milliseconds(1200))
+            if id.hasSuffix("menu") || id.hasSuffix("menus") {
+                reportOwnWindowsWhenMenuOpens { openMenu(id) }
+                openMenu(id)
+            }
+            switch id {
+            case "switcher-highlight":
+                // The panel closes when the window stops being active, and arrow keys only reach a
+                // key window: activate first, then move the highlight with two ↓ presses (the second
+                // profile, whether the panel opens with no highlight or on the active profile), then
+                // hold the window active until the capture has run.
+                for _ in 0..<3 {
+                    reactivate()
+                    try? await Task.sleep(for: .milliseconds(400))
+                }
+                key(code: 125)
+                key(code: 125)
+                for _ in 0..<16 {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    reactivate()
+                }
+            default: break
+            }
+        }
+
+        private static let riverLoopId = "showcase-mara-river-loop-weekend"
+
+        /// The development app may restore its last chat; each state opens a known one.
+        private static func selectKnownChat(id: String, workspace: WorkspaceState, scope: AccountScope) {
+            if CouncilLaunch.is("list", "list-row-kinds", "switcher-closed", "empty-account", "filter-empty") {
+                workspace.selection = nil
+            } else if workspace.selection != .chat(riverLoopId),
+                let chat = scope.chatListModel.chatItem(
+                    groupIdHex: riverLoopId, nicknames: workspace.activeContactNicknames)
+            {
+                workspace.selectChat(chat)
+            }
+        }
+
+
+        private static var mainWindow: NSWindow? {
+            NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain })
+        }
+
+        /// A click posted into the app's own event queue (no Accessibility permission), at a point
+        /// measured from the window's top-left corner in points.
+        private static func click(atTop point: NSPoint, right: Bool = false) {
+            guard let window = mainWindow else { return }
+            let location = NSPoint(x: point.x, y: window.frame.height - point.y)
+            let down: NSEvent.EventType = right ? .rightMouseDown : .leftMouseDown
+            let up: NSEvent.EventType = right ? .rightMouseUp : .leftMouseUp
+            for type in [down, up] {
+                if let event = NSEvent.mouseEvent(
+                    with: type, location: location, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+                ) {
+                    NSApp.postEvent(event, atStart: false)
+                }
+            }
+        }
+
+        private static func openMenu(_ id: String) {
+            switch id {
+            case "filter-menu": click(atTop: NSPoint(x: 116, y: 26))
+            case "row-menu": contextMenu(atTop: NSPoint(x: 150, y: 212))
+            case "batch-menus": click(atTop: NSPoint(x: 295, y: 73))
+            case "batch-mute-menu": click(atTop: NSPoint(x: 149, y: 788))
+            default: break
+            }
+        }
+
+        /// Menu states: once the menu is open, write every on-screen window this app owns (the main
+        /// window first) next to the window-id file. It runs on a background thread because the
+        /// menu's tracking loop holds the main thread, and asks the main thread to open the menu
+        /// again while none shows. Own windows need no screen-recording permission, and capturing
+        /// them by number never takes in another app's pixels.
+        private static func reportOwnWindowsWhenMenuOpens(retry: @escaping @MainActor () -> Void) {
+            guard let path = CouncilLaunch.windowIdFile, let main = mainWindow else { return }
+            let mainNumber = main.windowNumber
+            let pid = ProcessInfo.processInfo.processIdentifier
+            Thread.detachNewThread {
+                var lines: [String] = []
+                for attempt in 0..<10 {
+                    Thread.sleep(forTimeInterval: 1.5)
+                    lines = ownWindows(pid: pid, mainNumber: mainNumber)
+                    if lines.count > 1 { break }
+                    if attempt < 9 { DispatchQueue.main.async { MainActor.assumeIsolated { retry() } } }
+                }
+                try? lines.joined(separator: "\n").write(toFile: path + ".windows", atomically: true, encoding: .utf8)
+            }
+        }
+
+        nonisolated private static func ownWindows(pid: Int32, mainNumber: Int) -> [String] {
+                let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+                var lines: [String] = []
+                for info in list where (info[kCGWindowOwnerPID as String] as? Int32) == pid {
+                    guard let number = info[kCGWindowNumber as String] as? Int,
+                        let bounds = info[kCGWindowBounds as String] as? [String: Double]
+                    else { continue }
+                    let rect = [bounds["X"], bounds["Y"], bounds["Width"], bounds["Height"]]
+                        .map { String(Int($0 ?? 0)) }.joined(separator: " ")
+                    if number == mainNumber {
+                        lines.insert("\(number) \(rect)", at: 0)
+                    } else if (info[kCGWindowLayer as String] as? Int ?? 0) > 0 {
+                        lines.append("\(number) \(rect)")
+                    }
+                }
+                return lines
+        }
+
+        /// Pops up the context menu the view under the point offers, the way a right-click would.
+        private static func contextMenu(atTop point: NSPoint) {
+            guard let window = mainWindow, let content = window.contentView else { return }
+            let location = NSPoint(x: point.x, y: window.frame.height - point.y)
+            guard
+                let event = NSEvent.mouseEvent(
+                    with: .rightMouseDown, location: location, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+                )
+            else { return }
+            var view = content.hitTest(content.convert(location, from: nil))
+            while let current = view {
+                if let menu = current.menu(for: event) {
+                    NSMenu.popUpContextMenu(menu, with: event, for: current)
+                    return
+                }
+                view = current.superview
+            }
+        }
+
+        /// Brings the app and its main window to the front without moving first responder.
+        private static func reactivate() {
+            NSApp.activate(ignoringOtherApps: true)
+            if let window = mainWindow, !window.isKeyWindow { window.makeKeyAndOrderFront(nil) }
+        }
+
+        private static func key(code: UInt16) {
+            guard let window = mainWindow else { return }
+            for type in [NSEvent.EventType.keyDown, .keyUp] {
+                if let event = NSEvent.keyEvent(
+                    with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, characters: "\u{F701}",
+                    charactersIgnoringModifiers: "\u{F701}", isARepeat: false, keyCode: code
+                ) {
+                    NSApp.postEvent(event, atStart: false)
+                }
+            }
+        }
+
+        static func applyWindow() {
+            switch CouncilLaunch.appearance {
+            case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+            case "light": NSApp.appearance = NSAppearance(named: .aqua)
+            default: break
+            }
+            guard let window = mainWindow else { return }
+            var size = NSSize(width: 1280, height: 820)
+            if CouncilLaunch.is("narrow-window") {
+                size = NSSize(width: window.minSize.width, height: 820)
+            } else if let raw = CouncilLaunch.windowSize {
+                let parts = raw.split(separator: "x").compactMap { Double($0) }
+                if parts.count == 2 { size = NSSize(width: parts[0], height: parts[1]) }
+            }
+            let screen = window.screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+            let origin = NSPoint(x: screen.minX + 40, y: screen.maxY - size.height - 40)
+            window.setFrame(NSRect(origin: origin, size: size), display: true)
+            // Captured as the active window, as a person using it sees it.
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+            if let path = CouncilLaunch.windowIdFile {
+                // Window number, then its frame in screen points from the top-left (`screencapture -R`).
+                let primaryHeight = NSScreen.screens.first?.frame.height ?? window.frame.maxY
+                let frame = window.frame
+                let line = "\(window.windowNumber) \(Int(frame.minX)),\(Int(primaryHeight - frame.maxY)),\(Int(frame.width)),\(Int(frame.height))"
+                try? line.write(toFile: path, atomically: true, encoding: .utf8)
+                // Layout probe: every split view's panes and, where AppKit owns it, each item's limits.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                    var lines: [String] = []
+                    func walk(_ view: NSView, depth: Int) {
+                        if let split = view as? NSSplitView {
+                            let owner = (split.delegate as? NSSplitViewController).map { controller in
+                                controller.splitViewItems.map {
+                                    "item min=\($0.minimumThickness) max=\($0.maximumThickness) behavior=\($0.behavior.rawValue) collapsed=\($0.isCollapsed)"
+                                }.joined(separator: " | ")
+                            } ?? "no controller"
+                            let panes = split.arrangedSubviews.map { "\(Int($0.frame.minX))+\(Int($0.frame.width))" }
+                            lines.append("\(depth) \(type(of: split)) vertical=\(split.isVertical) panes=\(panes) \(owner)")
+                        }
+                        for child in view.subviews { walk(child, depth: depth + 1) }
+                    }
+                    if let root = window.contentView?.superview { walk(root, depth: 0) }
+                    try? lines.joined(separator: "\n").write(toFile: path + ".layout", atomically: true, encoding: .utf8)
+                }
+            }
+        }
+    }
+#endif

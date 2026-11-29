@@ -31,7 +31,32 @@
             runtime.usageSettings.decision = .declined
 
             let script = ShowcaseScript(clock: ShowcaseClock(now: Date()))
-            let chatsByViewer = script.chatsByViewer
+            var chatsByViewer = script.chatsByViewer
+            // Design-council states (`-councilState`, DebugSupport/CouncilStateLauncher.swift).
+            if CouncilLaunch.is("long-names"), let index = chatsByViewer.firstIndex(where: { $0.0 == .mara }) {
+                chatsByViewer[index].1.insert(script.councilLongNameChat, at: 1)
+            }
+            if CouncilLaunch.is("empty-account"), let index = chatsByViewer.firstIndex(where: { $0.0 == .mara }) {
+                chatsByViewer[index].1 = []
+            }
+            if CouncilLaunch.is("notice-catching-up") {
+                runtime.inboxCatchingUp = true
+                runtime.catchingUpGroupIds = [ShowcaseScript.riverLoopId]
+            }
+            if CouncilLaunch.is("notice-history") {
+                runtime.historyNoticeRecords = [
+                    HistoryNoticeFfi(
+                        noticeId: String(repeating: "c", count: 48),
+                        cause: .deliveryLoss,
+                        groupIdHex: nil,
+                        parkedAtMs: UInt64(Date().timeIntervalSince1970 * 1000) - 3_600_000
+                    )
+                ]
+            }
+            if CouncilLaunch.is("notice-device") {
+                runtime.deviceGroupsEnabled = true
+                runtime.deviceLinking.snapshot.deviceGroupStalled = true
+            }
             var groups: [AppGroupRecordFfi] = []
             var attention: [AccountAttentionEntryFfi] = []
             for (viewer, chats) in chatsByViewer {
@@ -80,8 +105,10 @@
             )
             // Named before bootstrap, so bootstrap keeps it rather than saving a pick as the account
             // the next normal launch reopens.
-            state.activeAccountId = AccountItem(summary: Person.mara.account).id
-            state.selection = .chat(ShowcaseScript.riverLoopId)
+            state.activeAccountId = AccountItem(summary: (CouncilLaunch.is("filter-empty") ? Person.june : Person.mara).account).id
+            if CouncilLaunch.stateId == nil || CouncilLaunch.is("list-selected", "notice-catching-up", "notice-history", "notice-device", "long-names", "narrow-window") {
+                state.selection = .chat(ShowcaseScript.riverLoopId)
+            }
             return state
         }
 
@@ -272,6 +299,27 @@
         }
 
         private var theoChats: [Chat] { [sunriseShots, theoDirect(viewer: .theo)] }
+
+        /// `-councilState long-names`: a very long name and preview, 99+ unread.
+        var councilLongNameChat: Chat {
+            Chat(
+                id: "showcase-mara-council-long-name",
+                viewer: .mara,
+                title: "Northern Ridge Overnight Hike, Gear Swap and Carpool Coordination (Spring Edition)",
+                members: [.mara, .theo, .june, .samir],
+                admins: [.mara],
+                lines: [
+                    Line(
+                        key: "long",
+                        sender: .samir,
+                        text:
+                            "Reminder for everyone joining the overnight: the forecast now shows rain after midnight, so please pack the heavier tarps and an extra layer, and let me know who still needs a seat from the station.",
+                        at: clock.today(3)
+                    )
+                ],
+                unread: 128
+            )
+        }
 
         private var juneChats: [Chat] { [juneDirect(viewer: .june), juneLeenaDirect] }
 
@@ -1152,6 +1200,12 @@
                 pinnedPosition: chat.pinned ? 0 : nil
             )
             row.muted = chat.muted
+            // `-councilState list-row-kinds` adds a chat marked unread by hand (the
+            // dot), so every row kind the Chats filter can show is in one viewport.
+            if CouncilLaunch.is("list-row-kinds"), chat.id == "showcase-mara-trail-weather-window" {
+                row.manuallyMarkedUnread = true
+                row.hasUnread = true
+            }
             return row
         }
 
