@@ -105,8 +105,12 @@
             )
             // Named before bootstrap, so bootstrap keeps it rather than saving a pick as the account
             // the next normal launch reopens.
-            state.activeAccountId = AccountItem(summary: (CouncilLaunch.is("filter-empty") ? Person.june : Person.mara).account).id
-            if CouncilLaunch.stateId == nil || CouncilLaunch.is("list-selected", "notice-catching-up", "notice-history", "notice-device", "long-names", "narrow-window") {
+            let viewer = CouncilLaunch.is("filter-empty") ? Person.june : Person.mara
+            state.activeAccountId = AccountItem(summary: viewer.account).id
+            let opensRiverLoop = CouncilLaunch.is(
+                "list-selected", "notice-catching-up", "notice-history", "notice-device", "long-names",
+                "narrow-window")
+            if CouncilLaunch.stateId == nil || opensRiverLoop {
                 state.selection = .chat(ShowcaseScript.riverLoopId)
             }
             return state

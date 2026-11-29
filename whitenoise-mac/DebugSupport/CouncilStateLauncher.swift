@@ -88,6 +88,11 @@
                 reportOwnWindowsWhenMenuOpens { openMenu(id) }
                 openMenu(id)
             }
+            if CouncilLaunch.opensSwitcher {
+                // The profile switcher at the sidebar's foot, opened as a click would.
+                openSwitcher()
+                try? await Task.sleep(for: .milliseconds(600))
+            }
             switch id {
             case "switcher-highlight":
                 // The panel closes when the window stops being active, and arrow keys only reach a
@@ -122,7 +127,6 @@
             }
         }
 
-
         private static var mainWindow: NSWindow? {
             NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain })
         }
@@ -142,6 +146,13 @@
                     NSApp.postEvent(event, atStart: false)
                 }
             }
+        }
+
+        /// Clicks the profile switcher's bar at the foot of the sidebar (its avatar column, 32 pt
+        /// above the window's bottom edge).
+        private static func openSwitcher() {
+            guard let window = mainWindow else { return }
+            click(atTop: NSPoint(x: 80, y: window.frame.height - 32))
         }
 
         private static func openMenu(_ id: String) {
@@ -176,21 +187,21 @@
         }
 
         nonisolated private static func ownWindows(pid: Int32, mainNumber: Int) -> [String] {
-                let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-                var lines: [String] = []
-                for info in list where (info[kCGWindowOwnerPID as String] as? Int32) == pid {
-                    guard let number = info[kCGWindowNumber as String] as? Int,
-                        let bounds = info[kCGWindowBounds as String] as? [String: Double]
-                    else { continue }
-                    let rect = [bounds["X"], bounds["Y"], bounds["Width"], bounds["Height"]]
-                        .map { String(Int($0 ?? 0)) }.joined(separator: " ")
-                    if number == mainNumber {
-                        lines.insert("\(number) \(rect)", at: 0)
-                    } else if (info[kCGWindowLayer as String] as? Int ?? 0) > 0 {
-                        lines.append("\(number) \(rect)")
-                    }
+            let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+            var lines: [String] = []
+            for info in list where (info[kCGWindowOwnerPID as String] as? Int32) == pid {
+                guard let number = info[kCGWindowNumber as String] as? Int,
+                    let bounds = info[kCGWindowBounds as String] as? [String: Double]
+                else { continue }
+                let rect = [bounds["X"], bounds["Y"], bounds["Width"], bounds["Height"]]
+                    .map { String(Int($0 ?? 0)) }.joined(separator: " ")
+                if number == mainNumber {
+                    lines.insert("\(number) \(rect)", at: 0)
+                } else if (info[kCGWindowLayer as String] as? Int ?? 0) > 0 {
+                    lines.append("\(number) \(rect)")
                 }
-                return lines
+            }
+            return lines
         }
 
         /// Pops up the context menu the view under the point offers, the way a right-click would.
@@ -257,25 +268,29 @@
                 // Window number, then its frame in screen points from the top-left (`screencapture -R`).
                 let primaryHeight = NSScreen.screens.first?.frame.height ?? window.frame.maxY
                 let frame = window.frame
-                let line = "\(window.windowNumber) \(Int(frame.minX)),\(Int(primaryHeight - frame.maxY)),\(Int(frame.width)),\(Int(frame.height))"
+                let line =
+                    "\(window.windowNumber) \(Int(frame.minX)),\(Int(primaryHeight - frame.maxY)),\(Int(frame.width)),\(Int(frame.height))"
                 try? line.write(toFile: path, atomically: true, encoding: .utf8)
                 // Layout probe: every split view's panes and, where AppKit owns it, each item's limits.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                     var lines: [String] = []
                     func walk(_ view: NSView, depth: Int) {
                         if let split = view as? NSSplitView {
-                            let owner = (split.delegate as? NSSplitViewController).map { controller in
-                                controller.splitViewItems.map {
-                                    "item min=\($0.minimumThickness) max=\($0.maximumThickness) behavior=\($0.behavior.rawValue) collapsed=\($0.isCollapsed)"
-                                }.joined(separator: " | ")
-                            } ?? "no controller"
+                            let owner =
+                                (split.delegate as? NSSplitViewController).map { controller in
+                                    controller.splitViewItems.map {
+                                        "item min=\($0.minimumThickness) max=\($0.maximumThickness) behavior=\($0.behavior.rawValue) collapsed=\($0.isCollapsed)"
+                                    }.joined(separator: " | ")
+                                } ?? "no controller"
                             let panes = split.arrangedSubviews.map { "\(Int($0.frame.minX))+\(Int($0.frame.width))" }
-                            lines.append("\(depth) \(type(of: split)) vertical=\(split.isVertical) panes=\(panes) \(owner)")
+                            lines.append(
+                                "\(depth) \(type(of: split)) vertical=\(split.isVertical) panes=\(panes) \(owner)")
                         }
                         for child in view.subviews { walk(child, depth: depth + 1) }
                     }
                     if let root = window.contentView?.superview { walk(root, depth: 0) }
-                    try? lines.joined(separator: "\n").write(toFile: path + ".layout", atomically: true, encoding: .utf8)
+                    try? lines.joined(separator: "\n").write(
+                        toFile: path + ".layout", atomically: true, encoding: .utf8)
                 }
             }
         }
