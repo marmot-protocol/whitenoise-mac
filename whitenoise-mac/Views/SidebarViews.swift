@@ -50,6 +50,9 @@ struct ChatListDrawerView: View {
     /// closes it) or back on its first pane, which is also where New Chat restarts a draft.
     @State private var groupDraftImage: GroupDraftImage?
     @State private var sidebarSearchFocusRequest: UUID?
+    /// The drawn height of each account notice row, so the list's empty state sits under the
+    /// notices instead of over them.
+    @State private var noticeRowHeights: [SidebarNoticeRow: CGFloat] = [:]
 
     init(
         model: ChatListViewModel? = nil,
@@ -166,7 +169,8 @@ struct ChatListDrawerView: View {
                         deviceLinking: deviceLinking,
                         historyNotices: historyNotices,
                         recoveryStatus: recoveryStatus,
-                        onOpenDevicesSettings: onOpenDevicesSettings
+                        onOpenDevicesSettings: onOpenDevicesSettings,
+                        onRowHeightChange: { row, height in noticeRowHeights[row] = height }
                     )
 
                     ChatListRows(
@@ -228,49 +232,62 @@ struct ChatListDrawerView: View {
                 .accessibilityIdentifier(isShowingArchived ? "chat.archived.list" : "chat.list")
                 .overlay {
                     if visibleChats.isEmpty {
-                        if isSearching, search?.phase != .ready, search?.phase != .failed {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else if isSearching, search?.phase == .failed {
-                            ChatListSearchFailedState {
-                                // The search key has not changed, so `.onChange` will not rerun it;
-                                // a failed search reruns the same text when asked again.
-                                search?.search(
-                                    workspace.searchText,
-                                    view: filter.chatListView,
-                                    condition: filter.chatListCondition
-                                )
-                            }
-                            .padding()
-                        } else if isSearching {
-                            WNEmptyStateView(
-                                title: L10n.string("No matching chats", locale: locale),
-                                systemImage: "magnifyingglass"
-                            )
-                            .padding()
-                        } else {
-                            switch filter {
-                            case .archived:
-                                ArchivedEmptyDrawerState()
-                            case .unread:
-                                UnreadEmptyDrawerState()
-                            case .invites:
-                                InvitesEmptyDrawerState()
-                            case .left:
-                                LeftEmptyDrawerState()
-                            case .active:
-                                // An account with no chats at all is told so by the detail
-                                // pane, which has room for the invitation to start one and
-                                // nothing else to say. Repeating it here left the window
-                                // holding two notices about the same nothing. When the
-                                // active drawer is empty only because everything is
-                                // archived, the detail pane is back to "Select a chat" and
-                                // this rail is the only place that fact can be stated.
-                                if !workspace.hasNoChats {
-                                    EmptyDrawerState()
+                        // The notices are the list's first rows, so the empty state is centered in
+                        // the space under them (on the whole list when there are none) and never
+                        // draws over them. Only the failed search's Try Again takes clicks; the
+                        // other states are informational and let clicks through to the notices.
+                        Group {
+                            if isSearching, search?.phase != .ready, search?.phase != .failed {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .allowsHitTesting(false)
+                            } else if isSearching, search?.phase == .failed {
+                                ChatListSearchFailedState {
+                                    // The search key has not changed, so `.onChange` will not rerun it;
+                                    // a failed search reruns the same text when asked again.
+                                    search?.search(
+                                        workspace.searchText,
+                                        view: filter.chatListView,
+                                        condition: filter.chatListCondition
+                                    )
                                 }
+                                .padding()
+                            } else if isSearching {
+                                WNEmptyStateView(
+                                    title: L10n.string("No matching chats", locale: locale),
+                                    systemImage: "magnifyingglass"
+                                )
+                                .padding()
+                                .allowsHitTesting(false)
+                            } else {
+                                Group {
+                                    switch filter {
+                                    case .archived:
+                                        ArchivedEmptyDrawerState()
+                                    case .unread:
+                                        UnreadEmptyDrawerState()
+                                    case .invites:
+                                        InvitesEmptyDrawerState()
+                                    case .left:
+                                        LeftEmptyDrawerState()
+                                    case .active:
+                                        // An account with no chats at all is told so by the detail
+                                        // pane, which has room for the invitation to start one and
+                                        // nothing else to say. Repeating it here left the window
+                                        // holding two notices about the same nothing. When the
+                                        // active drawer is empty only because everything is
+                                        // archived, the detail pane is back to "Select a chat" and
+                                        // this rail is the only place that fact can be stated.
+                                        if !workspace.hasNoChats {
+                                            EmptyDrawerState()
+                                        }
+                                    }
+                                }
+                                .allowsHitTesting(false)
                             }
                         }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(.top, noticeRowHeights.values.reduce(0, +))
                     }
                 }
                 .onChange(of: workspace.searchText) { _, _ in
@@ -476,17 +493,22 @@ private struct SidebarAccountNoticeRows: View {
     let historyNotices: HistoryNoticesViewModel?
     let recoveryStatus: AccountRecoveryStatusViewModel?
     let onOpenDevicesSettings: () -> Void
+    /// Each row's drawn height, 0 once it is gone, so the drawer can keep its empty state under them.
+    var onRowHeightChange: (SidebarNoticeRow, CGFloat) -> Void = { _, _ in }
 
     var body: some View {
         Group {
             if let deviceLinking {
                 AccountDeviceWarningsBanner(model: deviceLinking, onOpenDevicesSettings: onOpenDevicesSettings)
+                    .modifier(SidebarNoticeRowHeightReader(row: .deviceWarnings, onChange: onRowHeightChange))
             }
             if let historyNotices {
                 AccountHistoryNoticesView(model: historyNotices)
+                    .modifier(SidebarNoticeRowHeightReader(row: .historyNotices, onChange: onRowHeightChange))
             }
             if let recoveryStatus {
                 AccountCatchingUpRow(model: recoveryStatus)
+                    .modifier(SidebarNoticeRowHeightReader(row: .catchingUp, onChange: onRowHeightChange))
             }
         }
         // The callouts sit on the chat rows' avatar and title columns and wrap in full, so each
@@ -497,6 +519,45 @@ private struct SidebarAccountNoticeRows: View {
         .listRowBackground(Color.clear)
         .selectionDisabled()
     }
+}
+
+/// The sidebar's account notice rows, in list order.
+private enum SidebarNoticeRow: Hashable {
+    case deviceWarnings
+    case historyNotices
+    case catchingUp
+}
+
+/// Reports a notice row's height as it changes, and 0 when the row leaves the list (its model
+/// gone, or nothing left to show), so a stale height never holds the empty state down.
+private struct SidebarNoticeRowHeightReader: ViewModifier {
+    let row: SidebarNoticeRow
+    let onChange: (SidebarNoticeRow, CGFloat) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.height
+            } action: { height in
+                onChange(row, height)
+            }
+            .onDisappear { onChange(row, 0) }
+    }
+}
+
+#Preview("SidebarAccountNoticeRows") {
+    List {
+        SidebarAccountNoticeRows(
+            deviceLinking: nil,
+            historyNotices: .preview(notices: [
+                HistoryNoticeFfi(noticeId: "a", cause: .deliveryLoss, groupIdHex: nil, parkedAtMs: nil)
+            ]),
+            recoveryStatus: .preview(inboxCatchingUp: true),
+            onOpenDevicesSettings: {}
+        )
+    }
+    .listStyle(.sidebar)
+    .frame(width: 300, height: 360)
 }
 
 /// Native menu Picker exposing the five real chat-list filters: Chats, Unread, Invites, Archived,

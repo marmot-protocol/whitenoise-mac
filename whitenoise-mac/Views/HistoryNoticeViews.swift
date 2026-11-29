@@ -4,7 +4,8 @@ import SwiftUI
 /// One "history may be incomplete" notice with the user's dismissal.
 ///
 /// A plain-value view: the caller resolves the wording and owns the dismissal, so the same
-/// banner serves the account list and a group's recovery section.
+/// banner serves the account list and a group's recovery section (Chat Info). The monochrome look
+/// below applies to both on purpose: the notice reads the same wherever it appears.
 struct HistoryNoticeBanner: View {
     let message: String
     let isDismissing: Bool
@@ -33,6 +34,7 @@ struct HistoryNoticeBanner: View {
 /// `BackgroundStatusBanner` and the offline band.
 struct AccountHistoryNoticesView: View {
     let model: HistoryNoticesViewModel
+    @Environment(\.wnCalloutPlacement) private var placement
 
     var body: some View {
         let notices = model.accountNotices
@@ -50,11 +52,19 @@ struct AccountHistoryNoticesView: View {
                         .font(.caption)
                         .foregroundStyle(WNColor.intentionErrorContent)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        // On the notices' text column: the sidebar rows have no inset of their own.
+                        .padding(.leading, placement == .sidebarRow ? Self.sidebarTextColumnLeading : 0)
+                        .padding(.trailing, placement == .sidebarRow ? MessagesLayout.chatRowSelectionPadding : 0)
                 }
             }
             // A row of the chat list: the callout's own 8 pt is the row's only vertical padding.
         }
     }
+
+    /// Where a sidebar callout's text starts: its inset, then the glyph on the avatar column.
+    private static let sidebarTextColumnLeading =
+        MessagesLayout.chatRowSelectionPadding + MessagesLayout.chatRowAvatarSize
+        + MessagesLayout.chatRowAvatarTextSpacing
 }
 
 #Preview("Banner") {

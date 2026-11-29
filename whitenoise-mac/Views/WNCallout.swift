@@ -53,9 +53,11 @@ enum WNCalloutIntent {
         }
     }
 
-    /// The glyph follows the intent rather than the call site: a reader learns the hue and the
-    /// shape together, so a triangle in the neutral palette (or a question mark in amber) would
-    /// be two signals disagreeing.
+    /// The intent's default glyph, which a reader learns together with its hue. A call site may
+    /// override it only to carry severity in the shape on the neutral palette (`primary` with a
+    /// warning triangle, as the sidebar's monochrome notices do); a tinted intent keeps its own
+    /// glyph, since a different shape in its hue (a question mark in amber) would be two signals
+    /// disagreeing.
     var systemImage: String {
         switch self {
         case .primary: "questionmark.circle.fill"
