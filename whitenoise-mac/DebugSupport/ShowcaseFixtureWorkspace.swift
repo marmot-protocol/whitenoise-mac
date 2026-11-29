@@ -54,6 +54,7 @@
                         runtime.pagedConversationWindowIds.insert(chat.id)
                     }
                     builder.installMedia(in: runtime)
+                    runtime.installTimelinePage(builder.timelinePage, groupIdHex: chat.id)
                 }
             }
             runtime.accountAttentionInitialSnapshot = AccountAttentionSnapshotFfi(
@@ -1405,6 +1406,16 @@
                     thumbhash: nil
                 )
             }
+        }
+
+        /// Every line as timeline records, oldest first, so the sidebar's message search (which pages
+        /// `timelineMessages` per chat) finds them, as it would in a real account.
+        var timelinePage: TimelinePageFfi {
+            TimelinePageFfi(
+                messages: lines.sorted { $0.at < $1.at }.map(timelineRecord(for:)),
+                hasMoreBefore: false,
+                hasMoreAfter: false
+            )
         }
 
         /// Serves every attachment through the runtime, so the transcript and Shared Media load them
