@@ -729,7 +729,9 @@ struct SearchFieldFirstResponderBridge: NSViewRepresentable {
 
         func attach(from view: NSView, remaining: Int) {
             if let field, field.window != nil {
-                focusIfWanted()
+                // Out of the SwiftUI update that called us: focusing reports editing, and that
+                // writes the field's state.
+                DispatchQueue.main.async { [weak self] in self?.focusIfWanted() }
                 return
             }
             guard !isAttaching else { return }

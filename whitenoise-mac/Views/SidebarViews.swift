@@ -856,6 +856,15 @@ private struct ChatListRows: View {
                     && chat.id != rowAboveOpenChatId
                     && chat.id != chats.last?.id
             )
+            // While a batch is being picked the reached row gets no fill (the fills mean
+            // "picked"), so a thin outline shows which chat Return will toggle (M-43, M-47).
+            .overlay {
+                if isBatchSelectionActive, chat.id == searchHighlightedChatId {
+                    RoundedRectangle(cornerRadius: MessagesLayout.chatRowSelectionCornerRadius, style: .continuous)
+                        .strokeBorder(.secondary, lineWidth: Self.keyboardTargetOutlineWidth)
+                        .allowsHitTesting(false)
+                }
+            }
             .tag(chat.id)
             // The row draws its own spacing, selection and separator, edge to edge.
             .listRowInsets(EdgeInsets())
@@ -863,6 +872,9 @@ private struct ChatListRows: View {
             .onAppear { onRowAppear(chat) }
         }
     }
+
+    /// The keyboard target's outline while picking: the same weight as New Group's picker outline.
+    private static let keyboardTargetOutlineWidth: CGFloat = 1.25
 
     /// The row drawn just above the open chat, whose separator would touch its selection.
     private func rowId(before openChatId: String?) -> String? {
