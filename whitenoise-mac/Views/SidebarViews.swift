@@ -51,6 +51,9 @@ struct ChatListDrawerView: View {
     @State private var groupDraftImage: GroupDraftImage?
     /// The sidebar's one search field, in the toolbar pill (M-26).
     @FocusState private var isSearchFocused: Bool
+    /// The chat result ↓ / ↑ have reached from the search field. Only marked, never opened, until
+    /// Return; the Messages section keeps its own reached match after the chats.
+    @State private var searchHighlightedChatId: String?
     /// Whether the toolbar pill shows the search field rather than its buttons. A query in the
     /// field keeps it open as well.
     @State private var isSearchExpanded = false
@@ -184,7 +187,12 @@ struct ChatListDrawerView: View {
                                 showsMessageSnippets: messageResults == nil,
                                 rowSelection: showsBulkControls ? selection : nil,
                                 batchSelection: selection,
-                                isListFocused: $isChatListFocused
+                                isListFocused: $isChatListFocused,
+                                titleHighlight: isSearching
+                                    ? MessageSearchHighlight(query: workspace.searchText) : nil,
+                                searchHighlightedChatId: isSearchFocused ? searchHighlightedChatId : nil,
+                                // A message result reached from the field owns the one fill.
+                                reachedMessageResult: isSearchFocused && messageResults?.selectedResultID != nil
                             ) { chat in
                                 if isSearching {
                                     search?.setVisibleAnchor(groupIdHex: chat.id)
@@ -216,7 +224,14 @@ struct ChatListDrawerView: View {
                         }
 
                         if showsMessageSection, let messageResults {
-                            SidebarMessageResultsSection(model: messageResults) { result in
+                            SidebarMessageResultsSection(
+                                model: messageResults,
+                                // "You:" by account, not by a display name others can share (M-43).
+                                selfAccountId: workspace.activeAccount?.accountIdHex,
+                                chat: { [model, nicknames = workspace.activeContactNicknames] groupId in
+                                    model?.chatItem(groupIdHex: groupId, nicknames: nicknames)
+                                }
+                            ) { result in
                                 onOpenGlobalSearchResult(result, messageResults.resultsQuery)
                             }
                         }
@@ -227,7 +242,12 @@ struct ChatListDrawerView: View {
                     // ↑ / ↓ step through the message matches while the search field has focus; Return
                     // opens the one reached. With no matches the keys go on to the field.
                     .sidebarSearchKeyRouting(isActive: isSearchFocused) { key in
-                        handleSearchKey(key, results: messageResults, proxy: proxy)
+                        handleSearchKey(
+                            key,
+                            chats: isSearching ? visibleChats : [],
+                            results: messageResults,
+                            proxy: proxy
+                        )
                     }
                     .toolbar {
                         // Filter, New Chat (in every filter, Archived included) and Search in one
@@ -298,6 +318,7 @@ struct ChatListDrawerView: View {
                         }
                     }
                     .onChange(of: workspace.searchText) { _, _ in
+                        searchHighlightedChatId = nil
                         // MDK's search (`ChatListSearchViewModel`) decides which chats match and owns
                         // the progress shown in the list. This legacy search only supplies each
                         // row's message snippet (`sidebarMessageSearchResult(for:)`), so it shows no
@@ -381,6 +402,10 @@ struct ChatListDrawerView: View {
         }
         .onChange(of: isSearchFocused) { _, focused in
             guard !focused else { return }
+            // Both keyboard highlights are transient: neither outlives the field's focus, so a
+            // reached result can't stay filled beside the open chat's fill (M-43).
+            searchHighlightedChatId = nil
+            globalSearch?.selectedResultID = nil
             syncMessageSearch(searchLostFocus: true)
             // An empty field that loses focus folds back into the pill.
             if workspace.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -444,23 +469,75 @@ struct ChatListDrawerView: View {
         }
     }
 
-    /// ↑ / ↓ / Return from the focused search field: step through the message matches, scrolling
-    /// the reached one into view, and open it. The chat list's selection is not touched.
+    /// ↑ / ↓ / Return from the focused search field: one route through the results in the order
+    /// they are listed, matching chats first and then message matches, scrolling the reached one
+    /// into view. Reaching a result only marks it; Return opens it. The chat list's own selection
+    /// is not touched.
     private func handleSearchKey(
         _ key: SidebarSearchKey,
+        chats: [ChatItem],
         results: SidebarGlobalSearchViewModel?,
         proxy: ScrollViewProxy
     ) -> Bool {
-        guard let results else { return false }
-        switch key {
-        case .up, .down:
-            guard results.moveSelection(down: key == .down), let id = results.selectedResultID else { return false }
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) {
-                proxy.scrollTo(id)
+        let messageResultsShown = results?.showsResults == true && results?.results.isEmpty == false
+        let reachedMessage = results?.selectedResultID != nil
+        let chatIndex = searchHighlightedChatId.flatMap { id in chats.firstIndex { $0.id == id } }
+
+        func reach(chat id: String) {
+            searchHighlightedChatId = id
+            results?.selectedResultID = nil
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { proxy.scrollTo(id) }
+        }
+        func reachMessage(down: Bool) -> Bool {
+            guard let results, results.moveSelection(down: down), let id = results.selectedResultID else {
+                return false
             }
+            searchHighlightedChatId = nil
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.15)) { proxy.scrollTo(id) }
             return true
+        }
+
+        switch key {
+        case .down:
+            if reachedMessage { return reachMessage(down: true) }
+            if let chatIndex {
+                if chatIndex + 1 < chats.count {
+                    reach(chat: chats[chatIndex + 1].id)
+                    return true
+                }
+                return messageResultsShown ? reachMessage(down: true) : true
+            }
+            if let first = chats.first {
+                reach(chat: first.id)
+                return true
+            }
+            return messageResultsShown ? reachMessage(down: true) : false
+        case .up:
+            if reachedMessage, let results {
+                // From the first message match, up goes back to the last matching chat.
+                if results.results.first?.id == results.selectedResultID, let last = chats.last {
+                    reach(chat: last.id)
+                    return true
+                }
+                return reachMessage(down: false)
+            }
+            if let chatIndex {
+                if chatIndex > 0 {
+                    reach(chat: chats[chatIndex - 1].id)
+                } else {
+                    // Above the first result: back to the field with nothing reached.
+                    searchHighlightedChatId = nil
+                }
+                return true
+            }
+            return false
         case .enter:
-            guard let result = results.selectedResult() else { return false }
+            if let chatIndex {
+                workspace.selectChat(chats[chatIndex])
+                searchHighlightedChatId = nil
+                return true
+            }
+            guard let results, let result = results.selectedResult() else { return false }
             onOpenGlobalSearchResult(result, results.resultsQuery)
             return true
         }
@@ -513,6 +590,14 @@ private struct SidebarSearchFocusRequest: Equatable {
     }
 }
 
+extension MessagesLayout {
+    /// A sidebar section header's leading inset, so "Chats" and "Messages" start on the avatars'
+    /// leading edge. The sidebar List draws headers 2 pt left of its rows' content (measured at the
+    /// 300 pt column: header 22.4 pt, avatar 24.3 pt), so this is the rows' selection padding plus
+    /// that 2 pt.
+    static let sidebarSectionHeaderInset: CGFloat = chatRowSelectionPadding + 2
+}
+
 /// The search's Chats section, with its header only while a title is given; otherwise the rows sit
 /// in the list as they always do.
 private struct SidebarSearchSection<Content: View>: View {
@@ -521,7 +606,13 @@ private struct SidebarSearchSection<Content: View>: View {
 
     var body: some View {
         if let title {
-            Section(title) { content }
+            Section {
+                content
+            } header: {
+                // On the avatar's leading edge rather than the list's edge (M-43).
+                Text(title)
+                    .padding(.leading, MessagesLayout.sidebarSectionHeaderInset)
+            }
         } else {
             content
         }
@@ -708,11 +799,21 @@ private struct ChatListRows: View {
     /// Read only here, so focus moving between the list and the composer redraws these rows, not
     /// the drawer that prepares them.
     let isListFocused: FocusState<Bool>.Binding
+    /// While searching, the query marked in each chat's name.
+    var titleHighlight: MessageSearchHighlight?
+    /// The chat result the arrow keys reached from the search field.
+    var searchHighlightedChatId: String?
+    /// Whether the arrow keys reached a message result instead; then no chat row is filled.
+    var reachedMessageResult = false
     let onRowAppear: (ChatItem) -> Void
 
     var body: some View {
         let openChatId: String? = if case .chat(let id) = workspace.selection { id } else { nil }
-        let rowAboveOpenChatId = rowId(before: openChatId)
+        // While the arrow keys walk the results, only the reached result is filled; the open chat's
+        // fill returns when that highlight clears (M-43).
+        let filledChatId: String? =
+            searchHighlightedChatId == nil && !reachedMessageResult ? openChatId : searchHighlightedChatId
+        let rowAboveOpenChatId = rowId(before: filledChatId)
         let isBatchSelectionActive = batchSelection?.isActive == true
         let isListFocused = isListFocused.wrappedValue
         ForEach(chats) { chat in
@@ -720,16 +821,17 @@ private struct ChatListRows: View {
                 chat: chat,
                 isArchived: archivedIds.contains(chat.id),
                 searchResult: showsMessageSnippets ? workspace.sidebarMessageSearchResult(for: chat) : nil,
+                titleHighlight: titleHighlight,
                 selection: rowSelection,
                 selectionAppearance: .resolve(
-                    isOpen: chat.id == openChatId,
+                    isOpen: chat.id == filledChatId,
                     isListFocused: isListFocused,
                     isWindowActive: appearsActive,
                     isBatchSelectionActive: isBatchSelectionActive
                 ),
                 // A separator never touches the open chat's fill, and the last row has no
                 // neighbour to separate it from (M-21).
-                showsSeparator: chat.id != openChatId
+                showsSeparator: chat.id != filledChatId
                     && chat.id != rowAboveOpenChatId
                     && chat.id != chats.last?.id
             )
@@ -754,6 +856,7 @@ private struct ChatSidebarRow: View {
     let chat: ChatItem
     let isArchived: Bool
     let searchResult: GlobalMessageSearchResult?
+    var titleHighlight: MessageSearchHighlight?
     /// `nil` where selection is unavailable (global message search). The row reads only `isActive`;
     /// the checkmark observes the selected set on its own.
     let selection: ChatListSelectionViewModel?
@@ -776,6 +879,7 @@ private struct ChatSidebarRow: View {
                     chat: chat,
                     isArchived: isArchived,
                     searchResult: searchResult,
+                    titleHighlight: titleHighlight,
                     selectionAppearance: selectionAppearance,
                     showsSeparator: showsSeparator
                 )
@@ -833,6 +937,7 @@ private struct ChatSidebarRowContent: View {
     let chat: ChatItem
     let isArchived: Bool
     let searchResult: GlobalMessageSearchResult?
+    var titleHighlight: MessageSearchHighlight?
     let selectionAppearance: ChatRowSelectionAppearance
     let showsSeparator: Bool
 
@@ -841,6 +946,7 @@ private struct ChatSidebarRowContent: View {
             chat: chat,
             isPinned: !isArchived && workspace.isChatPinned(chat),
             searchResult: searchResult,
+            titleHighlight: titleHighlight,
             selectionAppearance: selectionAppearance,
             showsSeparator: showsSeparator
         )
@@ -950,6 +1056,8 @@ struct ChatRowContent: View {
     let chat: ChatItem
     var isPinned = false
     var searchResult: GlobalMessageSearchResult?
+    /// While searching, the query marked in the chat's name, as a matched message is (M-43).
+    var titleHighlight: MessageSearchHighlight?
     var selectionAppearance: ChatRowSelectionAppearance = .unselected
     /// A hairline along the row's bottom edge from the text column (M-21).
     var showsSeparator = false
@@ -976,10 +1084,15 @@ struct ChatRowContent: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline) {
-                    Text(chat.title)
-                        .font(.body.weight(.semibold))
+                    // While searching, the match is bold on a regular title, monochrome (M-43). The
+                    // mark's primary ink would vanish on the ink selection, which keeps the plain title.
+                    let highlight = isOnInk ? nil : titleHighlight
+                    Text(SearchMatchHighlightStyle.sidebarMarking(chat.title, with: highlight, font: .body))
+                        .font(highlight == nil ? .body.weight(.semibold) : .body)
                         .foregroundStyle(.primary)
                         .lineLimit(1)
+                        // A truncated name stays readable in full on hover (M-43).
+                        .help(chat.title)
                     // Precedence lives in `ChatRowStatus` so the badge and the row's
                     // destructive menu item are decided by one rule.
                     switch rowStatus {
@@ -1087,8 +1200,17 @@ struct ChatRowContent: View {
             }
             return Self.attributedPreview(for: chat)
         }
-        return Text(verbatim: "\(searchResult.senderName): ").font(.callout.weight(.semibold))
-            + SearchMatchHighlightStyle.text(searchResult.snippet)
+        // A direct chat's title already names the sender (M-43).
+        let prefix: Text =
+            !chat.isDirect
+            ? Text(verbatim: "\(searchResult.senderName): ").font(.callout.weight(.semibold)) : Text(verbatim: "")
+        let snippet = searchResult.snippet.trimmedToWords()
+        // The match in bold, monochrome (M-43); on the ink selection it keeps the row's inverted ink.
+        let marked =
+            isOnInk
+            ? Text(snippet.leading) + Text(snippet.match).bold() + Text(snippet.trailing)
+            : SearchMatchHighlightStyle.sidebarText(snippet)
+        return prefix + marked
     }
 
     /// Recovers the sender prefix from the composed preview line rather than rebuilding it from

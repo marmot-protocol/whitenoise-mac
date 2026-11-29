@@ -44,6 +44,30 @@ nonisolated enum SearchMatchHighlightStyle {
         return Text(snippet.leading) + Text(match) + Text(snippet.trailing)
     }
 
+    /// The sidebar's mark (M-26): the match in bold primary text on no fill, the rest in
+    /// the regular weight so the match stands out. Monochrome, unlike the transcript's find fill.
+    static func sidebarMarking(_ text: String, with highlight: MessageSearchHighlight?, font: Font) -> AttributedString
+    {
+        var marked = AttributedString(text)
+        guard let highlight else { return marked }
+        let ranges = highlight.ranges(in: marked)
+        guard !ranges.isEmpty else { return marked }
+        marked.font = font
+        for range in ranges {
+            marked[range].font = font.bold()
+            marked[range].foregroundColor = .primary
+        }
+        return marked
+    }
+
+    /// A result snippet in the sidebar: its matched run bold and primary, the rest left to the caller.
+    static func sidebarText(_ snippet: GlobalMessageSearchSnippet) -> Text {
+        var match = AttributedString(snippet.match)
+        match.inlinePresentationIntent = .stronglyEmphasized
+        match.foregroundColor = .primary
+        return Text(snippet.leading) + Text(match) + Text(snippet.trailing)
+    }
+
     private static func mark(_ text: inout AttributedString, range: Range<AttributedString.Index>) {
         guard !range.isEmpty else { return }
         text[range].backgroundColor = background
@@ -76,4 +100,26 @@ nonisolated enum SearchMatchHighlightStyle {
         .foregroundStyle(.secondary)
     }
     .padding(24)
+}
+
+extension GlobalMessageSearchSnippet {
+    /// The same snippet for display, its elided leading context starting at a whole word: "…e near the
+    /// stone steps" becomes "…near the stone steps". Unelided context is left as it is.
+    nonisolated func trimmedToWords() -> GlobalMessageSearchSnippet {
+        // The engine may elide with "…" or with ASCII "..."; either becomes one "…".
+        let context: Substring
+        if leading.hasPrefix("…") {
+            context = leading.dropFirst()
+        } else if leading.hasPrefix("...") {
+            context = leading.dropFirst(3)
+        } else {
+            return self
+        }
+        // A lead that is one partial word keeps its fragment rather than vanishing.
+        let fragment = GlobalMessageSearchSnippet(leading: "…" + context, match: match, trailing: trailing)
+        guard let space = context.firstIndex(where: \.isWhitespace) else { return fragment }
+        let rest = context[context.index(after: space)...]
+        guard !rest.isEmpty else { return fragment }
+        return GlobalMessageSearchSnippet(leading: "…" + rest, match: match, trailing: trailing)
+    }
 }

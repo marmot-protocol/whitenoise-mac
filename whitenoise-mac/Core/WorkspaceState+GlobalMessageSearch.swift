@@ -15,6 +15,8 @@ struct GlobalMessageSearchResult: Identifiable, Equatable, Sendable {
     let senderName: String
     let timelineAt: UInt64
     let snippet: GlobalMessageSearchSnippet
+    /// Who wrote the match, so the sidebar can say "You:" by account rather than by display name.
+    var senderId: String = ""
 
     var id: String { "\(groupId):\(messageId)" }
 }
@@ -348,7 +350,8 @@ nonisolated enum GlobalMessageSearchEngine {
                 chatTitle: hit.chatTitle,
                 senderName: senderNames[record.sender] ?? abbreviated(record.sender),
                 timelineAt: record.timelineAt,
-                snippet: GlobalMessageSearchText.snippet(from: record.plaintext, tokens: tokens)
+                snippet: GlobalMessageSearchText.snippet(from: record.plaintext, tokens: tokens),
+                senderId: record.sender
             )
         }
     }

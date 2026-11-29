@@ -6,6 +6,10 @@ import SwiftUI
 struct SidebarMessageResultsSection: View {
     @Environment(\.locale) private var locale
     let model: SidebarGlobalSearchViewModel
+    /// The active profile's account, so its own matches read "You:" (decided by id, not name).
+    var selfAccountId: String?
+    /// The chat a match belongs to, for its avatar and whether it is a direct chat.
+    var chat: (String) -> ChatItem? = { _ in nil }
     let onOpenResult: (GlobalMessageSearchResult) -> Void
 
     var body: some View {
@@ -23,14 +27,12 @@ struct SidebarMessageResultsSection: View {
             } else {
                 ForEach(model.results) { result in
                     let isSelected = result.id == model.selectedResultID
+                    // No separators between matches, as between chat rows (M-36).
                     SidebarGlobalSearchRow(
                         result: result,
+                        chat: chat(result.groupId),
+                        isOwn: selfAccountId.map { !$0.isEmpty && $0 == result.senderId } ?? false,
                         isSelected: isSelected,
-                        // A separator never touches the keyboard-selected row's fill, and the last
-                        // row has no neighbour to separate it from (M-21).
-                        showsSeparator: !isSelected
-                            && result.id != model.results.last?.id
-                            && !isRow(result, above: model.selectedResultID),
                         onOpen: {
                             model.selectedResultID = result.id
                             onOpenResult(result)
@@ -63,6 +65,8 @@ struct SidebarMessageResultsSection: View {
         } header: {
             HStack {
                 Text(L10n.string("Messages", locale: locale))
+                    // On the avatar's leading edge, like the Chats header.
+                    .padding(.leading, MessagesLayout.sidebarSectionHeaderInset)
                 // Earlier matches stay listed while a new query runs; this marks them as updating.
                 if model.isSearching, !model.results.isEmpty {
                     ProgressView()
@@ -71,12 +75,6 @@ struct SidebarMessageResultsSection: View {
             }
         }
         .accessibilityIdentifier("message.search.results")
-    }
-
-    private func isRow(_ result: GlobalMessageSearchResult, above selectedID: String?) -> Bool {
-        guard let selectedID, let index = model.results.firstIndex(where: { $0.id == selectedID }), index > 0
-        else { return false }
-        return model.results[index - 1].id == result.id
     }
 }
 
@@ -106,46 +104,73 @@ struct SidebarGlobalSearchRow: View {
     @Environment(\.locale) private var locale
     @Environment(\.timestampReferenceDate) private var timestampReferenceDate
     let result: GlobalMessageSearchResult
+    /// The chat the match belongs to, when the list knows it: its avatar, and whether it is direct.
+    var chat: ChatItem?
+    /// The active profile wrote the match; it reads "You:", as the chat rows' previews do.
+    var isOwn = false
     let isSelected: Bool
-    var showsSeparator = false
     let onOpen: () -> Void
 
     var body: some View {
         Button(action: onOpen) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(result.chatTitle)
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    Spacer(minLength: 6)
-                    Text(
-                        DisplayText.relativeTimestamp(
-                            for: Date(timeIntervalSince1970: TimeInterval(result.timelineAt)),
-                            now: timestampReferenceDate,
-                            locale: locale
+            // The chat's avatar in the rows' avatar column, smaller than a chat row's, so a match is
+            // identifiable at a glance and both sections share one silhouette. Centered on the text
+            // block, as a chat row's avatar is (M-21).
+            HStack(alignment: .center, spacing: MessagesLayout.chatRowAvatarTextSpacing) {
+                ProfileImageAvatarView(
+                    seed: chat?.avatarSeed ?? result.groupId,
+                    initials: chat?.title ?? result.chatTitle,
+                    sanitizedPictureURL: chat?.sanitizedPictureURL,
+                    localImagePayload: chat?.groupImagePayload,
+                    size: MessagesLayout.sidebarProfileAvatarSize,
+                    isSelected: false
+                )
+                .frame(width: MessagesLayout.chatRowAvatarSize)
+                .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline) {
+                        // Regular name, as the Chats section's titles are while searching: one weight
+                        // rule across both sections, with only the match in bold (M-26).
+                        Text(result.chatTitle)
+                            .font(.body)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                            // A truncated name stays readable in full on hover, as in Chats.
+                            .help(result.chatTitle)
+                        Spacer(minLength: 6)
+                        Text(
+                            DisplayText.relativeTimestamp(
+                                for: Date(timeIntervalSince1970: TimeInterval(result.timelineAt)),
+                                now: timestampReferenceDate,
+                                locale: locale
+                            )
                         )
-                    )
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                }
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    }
 
-                (Text(verbatim: "\(result.senderName): ").font(.callout.weight(.semibold))
-                    + Text(result.snippet.leading)
-                    + Text(result.snippet.match).bold()
-                    + Text(result.snippet.trailing))
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // A direct chat's name already says who wrote it: no "June Calder:" under "June
+                    // Calder". The match is bold primary text, the rest secondary (M-26), and the context
+                    // starts at a whole word. Your own matches read "You:", the chat rows' own localized
+                    // prefix. Direct chats skip the incoming sender's name, known from the chat itself;
+                    // without the chat, a sender named like the chat is the proxy. The prefix is regular
+                    // secondary text, so only the match is bold.
+                    let isDirect = chat?.isDirect ?? (result.senderName == result.chatTitle)
+                    let prefix: Text =
+                        isOwn
+                        ? Text(String(format: L10n.string("You: %@", locale: locale), ""))
+                        : isDirect
+                            ? Text(verbatim: "")
+                            : Text(verbatim: "\(result.senderName): ")
+                    (prefix + SearchMatchHighlightStyle.sidebarText(result.snippet.trimmedToWords()))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
             .padding(.vertical, 8)
-            .overlay(alignment: .bottom) {
-                if showsSeparator {
-                    GlassSeparator(axis: .horizontal)
-                }
-            }
             .chatRowSelectionChrome(isSelected ? .unemphasized : .unselected)
             .accessibilityElement(children: .combine)
         }
