@@ -888,51 +888,60 @@ private struct ConversationView: View {
                                     .allowsHitTesting(false)
                             }
 
-                            // An `NSTableView`: rows measured once and cached, only visible rows
-                            // hosted, and the reader's row held in place by explicit offset
-                            // arithmetic whenever the window changes — see `TranscriptTableView`.
-                            TranscriptTableView(
-                                rows: hasTranscriptMessages ? (threadRows ?? transcriptRows) : [],
-                                // The model changes this with the view it scrolls (`AgentChatModel`).
-                                // An empty table has nowhere to land; the open lands once the
-                                // first rows arrive, as it did when the table mounted with them.
-                                scrollRequest: hasTranscriptMessages ? model.agents.scrollRequest : nil,
-                                // Pin the foot only while the reader follows the live edge; a
-                                // thread holds its newest row in view as the subagent adds to it.
-                                followsBottom: threadRows != nil || (hasLanded && !paging.hasMoreAfter),
-                                onViewportChanged: viewportChanged,
-                                onLiveScrollChanged: { isScrolling in
-                                    isActivelyScrolling = isScrolling
-                                    if !isScrolling { markVisibleMessagesRead() }
-                                },
-                                onScrollRequestApplied: scrollRequestApplied,
-                                bottomBar: nativeScrollEdges ? AnyView(footer) : nil,
-                                // The main chat and each thread get a table of their own, so
-                                // going into a thread and back starts each from its own scroll
-                                // request.
-                                contentID: openThreadId.map { "\(chat.id)/\($0)" } ?? chat.id,
-                                anchorsPosition: \.anchorsPosition,
-                                cell: { row in
-                                    TranscriptRowCell(
-                                        row: row,
-                                        workspace: workspace,
-                                        session: session,
-                                        safetyModel: safetyModel,
-                                        conversationModel: model,
-                                        locale: locale,
-                                        timestampReferenceDate: timestampReferenceDate,
-                                        openURL: openURL,
-                                        hoverSelectionCoordinator: hoverSelectionCoordinator,
-                                        composerFocusRequester: composerFocusRequester
-                                    ) { gallery in
-                                        imageGallery = gallery
-                                    } onNavigateToMessage: { targetMessageId in
-                                        Task { await revealMessage(targetMessageId) }
+                            // From macOS 26 the table runs under the toolbar, so messages scroll
+                            // beneath its glass and scroll edge effect (M-20, M-38). The reader
+                            // measures how far the toolbar reaches over it; the table keeps that
+                            // band out of what it reports as visible and lands below it. Under the
+                            // Find or thread bar the table starts below them and the band is zero.
+                            GeometryReader { proxy in
+                                // An `NSTableView`: rows measured once and cached, only visible rows
+                                // hosted, and the reader's row held in place by explicit offset
+                                // arithmetic whenever the window changes — see `TranscriptTableView`.
+                                TranscriptTableView(
+                                    rows: hasTranscriptMessages ? (threadRows ?? transcriptRows) : [],
+                                    // The model changes this with the view it scrolls (`AgentChatModel`).
+                                    // An empty table has nowhere to land; the open lands once the
+                                    // first rows arrive, as it did when the table mounted with them.
+                                    scrollRequest: hasTranscriptMessages ? model.agents.scrollRequest : nil,
+                                    // Pin the foot only while the reader follows the live edge; a
+                                    // thread holds its newest row in view as the subagent adds to it.
+                                    followsBottom: threadRows != nil || (hasLanded && !paging.hasMoreAfter),
+                                    onViewportChanged: viewportChanged,
+                                    onLiveScrollChanged: { isScrolling in
+                                        isActivelyScrolling = isScrolling
+                                        if !isScrolling { markVisibleMessagesRead() }
+                                    },
+                                    onScrollRequestApplied: scrollRequestApplied,
+                                    bottomBar: nativeScrollEdges ? AnyView(footer) : nil,
+                                    topObscuredHeight: nativeScrollEdges ? proxy.safeAreaInsets.top : 0,
+                                    // The main chat and each thread get a table of their own, so
+                                    // going into a thread and back starts each from its own scroll
+                                    // request.
+                                    contentID: openThreadId.map { "\(chat.id)/\($0)" } ?? chat.id,
+                                    anchorsPosition: \.anchorsPosition,
+                                    cell: { row in
+                                        TranscriptRowCell(
+                                            row: row,
+                                            workspace: workspace,
+                                            session: session,
+                                            safetyModel: safetyModel,
+                                            conversationModel: model,
+                                            locale: locale,
+                                            timestampReferenceDate: timestampReferenceDate,
+                                            openURL: openURL,
+                                            hoverSelectionCoordinator: hoverSelectionCoordinator,
+                                            composerFocusRequester: composerFocusRequester
+                                        ) { gallery in
+                                            imageGallery = gallery
+                                        } onNavigateToMessage: { targetMessageId in
+                                            Task { await revealMessage(targetMessageId) }
+                                        }
                                     }
-                                }
-                            )
-                            // Before macOS 26 the same, by identity: a fresh table per thread.
-                            .id(nativeScrollEdges ? nil : openThreadId ?? "")
+                                )
+                                // Before macOS 26 the same, by identity: a fresh table per thread.
+                                .id(nativeScrollEdges ? nil : openThreadId ?? "")
+                            }
+                            .ignoresSafeArea(.container, edges: nativeScrollEdges ? .top : [])
                         }
                     } else {
                         ConversationPlaceholder(isLoading: isLoadingInitialPage)

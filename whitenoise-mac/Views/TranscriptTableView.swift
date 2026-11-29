@@ -70,6 +70,11 @@ nonisolated struct TranscriptViewport: Equatable {
 /// `bottomBar`: it is hosted in a bottom split-item accessory, so AppKit draws its native scroll
 /// edge effect where messages pass behind it (M-3, M-17). The table keeps reserving the footer's
 /// height itself, through its foot row, exactly as with the floating overlay used before 26.
+///
+/// The table can also run under the window's toolbar (`topObscuredHeight`, macOS 26 and later), so
+/// messages scroll beneath the toolbar's glass and its scroll edge effect (M-20, M-38). The band
+/// under the toolbar is not part of the viewport the table reports: a row there is not visible for
+/// read marking or paging, and every landing puts its row below the band.
 struct TranscriptTableView<Row: Identifiable & Equatable, Cell: View>: NSViewControllerRepresentable
 where Row.ID == String {
     let rows: [Row]
@@ -85,6 +90,11 @@ where Row.ID == String {
     /// later so the system scroll edge effect sits behind it. Ignored before 26, where the caller
     /// keeps the footer as an overlay.
     var bottomBar: AnyView? = nil
+    /// How far the window's toolbar reaches over the top of the table, when the table runs under
+    /// it. The table keeps that much room above its first row, lands every target below it, and
+    /// leaves rows under it out of the reported viewport. Zero when the table starts below the
+    /// toolbar (before macOS 26, or under the Find bar).
+    var topObscuredHeight: CGFloat = 0
     /// What the rows belong to (the chat). A new value starts the table over, as a fresh mount
     /// would, while the table, its scroll view and the footer host stay in place.
     var contentID: String? = nil
@@ -334,6 +344,8 @@ where Row.ID == String {
     private var followsBottom = false
     private var isAtBottom = false
     private var lastViewport: TranscriptViewport?
+    /// The applied `topObscuredHeight`: the band at the top of the clip view under the toolbar.
+    private var topInset: CGFloat = 0
     private var measuredWidth: CGFloat = 0
     private var observers: [NSObjectProtocol] = []
 
@@ -399,6 +411,14 @@ where Row.ID == String {
     func apply(rows newRows: [Row], followsBottom: Bool, scrollRequest: TranscriptScrollRequest?) {
         self.followsBottom = followsBottom
         guard let tableView else { return }
+        let newTopInset = max(0, configuration?.topObscuredHeight ?? 0)
+        if newTopInset != topInset {
+            // The filler row carries the room above the first row; the reader stays where they were.
+            relayout {
+                topInset = newTopInset
+                tableView.noteHeightOfRows(withIndexesChanged: IndexSet(integer: Self.fillerRow))
+            }
+        }
         if newRows != rows {
             let sameIds = newRows.count == rows.count && zip(newRows, rows).allSatisfy { $0.id == $1.id }
             // A held foot covers rows settling, not rows arriving: holding it through a newer page
@@ -517,7 +537,8 @@ where Row.ID == String {
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
         if row == Self.fillerRow {
             let content = rows.reduce(CGFloat(0)) { $0 + height(of: $1) }
-            return max(1, (scrollView?.contentView.bounds.height ?? 0) - content)
+            // At least the band under the toolbar, so the first row can be scrolled clear of it.
+            return max(1, topInset, (scrollView?.contentView.bounds.height ?? 0) - content)
         }
         return height(of: rows[row - 1])
     }
@@ -702,11 +723,13 @@ where Row.ID == String {
             scrollToBottom()
         case .top(let id, let inset):
             guard let index = rows.firstIndex(where: { $0.id == id }) else { return false }
-            scroll(toY: tableView.rect(ofRow: index + 1).minY - inset)
+            scroll(toY: tableView.rect(ofRow: index + 1).minY - inset - topInset)
         case .center(let id):
             guard let index = rows.firstIndex(where: { $0.id == id }) else { return false }
             let rect = tableView.rect(ofRow: index + 1)
-            scroll(toY: rect.midY - scrollView.contentView.bounds.height / 2)
+            // Centred in the part of the viewport below the toolbar.
+            let readableHeight = scrollView.contentView.bounds.height - topInset
+            scroll(toY: rect.midY - topInset - readableHeight / 2)
         }
         return true
     }
@@ -732,9 +755,13 @@ where Row.ID == String {
         guard !rows.isEmpty, let tableView, let scrollView else { return }
         let visible = scrollView.contentView.bounds
         let range = tableView.rows(in: visible)
+        // Rows under the toolbar's glass are on screen but not readable: they are left out of the
+        // viewport, so they are not marked read or counted for paging until they scroll below it.
+        let readableRange = tableView.rows(in: Self.readableRect(of: visible, topInset: topInset))
         var ids: [String] = []
-        if range.length > 0 {
-            for tableRow in range.location..<(range.location + range.length) where tableRow != Self.fillerRow {
+        if readableRange.length > 0 {
+            for tableRow in readableRange.location..<(readableRange.location + readableRange.length)
+            where tableRow != Self.fillerRow {
                 guard tableRow - 1 < rows.count else { continue }
                 ids.append(rows[tableRow - 1].id)
             }
@@ -745,6 +772,12 @@ where Row.ID == String {
         guard viewport != lastViewport else { return }
         lastViewport = viewport
         report { $0.onViewportChanged(viewport) }
+    }
+
+    /// The part of the clip view's bounds below the band the toolbar covers.
+    static func readableRect(of visible: NSRect, topInset: CGFloat) -> NSRect {
+        let inset = min(max(0, topInset), visible.height)
+        return NSRect(x: visible.minX, y: visible.minY + inset, width: visible.width, height: visible.height - inset)
     }
 
     /// Hands a report to the SwiftUI side on the next main-queue turn. Reports raised while the
