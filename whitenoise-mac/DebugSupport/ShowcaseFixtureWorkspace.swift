@@ -36,7 +36,11 @@
             for (viewer, chats) in script.chatsByViewer {
                 let built = chats.map { ShowcaseChatBuilder(chat: $0) }
                 groups += built.map(\.groupRecord)
-                runtime.windowChatListRowsByAccountRef[viewer.id] = built.map(\.chatListRow)
+                // Keyed by the account ref the app opens the list with, which is the account's
+                // label, not its hex id; under the hex id every profile fell back to the shared
+                // groups, with no last messages and no times.
+                let accountRef = AccountItem(summary: viewer.account).accountRef
+                runtime.windowChatListRowsByAccountRef[accountRef] = built.map(\.chatListRow)
                 attention.append(attentionEntry(for: viewer, rows: built.map(\.chatListRow)))
             }
             runtime.installGroups(groups)
