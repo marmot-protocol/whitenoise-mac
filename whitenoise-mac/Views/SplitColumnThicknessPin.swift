@@ -8,26 +8,51 @@ import SwiftUI
 struct SplitColumnThicknessPin: NSViewRepresentable {
     let width: CGFloat
 
-    func makeNSView(context: Context) -> NSView { NSView(frame: .zero) }
+    func makeNSView(context: Context) -> PinView { PinView(frame: .zero) }
 
-    func updateNSView(_ view: NSView, context: Context) {
-        let width = width
-        DispatchQueue.main.async {
-            var ancestor = view.superview
-            while let current = ancestor {
-                if let split = current as? NSSplitView,
-                    let controller = split.delegate as? NSSplitViewController,
-                    let item = controller.splitViewItems.first
-                {
-                    if item.minimumThickness != width || item.maximumThickness != width {
-                        item.minimumThickness = width
-                        item.maximumThickness = width
-                        split.setPosition(width, ofDividerAt: 0)
+    func updateNSView(_ view: PinView, context: Context) {
+        view.width = width
+        view.pin()
+    }
+
+    /// Pins again whenever it joins a window, so a split view AppKit attaches after the first
+    /// SwiftUI update is still found.
+    final class PinView: NSView {
+        var width: CGFloat = 0
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            pin()
+        }
+
+        func pin() {
+            guard width > 0 else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.window != nil else { return }
+                var ancestor = self.superview
+                while let current = ancestor {
+                    if let split = current as? NSSplitView,
+                        let controller = split.delegate as? NSSplitViewController,
+                        let item = controller.splitViewItems.first
+                    {
+                        if item.minimumThickness != self.width || item.maximumThickness != self.width {
+                            item.minimumThickness = self.width
+                            item.maximumThickness = self.width
+                            if split.arrangedSubviews.count > 1 {
+                                split.setPosition(self.width, ofDividerAt: 0)
+                            }
+                        }
+                        return
                     }
-                    return
+                    ancestor = current.superview
                 }
-                ancestor = current.superview
             }
         }
     }
+}
+
+#Preview {
+    // Outside a split view there is nothing to pin: the view draws nothing and changes nothing.
+    SplitColumnThicknessPin(width: 300)
+        .frame(width: 300, height: 40)
 }
