@@ -427,10 +427,20 @@ enum MessagesLayout {
     /// The active profile's avatar in the sidebar's profile switcher, centered in the chat rows'
     /// avatar column.
     static let sidebarProfileAvatarSize: CGFloat = 28
+    /// The height of the sidebar's foot bar, whichever control holds the slot: the profile switcher
+    /// (its avatar plus 8 pt above and below) or the batch-selection bar, so swapping them never
+    /// changes the foot's silhouette.
+    static let sidebarFootBarHeight: CGFloat = sidebarProfileAvatarSize + 16
     /// The profile switcher's glass, the same for the bar and the panel it morphs into, so the
     /// shape keeps its corners through the morph. Close to half the bar's height: the resting bar
     /// reads as a capsule.
     static let sidebarProfileSwitcherCornerRadius: CGFloat = 20
+    /// Between the open switcher panel's edge and its rows' highlight; the highlight's corners are
+    /// the panel's less this, so the two stay concentric.
+    static let sidebarProfileSwitcherPanelInset: CGFloat = 4
+    /// What the open switcher panel leaves free at the top of the sidebar: the titlebar strip and
+    /// the toolbar under it, plus a little room, so the panel never covers the toolbar.
+    static let sidebarProfileSwitcherPanelTopClearance: CGFloat = sidebarTitlebarTopPadding + 12
 
     /// Top padding for a header on the window's top edge, given whether a window-level notice
     /// band is already there holding the traffic lights.

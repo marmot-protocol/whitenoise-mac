@@ -47,7 +47,6 @@ nonisolated enum SidebarAccountMenuFormatting {
 /// destructive account actions. Background-profile unread counts are shown in the panel only.
 struct SidebarProfileSwitcherView: View {
     @Environment(\.locale) private var locale
-    @Environment(\.appearsActive) private var appearsActive
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let signedInAccounts: [AccountItem]
     let activeAccount: AccountItem?
@@ -57,7 +56,18 @@ struct SidebarProfileSwitcherView: View {
     let onAddProfile: () -> Void
     let onOpenSettings: () -> Void
     @State private var isOpen = false
+    /// Whether the open panel came from the keyboard rather than the pointer.
+    @State private var openedByKeyboard = false
+    /// The bar's bottom edge in window coordinates: the panel grows up from there, so it may be no
+    /// taller than this less the room the toolbar keeps at the top of the sidebar.
+    @State private var barBottomY: CGFloat = 0
+    /// The open panel's measured height; with the foot's bottom padding it is how far the panel
+    /// reaches above the foot's bottom edge (`SidebarFootPanelHeightKey`).
+    @State private var panelHeight: CGFloat = 0
     @Namespace private var glassNamespace
+    /// The resting bar's keyboard focus, handed back when Escape closes the panel, as a
+    /// pop-up button gets it back when its menu closes.
+    @FocusState private var isBarFocused: Bool
 
     var body: some View {
         // The resting bar keeps the space in the sidebar; the live bar and the panel are drawn
@@ -65,6 +75,11 @@ struct SidebarProfileSwitcherView: View {
         SidebarProfileSwitcherLabel(activeAccount: activeAccount)
             .hidden()
             .accessibilityHidden(true)
+            .onGeometryChange(for: CGFloat.self) {
+                $0.frame(in: .global).maxY
+            } action: {
+                barBottomY = $0
+            }
             .overlay(alignment: .bottom) {
                 SidebarProfileSwitcherMorph {
                     if isOpen {
@@ -72,18 +87,33 @@ struct SidebarProfileSwitcherView: View {
                             entries: panelEntries,
                             activeAccountId: activeAccount?.id,
                             isAccountMutationInProgress: isAccountMutationInProgress,
+                            highlightsFirstRow: openedByKeyboard,
+                            maxHeight: panelMaxHeight,
                             onChoose: choose,
-                            onDismiss: { setOpen(false) }
+                            onDismiss: dismissPanel
                         )
                         .profileSwitcherGlass(namespace: glassNamespace)
                         .fixedSize(horizontal: false, vertical: true)
+                        // Lifted off the list like a floating panel, so its top edge reads as an
+                        // edge over the rows rather than a cut through them.
+                        .shadow(color: Color(nsColor: .shadowColor).opacity(0.18), radius: 16, y: 4)
+                        .onGeometryChange(for: CGFloat.self) {
+                            $0.size.height
+                        } action: {
+                            panelHeight = $0
+                        }
                     } else {
                         Button {
+                            // As a menu does: opened with the keyboard (Space or Return on the
+                            // focused bar), the first row starts highlighted; opened with the
+                            // pointer, nothing is highlighted until the pointer or an arrow key moves.
+                            openedByKeyboard = NSApp.currentEvent?.type == .keyDown
                             setOpen(true)
                         } label: {
                             SidebarProfileSwitcherLabel(activeAccount: activeAccount)
                         }
                         .buttonStyle(.plain)
+                        .focused($isBarFocused)
                         .profileSwitcherGlass(namespace: glassNamespace)
                         .help(activeAccount?.displayName ?? L10n.string("Choose a profile", locale: locale))
                         .accessibilityLabel(
@@ -96,10 +126,21 @@ struct SidebarProfileSwitcherView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, MessagesLayout.sidebarListRowInset)
             .padding(.top, 8)
-            .padding(.bottom, 12)
-            .onChange(of: appearsActive) { _, isActive in
-                if !isActive { setOpen(false) }
-            }
+            .padding(.bottom, Self.footBottomPadding)
+            // The panel's top above the foot's bottom edge, for the list's foot fade; 0 when closed.
+            .preference(key: SidebarFootPanelHeightKey.self, value: isOpen ? panelHeight + Self.footBottomPadding : 0)
+        // Closes like a menu: a click outside, Escape, or choosing a row. The window going to the
+        // background on its own leaves it open, so coming back finds it where it was.
+    }
+
+    /// The foot's padding under the bar; the batch bar uses the same.
+    static let footBottomPadding: CGFloat = 12
+
+    /// How tall the open panel may grow: from the bar's bottom edge up to just below the toolbar.
+    /// `nil` until the bar has been laid out once.
+    private var panelMaxHeight: CGFloat? {
+        guard barBottomY > 0 else { return nil }
+        return max(0, barBottomY - MessagesLayout.sidebarProfileSwitcherPanelTopClearance)
     }
 
     private var panelEntries: [SidebarProfileSwitcherPanel.AccountEntry] {
@@ -118,6 +159,17 @@ struct SidebarProfileSwitcherView: View {
     private func setOpen(_ open: Bool) {
         guard open != isOpen else { return }
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { isOpen = open }
+    }
+
+    /// Closes the panel. Closed from the keyboard (Escape), focus returns to the bar, as it does to
+    /// a pop-up button when its menu closes; a click outside leaves focus where the click put it.
+    private func dismissPanel() {
+        let fromKeyboard = NSApp.currentEvent?.type == .keyDown
+        setOpen(false)
+        if fromKeyboard {
+            // The bar is inserted by the same update that closes the panel; focus it after that.
+            DispatchQueue.main.async { isBarFocused = true }
+        }
     }
 
     private func choose(_ item: SidebarProfileSwitcherPanel.Item) {
@@ -147,7 +199,7 @@ private struct SidebarProfileSwitcherLabel: View {
                 if let account = activeAccount {
                     ProfileImageAvatarView(
                         seed: account.accountIdHex,
-                        initials: account.initials,
+                        initials: account.displayName,
                         sanitizedPictureURL: account.sanitizedPictureURL,
                         size: MessagesLayout.sidebarProfileAvatarSize,
                         isSelected: false
@@ -179,6 +231,9 @@ private struct SidebarProfileSwitcherLabel: View {
             Image(systemName: "chevron.up")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
+                // The same inset from the trailing edge as the avatar has from the leading one,
+                // where the panel's trailing slot sits once it opens.
+                .padding(.trailing, (MessagesLayout.chatRowAvatarSize - MessagesLayout.sidebarProfileAvatarSize) / 2)
                 .accessibilityHidden(true)
         }
         .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
@@ -208,64 +263,99 @@ struct SidebarProfileSwitcherPanel: View {
     let entries: [AccountEntry]
     let activeAccountId: String?
     let isAccountMutationInProgress: Bool
+    /// Opened from the keyboard: start with the first row highlighted, as a menu does.
+    var highlightsFirstRow = false
+    /// The tallest the panel may be (the space above the bar, below the toolbar). Past it the
+    /// profile rows scroll and Add Profile… and Settings… stay pinned at the panel's foot.
+    var maxHeight: CGFloat?
     let onChoose: (Item) -> Void
     let onDismiss: () -> Void
     @State private var highlighted: Item?
     @FocusState private var isFocused: Bool
+    @State private var accountRowsHeight: CGFloat = 0
+    @State private var footerHeight: CGFloat = 0
+
+    /// The height the profile rows may take before they scroll; `nil` while they fit.
+    private var accountRowsCap: CGFloat? {
+        guard let maxHeight else { return nil }
+        let available = maxHeight - footerHeight - 2 * MessagesLayout.sidebarProfileSwitcherPanelInset
+        return accountRowsHeight > available ? max(0, available) : nil
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(entries) { entry in
-                let item = Item.account(entry.id)
+            ScrollViewReader { proxy in
+                Group {
+                    if let cap = accountRowsCap {
+                        ScrollView {
+                            SidebarProfileSwitcherAccountRows(
+                                entries: entries,
+                                activeAccountId: activeAccountId,
+                                highlighted: highlighted,
+                                isEnabled: isEnabled,
+                                onHover: hover,
+                                onChoose: onChoose,
+                                onHeightChange: { accountRowsHeight = $0 }
+                            )
+                        }
+                        .scrollIndicators(.automatic)
+                        .frame(height: cap)
+                    } else {
+                        SidebarProfileSwitcherAccountRows(
+                            entries: entries,
+                            activeAccountId: activeAccountId,
+                            highlighted: highlighted,
+                            isEnabled: isEnabled,
+                            onHover: hover,
+                            onChoose: onChoose,
+                            onHeightChange: { accountRowsHeight = $0 }
+                        )
+                    }
+                }
+                // The row reached with the arrow keys stays in view when the rows scroll.
+                .onChange(of: highlighted) { _, item in
+                    guard case .account(let id) = item else { return }
+                    proxy.scrollTo(id)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 0) {
+                Divider()
+                    .padding(.vertical, 4)
+                    .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
+
                 SidebarProfileSwitcherRow(
-                    isHighlighted: highlighted == item,
-                    isEnabled: isEnabled(item),
-                    onHover: { hovering in hover(item, hovering) },
-                    action: { onChoose(item) }
+                    isHighlighted: highlighted == .addProfile,
+                    isEnabled: isEnabled(.addProfile),
+                    onHover: { hover(.addProfile, $0) },
+                    action: { onChoose(.addProfile) }
                 ) {
-                    SidebarProfileSwitcherAccountRowContent(
-                        entry: entry,
-                        isActive: entry.id == activeAccountId
+                    SidebarProfileSwitcherActionRowContent(
+                        // Opens a sheet, so the ellipsis (M-13, M-30).
+                        title: L10n.string("Add Profile…", locale: locale),
+                        systemImage: "person.crop.circle.badge.plus"
                     )
                 }
-                .accessibilityLabel(
-                    SidebarAccountMenuFormatting.menuTitle(
-                        displayName: entry.account.displayName,
-                        unreadCount: entry.unreadCount
+
+                SidebarProfileSwitcherRow(
+                    isHighlighted: highlighted == .settings,
+                    isEnabled: true,
+                    onHover: { hover(.settings, $0) },
+                    action: { onChoose(.settings) }
+                ) {
+                    SidebarProfileSwitcherActionRowContent(
+                        title: L10n.string("Settings…", locale: locale),
+                        systemImage: "gearshape"
                     )
-                )
-                .accessibilityAddTraits(entry.id == activeAccountId ? .isSelected : [])
+                }
             }
-
-            Divider()
-                .padding(.vertical, 4)
-                .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
-
-            SidebarProfileSwitcherRow(
-                isHighlighted: highlighted == .addProfile,
-                isEnabled: isEnabled(.addProfile),
-                onHover: { hover(.addProfile, $0) },
-                action: { onChoose(.addProfile) }
-            ) {
-                SidebarProfileSwitcherActionRowContent(
-                    title: L10n.string("Add Profile", locale: locale),
-                    systemImage: "person.crop.circle.badge.plus"
-                )
-            }
-
-            SidebarProfileSwitcherRow(
-                isHighlighted: highlighted == .settings,
-                isEnabled: true,
-                onHover: { hover(.settings, $0) },
-                action: { onChoose(.settings) }
-            ) {
-                SidebarProfileSwitcherActionRowContent(
-                    title: L10n.string("Settings…", locale: locale),
-                    systemImage: "gearshape"
-                )
+            .onGeometryChange(for: CGFloat.self) {
+                $0.size.height
+            } action: {
+                footerHeight = $0
             }
         }
-        .padding(4)
+        .padding(MessagesLayout.sidebarProfileSwitcherPanelInset)
         .background { OutsideClickMonitor(onOutsideClick: onDismiss) }
         .focusable()
         .focusEffectDisabled()
@@ -289,7 +379,9 @@ struct SidebarProfileSwitcherPanel: View {
         }
         .onExitCommand(perform: onDismiss)
         .onAppear {
-            highlighted = activeAccountId.map(Item.account) ?? orderedItems.first
+            // The active profile is already marked by its checkmark; a highlight on it as well
+            // would read as a third signal for the same thing.
+            highlighted = highlightsFirstRow ? orderedItems.first(where: isEnabled) : nil
             isFocused = true
         }
         .accessibilityElement(children: .contain)
@@ -327,8 +419,53 @@ struct SidebarProfileSwitcherPanel: View {
     }
 }
 
+/// The panel's profile rows, one per signed-in profile. Reports its natural height so the panel
+/// knows when to scroll them.
+private struct SidebarProfileSwitcherAccountRows: View {
+    let entries: [SidebarProfileSwitcherPanel.AccountEntry]
+    let activeAccountId: String?
+    let highlighted: SidebarProfileSwitcherPanel.Item?
+    let isEnabled: (SidebarProfileSwitcherPanel.Item) -> Bool
+    let onHover: (SidebarProfileSwitcherPanel.Item, Bool) -> Void
+    let onChoose: (SidebarProfileSwitcherPanel.Item) -> Void
+    let onHeightChange: (CGFloat) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(entries) { entry in
+                let item = SidebarProfileSwitcherPanel.Item.account(entry.id)
+                SidebarProfileSwitcherRow(
+                    isHighlighted: highlighted == item,
+                    isEnabled: isEnabled(item),
+                    onHover: { hovering in onHover(item, hovering) },
+                    action: { onChoose(item) }
+                ) {
+                    SidebarProfileSwitcherAccountRowContent(
+                        entry: entry,
+                        isActive: entry.id == activeAccountId
+                    )
+                }
+                .id(entry.id)
+                .accessibilityLabel(
+                    SidebarAccountMenuFormatting.menuTitle(
+                        displayName: entry.account.displayName,
+                        unreadCount: entry.unreadCount
+                    )
+                )
+                .accessibilityAddTraits(entry.id == activeAccountId ? .isSelected : [])
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) {
+            $0.size.height
+        } action: {
+            onHeightChange($0)
+        }
+    }
+}
+
 /// One row of the panel: a whole-row button with the quiet selection fill while highlighted by the
-/// pointer or the arrow keys.
+/// pointer or the arrow keys. The fill is the chat rows' own selection gray, and its corners follow
+/// the panel's, inset by the panel's padding, so the two curves stay concentric.
 private struct SidebarProfileSwitcherRow<Content: View>: View {
     let isHighlighted: Bool
     let isEnabled: Bool
@@ -345,8 +482,12 @@ private struct SidebarProfileSwitcherRow<Content: View>: View {
                 .contentShape(Rectangle())
                 .background {
                     if isHighlighted && isEnabled {
-                        RoundedRectangle(cornerRadius: MessagesLayout.chatRowSelectionCornerRadius, style: .continuous)
-                            .fill(Color(nsColor: .quaternarySystemFill))
+                        RoundedRectangle(
+                            cornerRadius: MessagesLayout.sidebarProfileSwitcherCornerRadius
+                                - MessagesLayout.sidebarProfileSwitcherPanelInset,
+                            style: .continuous
+                        )
+                        .fill(Color(nsColor: .unemphasizedSelectedContentBackgroundColor))
                     }
                 }
         }
@@ -356,7 +497,10 @@ private struct SidebarProfileSwitcherRow<Content: View>: View {
     }
 }
 
-/// A profile in the panel: avatar, name (with a checkmark on the active one) and its unread count.
+/// A profile in the panel: avatar, name, and one trailing slot on the far right: the active
+/// profile's checkmark (one signal for "current", as in a menu; its unread chats are already the
+/// list behind the panel) or another profile's unread count. The slot keeps the same inset from
+/// the panel's edge as the avatar does on the leading side.
 private struct SidebarProfileSwitcherAccountRowContent: View {
     let entry: SidebarProfileSwitcherPanel.AccountEntry
     let isActive: Bool
@@ -365,7 +509,9 @@ private struct SidebarProfileSwitcherAccountRowContent: View {
         HStack(spacing: MessagesLayout.chatRowAvatarTextSpacing) {
             ProfileImageAvatarView(
                 seed: entry.account.accountIdHex,
-                initials: entry.account.initials,
+                // The display name, as chat rows pass their title: the avatar derives the same
+                // two-letter initials the person's rows show ("TA", not "T").
+                initials: entry.account.displayName,
                 sanitizedPictureURL: entry.account.sanitizedPictureURL,
                 size: MessagesLayout.sidebarProfileAvatarSize,
                 isSelected: false
@@ -373,25 +519,28 @@ private struct SidebarProfileSwitcherAccountRowContent: View {
             .frame(width: MessagesLayout.chatRowAvatarSize)
 
             Text(entry.account.displayName)
-                .font(isActive ? .body.weight(.semibold) : .body)
+                .font(.body)
                 .foregroundStyle(.primary)
                 .lineLimit(1)
                 .truncationMode(.tail)
 
-            if isActive {
-                Image(systemName: "checkmark")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-            }
-
             Spacer(minLength: 4)
 
-            if entry.unreadCount > 0 {
+            // One trailing slot: the active profile's checkmark or another profile's count. The two
+            // never appear together, so both sit at the far right (M-35), on one inset.
+            if isActive {
+                Image(systemName: "checkmark")
+                    .font(.body.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .accessibilityHidden(true)
+            } else if entry.unreadCount > 0 {
                 WNBadge(count: entry.unreadCount)
                     .accessibilityHidden(true)
             }
         }
+        // The avatar sits centered in the rows' wider avatar column; the same slack on the trailing
+        // side balances the checkmark and counts against it.
+        .padding(.trailing, (MessagesLayout.chatRowAvatarSize - MessagesLayout.sidebarProfileAvatarSize) / 2)
     }
 }
 
@@ -429,19 +578,47 @@ private struct SidebarProfileSwitcherMorph<Content: View>: View {
     }
 }
 
+extension View {
+    /// The sidebar foot's one surface, shared by the profile switcher and the batch-selection bar so
+    /// the slot keeps one material and silhouette whichever holds it: Liquid Glass (macOS 26 and
+    /// later) or a thick material (macOS 15.6). Not interactive, and tinted with the window
+    /// background so it is about as dense as a system menu: rows scrolling under it must not read
+    /// through its labels.
+    @ViewBuilder
+    func sidebarFootGlass() -> some View {
+        let shape = RoundedRectangle(
+            cornerRadius: MessagesLayout.sidebarProfileSwitcherCornerRadius, style: .continuous)
+        if #available(macOS 26.0, *) {
+            glassEffect(.regular.tint(Color(nsColor: .windowBackgroundColor).opacity(0.6)), in: shape)
+        } else {
+            background(.thickMaterial, in: shape)
+        }
+    }
+}
+
 private extension View {
-    /// The switcher's one surface: Liquid Glass with a shared identity so the bar and the panel
-    /// morph into each other (macOS 26 and later), or a standard material that fades (macOS 15.6).
+    /// The foot surface with a shared glass identity, so the bar and the panel morph into each other
+    /// on macOS 26 and later; before that the material fades.
     @ViewBuilder
     func profileSwitcherGlass(namespace: Namespace.ID) -> some View {
-        let shape = RoundedRectangle(cornerRadius: MessagesLayout.sidebarProfileSwitcherCornerRadius, style: .continuous)
         if #available(macOS 26.0, *) {
-            glassEffect(.regular.interactive(), in: shape)
+            sidebarFootGlass()
                 .glassEffectID("profileSwitcher", in: namespace)
         } else {
-            background(.regularMaterial, in: shape)
+            sidebarFootGlass()
                 .transition(.opacity)
         }
+    }
+}
+
+/// How far the open profile-switcher panel reaches above the sidebar foot's bottom edge, so the
+/// list's foot fade can cover the rows behind the panel as well as behind the resting bar. `0` while
+/// the panel is closed (the foot then fades over its own measured height).
+struct SidebarFootPanelHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }
 

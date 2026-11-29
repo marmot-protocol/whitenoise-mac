@@ -221,51 +221,71 @@ struct ChatListDrawerView: View {
                 }
                 .accessibilityIdentifier(isShowingArchived ? "chat.archived.list" : "chat.list")
                 .overlay {
-                    if visibleChats.isEmpty {
-                        if isSearching, search?.phase != .ready, search?.phase != .failed {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else if isSearching, search?.phase == .failed {
-                            ChatListSearchFailedState {
-                                // The search key has not changed, so `.onChange` will not rerun it;
-                                // a failed search reruns the same text when asked again.
-                                search?.search(
-                                    workspace.searchText,
-                                    view: filter.chatListView,
-                                    condition: filter.chatListCondition
+                    // Centered on the whole column, not the list's own frame: ignoring the foot's
+                    // inset below lines the column's empty states up with the detail's "No Chat
+                    // Selected".
+                    Group {
+                        if visibleChats.isEmpty {
+                            if isSearching, search?.phase != .ready, search?.phase != .failed {
+                                ProgressView()
+                                    .controlSize(.small)
+                            } else if isSearching, search?.phase == .failed {
+                                ChatListSearchFailedState {
+                                    // The search key has not changed, so `.onChange` will not rerun it;
+                                    // a failed search reruns the same text when asked again.
+                                    search?.search(
+                                        workspace.searchText,
+                                        view: filter.chatListView,
+                                        condition: filter.chatListCondition
+                                    )
+                                }
+                                .padding()
+                            } else if isSearching {
+                                WNEmptyStateView(
+                                    title: L10n.string("No matching chats", locale: locale),
+                                    systemImage: "magnifyingglass"
                                 )
-                            }
-                            .padding()
-                        } else if isSearching {
-                            WNEmptyStateView(
-                                title: L10n.string("No matching chats", locale: locale),
-                                systemImage: "magnifyingglass"
-                            )
-                            .padding()
-                        } else {
-                            switch filter {
-                            case .archived:
-                                ArchivedEmptyDrawerState()
-                            case .unread:
-                                UnreadEmptyDrawerState()
-                            case .invites:
-                                InvitesEmptyDrawerState()
-                            case .left:
-                                LeftEmptyDrawerState()
-                            case .active:
-                                // An account with no chats at all is told so by the detail
-                                // pane, which has room for the invitation to start one and
-                                // nothing else to say. Repeating it here left the window
-                                // holding two notices about the same nothing. When the
-                                // active drawer is empty only because everything is
-                                // archived, the detail pane is back to "Select a chat" and
-                                // this rail is the only place that fact can be stated.
-                                if !workspace.hasNoChats {
-                                    EmptyDrawerState()
+                                .padding()
+                            } else {
+                                switch filter {
+                                case .archived:
+                                    ArchivedEmptyDrawerState()
+                                case .unread:
+                                    UnreadEmptyDrawerState()
+                                case .invites:
+                                    InvitesEmptyDrawerState()
+                                case .left:
+                                    LeftEmptyDrawerState()
+                                case .active:
+                                    // An account with no chats at all is told so by the detail
+                                    // pane, which has room for the invitation to start one and
+                                    // nothing else to say. Repeating it here left the window
+                                    // holding two notices about the same nothing. When the
+                                    // active drawer is empty only because everything is
+                                    // archived, the detail pane is back to "Select a chat" and
+                                    // this rail is the only place that fact can be stated.
+                                    if !workspace.hasNoChats {
+                                        EmptyDrawerState()
+                                    }
                                 }
                             }
                         }
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .ignoresSafeArea(.container, edges: .bottom)
+                }
+                // One foot over the list, which scrolls on under it and fades out above it.
+                .sidebarFootBar {
+                    // At the foot of the sidebar, opening upward over the list.
+                    SidebarProfileSwitcherView(
+                        signedInAccounts: workspace.signedInAccounts,
+                        activeAccount: workspace.activeAccount,
+                        isAccountMutationInProgress: workspace.isAccountMutationInProgress,
+                        attentionModel: attentionModel,
+                        onSelectAccount: { workspace.selectAccount($0) },
+                        onAddProfile: { workspace.showAccountOnboarding() },
+                        onOpenSettings: onOpenSettings
+                    )
                 }
                 .onChange(of: workspace.searchText) { _, _ in
                     // MDK's search (`ChatListSearchViewModel`) decides which chats match and owns
@@ -318,17 +338,6 @@ struct ChatListDrawerView: View {
                     )
                     .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 }
-
-                // At the foot of the sidebar, opening upward over the list.
-                SidebarProfileSwitcherView(
-                    signedInAccounts: workspace.signedInAccounts,
-                    activeAccount: workspace.activeAccount,
-                    isAccountMutationInProgress: workspace.isAccountMutationInProgress,
-                    attentionModel: attentionModel,
-                    onSelectAccount: { workspace.selectAccount($0) },
-                    onAddProfile: { workspace.showAccountOnboarding() },
-                    onOpenSettings: onOpenSettings
-                )
             }
         }
         .focusedSceneValue(
@@ -476,6 +485,67 @@ extension ChatListDrawerView {
 
 /// Native menu Picker exposing the five real chat-list filters: Chats, Unread, Invites, Archived,
 /// and Left chats (N08, C07, #1037).
+extension View {
+    /// The sidebar's foot: the profile switcher, or another bar that takes its slot. The list runs on
+    /// under it and fades out just above it, so rows never meet the foot at a hard line.
+    fileprivate func sidebarFootBar<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        modifier(SidebarFootModifier(foot: content()))
+    }
+}
+
+/// Hosts the foot over the bottom of the list. A clear safe-area inset of the foot's resting height
+/// lets the last row scroll clear of it; a mask fades the rows out over the band just above the foot,
+/// so nothing is cut by a line. The system's own bottom scroll edge effect is turned off on macOS 26,
+/// where it drew a hairline across the column above the foot.
+private struct SidebarFootModifier<Foot: View>: ViewModifier {
+    let foot: Foot
+    /// The foot's resting height. The switcher's panel is drawn over the list, not in its layout, so
+    /// opening it does not move the list.
+    @State private var footHeight: CGFloat = 0
+    /// While the switcher's panel is open, how much of the column it covers, measured up from the
+    /// foot's bottom edge (published by the switcher as `SidebarFootPanelHeightKey`; 0 when closed).
+    /// The rows fade out above the panel as they do above the resting bar, so the panel sits over
+    /// the list rather than cutting through its rows.
+    @State private var panelHeight: CGFloat = 0
+    /// How far above the foot the rows fade out.
+    private let fadeHeight: CGFloat = 24
+
+    func body(content: Content) -> some View {
+        // Rows are fully gone across the whole foot, the glass's transparent margins included, and
+        // fade over the band just above it, so nothing shows inside the bar's top edge.
+        let covered = max(footHeight, panelHeight)
+        content
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                // Past the fade too, so the last row comes to rest fully clear of it.
+                Color.clear.frame(height: footHeight + fadeHeight)
+            }
+            .sidebarBottomEdgeEffectHiddenIfAvailable()
+            .mask {
+                VStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: fadeHeight)
+                    Color.clear.frame(height: covered)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                foot.onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { footHeight = $0 }
+            }
+            .onPreferenceChange(SidebarFootPanelHeightKey.self) { panelHeight = $0 }
+    }
+}
+
+extension View {
+    @ViewBuilder
+    fileprivate func sidebarBottomEdgeEffectHiddenIfAvailable() -> some View {
+        if #available(macOS 26.0, *) {
+            scrollEdgeEffectHidden(true, for: .bottom)
+        } else {
+            self
+        }
+    }
+}
+
 private struct ChatListFilterMenu: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.locale) private var locale
