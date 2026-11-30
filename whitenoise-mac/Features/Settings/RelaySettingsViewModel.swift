@@ -69,13 +69,16 @@ final class RelaySettingsViewModel {
         }
     }
 
-    func addRelay(_ url: String, roles: Set<RelayRole>) async {
-        guard isActive else { return }
+    /// True once the relay lists naming the new relay are published, so the sheet that asked can
+    /// close; on false any failure is in `error`.
+    @discardableResult
+    func addRelay(_ url: String, roles: Set<RelayRole>) async -> Bool {
+        guard isActive else { return false }
         let relay = RelayURLValidator.normalized(url)
-        guard !relay.isEmpty, !roles.isEmpty else { return }
+        guard !relay.isEmpty, !roles.isEmpty else { return false }
         guard RelayURLValidator.isAcceptable(relay) else {
             error = .invalidURL
-            return
+            return false
         }
 
         let key = RelayURLValidator.identity(relay)
@@ -86,7 +89,7 @@ final class RelaySettingsViewModel {
             relays.append(relay)
             lists[role] = relays
         }
-        await publish(lists)
+        return await publish(lists)
     }
 
     func removeRelay(_ url: String) async {
@@ -142,12 +145,14 @@ final class RelaySettingsViewModel {
         await publish(lists)
     }
 
-    private func publish(_ lists: [RelayRole: [String]]) async {
-        guard isActive, let runtime, !lists.isEmpty, !isSaving else { return }
-        guard lists.values.allSatisfy({ !$0.isEmpty }) else { return }
+    /// True when every list was published.
+    @discardableResult
+    private func publish(_ lists: [RelayRole: [String]]) async -> Bool {
+        guard isActive, let runtime, !lists.isEmpty, !isSaving else { return false }
+        guard lists.values.allSatisfy({ !$0.isEmpty }) else { return false }
         guard lists.values.joined().allSatisfy(RelayURLValidator.isAcceptable) else {
             error = .invalidURL
-            return
+            return false
         }
 
         let previous = settings
@@ -179,17 +184,19 @@ final class RelaySettingsViewModel {
                     )
                 }
                 try Task.checkCancellation()
-                guard isActive else { return }
+                guard isActive else { return false }
             }
-            guard let published else { return }
+            guard let published else { return false }
             settings = RelaySettingsSnapshot(lists: published)
             relayListsDidChange()
+            return true
         } catch is CancellationError {
-            return
+            return false
         } catch {
-            guard isActive, !Task.isCancelled else { return }
+            guard isActive, !Task.isCancelled else { return false }
             settings = published.map(RelaySettingsSnapshot.init(lists:)) ?? previous
             self.error = .unavailable(UserFacingError.message(for: error))
+            return false
         }
     }
 

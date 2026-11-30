@@ -87,7 +87,7 @@ struct RelayListSettingsView: View {
             // The list and the two actions that change it, which sit trailing under it (M-33).
             SettingsSection {
                 if endpoints.isEmpty {
-                    Text(L10n.string("No relays configured."))
+                    Text(L10n.string("No relays"))
                         .font(.subheadline)
                         .foregroundStyle(WNColor.backgroundContentSecondary)
                 } else {
@@ -272,10 +272,12 @@ struct RelayPublishStateBadge: View {
     var body: some View {
         switch state {
         case .published:
+            // The check alone carries the state, so it names it on hover and to assistive
+            // technologies; the row also folds the word into its accessibility value.
             Image(systemName: state.symbol)
                 .foregroundStyle(WNColor.backgroundContentSecondary)
                 .help(state.label)
-                .accessibilityHidden(true)
+                .accessibilityLabel(Text(state.label))
         case .notPublished:
             Label(state.label, systemImage: state.symbol)
                 .font(.caption.weight(.medium))
