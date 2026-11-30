@@ -277,10 +277,16 @@ private struct DetailPaneView: View {
                                 )
                             }
                         } else {
-                            EmptyDetailView()
+                            EmptyDetailView(
+                                deviceLinking: session.accountScope?.deviceLinking,
+                                onOpenDevicesSettings: { settings.open(at: .devices) }
+                            )
                         }
                     case .settings, nil:
-                        EmptyDetailView()
+                        EmptyDetailView(
+                            deviceLinking: session.accountScope?.deviceLinking,
+                            onOpenDevicesSettings: { settings.open(at: .devices) }
+                        )
                     }
                 }
             }
@@ -679,12 +685,20 @@ private struct PendingNavigationKey: Equatable {
     let hasPresentedWindow: Bool
 }
 
+private struct AccountDevicesLoadKey: Equatable {
+    let chatId: String
+    let epoch: UInt64?
+    let memberCount: UInt64?
+}
+
 private struct ConversationView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.locale) private var locale
     @Environment(\.timestampReferenceDate) private var timestampReferenceDate
     @Environment(\.openURL) private var openURL
     @Environment(SessionState.self) private var session
+    @Environment(\.endingGroupIds) private var endingGroupIds
+    @Environment(\.isBulkLeavingChats) private var isBulkLeavingChats
     /// Whether the transcript is scrolled to the foot of its content, as the table reports it.
     @State private var isPinnedToBottom = false
     /// Whether an open subagent thread is scrolled to its own foot. Kept apart from
@@ -843,6 +857,16 @@ private struct ConversationView: View {
                         onBack: model.agents.closeThread
                     )
                 }
+                if !chat.isNoLongerMember && chat.lifecycle.allowsMessaging && !chat.pendingConfirmation {
+                    GroupLinkedDevicesReadyBanner(
+                        model: accountDevicesModel,
+                        isDisabled: GroupCommitGuard.isInFlight(
+                            workspace: workspace,
+                            endingGroupIds: endingGroupIds,
+                            isBulkLeavingChats: isBulkLeavingChats
+                        )
+                    )
+                }
 
                 Group {
                     if messageIDs.isEmpty && pendingOutgoingRows.isEmpty {
@@ -934,6 +958,15 @@ private struct ConversationView: View {
                     ) {
                         composerFocusRequester.request()
                     }
+                }
+                .task(
+                    id: AccountDevicesLoadKey(
+                        chatId: chat.id,
+                        epoch: model.snapshot?.header.epoch,
+                        memberCount: model.snapshot?.header.memberCount
+                    )
+                ) {
+                    await accountDevicesModel.load()
                 }
                 // Pressing Send scrolls to the live edge, off the send itself rather than off
                 // the message it produces. Arrivals while following are pinned by the table, and
@@ -2080,6 +2113,8 @@ private struct EmptyConversationView: View {
 private struct EmptyDetailView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.locale) private var locale
+    var deviceLinking: DeviceLinkingViewModel? = nil
+    var onOpenDevicesSettings: () -> Void = {}
 
     var body: some View {
         Group {
@@ -2088,6 +2123,39 @@ private struct EmptyDetailView: View {
                     L10n.string("No accounts", locale: locale),
                     systemImage: "person.crop.circle.badge.questionmark"
                 )
+            } else if workspace.hasNoChats, let linkedEmptyState = deviceLinking?.linkedEmptyState {
+                ContentUnavailableView {
+                    Label(
+                        linkedEmptyState == .addToAllChatsDisabled
+                            ? L10n.string("No chats on this Mac yet", locale: locale)
+                            : L10n.string("No synced chats yet", locale: locale),
+                        systemImage: "laptopcomputer.and.iphone"
+                    )
+                } description: {
+                    Text(
+                        linkedEmptyState == .addToAllChatsDisabled
+                            ? L10n.string(
+                                "“Add to all my chats” is turned off for this Mac. Turn it on in Devices settings to bring over eligible chats, or start a new chat here.",
+                                locale: locale
+                            )
+                            : L10n.string(
+                                "Chats that support linked devices arrive here from your other devices while automatic syncing is on. Older chats may not appear until everyone in them updates White Noise and a chat admin turns on linked devices.",
+                                locale: locale
+                            )
+                    )
+                } actions: {
+                    HStack(spacing: 8) {
+                        Button(L10n.string("Open Devices Settings", locale: locale), action: onOpenDevicesSettings)
+                            .wnSecondaryButtonStyle()
+                        Button {
+                            workspace.showNewChat()
+                        } label: {
+                            Label(L10n.string("New chat", locale: locale), systemImage: "square.and.pencil")
+                        }
+                        .wnPrimaryButtonStyle()
+                        .disabled(workspace.isNewChatComposerVisible)
+                    }
+                }
             } else if workspace.hasNoChats {
                 ContentUnavailableView {
                     Label(

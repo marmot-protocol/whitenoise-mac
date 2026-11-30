@@ -14,6 +14,9 @@ struct DevicesSettingsView: View {
     var onReviewOtherProfile: (ProfileLinkRequestsMonitor.Request) -> Void = { _ in }
 
     @State private var selectedDevice: LinkedDeviceSelection?
+    /// Hosted by the Devices settings pane, which can live in its own Settings window apart from
+    /// `ContentView`'s main-window advisory prompter.
+    @State private var closedChatsAdvisory = GroupChangeAdvisoryPrompter()
 
     var body: some View {
         SettingsScaffold(
@@ -23,6 +26,9 @@ struct DevicesSettingsView: View {
             if model.isAvailable {
                 DeviceWarningsSection(model: model)
                 LinkedDevicesSection(model: model, onSelect: { selectedDevice = LinkedDeviceSelection(id: $0) })
+                if model.chatsClosedToLinkedDevices > 0 || model.closedChats.hasClosedChats {
+                    ClosedChatsSection(model: model, advisory: closedChatsAdvisory)
+                }
                 DeviceLinkSection(model: model)
                 if !otherProfileRequests.isEmpty {
                     OtherProfileLinkRequestsSection(requests: otherProfileRequests, onReview: onReviewOtherProfile)
@@ -46,10 +52,16 @@ struct DevicesSettingsView: View {
         }
         .task(id: ObjectIdentifier(model)) {
             await model.refreshAll()
+            await model.closedChats.observe(loadInitially: model.chatsClosedToLinkedDevices > 0)
         }
         .onChange(of: ObjectIdentifier(model)) { _, _ in
             selectedDevice = nil
+            closedChatsAdvisory.cancelPending()
         }
+        .onDisappear {
+            closedChatsAdvisory.cancelPending()
+        }
+        .groupChangeAdvisoryAlert(closedChatsAdvisory)
         .sheet(item: $selectedDevice) { selection in
             LinkedDeviceSheet(model: model, slotIdHex: selection.id, profileName: profileName)
                 .id(ObjectIdentifier(model))
@@ -151,22 +163,173 @@ private struct LinkedDevicesSection: View {
     }
 
     private var footer: String? {
-        var notes: [String] = []
-        if model.chatsClosedToLinkedDevices > 0 {
-            notes.append(
-                String(
-                    format: L10n.string(
-                        "Chats that can’t add your linked devices: %lld. A chat admin can turn this on."),
-                    Int64(model.chatsClosedToLinkedDevices)))
+        guard model.removedDeviceLeftoverChats > 0 else { return nil }
+        return String(
+            format: L10n.string(
+                "Chats still holding a device you removed: %lld. A chat admin can remove it."),
+            Int64(model.removedDeviceLeftoverChats))
+    }
+}
+
+private struct ClosedChatsSection: View {
+    let model: DeviceLinkingViewModel
+    let advisory: GroupChangeAdvisoryPrompter
+    @State private var pendingEnable: ClosedChatsViewModel.Entry?
+
+    var body: some View {
+        let closed = model.closedChats
+        SettingsSection(
+            title: L10n.string("Chats Not Ready for Linked Devices"),
+            footer: L10n.string(
+                "Older chats can’t add your other devices until everyone in them updates White Noise and a chat admin turns on linked devices."
+            )
+        ) {
+            if closed.isLoading && !closed.hasClosedChats {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(L10n.string("Checking chats…"))
+                        .font(.subheadline)
+                        .foregroundStyle(WNColor.backgroundContentSecondary)
+                }
+            } else if !closed.hasClosedChats {
+                Text(
+                    String(
+                        format: L10n.string(
+                            "Chats that can’t add your linked devices: %lld. A chat admin can turn this on."),
+                        Int64(model.chatsClosedToLinkedDevices))
+                )
+                .font(.subheadline)
+                .foregroundStyle(WNColor.backgroundContentSecondary)
+            } else {
+                if !closed.eligible.isEmpty {
+                    ForEach(closed.eligible) { entry in
+                        ClosedChatEligibleRow(
+                            entry: entry,
+                            isEnabling: closed.isEnabling(entry.groupIdHex),
+                            onTurnOn: { pendingEnable = entry }
+                        )
+                    }
+                }
+                if !closed.waitingForUpdates.isEmpty {
+                    ClosedChatGroupDisclosure(
+                        title: L10n.string("Waiting on members to update"),
+                        entries: closed.waitingForUpdates
+                    )
+                }
+                if !closed.waitingForAdmin.isEmpty {
+                    ClosedChatGroupDisclosure(
+                        title: L10n.string("Waiting on a chat admin"),
+                        entries: closed.waitingForAdmin
+                    )
+                }
+                if !closed.legacy.isEmpty {
+                    ClosedChatGroupDisclosure(
+                        title: L10n.string("Older protocol chats"),
+                        entries: closed.legacy
+                    )
+                }
+            }
+
+            if let error = closed.error {
+                SettingsErrorView(error: error)
+            }
         }
-        if model.removedDeviceLeftoverChats > 0 {
-            notes.append(
-                String(
-                    format: L10n.string(
-                        "Chats still holding a device you removed: %lld. A chat admin can remove it."),
-                    Int64(model.removedDeviceLeftoverChats)))
+        .confirmationDialog(
+            L10n.string("Turn on linked devices for this chat?"),
+            isPresented: Binding(
+                get: { pendingEnable != nil },
+                set: { presented in
+                    if !presented { pendingEnable = nil }
+                }
+            )
+        ) {
+            if let entry = pendingEnable {
+                Button(L10n.string("Turn On")) {
+                    pendingEnable = nil
+                    Task {
+                        await model.closedChats.enable(groupIdHex: entry.groupIdHex, advisory: advisory)
+                    }
+                }
+            }
+        } message: {
+            Text(
+                L10n.string(
+                    "Each member’s own linked devices can then join this chat without an admin. This can’t be turned off."
+                ))
         }
-        return notes.isEmpty ? nil : notes.joined(separator: " ")
+    }
+}
+
+private struct ClosedChatEligibleRow: View {
+    let entry: ClosedChatsViewModel.Entry
+    let isEnabling: Bool
+    let onTurnOn: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: entry.isDirect ? "person" : "person.2")
+                .foregroundStyle(WNColor.backgroundContentSecondary)
+                .frame(width: 18)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(entry.title)
+                    .font(.body)
+                    .lineLimit(1)
+                Text(L10n.string("Ready to turn on"))
+                    .font(.caption)
+                    .foregroundStyle(WNColor.backgroundContentSecondary)
+            }
+            Spacer(minLength: 0)
+            Button(action: onTurnOn) {
+                HStack(spacing: 6) {
+                    if isEnabling {
+                        ProgressView().controlSize(.small)
+                    }
+                    Text(L10n.string("Turn On…"))
+                }
+            }
+            .wnPrimaryButtonStyle()
+            .controlSize(.small)
+            .disabled(isEnabling)
+        }
+    }
+}
+
+private struct ClosedChatGroupDisclosure: View {
+    let title: String
+    let entries: [ClosedChatsViewModel.Entry]
+
+    var body: some View {
+        DisclosureGroup {
+            ForEach(entries) { entry in
+                HStack(spacing: 8) {
+                    Image(systemName: entry.isDirect ? "person" : "person.2")
+                        .font(.caption)
+                        .foregroundStyle(WNColor.backgroundContentSecondary)
+                        .frame(width: 16)
+                    Text(entry.title)
+                        .font(.subheadline)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    if entry.activation != .membersNeedUpdate
+                        && entry.activation != .notAdmin
+                        && entry.activation != .legacyGroup
+                    {
+                        Text(GroupAccountDevicesPresentation.statusLabel(for: entry.activation))
+                            .font(.caption)
+                            .foregroundStyle(WNColor.backgroundContentSecondary)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        } label: {
+            HStack {
+                Text(title)
+                Spacer(minLength: 0)
+                Text(verbatim: "\(entries.count)")
+                    .font(.subheadline.monospacedDigit())
+                    .foregroundStyle(WNColor.backgroundContentSecondary)
+            }
+        }
     }
 }
 

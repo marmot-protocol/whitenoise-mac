@@ -7,21 +7,35 @@ should start with [CONTRIBUTING.md](CONTRIBUTING.md); everything below applies t
 ## Branches, pull requests and releases
 
 - **Work branches from `develop`, and pull requests target `develop`.** `master` is production:
-  it changes only through a `release/X.Y.Z` pull request (a staging tag plus the Stable
-  MarmotKit pin) or a hotfix. Never open a feature pull request into `master`, and never merge
-  `develop` into it wholesale.
+  it changes only through a `release/YYYY.MM.DD` pull request (branched from a soaked `develop`
+  commit/tag with the Stable MarmotKit pin, CalVer version/build bump, and release notes update)
+  merged via a **regular merge commit**, or a production hotfix. Never open a feature pull
+  request into `master`, and never merge `develop` into it wholesale.
+- **Never commit version bumps, build-code bumps, or release changelogs on `develop`.** Staging
+  builds stamp `CURRENT_PROJECT_VERSION` at build time only. Retire `testflight/*` tags; use
+  `staging/YYYY.MM.DD` bookmark tags on `develop` and annotated `vYYYY.MM.DD` (or
+  `vYYYY.MM.DD-build.<N>`) tags on `master`.
 - **MarmotKit channel follows the branch.** `develop` pins the daily Release Candidate
   (`just sync-rc`); `master` pins Stable only (`just promote-stable`), and the CI step
   "MarmotKit release channel" (`scripts/ci/check-marmotkit-channel.sh`) fails a pull request
   into `master` that pins anything else. Do not move the pin as a side effect of other work;
   never hand-edit `Vendored/MarmotKit`, rerun the script instead.
+- **Production release is build-once, soak, promote-without-rebuild.** Merging `release/YYYY.MM.DD`
+  into `master` triggers `.github/workflows/mac-production-release.yml` (gated by the
+  `apple-production-signing` environment) to upload `whitenoise-mac (Production)` to Production
+  TestFlight for internal soak. Once soak passes, run `just tag-release` on `origin/master`
+  and push the annotated `v*` tag to trigger `.github/workflows/mac-appstore-publish.yml`,
+  which promotes that exact already-uploaded TestFlight build in App Store Connect (no rebuild)
+  and creates the GitHub Release, then merge `master` back into `develop` (keeping `develop`'s
+  RC pin).
 - **The daily bump PR** (`automation/marmotkit-rc`, from the "MarmotKit RC bump" workflow) is
   the place to fix call sites a `minor` RC breaks: read `rc/integration-notes.md` and the PR's
   list of breaking UniFFI changes, push fixes to that branch. The workflow stops replacing the
   branch once it holds commits by anyone else.
 - **Before handing work off**, run `just precommit` (or at least `just checks` and `just test`)
-  and report what failed rather than calling it done. CI's required status is "PR Checks".
-- The whole flow, with staging tags, promotion and hotfixes:
+  and report what failed rather than calling it done. CI's required status is "PR Checks"
+  (`mac-ci.yml` stays credential-free).
+- The whole flow, GitHub Environments, secrets, and hotfixes:
   [docs/release-flow.md](docs/release-flow.md).
 
 ## macOS design skills
