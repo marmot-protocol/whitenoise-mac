@@ -1,0 +1,138 @@
+name: Mac Production Release (TestFlight)
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-production-release
+  cancel-in-progress: false
+
+jobs:
+  # Runs without the apple-production-signing environment so channel failures
+  # are rejected before any production credentials are touched.
+  verify-channel:
+    name: Verify Stable MarmotKit channel
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      marketing_version: ${{ steps.version.outputs.marketing_version }}
+      build_number: ${{ steps.version.outputs.build_number }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify Stable MarmotKit channel on master
+        run: scripts/ci/check-marmotkit-channel.sh master
+
+      - name: Read committed version and build number
+        id: version
+        run: |
+          eval "$(python3 scripts/ci/read-app-version.py --format shell)"
+          echo "marketing_version=${MARKETING_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "build_number=${CURRENT_PROJECT_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Production version: ${MARKETING_VERSION} (build ${CURRENT_PROJECT_VERSION})"
+
+  build-and-upload:
+    name: Build & upload Production TestFlight
+    needs: verify-channel
+    if: github.ref == 'refs/heads/master'
+    runs-on: macos-26
+    environment: apple-production-signing
+    timeout-minutes: 65
+
+    env:
+      WN_ARCHIVE_PATH: ${{ github.workspace }}/build/WhiteNoise-Mac-Production.xcarchive
+      WN_EXPORT_PATH: ${{ github.workspace }}/build/export
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Cache MarmotKit binary artifact
+        uses: ./.github/actions/marmotkit-cache
+
+      - name: Write Config/AppSecrets.xcconfig
+        env:
+          OTLP_TOKEN_WN_MAC: ${{ secrets.OTLP_TOKEN_WN_MAC }}
+          AUDIT_LOG_TOKEN_WN_MAC: ${{ secrets.AUDIT_LOG_TOKEN_WN_MAC }}
+          GIPHY_API_KEY_WN_MAC: ${{ secrets.GIPHY_API_KEY_WN_MAC }}
+        run: |
+          umask 077
+          {
+            printf 'OTLP_TOKEN_WN_MAC = %s\n' "$OTLP_TOKEN_WN_MAC"
+            printf 'AUDIT_LOG_TOKEN_WN_MAC = %s\n' "$AUDIT_LOG_TOKEN_WN_MAC"
+            printf 'GIPHY_API_KEY_WN_MAC = %s\n' "$GIPHY_API_KEY_WN_MAC"
+          } > Config/AppSecrets.xcconfig
+
+      - name: Prepare App Store Connect API key
+        env:
+          ASC_API_KEY_P8_BASE64: ${{ secrets.ASC_API_KEY_P8_BASE64 }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+        run: |
+          umask 077
+          KEY_PATH="$RUNNER_TEMP/AuthKey_${ASC_API_KEY_ID}.p8"
+          printf '%s' "$ASC_API_KEY_P8_BASE64" | base64 --decode > "$KEY_PATH"
+          chmod 600 "$KEY_PATH"
+          echo "ASC_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
+
+      - name: Archive whitenoise-mac (Production)
+        run: |
+          xcodebuild archive \
+            -project whitenoise-mac.xcodeproj \
+            -scheme "whitenoise-mac (Production)" \
+            -configuration Release \
+            -destination "generic/platform=macOS" \
+            -archivePath "$WN_ARCHIVE_PATH" \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Export and upload to Production TestFlight (Cloud Signing)
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+        run: |
+          EXPORT_PLIST="$RUNNER_TEMP/ExportOptions-Production.plist"
+          cat > "$EXPORT_PLIST" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>destination</key>
+            <string>upload</string>
+            <key>manageAppVersionAndBuildNumber</key>
+            <false/>
+            <key>method</key>
+            <string>app-store-connect</string>
+            <key>signingStyle</key>
+            <string>automatic</string>
+            <key>teamID</key>
+            <string>${APPLE_TEAM_ID}</string>
+            <key>uploadSymbols</key>
+            <true/>
+          </dict>
+          </plist>
+          EOF
+
+          xcodebuild -exportArchive \
+            -archivePath "$WN_ARCHIVE_PATH" \
+            -exportPath "$WN_EXPORT_PATH" \
+            -exportOptionsPlist "$EXPORT_PLIST" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_API_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_API_ISSUER_ID"
+
+      - name: Clean up secrets
+        if: always()
+        run: |
+          rm -f Config/AppSecrets.xcconfig "${ASC_KEY_PATH:-}" "$RUNNER_TEMP/ExportOptions-Production.plist"

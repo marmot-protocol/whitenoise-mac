@@ -227,6 +227,10 @@ sync-rc *ARGS:
 promote-stable *VERSION:
     scripts/promote-stable.sh {{VERSION}}
 
+# master / production: create an immutable annotated v<version> tag on origin/master
+tag-release *ARGS:
+    scripts/tag-release.sh {{ARGS}}
+
 # CI step: the branch may pin this MarmotKit channel (master: Stable only)
 channel-check *BRANCH:
     scripts/ci/check-marmotkit-channel.sh {{BRANCH}}
