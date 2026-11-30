@@ -1119,6 +1119,7 @@ private struct ConversationView: View {
                 SharedMediaLibraryView(
                     model: attachmentModel,
                     category: $sharedMediaCategory,
+                    isCoveredByViewer: sharedMediaViewer != nil,
                     onBack: { isSharedMediaLibraryPresented = false },
                     onOpenMedia: { sharedMediaViewer = $0 }
                 )
