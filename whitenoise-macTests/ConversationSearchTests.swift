@@ -95,8 +95,8 @@ struct ConversationSearchTests {
         #expect(ConversationSearchEngine.newerIndex(from: nil, matchCount: 3) == 2)
         #expect(ConversationSearchEngine.newerIndex(from: 7, matchCount: 3) == 2)
 
-        #expect(ConversationSearchEngine.displayPosition(index: 2, matchCount: 3) == 1)
-        #expect(ConversationSearchEngine.displayPosition(index: 0, matchCount: 3) == 3)
+        #expect(ConversationSearchEngine.displayPosition(index: 2, matchCount: 3) == 3)
+        #expect(ConversationSearchEngine.displayPosition(index: 0, matchCount: 3) == 1)
         #expect(ConversationSearchEngine.reanchoredIndex(of: "b", in: ["a", "b", "c"]) == 1)
         #expect(ConversationSearchEngine.reanchoredIndex(of: "z", in: ["a", "b", "c"]) == nil)
     }
@@ -200,7 +200,7 @@ struct ConversationSearchTests {
 
         #expect(search.matches == ["m1", "m3", "m4"])
         #expect(search.currentMatchMessageId == "m4")
-        #expect(search.displayPosition == 1)
+        #expect(search.displayPosition == 3)
         #expect(search.navigation?.messageId == "m4")
         #expect(search.canGoToOlderMatch)
         #expect(!search.canGoToNewerMatch)
@@ -214,7 +214,7 @@ struct ConversationSearchTests {
 
         search.goToOlderMatch()
         #expect(search.navigation?.messageId == "m1")
-        #expect(search.displayPosition == 3)
+        #expect(search.displayPosition == 1)
         #expect(!search.canGoToOlderMatch)
         #expect(search.canGoToNewerMatch)
 
@@ -254,7 +254,7 @@ struct ConversationSearchTests {
         await waitUntil { search.matches.count == 3 }
 
         #expect(search.currentMatchMessageId == "m1")
-        #expect(search.displayPosition == 3)
+        #expect(search.displayPosition == 1)
         #expect(search.navigation == navigation)
 
         // The reader's match is edited away: the recount drops the position rather than putting
@@ -321,7 +321,7 @@ struct ConversationSearchTests {
 
         #expect(search.matches == ["m1", "m2"])
         #expect(search.currentMatchMessageId == "m2")
-        #expect(search.displayPosition == 1)
+        #expect(search.displayPosition == 2)
     }
 
     @MainActor

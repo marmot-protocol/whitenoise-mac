@@ -799,6 +799,7 @@ private struct ConversationView: View {
         let paging = workspace.selectedTimelinePaging
         let isLoadingInitialPage = workspace.selectedTimelineIsLoadingInitialPage
         let pendingOutgoingRows = workspace.selectedPendingOutgoingMessageRows
+        let hasTranscriptMessages = !messageIDs.isEmpty || !pendingOutgoingRows.isEmpty
         let rowContext = TranscriptRowContext(
             canVoteInPolls: canUseComposer,
             showsDebugMetadata: workspace.streamingDebugEnabled,
@@ -982,7 +983,15 @@ private struct ConversationView: View {
                     }
                     workspace.completePendingMessageNavigation(target)
                 }
-                .focusedSceneValue(\.conversationSearch, searchCommand)
+                // Find and message selection never stack: each has its own Done and Escape. Find is
+                // off while selecting, and entering selection puts an open Find bar away.
+                .focusedSceneValue(
+                    \.conversationSearch,
+                    searchCommand(hasMessages: hasTranscriptMessages && !workspace.isTimelineSelectionMode)
+                )
+                .onChange(of: workspace.isTimelineSelectionMode) { _, isSelecting in
+                    if isSelecting, model.search.isActive { endSearch() }
+                }
                 .onChange(of: model.search.navigation) { _, navigation in
                     guard let navigation else { return }
                     revealSearchMatch(navigation)
@@ -1151,7 +1160,9 @@ private struct ConversationView: View {
             isDetailsPanePresented: workspace.isGroupDetailsPresented || workspace.contactDetailsTarget != nil,
             blockedUsersModel: blockedUsersModel,
             isGroupImagePickerPresented: $workspace.isGroupImagePickerPresented,
-            onSearch: searchCommand.open,
+            onSearch: openSearch,
+            onCloseSearch: closeSearch,
+            canSearch: hasTranscriptMessages,
             escapeEndsMessageSelection: session.accountScope?.chatListSelection.isActive != true
         )
         // Native trailing inspector beside the selected conversation (N06, #1042). Attached after
@@ -1683,12 +1694,14 @@ private struct ConversationView: View {
     /// Search within this chat, offered by the header button and Edit ▸ Find in Conversation.
     /// Offered for an invite not yet accepted too: its transcript is on screen and global search
     /// already finds its messages, so in-chat search must not be the one place they are hidden.
-    private var searchCommand: ConversationSearchCommand {
+    /// `hasMessages` follows the header button's rule, so the command is disabled where it is.
+    private func searchCommand(hasMessages: Bool) -> ConversationSearchCommand {
         ConversationSearchCommand(
             accountID: model.account.id,
             chatID: chat.id,
             model: model.search,
             open: openSearch,
+            hasMessages: hasMessages,
             selectionRevision: findSelectionRevision,
             selectedTextForFind: {
                 ConversationFindSelection.selectedQuery(from: NSApp.keyWindow?.firstResponder)
@@ -1700,6 +1713,7 @@ private struct ConversationView: View {
     }
 
     private func openSearch() {
+        guard !workspace.isTimelineSelectionMode else { return }
         isSharedMediaLibraryPresented = false
         model.search.exclusions = searchExclusions
         model.search.activate()
@@ -1707,6 +1721,7 @@ private struct ConversationView: View {
     }
 
     private func openSearch(withQuery query: String, anchorMessageId: String? = nil) {
+        guard !workspace.isTimelineSelectionMode else { return }
         isSharedMediaLibraryPresented = false
         model.search.exclusions = searchExclusions
         model.search.activate(withQuery: query, anchorMessageId: anchorMessageId)
@@ -1714,11 +1729,16 @@ private struct ConversationView: View {
     }
 
     private func closeSearch() {
+        endSearch()
+        composerFocusRequester.request()
+    }
+
+    /// Puts Find away without returning focus to the composer, which selection mode hides.
+    private func endSearch() {
         searchRevealTask?.cancel()
         searchRevealTask = nil
         model.search.end()
         openedSearch = nil
-        composerFocusRequester.request()
     }
 
     private func revealSearchMatch(_ navigation: ConversationSearchNavigation) {

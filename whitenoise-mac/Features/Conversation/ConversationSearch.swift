@@ -136,9 +136,10 @@ nonisolated enum ConversationSearchEngine {
         return matches.lastIndex(of: messageId)
     }
 
-    /// The counter's position, counted from the newest match so the first one reads "1".
+    /// The counter's position in transcript order, the oldest match reading "1", so Previous
+    /// (older) counts down and Next (newer) counts up. A fresh query lands on the newest, the last.
     static func displayPosition(index: Int, matchCount: Int) -> Int {
-        matchCount - index
+        index + 1
     }
 }
 

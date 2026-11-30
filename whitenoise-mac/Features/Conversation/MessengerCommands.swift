@@ -62,6 +62,15 @@ enum ConversationFindCommandPolicy {
         return messenger.activeChat(matching: conversation.chatID) != nil
     }
 
+    /// Find in Conversation opens the Find bar only where the header's Find button is enabled: an
+    /// empty chat has nothing to search.
+    static func canOpenFind(
+        messenger: MessengerCommandContext?,
+        conversation: ConversationSearchCommand?
+    ) -> Bool {
+        canUseConversation(messenger: messenger, conversation: conversation) && conversation?.hasMessages == true
+    }
+
     static func canFindNext(
         messenger: MessengerCommandContext?,
         conversation: ConversationSearchCommand?
@@ -136,6 +145,9 @@ struct MessengerCommands: Commands {
     private var canUseConversation: Bool {
         ConversationFindCommandPolicy.canUseConversation(messenger: messenger, conversation: conversation)
     }
+    private var canOpenFind: Bool {
+        ConversationFindCommandPolicy.canOpenFind(messenger: messenger, conversation: conversation)
+    }
     private var canFindNext: Bool {
         ConversationFindCommandPolicy.canFindNext(messenger: messenger, conversation: conversation)
     }
@@ -157,11 +169,11 @@ struct MessengerCommands: Commands {
         CommandGroup(after: .textEditing) {
             Menu(L10n.string("Find", locale: locale)) {
                 Button(L10n.string("Find in Conversation…", locale: locale)) {
-                    guard canUseConversation else { return }
+                    guard canOpenFind else { return }
                     conversation?.open()
                 }
                 .keyboardShortcut("f", modifiers: .command)
-                .disabled(!canUseConversation)
+                .disabled(!canOpenFind)
 
                 Button(L10n.string("Find Next", locale: locale)) {
                     ConversationFindCommandPolicy.findNext(messenger: messenger, conversation: conversation)

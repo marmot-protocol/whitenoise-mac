@@ -3,7 +3,12 @@ import SwiftUI
 /// The in-conversation Find bar pinned under the conversation header (M-26): one search field with
 /// the match count inside it, joined previous/next arrows, and Done.
 ///
-/// `⇧⌘G` / ↑ steps to the previous (older / higher) match, `⌘G` / ↓ steps to the next (newer /
+/// The three sit together at the trailing edge, under the toolbar's Find button, with the field
+/// bounded so the count stays beside the query instead of a window's width away from it; the field
+/// gives up width first as the pane narrows. The arrows and Done take the field's capsule shape
+/// and height.
+///
+/// Return and `⇧⌘G` / ↑ step to the previous (older / higher) match, `⌘G` / ↓ steps to the next (newer /
 /// lower) match, both disabling at their boundaries (and with no matches), and Done or Escape
 /// closes.
 struct ConversationSearchBar: View {
@@ -11,8 +16,13 @@ struct ConversationSearchBar: View {
     @Bindable var model: ConversationSearchViewModel
     let onClose: () -> Void
 
+    /// The field's widest; it narrows with the pane below this.
+    static let maxFieldWidth: CGFloat = 340
+
     var body: some View {
         HStack(spacing: 8) {
+            Spacer(minLength: 0)
+
             MessagesSearchField(
                 text: $model.query,
                 accessibilityIdentifier: "conversation.search.field",
@@ -22,7 +32,11 @@ struct ConversationSearchBar: View {
             ) {
                 ConversationSearchStatus(model: model)
             }
-            .frame(maxWidth: .infinity)
+            // The caret in ink, as everywhere else that takes typing (M-22).
+            .tint(WNColor.fillPrimary)
+            .frame(maxWidth: Self.maxFieldWidth)
+            // Ahead of the spacer, so the field reaches its width before any space is left over.
+            .layoutPriority(1)
             .onSubmit(submitSearch)
             // ↑ / ↓ step like the chevrons beside the field. The field is one line, so the caret
             // loses nothing; at boundaries or with no matches the keys fall through to it.
@@ -36,17 +50,21 @@ struct ConversationSearchBar: View {
                 .wnSecondaryButtonStyle()
                 .accessibilityIdentifier("conversation.search.close")
         }
+        // The capsule field is a large control's height; the buttons beside it match it in size
+        // and shape.
+        .controlSize(.large)
+        .buttonBorderShape(.capsule)
+        .wnButtonShape(.capsule)
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .accessibilityIdentifier("conversation.search")
     }
 
+    /// Return keeps walking back through history, as the up arrow does, and stops at the oldest
+    /// match rather than turning around; the next arrow and `⌘G` go newer.
     private func submitSearch() {
-        if model.canGoToOlderMatch {
-            model.goToOlderMatch()
-        } else if model.canGoToNewerMatch {
-            model.goToNewerMatch()
-        }
+        guard model.canGoToOlderMatch else { return }
+        model.goToOlderMatch()
     }
 
     private func step(canStep: Bool, _ move: () -> Void) -> KeyPress.Result {

@@ -35,6 +35,10 @@ struct ConversationToolbarModifier: ViewModifier {
     let blockedUsersModel: BlockedUsersViewModel
     let isGroupImagePickerPresented: Binding<Bool>
     let onSearch: () -> Void
+    /// Closes the Find bar, as its Done button and Escape do.
+    let onCloseSearch: () -> Void
+    /// Whether the transcript has anything to find; Find is disabled on an empty chat.
+    let canSearch: Bool
     /// Whether Escape ends message selection. Off while chat-list selection is active so only one
     /// Escape target is installed: chat-list selection ends first, then message selection, then
     /// in-conversation search.
@@ -53,16 +57,14 @@ struct ConversationToolbarModifier: ViewModifier {
         if isCatchingUp {
             return L10n.string("Catching up…", locale: locale)
         }
-        let baseSubtitle = metadata?.subtitle ?? chat.subtitle
-        if let durationSeconds = metadata?.disappearingMessageSecs, durationSeconds > 0 {
-            let duration = DisappearingMessageOption.option(for: durationSeconds).label
-            let retentionSummary = String(format: L10n.string("Disappearing messages: %@", locale: locale), duration)
-            if baseSubtitle.isEmpty {
-                return retentionSummary
-            }
-            return "\(baseSubtitle) · \(retentionSummary)"
-        }
-        return baseSubtitle
+        return metadata?.subtitle ?? chat.subtitle
+    }
+
+    /// The disappearing-message timer shown after the subtitle, as the compact "⏱ 1d" rather than
+    /// a spelled-out sentence; none while selecting or catching up, which replace the subtitle.
+    private var toolbarDisappearingSeconds: UInt64? {
+        guard !messenger.workspace.isTimelineSelectionMode, !isCatchingUp else { return nil }
+        return metadata?.disappearingMessageSecs
     }
 
     private func toggleChatInfo() {
@@ -127,7 +129,11 @@ struct ConversationToolbarModifier: ViewModifier {
                 } else {
                     ToolbarItem(placement: .navigation) {
                         Button(action: toggleChatInfo) {
-                            ConversationToolbarHeaderLabel(chat: chat, subtitle: toolbarSubtitle)
+                            ConversationToolbarHeaderLabel(
+                                chat: chat,
+                                subtitle: toolbarSubtitle,
+                                disappearingSeconds: toolbarDisappearingSeconds
+                            )
                         }
                         .buttonStyle(.plain)
                         .pointerStyle(.link)
@@ -144,10 +150,20 @@ struct ConversationToolbarModifier: ViewModifier {
 
                     // Find, Info and More: one trailing group of unframed template symbols (M-20).
                     ToolbarItemGroup(placement: .primaryAction) {
-                        Button(action: onSearch) {
+                        // Drawn "on" while the Find bar is open, like Info; turning it off closes the
+                        // bar as Done and Escape do.
+                        Toggle(
+                            isOn: Binding(
+                                get: { model.search.isActive },
+                                set: { $0 ? onSearch() : onCloseSearch() }
+                            )
+                        ) {
                             Label(L10n.string("Find", locale: locale), systemImage: "magnifyingglass")
                         }
+                        .toggleStyle(.button)
+                        .tint(WNColor.fillPrimary)
                         .help(L10n.string("Find in Conversation…", locale: locale))
+                        .disabled(!canSearch)
                         .accessibilityIdentifier("conversation.search.open")
 
                         // A button-style toggle shows whether chat info is open natively; switching
@@ -205,11 +221,20 @@ struct ConversationToolbarModifier: ViewModifier {
 /// The avatar is the iOS header size, with room on every side, so the header reads as the chat's
 /// identity rather than a cramped toolbar glyph.
 struct ConversationToolbarHeaderLabel: View {
+    /// Between the avatar and the title.
+    static let avatarSpacing: CGFloat = 12
+    /// Where the title starts, from the item's leading edge: the inset, the avatar and the gap.
+    static var titleLeadingOffset: CGFloat {
+        MessagesLayout.conversationHeaderInset + MessagesLayout.conversationHeaderAvatarSize + avatarSpacing
+    }
+
     let chat: ChatItem
     let subtitle: String
+    /// The chat's disappearing-message timer, drawn after the subtitle in its compact form.
+    var disappearingSeconds: UInt64? = nil
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: Self.avatarSpacing) {
             ProfileImageAvatarView(
                 seed: chat.avatarSeed,
                 initials: chat.title,
@@ -225,10 +250,12 @@ struct ConversationToolbarHeaderLabel: View {
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                if !subtitle.isEmpty {
-                    Text(subtitle)
+                    // The full name over the title itself, which a narrow header truncates; the
+                    // rest of the button keeps its own Info / Hide Info help.
+                    .help(chat.title)
+                if !subtitle.isEmpty || (disappearingSeconds ?? 0) > 0 {
+                    DisappearingMessageHeaderSubtitle(durationSeconds: disappearingSeconds, subtitle: subtitle)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
@@ -249,17 +276,6 @@ struct ConversationSwitchingPlaceholderView: View {
     let chat: ChatItem
     let metadata: ConversationMetadata?
 
-    private var subtitle: String {
-        let baseSubtitle = metadata?.subtitle ?? chat.subtitle
-        if let durationSeconds = metadata?.disappearingMessageSecs, durationSeconds > 0 {
-            let duration = DisappearingMessageOption.option(for: durationSeconds).label
-            let retentionSummary = String(format: L10n.string("Disappearing messages: %@", locale: locale), duration)
-            if baseSubtitle.isEmpty { return retentionSummary }
-            return "\(baseSubtitle) · \(retentionSummary)"
-        }
-        return baseSubtitle
-    }
-
     var body: some View {
         Color.clear
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -268,7 +284,11 @@ struct ConversationSwitchingPlaceholderView: View {
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
             .toolbar {
                 ToolbarItem(placement: .navigation) {
-                    ConversationToolbarHeaderLabel(chat: chat, subtitle: subtitle)
+                    ConversationToolbarHeaderLabel(
+                        chat: chat,
+                        subtitle: metadata?.subtitle ?? chat.subtitle,
+                        disappearingSeconds: metadata?.disappearingMessageSecs
+                    )
                 }
                 .sharedBackgroundVisibilityIfAvailable(.hidden)
 
@@ -322,6 +342,8 @@ extension View {
         blockedUsersModel: BlockedUsersViewModel,
         isGroupImagePickerPresented: Binding<Bool>,
         onSearch: @escaping () -> Void,
+        onCloseSearch: @escaping () -> Void,
+        canSearch: Bool,
         escapeEndsMessageSelection: Bool
     ) -> some View {
         modifier(
@@ -336,6 +358,8 @@ extension View {
                 blockedUsersModel: blockedUsersModel,
                 isGroupImagePickerPresented: isGroupImagePickerPresented,
                 onSearch: onSearch,
+                onCloseSearch: onCloseSearch,
+                canSearch: canSearch,
                 escapeEndsMessageSelection: escapeEndsMessageSelection
             )
         )
@@ -402,6 +426,9 @@ private struct ConversationSelectionToolbarTitle: View {
             .font(.headline)
             .monospacedDigit()
             .contentTransition(.numericText())
+            // On the conversation title's column, so the header does not jump sideways into the
+            // sidebar's edge when selection starts.
+            .padding(.leading, ConversationToolbarHeaderLabel.titleLeadingOffset)
             .accessibilityIdentifier("conversation.selection.count")
     }
 }
@@ -488,6 +515,11 @@ private struct ConversationSelectionDoneButton: View {
 
 #Preview("Conversation header label") {
     ConversationToolbarHeaderLabel(chat: ChatItem.samples[0], subtitle: "3 members")
+        .padding()
+}
+
+#Preview("Conversation header label — disappearing messages") {
+    ConversationToolbarHeaderLabel(chat: ChatItem.samples[0], subtitle: "4 members", disappearingSeconds: 86_400)
         .padding()
 }
 
