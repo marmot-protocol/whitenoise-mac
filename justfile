@@ -242,3 +242,25 @@ env:
     xcodebuild -showsdks
     xcodebuild -list -project "{{PROJECT}}"
     xcodebuild -showTestPlans -project "{{PROJECT}}" -scheme "{{SCHEME}}"
+
+# Export Apple's Xcode agent skills into .agents/skills/ (git-ignored; re-run after each Xcode update)
+agent-skills:
+    #!/usr/bin/env bash
+    # SwiftUI specialist, new 27 APIs and app resizability, from the selected Xcode. They are Apple's
+    # files and change with Xcode, so each person exports them; agents in this repo pick them up.
+    set -euo pipefail
+    tmp="$(mktemp -d)"
+    trap 'rm -rf "$tmp"' EXIT
+    skills=(swiftui-specialist swiftui-whats-new-27 app-resizability)
+    xcrun agent skills export --output-dir "$tmp"
+    for s in "${skills[@]}"; do
+        if [ ! -f "$tmp/$s/SKILL.md" ]; then
+            echo "error: this Xcode's export has no $s skill; nothing was replaced." >&2
+            exit 1
+        fi
+    done
+    for s in "${skills[@]}"; do
+        rm -rf ".agents/skills/$s"
+        cp -R "$tmp/$s" ".agents/skills/$s"
+    done
+    echo "Exported Apple's skills from $(xcodebuild -version | head -1) into .agents/skills/."

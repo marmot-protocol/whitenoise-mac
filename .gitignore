@@ -37,3 +37,11 @@ coverage/
 reviews/
 
 trees/
+
+# Agent setup. Apple's Xcode skills are exported per person by `just agent-skills`; only the
+# shared skills folder link is tracked under .claude/.
+.agents/skills/swiftui-specialist/
+.agents/skills/swiftui-whats-new-27/
+.agents/skills/app-resizability/
+.claude/*
+!.claude/skills
