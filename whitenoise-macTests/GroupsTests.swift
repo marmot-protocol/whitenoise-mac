@@ -1489,6 +1489,29 @@ struct GroupsTests: WorkspaceTestSupport {
             #expect(source.contains(acceptCall))
         }
 
+        // A direct chat whose inviter was blocked: the footer's blocked branch still presents
+        // Decline for a pending invitation, offers no Accept, and declines this chat.
+        let conversation = SourceContract.strippingCommentLines(
+            try SourceContract.declaration("ConversationView", in: .messengerShell))
+        let blockedBranch = try #require(
+            conversation.range(of: "BlockedConversationComposerNotice()")?.upperBound,
+            "the footer no longer has a blocked branch")
+        let nextBranch = try #require(
+            conversation.range(of: "} else if", range: blockedBranch..<conversation.endIndex)?.lowerBound)
+        let blocked = conversation[blockedBranch..<nextBranch]
+        #expect(blocked.contains("if chat.pendingConfirmation {"))
+        #expect(
+            blocked.contains("BlockedPendingInviteDecline(") && blocked.contains("decline: declineInvite"),
+            "a blocked inviter's chat must still be declinable")
+        let blockedDecline = try SourceContract.viewBody("BlockedPendingInviteDecline", in: .composer)
+        #expect(
+            blockedDecline.contains("PendingInviteActionButtons(")
+                && blockedDecline.contains("accept: nil, decline: decline"))
+        let declineWiring = try #require(conversation.range(of: "let declineInvite:")?.upperBound)
+        #expect(
+            conversation[declineWiring...].prefix(320).contains("workspace.declineGroupInvite(for: chat"),
+            "the footer's decline must answer the open chat's invitation")
+
         // The pair is one tier each, using the shared native push-button modifiers.
         let pairSource = try SourceContract.source(of: .pendingInviteActionButtons)
         #expect(pairSource.contains(".wnPrimaryButtonStyle()"))

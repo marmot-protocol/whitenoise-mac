@@ -1932,7 +1932,9 @@ struct PendingGroupInviteComposerNotice: View {
                 decline: { confirm in
                     await workspace.declineGroupInvite(
                         for: chat, confirmAdminStepDown: confirm, advisory: session.accountScope?.groupChangeAdvisory)
-                }
+                },
+                isAccepting: workspace.isAcceptingGroupInvite,
+                isDeclining: workspace.isDecliningGroupInvite
             )
             // M-4: large capsules here, where the row stands alone like a sheet footer.
             .controlSize(.large)
@@ -2000,6 +2002,37 @@ struct PendingGroupInviteComposerNotice: View {
             candidate != chat.title
         else { return nil }
         return candidate
+    }
+}
+
+/// Decline for a direct chat that is still an invitation from someone you have since blocked.
+/// The blocked notice takes the footer, so without this the invitation could only be answered
+/// after unblocking them. Accept is not offered: the chat would open with sending blocked.
+struct BlockedPendingInviteDecline: View {
+    @Environment(\.locale) private var locale
+    /// Declines the chat's invitation (`PendingInviteActionButtons.decline`).
+    let decline: (_ confirmAdminStepDown: @escaping @MainActor () async -> Bool) async -> Void
+    /// The decline is waiting on the core.
+    let isDeclining: Bool
+    /// Another invitation is being accepted; the decline waits for it.
+    let isAccepting: Bool
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Text(L10n.string("If you decline, this chat will be removed from your chat list.", locale: locale))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+
+            PendingInviteActionButtons(
+                accept: nil, decline: decline, isAccepting: isAccepting, isDeclining: isDeclining
+            )
+            .controlSize(.large)
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("composer.blockedPendingInvite")
     }
 }
 
@@ -2128,6 +2161,15 @@ struct ProfileImageAvatarView: View {
         .environment(SessionState())
         .padding()
         .frame(width: 520)
+}
+
+#Preview("Blocked pending invite") {
+    VStack(spacing: 8) {
+        BlockedConversationComposerNotice()
+        BlockedPendingInviteDecline(decline: { _ in }, isDeclining: false, isAccepting: false)
+    }
+    .padding()
+    .frame(width: 520)
 }
 
 #Preview("Pending invite inviter line") {

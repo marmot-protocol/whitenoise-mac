@@ -31,7 +31,9 @@ struct GroupMembershipStatusSections: View {
                         decline: { confirm in
                             await workspace.declineSelectedGroupInvite(
                                 confirmAdminStepDown: confirm, advisory: session.accountScope?.groupChangeAdvisory)
-                        }
+                        },
+                        isAccepting: workspace.isAcceptingGroupInvite,
+                        isDeclining: workspace.isDecliningGroupInvite
                     )
                 }
             }

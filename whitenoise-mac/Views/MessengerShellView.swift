@@ -1016,6 +1016,10 @@ private struct ConversationView: View {
                     // True exactly when the branch below shows `PendingGroupInviteComposerNotice`.
                     let showsPendingInvitePrompt = PendingGroupInviteComposerNotice.isShown(
                         for: chat, isBlockedDirectPeer: isBlockedDirectPeer)
+                    let declineInvite: (_ confirmAdminStepDown: @escaping @MainActor () async -> Bool) async -> Void = {
+                        [workspace, chat, advisory = session.accountScope?.groupChangeAdvisory] confirm in
+                        await workspace.declineGroupInvite(for: chat, confirmAdminStepDown: confirm, advisory: advisory)
+                    }
                     VStack(spacing: 6) {
                         ChatHistoryReceivingNotice(model: deviceLinking, groupIdHex: chat.id)
                             .padding(.horizontal, 16)
@@ -1033,6 +1037,15 @@ private struct ConversationView: View {
                                     MembershipEndedComposerNotice(membership: chat.selfMembership)
                                 } else if isBlockedDirectPeer {
                                     BlockedConversationComposerNotice()
+                                    // The invitation is answered here (M-6); blocking its sender must not
+                                    // leave it without a way to decline.
+                                    if chat.pendingConfirmation {
+                                        BlockedPendingInviteDecline(
+                                            decline: declineInvite,
+                                            isDeclining: workspace.isDecliningGroupInvite,
+                                            isAccepting: workspace.isAcceptingGroupInvite
+                                        )
+                                    }
                                 } else if chat.pendingConfirmation {
                                     PendingGroupInviteComposerNotice(chat: chat)
                                 } else if BlockedLeavePresentation.isBlocked(
@@ -1060,14 +1073,14 @@ private struct ConversationView: View {
                             }
                             .padding(.horizontal, 16)
                             .padding(.bottom, 14)
-                            // M-17: the centered invite prompt has no field or card of its own, so
-                            // the footer's standard surface runs to the conversation's sides and
-                            // bottom and keeps scrolled messages out from under its text. Inside the
-                            // measured footer, so the reserved height still covers it. On every OS
-                            // for now; once the native bottom scroll edge lands (PR 7), gate this to
-                            // before macOS 26.
+                            // M-17: the centered invite prompt (and the blocked footer beside it) has
+                            // no field or card of its own, so the footer's standard surface runs to
+                            // the conversation's sides and bottom and keeps scrolled messages out from
+                            // under its text. Inside the measured footer, so the reserved height still
+                            // covers it. On every OS for now; once the native bottom scroll edge lands
+                            // (PR 7), gate this to before macOS 26.
                             .background {
-                                if showsPendingInvitePrompt {
+                                if showsPendingInvitePrompt || isBlockedDirectPeer {
                                     MessagesComposerBarBackground()
                                         .ignoresSafeArea(edges: .bottom)
                                 }
