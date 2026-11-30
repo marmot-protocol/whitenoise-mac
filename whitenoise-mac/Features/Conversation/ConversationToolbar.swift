@@ -471,22 +471,14 @@ private struct SelectedMessagesDeletionConfirmation: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .alert(
-                pendingDeletion?.title(locale: locale) ?? "",
-                isPresented: Binding(
-                    get: { pendingDeletion != nil },
-                    set: { presented in
-                        if !presented { pendingDeletion = nil }
-                    }
-                ),
-                presenting: pendingDeletion
-            ) { confirmed in
-                Button(L10n.string("Cancel", locale: locale), role: .cancel) {}
-                Button(confirmed.actionTitle(locale: locale), role: .destructive) {
-                    confirm(confirmed)
-                }
-            } message: { confirmed in
-                Text(confirmed.message(locale: locale))
+            // Delete answers no Return; Escape cancels (M-31).
+            .noDefaultConfirmation(item: $pendingDeletion) { confirmed in
+                NoDefaultConfirmationContent(
+                    title: confirmed.title(locale: locale),
+                    message: confirmed.message(locale: locale),
+                    choices: [.init(title: confirmed.actionTitle(locale: locale)) { confirm(confirmed) }],
+                    cancelTitle: L10n.string("Cancel", locale: locale)
+                )
             }
             .onChange(of: liveDeletion) { _, live in
                 if let pendingDeletion, live != pendingDeletion {
@@ -553,9 +545,9 @@ private struct SelectedMessagesDeletion: Equatable {
 
     func title(locale: Locale) -> String {
         if !sharedIds.isEmpty {
-            return L10n.plural("Delete %lld messages for everyone?", Int64(sharedIds.count), locale: locale)
+            return L10n.plural("Delete %lld Messages for Everyone?", Int64(sharedIds.count), locale: locale)
         }
-        return L10n.plural("Remove %lld unsent messages?", Int64(unsentIds.count), locale: locale)
+        return L10n.plural("Remove %lld Unsent Messages?", Int64(unsentIds.count), locale: locale)
     }
 
     func actionTitle(locale: Locale) -> String {

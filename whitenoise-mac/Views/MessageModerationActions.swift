@@ -80,12 +80,14 @@ extension View {
 struct BlockUserConfirmationMessage: View {
     let reportsToTeam: Bool
 
+    static func text(reportsToTeam: Bool) -> String {
+        reportsToTeam
+            ? L10n.string("You won't see their messages. Block and Report also notifies the White Noise team.")
+            : L10n.string("You won't see their messages.")
+    }
+
     var body: some View {
-        if reportsToTeam {
-            Text(L10n.string("You won't see their messages. Block and Report also notifies the White Noise team."))
-        } else {
-            Text(L10n.string("You won't see their messages."))
-        }
+        Text(Self.text(reportsToTeam: reportsToTeam))
     }
 }
 
