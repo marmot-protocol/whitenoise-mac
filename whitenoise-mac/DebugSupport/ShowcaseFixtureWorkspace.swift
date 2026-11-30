@@ -21,7 +21,12 @@
         static func makeWorkspace() -> WorkspaceState {
             let storageRoot = FileManager.default.temporaryDirectory
                 .appendingPathComponent("whitenoise-showcase-fixture-\(UUID().uuidString)", isDirectory: true)
-            // Onboarding captures start with nobody signed in, so the welcome screen shows.
+            // Onboarding captures start with nobody signed in, so the welcome screen shows. No
+            // account scope comes online to run the state driver, so size the window and report
+            // its number once the onboarding window is up.
+            if CouncilLaunch.stateId?.hasPrefix("onb") == true {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3) { CouncilStateDriver.applyWindow() }
+            }
             let accounts =
                 CouncilLaunch.stateId?.hasPrefix("onb") == true
                 ? [] : [Person.mara, .theo, .june].map(\.account)
