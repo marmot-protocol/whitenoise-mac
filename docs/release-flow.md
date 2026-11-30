@@ -110,7 +110,7 @@ CODE_SIGN_IDENTITY=-`) so `whitenoise-mac.entitlements` (including `com.apple.se
 are embedded without minting ephemeral Development certificates, export via Xcode Cloud Signing
 (`method=app-store-connect`, `destination=export`, `signingStyle=automatic`,
 `manageAppVersionAndBuildNumber=false`, `-allowProvisioningUpdates`, authenticated with an
-Admin/App Manager App Store Connect API key — no `.p12` certificates or `.provisionprofile` files
+**Admin**-role App Store Connect API key — no `.p12` certificates or `.provisionprofile` files
 required), expand the `.pkg` and verify `com.apple.security.app-sandbox` with `codesign`, and
 upload the verified `.pkg` with `xcrun altool`.
 

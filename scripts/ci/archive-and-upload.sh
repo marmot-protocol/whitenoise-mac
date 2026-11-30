@@ -51,16 +51,20 @@ cleanup() {
 }
 trap cleanup EXIT
 
-umask 077
-{
-  printf 'OTLP_TOKEN_WN_MAC = %s\n' "$OTLP_TOKEN_WN_MAC"
-  printf 'AUDIT_LOG_TOKEN_WN_MAC = %s\n' "$AUDIT_LOG_TOKEN_WN_MAC"
-  printf 'GIPHY_API_KEY_WN_MAC = %s\n' "$GIPHY_API_KEY_WN_MAC"
-} > Config/AppSecrets.xcconfig
+# Scope umask 077 to secret files only so xcodebuild produces world-readable
+# bundle/pkg files (otherwise App Store Connect rejects the pkg with error 90255).
+(
+  umask 077
+  {
+    printf 'OTLP_TOKEN_WN_MAC = %s\n' "$OTLP_TOKEN_WN_MAC"
+    printf 'AUDIT_LOG_TOKEN_WN_MAC = %s\n' "$AUDIT_LOG_TOKEN_WN_MAC"
+    printf 'GIPHY_API_KEY_WN_MAC = %s\n' "$GIPHY_API_KEY_WN_MAC"
+  } > Config/AppSecrets.xcconfig
 
-mkdir -p "$KEY_DIR"
-printf '%s' "$ASC_API_KEY_P8_BASE64" | base64 --decode > "$KEY_PATH"
-chmod 600 "$KEY_PATH"
+  mkdir -p "$KEY_DIR"
+  printf '%s' "$ASC_API_KEY_P8_BASE64" | base64 --decode > "$KEY_PATH"
+  chmod 600 "$KEY_PATH"
+)
 
 rm -rf "$ARCHIVE_PATH" "$EXPORT_PATH"
 
