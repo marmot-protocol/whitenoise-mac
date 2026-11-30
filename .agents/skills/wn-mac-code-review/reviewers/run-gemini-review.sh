@@ -34,11 +34,12 @@ conv="$(field "$output.json" conversation_id)"
 [ "$code" -eq 0 ] || fail "failed (exit $code)"
 field "$output.json" response > "$output"
 
-# A finished review has review structure: a heading or bold label for findings or a verdict, a
-# numbered finding ("F1 ·", "1."), or a line saying there are no findings. A short answer without
+# A finished review has review structure: a heading or bold label for findings or a verdict, an
+# "F<n> ·" finding line (the format every brief asks for), or a line saying there are no findings.
+# A plain numbered list ("1. Read the diff") is a plan, not a review. A short answer without
 # it is a progress note ("I'll start by reading the files…"): ask the same conversation to finish.
 # GEMINI_COMPLETE_PATTERN overrides the check for briefs with another reply format.
-complete='^[[:space:]]*((#+|[*][*])[[:space:]]*(Findings|Verdict|Review)|F[0-9]+[[:space:]]|[0-9]+[.)][[:space:]]|(No|Zero) (supported |actionable )?(findings|issues))'
+complete='^[[:space:]]*((#+|[*][*])[[:space:]]*(Findings|Verdict|Review)|F[0-9]+[[:space:]]*·|(No|Zero) (supported |actionable )?(findings|issues))'
 complete="${GEMINI_COMPLETE_PATTERN:-$complete}"
 if ! grep -qiE "$complete" "$output"; then
   [ -n "$conv" ] || fail "no complete review and no conversation to resume"

@@ -1,6 +1,6 @@
 ---
 name: swiftui-expert-skill
-description: Use when writing, reviewing, or refactoring SwiftUI code for iOS or macOS, including state and `@Observable` data flow, view composition, resizable layouts, safe areas, display scale, performance, lists, environment, localization, animation, Liquid Glass, and API migration. Also use for iPhone Duo, foldable, or large-display layouts (`NavigationSplitView` on large displays, iPhone tab sidebar, two-column reflow, foldable grids, `ArrangementView`, `ReservedRegion`), hinge effects, vertical bars, `@State` initialization or synthesized-property diagnostics, `@ContentBuilder` ambiguity, `reorderable` drag/drop, custom `AsyncImage` `URLSession`, swipe actions outside List, item-bound `alert`/`confirmationDialog`, `ToolbarOverflowMenu`, `AnimatableValues`, Document APIs (`Document`/`DocumentReader`), and Instruments `.trace` capture or analysis.
+description: Use when writing, reviewing, or refactoring SwiftUI code for iOS or macOS, including state and `@Observable` data flow, view composition, resizable layouts, safe areas, display scale, performance, lists, environment, localization, animation, Liquid Glass, and API migration. Also use for iPhone Duo, foldable, or large-display layouts (`NavigationSplitView` on large displays, iPhone tab sidebar, two-column reflow, foldable grids, `ArrangementView`, `ReservedRegion`), hinge effects, vertical bars, `@State` initialization or synthesized-property diagnostics, `@ContentBuilder` ambiguity, `reorderable` drag/drop, custom `AsyncImage` `URLSession`, swipe actions outside List, item-bound `alert`/`confirmationDialog`, `ToolbarOverflowMenu`, `AnimatableValues`, Document APIs (`Document`/`DocumentReader`).
 ---
 
 # SwiftUI Expert Skill
@@ -42,66 +42,11 @@ description: Use when writing, reviewing, or refactoring SwiftUI code for iOS or
 - Use `Button` for all tappable elements; add accessibility grouping and labels
 - Gate version-specific APIs with `#available` and provide fallbacks
 
-### Record a new Instruments trace
+### Instruments traces
 
-> **Not in this copy:** `scripts/record_trace.py` and `scripts/analyze_trace.py` were not copied
-> into this repository. Record with `xcrun xctrace record` and inspect with `xcrun xctrace export`
-> (or open the trace in Instruments) directly. The parser-only analyses below (hitches, SwiftUI
-> update counts, the cause graph, log and signpost windows, `--fanin-for`) aren't available here;
-> say so instead of running a missing script.
-
-Trigger when the user asks to "record a trace", "profile the app", "capture a session", etc. Full reference: `references/trace-recording.md`.
-
-1. **Confirm target** — attach to a running app, launch an app, or record all processes? If the user didn't say, ask. List connected devices when useful:
-   ```bash
-   xcrun xctrace list devices   # this copy has no record_trace.py
-   ```
-2. **Pick a template based on target kind** — the `SwiftUI` template populates the SwiftUI lane on any **real device**: a physical iOS/iPadOS device **or the host Mac**. The only exception is the **iOS Simulator**, where the SwiftUI lane comes back empty — switch to `--template "Time Profiler"` in that case (gives Time Profiler + Hangs, but no Animation Hitches). Always check `--list-devices`: `simulators` kind → `Time Profiler`; `devices` kind (real devices and the host Mac) → default `SwiftUI`. Full decision table in `references/trace-recording.md`.
-3. **Start the recording**. For agent-driven sessions where the user says "I'll tell you when I'm done", start in the background and use a stop-file:
-   ```bash
-   # This copy has no record_trace.py (no stop-file); record with xctrace directly and stop
-   # with Ctrl+C or --time-limit.
-   xcrun xctrace record --device "<name|udid>" --template SwiftUI \
-       --attach "<AppName>" --output ~/Desktop/session.trace
-   ```
-   For interactive sessions, just tell the user to press Ctrl+C when done.
-4. **Signal stop** — when the user says they've finished exercising the app, `touch /tmp/stop-trace`. The script cleanly SIGINTs xctrace and waits up to 60s for finalisation.
-5. **Analyse** the resulting trace (flow into the "Trace-driven improvement" workflow below).
-
-### Trace-driven improvement (Instruments `.trace` provided)
-Trigger whenever the user's request references a `.trace` file. A target SwiftUI source file is **optional** — if given, cite specific lines; if not, recommend where to look based on view names and symbols the trace already reveals.
-
-Full reference: `references/trace-analysis.md`.
-
-**Hangs:** if `xctrace help` lists `triage` (Xcode 27.2 does), start with `xctrace triage <trace> --style hangs`, then drill in with `xctrace show`. The bundled parser remains the tool for hitches, SwiftUI updates, the cause graph, and log or signpost windows.
-
-Summary of the parser's composition pattern:
-
-1. **Scope the analysis.** Ask yourself: does the user want the whole trace, or a slice?
-   - "focus on X / after X / between X and Y / during X" → **resolve to a window first** (see step 2).
-   - No scoping cue → analyse the whole trace.
-2. **Resolve a window (only if the user scoped).** The parser exposes two discovery modes:
-   ```bash
-   # Find a log that marks the start/end of the region of interest:
-   python3 "${SKILL_DIR}/scripts/analyze_trace.py" --trace <path> \
-       --list-logs --log-message-contains "loaded feed" --log-limit 5
-   # Or list os_signpost intervals (paired begin/end), filterable by name:
-   python3 "${SKILL_DIR}/scripts/analyze_trace.py" --trace <path> \
-       --list-signposts --signpost-name-contains "ImageDecode"
-   ```
-   Both modes accept `--window START_MS:END_MS` to scope discovery. Pick the `time_ms` (for logs) or `start_ms`/`end_ms` (for signposts) that match the user's description. Build a window like `--window 10400:11700`.
-3. **Run the main analysis** (with or without `--window`):
-   ```bash
-   python3 "${SKILL_DIR}/scripts/analyze_trace.py" --trace <path> \
-       --json-only --top 10 [--window START_MS:END_MS]
-   ```
-4. **Interpret with `references/trace-analysis.md`** — key diagnostics:
-   - `main_running_coverage_pct` inside each correlation (<25% = blocked; ≥75% = CPU-bound).
-   - `swiftui-causes.top_sources` reveals *why* updates keep happening — high-edge-count sources like `UserDefaultObserver.send()` or wide `EnvironmentWriter` entries are structural invalidation bugs. Fixing one often collapses many downstream hot views.
-5. **When a specific view shows as expensive, ask who's invalidating it.** Use `--fanin-for "<view name>"` to get the ranked list of source nodes driving the updates.
-6. **Optionally ground in source.** If the user pointed at a file, read it and match view names / user-code symbols against identifiers there. If not, recommend which files to open based on the view names SwiftUI reported.
-7. **Return a prioritised plan.** Cite evidence (coverage %, hot symbol, overlapping view, log timestamp, cause-graph edges) and route each recommendation to a Topic Router reference.
-8. Only edit code if the user asked for edits.
+Not in this copy. The upstream skill's trace recording and analysis workflow depends on scripts this
+repository doesn't include, so it was removed here (see `PINNED.txt`). Use Instruments, or Apple's
+`xcrun xctrace` directly (`record`, `triage`, `show`, `export`; see `xcrun xctrace help`).
 
 ### Topic Router
 
@@ -140,8 +85,6 @@ Consult the reference file for each topic relevant to the current task:
 | Deprecated API lookup | `references/latest-apis.md` |
 | Handling soft-deprecated APIs | `references/soft-deprecation.md` |
 | Previews | `references/previews.md` |
-| Instruments trace analysis | `references/trace-analysis.md` |
-| Instruments trace recording | `references/trace-recording.md` |
 
 ## Correctness Checklist
 
