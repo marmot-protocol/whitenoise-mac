@@ -140,9 +140,9 @@ import os
         let empty = try #require(await host.steadyDrawing())
         #expect(DrawnPixels.fixturePixels(in: empty) == 0)
 
-        // The header's Sticker Packs button opens the browser, which lists the pack as text: more
-        // drawn than the empty state, still without loading any artwork.
-        host.clickHeaderTrailingControl()
+        // The empty page's Browse Sticker Packs button opens the browser, which lists the pack as
+        // text: more drawn than the empty state, still without loading any artwork.
+        Self.openBrowser(in: host, library: library)
         let browser = await host.settleDrawing { DrawnPixels.inkedRows($0) > DrawnPixels.inkedRows(empty) + 40 }
         #expect(browser != nil)
         #expect(runtime.fetchStickerAssetRequests.isEmpty)
@@ -181,7 +181,7 @@ import os
         }
 
         let empty = try #require(await host.steadyDrawing())
-        host.clickHeaderTrailingControl()
+        Self.openBrowser(in: host, library: library)
         let browser = try #require(
             await host.settleDrawing { DrawnPixels.inkedRows($0) > DrawnPixels.inkedRows(empty) + 20 }
         )
@@ -358,6 +358,24 @@ import os
         return runtime
     }
 
+    /// Opens the pack browser the way a person does: the header's Sticker Packs button beside an
+    /// installed pack, or the empty page's Browse Sticker Packs, the one button that page draws
+    /// (the header leaves its own out there, so the two never compete).
+    private static func openBrowser(in host: HostedViewWindow, library: StickerLibrary) {
+        guard library.installed.isEmpty else {
+            host.clickHeaderTrailingControl()
+            return
+        }
+        let buttons = host.window.contentView.map(nativeButtons(in:)) ?? []
+        #expect(buttons.count == 1, "the empty picker offers one way into the browser")
+        buttons.first?.performClick(nil)
+    }
+
+    private static func nativeButtons(in view: NSView) -> [NSButton] {
+        if let button = view as? NSButton { return [button] }
+        return view.subviews.flatMap(nativeButtons(in:))
+    }
+
     /// The pack browser, reached the way a person reaches it — the picker's Sticker Packs button —
     /// once `predicate` holds for its inked rows and those of the picker it replaced.
     private static func browserDrawing(
@@ -371,7 +389,7 @@ import os
         _ = await host.settle { !library.isSyncing }
         let pickerRows = DrawnPixels.inkedRows(try #require(host.snapshot()))
         let fetched = runtime.fetchStickerAssetRequests.count
-        host.clickHeaderTrailingControl()
+        openBrowser(in: host, library: library)
         _ = try #require(await host.settleDrawing { predicate(DrawnPixels.inkedRows($0), pickerRows) })
         // Every row's own tasks have run by the time the drawing stops changing.
         let drawing = try #require(await host.steadyDrawing())

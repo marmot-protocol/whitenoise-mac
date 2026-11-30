@@ -1494,7 +1494,8 @@ nonisolated enum PendingMediaDraftThumbnailDecoder {
 /// Send's place. There is no cancel here — stopping hands the recording to the voice-draft bar,
 /// whose trash can throws it away, so the one path out is the one the user was going to take
 /// anyway. Escape stops too, unless a field still on screen binds it (see
-/// `DictationComposerView`).
+/// `DictationComposerView`) or a reply above the bar takes it first (the reply ends before the
+/// take, as in the field's Escape order).
 struct VoiceRecordingComposerView: View {
     /// The visible tail of the recording, oldest first.
     let samples: [CGFloat]
@@ -1606,9 +1607,6 @@ struct VoiceMessageDraftComposerView: View {
     /// longer keeps Send off — the recording carries on uploading from its bubble — so this is the
     /// plain Send label; the bar still offers its own retry while the recording is staged.
     let sendHelp: String
-    /// Return sends the recording, as it sends a message from the text field, unless a field
-    /// still on screen (the search strip's) binds it.
-    var claimsReturn = true
     let onDiscard: () -> Void
     let onRetryUpload: () -> Void
     let onSend: () -> Void
@@ -1709,14 +1707,15 @@ struct VoiceMessageDraftComposerView: View {
                 .accessibilityLabel(L10n.string("Retry upload"))
             }
 
-            // The text composer's own Send: the same disc, arrow and place.
+            // The text composer's own Send: the same disc, arrow and place. Pointer only: with no
+            // text field here, a window-wide Return would also fire from a field elsewhere in the
+            // window (the sidebar's search, a New Chat pane) and send the recording.
             ComposerInlineSendButton(
                 title: sendHelp,
                 systemImage: "arrow.up",
                 isSending: isSending,
                 canSend: canSend,
                 accessibilityIdentifier: "composer.voiceDraft.send",
-                keyboardShortcut: claimsReturn ? .defaultAction : nil,
                 action: send
             )
         }
@@ -2006,6 +2005,8 @@ struct ReplyComposerContextView: View {
     /// Inside the composer's field container (M-28) the field draws the surface; standing on its
     /// own above a dictation or recording bar, the context keeps its own card.
     var isEmbedded = false
+    /// Binds Escape to the ✕ (see `ComposerDraftContextView.replyClaimsEscape`).
+    var claimsEscape = false
     let cancel: () -> Void
 
     var body: some View {
@@ -2033,7 +2034,11 @@ struct ReplyComposerContextView: View {
 
             Spacer(minLength: 12)
 
-            ComposerContextCancelButton(title: L10n.string("Cancel reply"), action: cancel)
+            ComposerContextCancelButton(
+                title: L10n.string("Cancel reply"),
+                keyboardShortcut: claimsEscape ? .cancelAction : nil,
+                action: cancel
+            )
         }
         .fixedSize(horizontal: false, vertical: true)
         .modifier(ComposerContextSurface(isEmbedded: isEmbedded))
@@ -2098,6 +2103,9 @@ struct ComposerDraftContextView: View {
     let editing: MessageEditContext?
     let reply: MessageReplyContext?
     var isEmbedded = false
+    /// Escape cancels the reply, for the recording bar, which has no text field to run the
+    /// composer's Escape order: the reply ends first, then the next Escape finishes the take.
+    var replyClaimsEscape = false
     /// An edit can't be abandoned while its save is going out, as before.
     var isCancelEditDisabled = false
     let onCancelEdit: () -> Void
@@ -2110,7 +2118,8 @@ struct ComposerDraftContextView: View {
             EditComposerContextView(context: editing, isEmbedded: isEmbedded, cancel: isEmbedded ? onCancelEdit : nil)
                 .disabled(isCancelEditDisabled)
         } else if let reply {
-            ReplyComposerContextView(context: reply, isEmbedded: isEmbedded, cancel: onCancelReply)
+            ReplyComposerContextView(
+                context: reply, isEmbedded: isEmbedded, claimsEscape: replyClaimsEscape, cancel: onCancelReply)
         }
     }
 }
@@ -2119,6 +2128,7 @@ struct ComposerDraftContextView: View {
 /// their column.
 private struct ComposerContextCancelButton: View {
     let title: String
+    var keyboardShortcut: KeyboardShortcut?
     let action: () -> Void
 
     var body: some View {
@@ -2130,6 +2140,7 @@ private struct ComposerContextCancelButton: View {
                 .composerInlineControlLabel()
         }
         .buttonStyle(.plain)
+        .keyboardShortcut(keyboardShortcut)
         .help(title)
         .accessibilityLabel(title)
     }

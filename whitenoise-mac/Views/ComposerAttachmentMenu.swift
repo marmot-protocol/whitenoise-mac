@@ -218,10 +218,14 @@ private final class ComposerAttachmentMenuAnchor {
             item.target = target
             item.tag = index
             item.image = NSImage(systemSymbolName: option.systemImage, accessibilityDescription: nil)
-            if #available(macOS 27.0, *) {
-                // macOS 27 hides menu item images unless asked; these symbols tell the kinds apart.
-                item.preferredImageVisibility = .visible
-            }
+            // Only the macOS 27 SDK (Xcode 27, Swift 6.4) declares this, so an older toolchain, such
+            // as a CI runner still on Xcode 26, compiles the menu without it.
+            #if compiler(>=6.4)
+                if #available(macOS 27.0, *) {
+                    // macOS 27 hides menu item images unless asked; these symbols tell the kinds apart.
+                    item.preferredImageVisibility = .visible
+                }
+            #endif
             item.isEnabled = isEnabled(option)
             item.identifier = NSUserInterfaceItemIdentifier("composer.attachments.\(option.rawValue)")
             menu.addItem(item)

@@ -136,36 +136,17 @@ struct BlockedContactNotice: View {
     }
 }
 
+/// Replaces the composer in a direct chat whose peer this account blocked: the same unboxed,
+/// centred footer as an ended membership, since nothing can be sent here while the block stands.
 struct BlockedConversationComposerNotice: View {
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: "hand.raised.fill")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(WNColor.backgroundContentDestructive)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.string("You blocked this user"))
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                Text(
-                    L10n.string(
-                        "Blocking hides this person’s messages and prevents sending to them in direct chats. Existing history is retained."
-                    )
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(WNColor.backgroundPrimary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(WNColor.borderTertiary, lineWidth: 1)
-        }
+        ComposerEndedFooter(
+            title: L10n.string("You blocked this user"),
+            systemImage: "hand.raised.fill",
+            detail: L10n.string(
+                "Blocking hides this person’s messages and prevents sending to them in direct chats. Existing history is retained."
+            )
+        )
         .accessibilityIdentifier("composer.blockedPeer")
     }
 }

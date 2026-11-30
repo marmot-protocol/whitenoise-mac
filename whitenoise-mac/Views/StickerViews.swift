@@ -206,9 +206,10 @@ private struct StickerPickerPage: View {
     var body: some View {
         VStack(spacing: 0) {
             StickerPageHeader(title: L10n.string("Stickers")) {
-                // Only beside a pack: the empty page offers Browse Sticker Packs itself, and two
-                // buttons to the same page would compete.
-                if !isWaitingForPacks, currentPack != nil {
+                // Everywhere but the empty page, which offers Browse Sticker Packs itself: two
+                // buttons to the same page would compete. Kept while the packs load, so a read
+                // that never finishes still leaves a way into the browser.
+                if isWaitingForPacks || currentPack != nil {
                     Button(action: onBrowse) {
                         Label(L10n.string("Sticker Packs"), systemImage: "plus")
                     }

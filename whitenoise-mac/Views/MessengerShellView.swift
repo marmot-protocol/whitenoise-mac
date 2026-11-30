@@ -1075,12 +1075,12 @@ private struct ConversationView: View {
                             }
                             .padding(.horizontal, ConversationFooterLayout.horizontalInset)
                             .padding(.bottom, 14)
-                            // The ended-membership and ended-group footers have no field or card
-                            // of their own, so the footer's standard surface runs to the
+                            // The ended-membership, ended-group and blocked footers have no field
+                            // or card of their own, so the footer's standard surface runs to the
                             // conversation's sides and bottom and keeps scrolled messages out from
                             // under their text.
                             .background {
-                                if !chat.lifecycle.allowsMessaging || chat.isNoLongerMember {
+                                if !chat.lifecycle.allowsMessaging || chat.isNoLongerMember || isBlockedDirectPeer {
                                     MessagesComposerBarBackground()
                                         .ignoresSafeArea(edges: .bottom)
                                 }
@@ -1412,6 +1412,7 @@ private struct ConversationView: View {
             editing: workspace.editingMessageContext,
             reply: workspace.replyDraftContext,
             isEmbedded: showsTextField,
+            replyClaimsEscape: workspace.isRecordingVoiceMessage && !model.dictation.isActive && !model.search.isActive,
             isCancelEditDisabled: workspace.isSending,
             onCancelEdit: { workspace.cancelEditingMessage() },
             onCancelReply: { workspace.cancelReply() }
@@ -1701,8 +1702,9 @@ private struct ConversationView: View {
             VoiceRecordingComposerView(
                 samples: workspace.voiceRecordingSamples,
                 durationSeconds: workspace.voiceRecordingDurationSeconds,
-                // As dictation does: Escape stops the take unless the search strip's field binds it.
-                claimsEscape: !model.search.isActive,
+                // As dictation does: Escape stops the take unless the search strip's field binds it,
+                // or a reply above still takes it first.
+                claimsEscape: !model.search.isActive && workspace.replyDraftContext == nil,
                 onStop: {
                     Task { await workspace.finishVoiceRecording() }
                 }
@@ -1714,9 +1716,6 @@ private struct ConversationView: View {
                 isSending: workspace.isSending,
                 canSend: workspace.canSend,
                 sendHelp: L10n.string("Send"),
-                // As the recording bar does with Escape: Return sends unless the search strip's
-                // field binds it.
-                claimsReturn: !model.search.isActive,
                 onDiscard: workspace.discardStagedVoiceMessage,
                 onRetryUpload: {
                     workspace.retryPendingMediaUpload(stagedVoiceMessage.id)

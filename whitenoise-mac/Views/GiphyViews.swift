@@ -459,9 +459,11 @@ private struct GiphySearchResultsContent: View {
                 systemImage: "magnifyingglass"
             )
             .frame(maxWidth: .infinity, minHeight: 220)
-        } else if !model.hasCompletedCurrentQuery {
+        } else if !model.hasCompletedCurrentQuery || (model.isLoading && model.results.isEmpty) {
             // One progress state from the first keystroke until this query's search lands, debounce
             // included: never a premature "No Results", and never the previous query's GIFs to pick.
+            // A retry of the same query (a failed one with a space added) also clears the error
+            // before it lands, so an empty, loading result is progress too.
             ProgressView()
                 .frame(maxWidth: .infinity, minHeight: 220)
         } else if let errorMessage = model.errorMessage {

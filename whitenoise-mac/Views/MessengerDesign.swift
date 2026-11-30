@@ -417,8 +417,6 @@ enum MessagesLayout {
     /// Half the one-line height, so a one-line field is a capsule and a taller one keeps the same
     /// ends as it grows.
     static let composerFieldCornerRadius: CGFloat = composerControlSize / 2
-    /// Where the field's text starts; reply, edit and attachments inside the field line up with it.
-    static let composerTextInset: CGFloat = 12
 
     /// Top padding for a header on the window's top edge, given whether a window-level notice
     /// band is already there holding the traffic lights.

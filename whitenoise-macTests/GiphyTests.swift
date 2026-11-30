@@ -30,7 +30,8 @@ struct GiphyTests: WorkspaceTestSupport {
 
     @Test func attachmentMenuStringsResolveThroughTheCatalog() {
         let spanish = Locale(identifier: "es")
-        #expect(L10n.string(ComposerAttachmentOption.files.titleKey, locale: spanish) == "Archivos")
+        // "…": the + menu's Files entry opens a panel.
+        #expect(L10n.string(ComposerAttachmentOption.files.titleKey, locale: spanish) == "Archivos…")
         #expect(L10n.string(ComposerAttachmentOption.gifs.titleKey, locale: spanish) == "GIFs")
         #expect(L10n.string("Add attachment", locale: spanish) == "Añadir adjunto")
         #expect(L10n.string("Add attachment", locale: Locale(identifier: "de")) == "Anhang hinzufügen")
