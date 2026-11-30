@@ -6,8 +6,12 @@ import SwiftUI
 /// proposal under review, the defaults, or the relays a search would look on), and offers what
 /// MarmotKit allows — use the defaults, save or discard a proposal, edit the list, search another
 /// relay for existing settings, or retry. iOS opens the editor and the search as sheets of their
-/// own; here they replace the screen's column, with Cancel back to the overview.
+/// own; here they replace the screen's column, with Cancel — or Escape — back to the overview. The
+/// toolbar's Back and ⌘[ go back to the overview from there too. Every way out of the editor except
+/// a successful Review Changes asks first when the edited list differs from the one the editor
+/// opened with (blank rows aside); only from the overview do Back and ⌘[ leave the step.
 struct AccountSetupRelayStep: View {
+    @Environment(\.locale) private var locale
     let model: OnboardingCoordinator
     let step: OnboardingStepFfi
 
@@ -15,6 +19,9 @@ struct AccountSetupRelayStep: View {
 
     @State private var mode: Mode
     @State private var draft: AccountSetupRelayDraft
+    /// The list the editor opened with, to tell an edited draft from an untouched one.
+    @State private var draftOrigin: AccountSetupRelayDraft
+    @State private var confirmsDiscard = false
 
     /// `initialMode` opens the editor or the search directly, for a preview; the screen always
     /// starts on the overview.
@@ -22,25 +29,50 @@ struct AccountSetupRelayStep: View {
         self.model = model
         self.step = step
         _mode = State(initialValue: initialMode)
-        _draft = State(
-            initialValue: initialMode == .editing
-                ? AccountSetupRelayDraft(proposal: nil, step: step) : AccountSetupRelayDraft()
-        )
+        let draft =
+            initialMode == .editing ? AccountSetupRelayDraft(proposal: nil, step: step) : AccountSetupRelayDraft()
+        _draft = State(initialValue: draft)
+        _draftOrigin = State(initialValue: draft)
+    }
+
+    private var exit: OnboardingExitControl {
+        mode == .overview ? .backToSetup { model.endReview() } : .back(back)
     }
 
     var body: some View {
-        switch mode {
-        case .overview:
-            AccountSetupRelayOverview(model: model, step: step) { proposal in
-                draft = AccountSetupRelayDraft(proposal: proposal, step: step)
-                mode = .editing
-            } search: {
-                mode = .searching
+        Group {
+            switch mode {
+            case .overview:
+                AccountSetupRelayOverview(model: model, step: step) { proposal in
+                    draft = AccountSetupRelayDraft(proposal: proposal, step: step)
+                    draftOrigin = draft
+                    mode = .editing
+                } search: {
+                    mode = .searching
+                }
+            case .editing:
+                AccountSetupRelayEditorPane(
+                    model: model, step: step, draft: $draft, reviewed: { mode = .overview }, cancel: back)
+            case .searching:
+                AccountSetupRelaySearchPane(model: model, step: step) { mode = .overview }
             }
-        case .editing:
-            AccountSetupRelayEditorPane(model: model, step: step, draft: $draft) { mode = .overview }
-        case .searching:
-            AccountSetupRelaySearchPane(model: model, step: step) { mode = .overview }
+        }
+        .accountSetupStepBack(exit, isEnabled: !model.isBusy)
+        // Neither button is the default: Return must not discard.
+        .alert(L10n.string("Discard Changes?", locale: locale), isPresented: $confirmsDiscard) {
+            Button(L10n.string("Cancel", locale: locale), role: .cancel) {}
+            Button(L10n.string("Discard", locale: locale), role: .destructive) { mode = .overview }
+        } message: {
+            Text(L10n.string("Your changes to the relay list won’t be saved.", locale: locale))
+        }
+    }
+
+    /// From the editor or the search back to the overview, asking first if the list was edited.
+    private func back() {
+        if mode == .editing, !draft.hasSameRelays(as: draftOrigin) {
+            confirmsDiscard = true
+        } else {
+            mode = .overview
         }
     }
 }
@@ -72,9 +104,9 @@ private struct AccountSetupRelayOverview: View {
                 isLoading: model.isBusy && active == nil
             ) {
                 ForEach(plan.messageKeys, id: \.self) { Text(L10n.string($0, locale: locale)) }
-                if plan.proposal == nil, !AccountSetupFindingLines.problems(in: plan.findings).isEmpty {
+                if plan.proposal == nil, !AccountSetupFindingLines.problems(in: plan.listedFindings).isEmpty {
                     Divider()
-                    AccountSetupFindingLines(findings: plan.findings)
+                    AccountSetupFindingLines(findings: plan.listedFindings)
                 }
             }
 
@@ -89,7 +121,7 @@ private struct AccountSetupRelayOverview: View {
                 await perform(action, plan: plan)
             }
         }
-        .alert(L10n.string("Save these relays anyway?", locale: locale), isPresented: $confirmsInconclusive) {
+        .alert(L10n.string("Save Relays Anyway?", locale: locale), isPresented: $confirmsInconclusive) {
             Button(L10n.string("Save Anyway", locale: locale), role: .destructive) {
                 Task { await model.approveRepair(acceptingInconclusiveCheck: true) }
             }
@@ -129,7 +161,9 @@ private struct AccountSetupRelayOverview: View {
     }
 }
 
-/// A relay step's buttons: its primary action, then the secondary ones under it.
+/// A relay step's buttons: its primary action, the only full-width one, then the secondary ones
+/// under it — two alternatives side by side at equal widths when both titles fit, stacked when
+/// they do not or when there are more of them.
 struct AccountSetupRelayActions: View {
     let plan: AccountSetupRelayPlan
     let model: OnboardingCoordinator
@@ -138,17 +172,75 @@ struct AccountSetupRelayActions: View {
 
     var body: some View {
         if let primary = plan.primaryAction {
-            AccountSetupStepButton(titleKey: plan.titleKey(primary, isPrimary: true), model: model, active: $active) {
+            AccountSetupStepButton(
+                titleKey: plan.titleKey(primary, isPrimary: true), model: model, active: $active, isDefault: true
+            ) {
                 await perform(primary)
             }
         }
-        ForEach(plan.secondaryActions, id: \.self) { action in
+        let secondaries = plan.secondaryActions
+        if secondaries.count == 2 {
+            ViewThatFits(in: .horizontal) {
+                AccountSetupEqualWidthRow(spacing: OnboardingLayout.actionSpacing) {
+                    AccountSetupRelaySecondaryButtons(
+                        plan: plan, actions: secondaries, model: model, active: $active, perform: perform)
+                }
+                VStack(spacing: OnboardingLayout.actionSpacing) {
+                    AccountSetupRelaySecondaryButtons(
+                        plan: plan, actions: secondaries, model: model, active: $active, perform: perform)
+                }
+            }
+        } else {
+            AccountSetupRelaySecondaryButtons(
+                plan: plan, actions: secondaries, model: model, active: $active, perform: perform)
+        }
+    }
+}
+
+/// The secondary buttons themselves, laid out by whatever contains them.
+private struct AccountSetupRelaySecondaryButtons: View {
+    let plan: AccountSetupRelayPlan
+    let actions: [AccountSetupRelayPlan.Action]
+    let model: OnboardingCoordinator
+    @Binding var active: String?
+    let perform: (AccountSetupRelayPlan.Action) async -> Void
+
+    var body: some View {
+        ForEach(actions, id: \.self) { action in
             AccountSetupStepButton(
                 titleKey: plan.titleKey(action, isPrimary: false),
                 tier: .secondary,
                 model: model,
                 active: $active
             ) { await perform(action) }
+        }
+    }
+}
+
+/// Lays its subviews out in one row of equal widths. Its ideal width is that of the widest subview
+/// times their number, so `ViewThatFits` picks the row only when every title fits at that width.
+struct AccountSetupEqualWidthRow: Layout {
+    var spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let gaps = spacing * CGFloat(subviews.count - 1)
+        let ideal = subviews.map { $0.sizeThatFits(.unspecified) }
+        let width = proposal.width ?? (ideal.map(\.width).max() ?? 0) * CGFloat(subviews.count) + gaps
+        let column = max(0, (width - gaps) / CGFloat(subviews.count))
+        let height = subviews.map { $0.sizeThatFits(ProposedViewSize(width: column, height: nil)).height }.max() ?? 0
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let gaps = spacing * CGFloat(subviews.count - 1)
+        let column = max(0, (bounds.width - gaps) / CGFloat(subviews.count))
+        for (index, subview) in subviews.enumerated() {
+            subview.place(
+                at: CGPoint(x: bounds.minX + CGFloat(index) * (column + spacing), y: bounds.minY),
+                proposal: ProposedViewSize(width: column, height: bounds.height)
+            )
         }
     }
 }
@@ -160,13 +252,16 @@ private struct AccountSetupRelayEditorPane: View {
     let model: OnboardingCoordinator
     let step: OnboardingStepFfi
     @Binding var draft: AccountSetupRelayDraft
-    let close: () -> Void
+    /// Back to the overview once the edited list has been proposed for review.
+    let reviewed: () -> Void
+    /// Cancel and Escape: back to the overview, asking first if the list was edited.
+    let cancel: () -> Void
     @State private var problem: AccountSetupRelayDraft.Problem?
     @State private var active: String?
 
     var body: some View {
         AccountSetupStepLayout(step: step) {
-            AccountSetupCallout(titleKey: "Choose your relay list", symbol: "network") {
+            AccountSetupCallout(titleKey: "Choose Your Relay List", symbol: "network") {
                 Text(
                     L10n.string(
                         step == .inboxRelays
@@ -194,17 +289,19 @@ private struct AccountSetupRelayEditorPane: View {
 
             AccountSetupErrorLine(message: problem.map { L10n.string($0.messageKey, locale: locale) } ?? model.error)
         } actions: {
-            AccountSetupStepButton(titleKey: "Review Changes", model: model, active: $active) {
+            AccountSetupStepButton(titleKey: "Review Changes", model: model, active: $active, isDefault: true) {
                 switch draft.selection(for: step) {
                 case .failure(let found):
                     problem = found
                 case .success(let selection):
                     await model.proposeRelays(step: step, read: selection.reads, write: selection.writes)
-                    if model.error == nil { close() }
+                    if model.error == nil { reviewed() }
                 }
             }
-            AccountSetupStepButton(titleKey: "Cancel", tier: .secondary, model: model, active: $active) {
-                close()
+            AccountSetupStepButton(
+                titleKey: "Cancel", tier: .secondary, model: model, active: $active, isCancel: true
+            ) {
+                cancel()
             }
         }
     }
@@ -220,11 +317,17 @@ private struct AccountSetupRelaySearchPane: View {
     @State private var searchError: String?
     @State private var active: String?
 
+    private static let searchKey = "Search Relay"
+
+    private var trimmedRelay: String {
+        relay.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     var body: some View {
         AccountSetupStepLayout(step: step) {
             AccountSetupCallout(
                 titleKey: searchError == nil
-                    ? "Search a relay you’ve used before" : "Couldn’t find your relay settings",
+                    ? "Search a Relay You’ve Used Before" : "Couldn’t Find Your Relay Settings",
                 symbol: "magnifyingglass",
                 isError: searchError != nil,
                 isLoading: model.isBusy
@@ -257,69 +360,103 @@ private struct AccountSetupRelaySearchPane: View {
                 disablesAutocorrection: true,
                 focusOnAppear: true
             )
+            .tint(WNColor.textPrimary)
             .onChange(of: relay) { _, _ in searchError = nil }
+            // Return in the field searches, as the Search Relay button does, under the same
+            // conditions that enable it.
+            .onSubmit(submitFromField)
         } actions: {
             AccountSetupStepButton(
-                titleKey: "Search Relay",
+                titleKey: Self.searchKey,
                 model: model,
                 active: $active,
-                isEnabled: !relay.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                isEnabled: !trimmedRelay.isEmpty,
+                isDefault: true
             ) {
-                let trimmed = relay.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard RelayURLValidator.classify(trimmed).isAcceptable else {
-                    searchError = L10n.string("Enter a valid relay URL, like wss://relay.example.com.", locale: locale)
-                    return
-                }
-                await model.setDiscoveryRelays([trimmed])
-                let status = model.settledSnapshot?.steps.first { $0.step == step }?.status
-                if model.error == nil, status != .retryableFailure {
-                    close()
-                } else {
-                    searchError =
-                        model.error
-                        ?? L10n.string("Couldn’t find your settings. Try another relay.", locale: locale)
-                }
+                await search()
             }
-            AccountSetupStepButton(titleKey: "Cancel", tier: .secondary, model: model, active: $active) {
+            AccountSetupStepButton(
+                titleKey: "Cancel", tier: .secondary, model: model, active: $active, isCancel: true
+            ) {
                 close()
             }
         }
     }
+
+    private func submitFromField() {
+        guard !trimmedRelay.isEmpty, !model.isBusy, active == nil else { return }
+        active = Self.searchKey
+        Task {
+            await search()
+            active = nil
+        }
+    }
+
+    private func search() async {
+        let trimmed = trimmedRelay
+        guard RelayURLValidator.classify(trimmed).isAcceptable else {
+            searchError = L10n.string("Enter a valid relay URL, like wss://relay.example.com.", locale: locale)
+            return
+        }
+        await model.setDiscoveryRelays([trimmed])
+        let status = model.settledSnapshot?.steps.first { $0.step == step }?.status
+        if model.error == nil, status != .retryableFailure {
+            close()
+        } else {
+            searchError =
+                model.error
+                ?? L10n.string("Couldn’t find your settings. Try another relay.", locale: locale)
+        }
+    }
 }
 
-/// A heading over the addresses a relay step shows, each with the uses it would have.
+/// A heading over the addresses a relay step shows, each with the uses it would have — said once
+/// beside the heading when every address has the same ones.
 struct AccountSetupRelayAddressList: View {
     @Environment(\.locale) private var locale
     let headerKey: String
     let entries: [AccountSetupRelayPlan.Entry]
 
     var body: some View {
+        let sharedRoleKey = AccountSetupRelayPlan.sharedRoleKey(entries)
         VStack(alignment: .leading, spacing: 6) {
-            Text(L10n.string(headerKey, locale: locale))
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-                .accessibilityAddTraits(.isHeader)
+            HStack(alignment: .firstTextBaseline) {
+                Text(L10n.string(headerKey, locale: locale))
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                if let sharedRoleKey {
+                    Text(L10n.string(sharedRoleKey, locale: locale))
+                        .font(.subheadline)
+                }
+            }
+            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                    if index > 0 { Divider() }
+                    // Inset at the leading edge only, as the checklist's are, under the addresses.
+                    if index > 0 { Divider().padding(.leading, 12) }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(verbatim: entry.address)
-                            .font(.callout)
+                            .font(.callout.monospaced())
                             .foregroundStyle(Color(nsColor: .labelColor))
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .textSelection(.enabled)
-                        if let roleKey = entry.roleKey {
+                        if sharedRoleKey == nil, let roleKey = entry.roleKey {
                             Text(L10n.string(roleKey, locale: locale))
                                 .font(.caption)
-                                .foregroundStyle(Color(nsColor: .tertiaryLabelColor))
+                                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
                         }
                     }
+                    // Each row carries the card's whole inset, so the top and bottom match the sides
+                    // of a row instead of adding the card's own padding to it.
+                    .padding(.horizontal, 12)
                     .padding(.vertical, 8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityElement(children: .combine)
                 }
             }
-            .modifier(AccountSetupCardChrome(padding: 12))
+            .modifier(AccountSetupCardChrome(padding: 0))
         }
     }
 }
@@ -331,6 +468,10 @@ struct AccountSetupRelayDraftEditor: View {
     @Binding var draft: AccountSetupRelayDraft
     let showsRoles: Bool
     var isEnabled = true
+    /// The field that takes the caret as the editor opens: the first one still empty, so opening
+    /// the editor on an empty list starts typing without a click. Settled once, on appearance, so
+    /// filling that field never hands focus on to the next empty one.
+    @State private var initialFocusID: AccountSetupRelayDraft.Entry.ID?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -342,8 +483,10 @@ struct AccountSetupRelayDraftEditor: View {
                             prompt: "wss://relay.example.com",
                             text: $entry.address,
                             isEnabled: isEnabled,
-                            disablesAutocorrection: true
+                            disablesAutocorrection: true,
+                            focusOnAppear: entry.id == initialFocusID
                         )
+                        .tint(WNColor.textPrimary)
                         Button {
                             draft.entries.removeAll { $0.id == entry.id }
                         } label: {
@@ -369,13 +512,15 @@ struct AccountSetupRelayDraftEditor: View {
                 draft.entries.append(AccountSetupRelayDraft.Entry())
             } label: {
                 Label(L10n.string("Add Relay", locale: locale), systemImage: "plus")
-                    .font(.subheadline)
             }
             .wnSecondaryButtonStyle()
-            .controlSize(.small)
+            .controlSize(.regular)
             .disabled(draft.entries.count >= AccountSetupRelayDraft.selectionLimit)
         }
         .disabled(!isEnabled)
+        .onAppear {
+            initialFocusID = draft.entries.first { $0.normalizedAddress.isEmpty }?.id
+        }
     }
 }
 

@@ -173,7 +173,7 @@ import Testing
     /// A step screen keeps showing the checkpoint its command started from while MarmotKit works
     /// through it. Saving a profile passes through a publication in progress — the proposal with
     /// neither Approve nor Discard offered — which read on its own is an interrupted one: drawn,
-    /// it flashed "Your profile update didn’t finish" just before the step passed and the screen
+    /// it flashed "Your Profile Update Didn’t Finish" just before the step passed and the screen
     /// went back to the checklist.
     @Test func aStepScreenDoesNotShowTheStatesACommandPassesThrough() async {
         let runtime = FakeMarmotRuntime(accounts: [])

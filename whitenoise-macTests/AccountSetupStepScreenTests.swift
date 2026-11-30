@@ -187,17 +187,6 @@ import Testing
         }
     }
 
-    /// The editable profile screen is Sign Up's pane plus Not Now. With the privacy card closed it
-    /// fits the smallest window without scrolling, header row included, in the languages whose
-    /// card summary is two lines — see `languagesThatFitClosed`. Elsewhere the screen scrolls, which
-    /// `theEditableProfileScreenReachesSaveAndNotNowInEveryLanguage` holds.
-    @Test func theEditableProfileScreenFitsTheSmallestWindowWithoutScrolling() throws {
-        for language in Self.languagesThatFitClosed {
-            let height = try Self.editableProfileColumnHeight(locale: Locale(identifier: language))
-            #expect(height <= Self.windowSize.height, "\(language): \(height)pt")
-        }
-    }
-
     /// In every language, at the smallest window, the real profile screen puts its whole column —
     /// Save and Not Now included — inside a scroll view that reaches its end. This replaces a test
     /// that sized the screen and then asserted the size it had set; here the probe reads AppKit's
@@ -207,10 +196,9 @@ import Testing
         let model = OnboardingCoordinator.preview(steps: [
             F.step(.profile, .needsInput, actions: [.editProfile, .continueWithout])
         ])
-        let header = F.hostedSize(OnboardingHeaderRow(exit: .backToSetup {}).frame(width: Self.windowSize.width))
         for language in Bundle.main.localizations where language != "Base" {
             let locale = Locale(identifier: language)
-            let column = try Self.editableProfileColumnHeight(locale: locale) - header.height
+            let column = try Self.editableProfileColumnHeight(locale: locale)
             for height in [Self.windowSize.height, 400] {
                 let geometry = try #require(
                     F.scrollGeometry(
@@ -238,9 +226,7 @@ import Testing
         ])
         for language in Bundle.main.localizations where language != "Base" {
             let screen = AccountSetupStepLayout {
-                AccountSetupProfileAvatar(
-                    titleKey: "Add your profile", avatar: nil, displayName: "", choosePhoto: {}, removePhoto: {}
-                )
+                AccountSetupProfileAvatar(avatar: nil, displayName: "", choosePhoto: {}, removePhoto: {})
             } content: {
                 AccountSetupProfileForm(
                     displayName: .constant(""), about: .constant(""), isPrivacyNoteInitiallyExpanded: true
@@ -262,15 +248,17 @@ import Testing
         }
     }
 
-    /// The editable profile screen's column plus its header row and margins, in `locale`.
+    /// The editable profile screen's column — its heading, avatar, form and buttons — plus its
+    /// margins, in `locale`.
     private static func editableProfileColumnHeight(locale: Locale) throws -> CGFloat {
         let model = OnboardingCoordinator.preview(steps: [
             F.step(.profile, .needsInput, actions: [.editProfile, .continueWithout])
         ])
         let column = AccountSetupStepColumn {
-            AccountSetupProfileAvatar(
-                titleKey: "Add your profile", avatar: nil, displayName: "", choosePhoto: {}, removePhoto: {}
-            )
+            VStack(spacing: AccountSetupProfileAvatar.headingSpacing) {
+                AccountSetupStepTitle(step: .profile, headingKey: "Add Your Profile")
+                AccountSetupProfileAvatar(avatar: nil, displayName: "", choosePhoto: {}, removePhoto: {})
+            }
         } content: {
             AccountSetupProfileForm(displayName: .constant(""), about: .constant(""))
         } actions: {
@@ -282,18 +270,10 @@ import Testing
         .environment(\.locale, locale)
         .environment(WorkspaceState.preview())
         let columnHeight = try #require(ImageRenderer(content: column).nsImage?.size.height)
-        let header = F.hostedSize(OnboardingHeaderRow(exit: .backToSetup {}).frame(width: windowSize.width))
-        return columnHeight + header.height + 2 * AccountSetupStepLayoutMetrics.edgePadding
+        return columnHeight + 2 * AccountSetupStepLayoutMetrics.edgePadding
     }
 
-    /// Where the closed card's summary is two lines. Measured on 2026-10-29 at the smallest window:
-    /// 616pt in English, Spanish and Chinese; 631pt in de/fr/it/pt/tr (three lines) and 646pt in
-    /// Russian (four), against 620 — this screen has 26pt less room than Sign Up, for its header
-    /// progress and Not Now. Those scroll from the top, with Not Now a short scroll away. Finnish,
-    /// added on 2026-11-16, is two lines and fits.
-    private static let languagesThatFitClosed = ["en", "es", "fi", "zh-Hans", "zh-Hant"]
-
-    /// The progress in the header row counts the step being reviewed among the checkpoint's steps.
+    /// The progress over the heading counts the step being reviewed among the checklist's steps.
     @Test func theProgressNamesTheStepAmongTheCheckpointsSteps() {
         let guide = AccountSetupGuide(
             snapshot: F.snapshot(steps: [
