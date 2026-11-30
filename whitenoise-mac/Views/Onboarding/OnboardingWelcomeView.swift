@@ -56,6 +56,15 @@ struct OnboardingWelcomeView: View {
 
     var body: some View {
         OnboardingScaffold(exit: exit) {
+            // The sheet has no mark or welcome copy to set the two buttons in context, so one line
+            // under its title says which is which. The window's pane keeps its mark alone.
+            if presentation == .sheet {
+                Text(L10n.string("Sign in with a private key you already have, or sign up to create a new profile."))
+                    .font(.callout)
+                    .foregroundStyle(WNColor.backgroundContentSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             // The window reserves the line so the mark does not move when an error lands; the
             // fitted sheet has nothing to hold still and keeps no empty gap (M-31).
             if presentation == .window || workspace.lastError != nil {
@@ -95,6 +104,12 @@ struct OnboardingWelcomeView: View {
             exit.action()
         }
     }
+}
+
+#Preview("Sheet") {
+    OnboardingWelcomeView()
+        .environment(\.onboardingPresentation, .sheet)
+        .environment(WorkspaceState.preview())
 }
 
 #Preview {

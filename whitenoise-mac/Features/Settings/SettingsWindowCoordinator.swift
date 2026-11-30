@@ -94,6 +94,8 @@ final class SettingsWindowCoordinator {
     @ObservationIgnored private var showWindow: (() -> Void)?
     @ObservationIgnored private var showMainWindow: (() -> Void)?
     @ObservationIgnored private var showAddProfile: (() -> Void)?
+    /// Waiting for Add Profile's sheet to end before Settings comes back (`returnFromAddProfile`).
+    @ObservationIgnored private var sheetEndObserver: NSObjectProtocol?
 
     /// Where Settings was when Add Profile took over, so a cancelled Add Profile puts it back:
     /// the page, any step open inside it, and the window's Back and Forward history.
@@ -460,6 +462,36 @@ final class SettingsWindowCoordinator {
             workspace.activeAccountId == origin.accountID,
             workspace.signedInAccounts.contains(where: { $0.id == origin.accountID })
         else { return }
+        // Add Profile is a sheet on the main window (M-13), still attached while its Cancel runs.
+        // Settings shown now would fall behind the main window when the sheet ends and hands key
+        // status back to it, so it comes back once the sheet has gone.
+        if let sheetParent = NSApp.windows.first(where: { $0.attachedSheet != nil }) {
+            reopen(origin, afterSheetEndsOn: sheetParent)
+        } else {
+            reopen(restoring: origin)
+        }
+    }
+
+    private func reopen(_ origin: AddProfileReturn, afterSheetEndsOn sheetParent: NSWindow) {
+        if let sheetEndObserver { NotificationCenter.default.removeObserver(sheetEndObserver) }
+        sheetEndObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didEndSheetNotification, object: sheetParent, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.finishReopen(restoring: origin) }
+        }
+        // In case the sheet ends without the notification, Settings still comes back.
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            self?.finishReopen(restoring: origin)
+        }
+    }
+
+    /// Runs once per Cancel, whichever of the sheet's end or the fallback comes first.
+    private func finishReopen(restoring origin: AddProfileReturn) {
+        guard let sheetEndObserver else { return }
+        NotificationCenter.default.removeObserver(sheetEndObserver)
+        self.sheetEndObserver = nil
+        guard let workspace, workspace.activeAccountId == origin.accountID else { return }
         reopen(restoring: origin)
     }
 
