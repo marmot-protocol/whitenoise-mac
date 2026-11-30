@@ -94,6 +94,7 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual((bundle / "head/config").read_text(), "now a file\n")
 
     def test_worktree_handles_a_file_replaced_by_a_directory(self):
+        # Covered by removing paths that left the index before copying; this keeps it that way.
         self.git("rm", "-q", "second.txt")
         (self.repo / "second.txt").mkdir()
         (self.repo / "second.txt/inner.txt").write_text("nested now\n")
