@@ -64,17 +64,18 @@ struct ComposerMentionContext: Equatable {
 }
 
 /// A key the text view hands the mention picker while an "@query" is open: Tab or Return takes
-/// the highlighted candidate, and the arrows move the highlight.
+/// the highlighted candidate, the arrows move the highlight, and Escape closes the picker.
 nonisolated enum ComposerMentionCommand: Equatable {
     case accept
     case moveUp
     case moveDown
+    case dismiss
 
     /// Where the highlight lands after this key among `count` rows. The arrows stop at either
     /// end rather than wrapping.
     func movingHighlight(_ index: Int, among count: Int) -> Int {
         switch self {
-        case .accept: index
+        case .accept, .dismiss: index
         case .moveUp: max(index - 1, 0)
         case .moveDown: min(index + 1, count - 1)
         }
@@ -191,10 +192,30 @@ private enum ComposerMessageInputMetrics {
     static let maxHeight: CGFloat = 96
 }
 
+/// The composer field's columns. `+` sits in the leading control column and Emoji, Dictate and
+/// Send in the trailing one; the text, and everything stacked above it (reply, edit, attachments,
+/// the mention picker), starts on the one text column, while a banner's glyph takes the `+` column.
+enum ComposerFieldLayout {
+    /// From the field's edge to a control column.
+    static let edgeInset: CGFloat = 4
+    /// Between a control column and the text.
+    static let columnSpacing: CGFloat = 4
+    /// Above and below the text inside its line, so one line centres on the 28-pt controls and a
+    /// taller draft keeps the same clearance from the field's edge.
+    static let textVerticalInset: CGFloat =
+        (MessagesLayout.composerInlineControlSize - ComposerMessageInputMetrics.minHeight) / 2
+    /// From the field's edge to the text column.
+    static let textColumn: CGFloat = edgeInset + MessagesLayout.composerInlineControlSize + columnSpacing
+}
+
 /// Autocomplete list of mentionable group members, shown above the composer while an "@query"
 /// is open. One row is always highlighted — the top one to begin with; Up, Down and the pointer
 /// move it. Click a row, or press Tab or Return to take the highlighted one; the caret stays in
-/// the text field.
+/// the text field. Escape closes it.
+///
+/// Sized to its rows rather than the composer (`ComposerMentionPickerMetrics.width`, narrower when
+/// the pane is), and taller lists scroll after a few rows so a large group never pushes the
+/// transcript away.
 struct ComposerMentionPicker: View {
     let candidates: [ComposerMentionCandidate]
     let highlightedIndex: Int
@@ -202,37 +223,114 @@ struct ComposerMentionPicker: View {
     let onSelect: (ComposerMentionCandidate) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(candidates.enumerated()), id: \.element.id) { index, candidate in
-                ComposerMentionRow(
-                    candidate: candidate,
-                    isHighlighted: index == highlightedIndex,
-                    onHover: { onHighlight(index) },
-                    onSelect: { onSelect(candidate) }
-                )
-                if candidate.id != candidates.last?.id {
-                    // Hidden, not removed, beside the highlighted row so the rows do not shift as
-                    // the highlight moves: a hairline against the inverted fill only adds noise.
-                    Divider()
-                        .padding(.leading, 44)
-                        .opacity(index == highlightedIndex || index + 1 == highlightedIndex ? 0 : 1)
+        // Only a name shared by two candidates needs a second line to tell them apart.
+        let collidingNames = ComposerMentionPickerMetrics.collidingNames(in: candidates)
+        let ambiguousNames = ComposerMentionPickerMetrics.candidatesSharingBothNames(in: candidates)
+        ScrollViewReader { proxy in
+            ScrollView(.vertical) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(candidates.enumerated()), id: \.element.id) { index, candidate in
+                        ComposerMentionRow(
+                            candidate: candidate,
+                            showsIdentity: collidingNames.contains(candidate.displayName),
+                            identifiesByAccount: ambiguousNames.contains(candidate.id),
+                            isHighlighted: index == highlightedIndex,
+                            onHover: { onHighlight(index) },
+                            onSelect: { onSelect(candidate) }
+                        )
+                        .id(candidate.id)
+                    }
                 }
+                .padding(.vertical, ComposerMentionPickerMetrics.verticalInset)
+            }
+            .scrollIndicators(.automatic)
+            .scrollDisabled(candidates.count <= ComposerMentionPickerMetrics.visibleRows)
+            .frame(height: ComposerMentionPickerMetrics.height(forRows: candidates.count))
+            .onChange(of: highlightedIndex) { _, index in
+                // The keyboard highlight stays on screen as the arrows walk past the visible rows.
+                guard candidates.indices.contains(index) else { return }
+                proxy.scrollTo(candidates[index].id)
             }
         }
-        .padding(.vertical, 4)
-        .wnFloatingGlass(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .frame(maxWidth: ComposerMentionPickerMetrics.width)
+        .modifier(
+            ComposerMentionPickerSurface(
+                shape: RoundedRectangle(cornerRadius: ComposerMentionPickerMetrics.cornerRadius, style: .continuous)
+            )
+        )
         .accessibilityIdentifier("composer.mentionPicker")
+    }
+}
+
+/// The list floats over the transcript, so its glass is tinted with the window background (as the
+/// profile switcher's panel is) and bubbles behind it, dark outgoing ones included, don't read
+/// through the names.
+private struct ComposerMentionPickerSurface<S: Shape>: ViewModifier {
+    let shape: S
+
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content.glassEffect(.regular.tint(Color(nsColor: .windowBackgroundColor).opacity(0.6)), in: shape)
+        } else {
+            content
+                .background(.thickMaterial, in: shape)
+                .shadow(color: .black.opacity(0.14), radius: 6, y: 2)
+        }
+    }
+}
+
+enum ComposerMentionPickerMetrics {
+    static let width: CGFloat = 300
+    /// A completion list's row: one line of text beside a small avatar.
+    static let rowHeight: CGFloat = 28
+    static let avatarSize: CGFloat = 20
+    static let visibleRows = 5
+    static let verticalInset: CGFloat = 4
+    static let cornerRadius: CGFloat = 12
+    static let highlightInset: CGFloat = 4
+    /// Concentric with the list's corners: the outer radius less the highlight's inset.
+    static let highlightCornerRadius = cornerRadius - highlightInset
+
+    /// The list's height: every row up to `visibleRows`, then a fixed window that scrolls.
+    static func height(forRows count: Int) -> CGFloat {
+        CGFloat(min(max(count, 1), visibleRows)) * rowHeight + verticalInset * 2
+    }
+
+    static func collidingNames(in candidates: [ComposerMentionCandidate]) -> Set<String> {
+        var seen = Set<String>()
+        var colliding = Set<String>()
+        for candidate in candidates where !seen.insert(candidate.displayName).inserted {
+            colliding.insert(candidate.displayName)
+        }
+        return colliding
+    }
+
+    /// The candidates whose label and published name both match another candidate's, so only
+    /// their account tells them apart.
+    static func candidatesSharingBothNames(in candidates: [ComposerMentionCandidate]) -> Set<String> {
+        let counts = Dictionary(grouping: candidates) { [$0.displayName, $0.publishedDisplayName ?? ""] }
+        return Set(counts.values.filter { $0.count > 1 }.flatMap { $0.map(\.id) })
     }
 }
 
 private struct ComposerMentionRow: View {
     let candidate: ComposerMentionCandidate
+    /// Whether a second line names who this is, for a display name another candidate shares.
+    let showsIdentity: Bool
+    /// Whether the published name would repeat another row's too, so the account is shown instead.
+    let identifiesByAccount: Bool
     let isHighlighted: Bool
     let onHover: () -> Void
     let onSelect: () -> Void
 
-    private var shortNpub: String? {
-        candidate.npub.isEmpty ? nil : DisplayText.short(candidate.npub)
+    /// Under a private nickname, who the person actually publishes as says more about which of two
+    /// same-named contacts this is than their npub, unless that name is shared as well.
+    private var identity: String? {
+        guard showsIdentity else { return nil }
+        if !identifiesByAccount, let published = candidate.publishedDisplayName {
+            return published
+        }
+        return DisplayText.short(candidate.npub.isEmpty ? candidate.memberIdHex : candidate.npub)
     }
 
     var body: some View {
@@ -243,41 +341,43 @@ private struct ComposerMentionRow: View {
                     initials: candidate.displayName,
                     sanitizedPictureURL: candidate.sanitizedPictureURL,
                     localImagePayload: candidate.imagePayload,
-                    size: 26,
+                    size: ComposerMentionPickerMetrics.avatarSize,
                     isSelected: false
                 )
-                VStack(alignment: .leading, spacing: 1) {
+                // One line, as a completion list has: a shared name is told apart by who it is,
+                // after it in secondary ink. The shared name is the same on every colliding row,
+                // so it gives way first when the row runs short and the part that tells the rows
+                // apart stays readable; it keeps a few characters so the row still has a name.
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(candidate.displayName)
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(isHighlighted ? WNColor.fillContentPrimary : WNColor.textPrimary)
+                        .font(.body)
+                        .foregroundStyle(.primary)
                         .lineLimit(1)
-                    // Under a private nickname, who the person actually publishes as says more
-                    // about which of two similarly-nicknamed contacts this is than their npub.
-                    if let subtitle = candidate.publishedDisplayName ?? shortNpub {
-                        Text(subtitle)
-                            .font(.caption)
-                            .foregroundStyle(
-                                isHighlighted
-                                    ? WNColor.fillContentPrimary.opacity(0.75)
-                                    : Color(nsColor: .secondaryLabelColor)
-                            )
+                        .frame(minWidth: identity == nil ? nil : 48, alignment: .leading)
+                        .layoutPriority(identity == nil ? 1 : 0)
+                    if let identity {
+                        Text(identity)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
                             .lineLimit(1)
+                            .truncationMode(.middle)
+                            .layoutPriority(1)
                     }
                 }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 10)
-            .padding(.vertical, 5)
+            .frame(height: ComposerMentionPickerMetrics.rowHeight)
             .contentShape(Rectangle())
             .background {
-                // Inverted, the way a menu marks its highlighted item: Tab and Return act on this
-                // row, so it has to read at a glance. The sidebar's selected-row wash
-                // (`fillTertiaryHover`) is one neutral step off the surface and all but vanishes
-                // over the picker's translucent material.
+                // The quiet keyboard-target fill the sidebar uses: Tab and Return act on this
+                // row, and the text keeps its own colour on it.
                 if isHighlighted {
-                    RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .fill(WNColor.fillPrimary)
-                        .padding(.horizontal, 4)
+                    RoundedRectangle(
+                        cornerRadius: ComposerMentionPickerMetrics.highlightCornerRadius, style: .continuous
+                    )
+                    .fill(Color.primary.opacity(0.11))
+                    .padding(.horizontal, ComposerMentionPickerMetrics.highlightInset)
                 }
             }
         }
@@ -308,7 +408,6 @@ private struct ComposerMentionRow: View {
         onHighlight: { highlightedIndex = $0 },
         onSelect: { _ in }
     )
-    .frame(width: 280)
     .padding()
 }
 
@@ -394,6 +493,8 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         let scrollView = NSScrollView()
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
+        // Shown only once the draft outgrows the field's cap (`updateMeasuredHeight`), so a draft
+        // that fits never reserves a scroller's width or flashes one while typing.
         scrollView.hasVerticalScroller = false
         scrollView.autohidesScrollers = true
 
@@ -642,15 +743,26 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
 
         /// Tab completes an open "@query" with the highlighted candidate, and Up and Down move the
         /// highlight. Only when the picker is showing is the key consumed; otherwise Up in an empty
-        /// composer edits the user's latest message, Escape abandons an edit, and every other key
-        /// inserts its tab or moves the caret as before. Arrives as a command, so it never fires
-        /// mid-composition — the input context keeps these keys while text is marked.
+        /// composer edits the user's latest message, and every other key inserts its tab or moves
+        /// the caret as before. Arrives as a command, so it never fires mid-composition — the input
+        /// context keeps these keys while text is marked.
+        ///
+        /// Escape takes one step per press, innermost first: a marked composition finishes in the
+        /// input context, then an open mention picker closes, then the owner ends the edit or the
+        /// reply (`ComposerEditCommand.cancelEdit`).
         func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            // A key that ended a composition was the input context's, not a picker or edit command.
+            let isFromComposition =
+                (textView as? ComposerPasteInterceptingTextView)?.isHandlingKeyFromComposition == true
+            if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
+                guard !isFromComposition, !textView.hasMarkedText() else { return false }
+                if applyMentionCommand(.dismiss, in: textView) { return true }
+                return onEditCommand(.cancelEdit)
+            }
             if let command = Self.mentionCommands[commandSelector], applyMentionCommand(command, in: textView) {
                 return true
             }
-            // A key that ended a composition was the input context's, not an edit command.
-            if (textView as? ComposerPasteInterceptingTextView)?.isHandlingKeyFromComposition == true {
+            if isFromComposition {
                 return false
             }
             switch commandSelector {
@@ -658,8 +770,6 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
                 // Only an empty composer: with a draft, Up moves the caret between its lines.
                 guard textView.string.isEmpty else { return false }
                 return onEditCommand(.editLastMessage)
-            case #selector(NSResponder.cancelOperation(_:)):
-                return onEditCommand(.cancelEdit)
             default:
                 return false
             }
@@ -737,12 +847,19 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
             layoutManager.ensureLayout(for: textContainer)
             let usedHeight = layoutManager.usedRect(for: textContainer).height
             let insetHeight = textView.textContainerInset.height * 2
+            let contentHeight = ceil(usedHeight + insetHeight)
             let height = min(
                 ComposerMessageInputMetrics.maxHeight,
-                max(ComposerMessageInputMetrics.minHeight, ceil(usedHeight + insetHeight))
+                max(ComposerMessageInputMetrics.minHeight, contentHeight)
             )
             if abs(measuredHeight.wrappedValue - height) > 0.5 {
                 measuredHeight.wrappedValue = height
+            }
+            // Past the cap the draft scrolls inside the field; the system's autohiding scroller
+            // says there is more above or below.
+            let overflows = contentHeight > ComposerMessageInputMetrics.maxHeight + 0.5
+            if let scrollView = textView.enclosingScrollView, scrollView.hasVerticalScroller != overflows {
+                scrollView.hasVerticalScroller = overflows
             }
         }
     }
@@ -946,14 +1063,18 @@ final class ComposerPasteInterceptingTextView: NSTextView {
 }
 
 /// Send (or Save, while editing) at the trailing end of the composer field. It appears once
-/// there is something to send, as on iOS: a filled monochrome disc when the message can go, a dim
-/// glyph with no disc while an edit is unchanged, a spinner while the send runs. Return still
-/// sends from the field; this is the pointer route.
+/// there is something to send, as on iOS: a filled monochrome disc when the message can go, and a
+/// quiet disc with a secondary glyph while it can't (an unchanged edit) or while the send runs, so
+/// the control keeps one shape and a bare checkmark never reads as "sent". Return still sends from
+/// the field; this is the pointer route.
 struct ComposerInlineSendButton: View {
     let title: String
     let systemImage: String
     let isSending: Bool
     let canSend: Bool
+    /// The voice bars reuse this disc for Stop and for sending a recording, under their own names.
+    var accessibilityIdentifier = "composer.send"
+    var keyboardShortcut: KeyboardShortcut?
     let action: () -> Void
 
     var body: some View {
@@ -968,20 +1089,32 @@ struct ComposerInlineSendButton: View {
                         .font(.body.weight(.semibold))
                 }
             }
-            .foregroundStyle(canSend ? WNColor.fillContentPrimary : Color.secondary)
+            // The quiet glyph is styled here rather than left to `.disabled`'s dimming, which on top
+            // of the fill would leave an empty slot that barely shows.
+            .foregroundStyle(canSend ? WNColor.fillContentPrimary : Color(nsColor: .secondaryLabelColor))
             .frame(width: MessagesLayout.composerInlineControlSize, height: MessagesLayout.composerInlineControlSize)
             .background {
-                if canSend {
-                    Circle().fill(WNColor.fillPrimary)
-                }
+                // The quiet disc is a system fill rather than `fillSecondary`, which all but vanishes
+                // on the field's light glass.
+                Circle().fill(canSend && !isSending ? WNColor.fillPrimary : Color(nsColor: .secondarySystemFill))
             }
             .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(ComposerSendDiscButtonStyle())
+        .keyboardShortcut(keyboardShortcut)
         .disabled(!canSend)
         .help(title)
         .accessibilityLabel(title)
-        .accessibilityIdentifier("composer.send")
+        .accessibilityIdentifier(accessibilityIdentifier)
+    }
+}
+
+/// Plain, except that it leaves a disabled disc as drawn: the button already gives the off state
+/// its own quiet fill and secondary glyph, and the system's extra dimming would fade both away.
+private struct ComposerSendDiscButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }
 
@@ -1038,15 +1171,16 @@ struct PendingMediaDraftStrip: View {
                 }
             }
             .padding(.horizontal, 2)
-            .padding(.top, 8)
+            .padding(.top, 4)
             .padding(.bottom, 2)
         }
-        .scrollIndicators(.hidden)
+        .scrollIndicators(.automatic)
     }
 }
 
-/// The small disc on a strip tile's corner that takes it out of the draft. A refused file's tile
-/// wears it red, matching the tile it dismisses.
+/// The small disc inside a strip tile's top-trailing corner that takes it out of the draft. Kept
+/// within the tile so it never clips against the field's edge or touches the next tile. A refused
+/// file's tile wears it red, matching the tile it dismisses.
 private struct PendingMediaDraftRemoveButton: View {
     let help: String
     var isDestructive = false
@@ -1054,21 +1188,40 @@ private struct PendingMediaDraftRemoveButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: "xmark.circle.fill")
-                .font(.title3)
-                .symbolRenderingMode(.palette)
-                // Two-layer glyph: the inner disc is the surface it is
-                // punched out of, the ring is content on that surface.
-                .foregroundStyle(
-                    isDestructive ? WNColor.fillContentQuaternary : WNColor.backgroundPrimary,
-                    isDestructive ? WNColor.fillDestructive : WNColor.backgroundContentSecondary
+            // 20 pt, the whole disc the target, with a hairline so it holds its edge on a light
+            // image or a pale file tile.
+            Image(systemName: "xmark")
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(isDestructive ? WNColor.fillContentQuaternary : Color.secondary)
+                .frame(
+                    width: PendingMediaDraftTileMetrics.cornerControlSize,
+                    height: PendingMediaDraftTileMetrics.cornerControlSize
                 )
+                .background {
+                    if isDestructive {
+                        Circle().fill(WNColor.fillDestructive)
+                    } else {
+                        Circle()
+                            .fill(.regularMaterial)
+                            .overlay {
+                                Circle().strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
+                            }
+                    }
+                }
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .help(help)
         .accessibilityLabel(help)
-        .offset(x: 7, y: -7)
+        .padding(PendingMediaDraftTileMetrics.cornerControlInset)
     }
+}
+
+/// The two corner controls a draft tile can carry, Remove (top trailing) and the upload status,
+/// share one size and inset so they read as a pair.
+enum PendingMediaDraftTileMetrics {
+    static let cornerControlSize: CGFloat = 20
+    static let cornerControlInset: CGFloat = 4
 }
 
 struct PendingMediaDraftTile: View {
@@ -1077,33 +1230,43 @@ struct PendingMediaDraftTile: View {
     let uploadState: PendingMediaUploadState?
     let onRetry: () -> Void
 
+    /// A photo has no text, so its status sits in the free bottom corner. Every other tile keeps
+    /// its name, size or duration along the bottom, so the status goes in the top row, opposite
+    /// Remove.
+    private var statusBadgeAlignment: Alignment {
+        attachment.kind == .image ? .bottomTrailing : .topLeading
+    }
+
     var body: some View {
         Group {
             switch attachment.kind {
             case .image:
                 PendingMediaImagePreview(attachment: attachment, tileSize: tileSize)
-            case .audio:
-                PendingMediaAudioPreview(attachment: attachment)
-            case .video, .file:
+            case .audio, .video, .file:
                 PendingMediaFilePreview(attachment: attachment)
             }
         }
         .frame(width: tileSize.width, height: tileSize.height)
+        // One surface for every kind: a photo covers the fill edge to edge, while a file or a
+        // recording sits on it, and the same hairline outlines both. A system fill, not the
+        // white media-chrome wash, so a tile reads as a tile on the field's glass.
         .background {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(WNColor.fillSecondary)
+                .fill(Color(nsColor: .quaternarySystemFill))
         }
         .overlay {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
+                .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5)
         }
-        .overlay(alignment: .bottomTrailing) {
+        .overlay(alignment: statusBadgeAlignment) {
             if let uploadState {
                 PendingMediaUploadStatusBadge(state: uploadState, onRetry: onRetry)
-                    .padding(5)
+                    .padding(PendingMediaDraftTileMetrics.cornerControlInset)
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        // Thumbnails can look alike and a long name is cut short on the tile.
+        .help(attachment.fileName)
     }
 }
 
@@ -1167,35 +1330,8 @@ private struct PendingMediaImagePreview: View {
     }
 }
 
-private struct PendingMediaAudioPreview: View {
-    let attachment: PendingMediaAttachment
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "mic.fill")
-                .font(.headline)
-                .foregroundStyle(WNColor.textPrimary)
-                .frame(width: 20)
-
-            VStack(alignment: .leading, spacing: 5) {
-                ComposerAudioWaveformView(
-                    samples: attachment.waveformSamples,
-                    progress: 0,
-                    barColor: Color(nsColor: .tertiaryLabelColor),
-                    playedColor: WNColor.textPrimary
-                )
-                .frame(height: 24)
-
-                Text(attachment.durationLabel ?? attachment.sizeLabel)
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-        }
-        .padding(.horizontal, 10)
-    }
-}
-
+/// A file, video or recording as an icon tile: the document's own icon (or the kind's symbol)
+/// centred in the space above its name, with the size, or a recording's duration, under the name.
 private struct PendingMediaFilePreview: View {
     let attachment: PendingMediaAttachment
 
@@ -1209,28 +1345,53 @@ private struct PendingMediaFilePreview: View {
         return NSWorkspace.shared.icon(for: type)
     }
 
+    private var detail: String {
+        if attachment.kind == .audio {
+            return attachment.durationLabel ?? attachment.sizeLabel
+        }
+        return Int64(attachment.data.count).formatted(.byteCount(style: .file))
+    }
+
+    /// Large enough to recognise the document type at a glance, small enough that with
+    /// `iconTopClearance` the artwork stays clear of Remove and the status badge in the corners.
+    private static let iconSize: CGFloat = 27
+    private static let iconTopClearance: CGFloat = 6
+
     var body: some View {
-        VStack(spacing: 4) {
-            if let systemFileIcon {
-                Image(nsImage: systemFileIcon)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 28, height: 28)
-                    .accessibilityHidden(true)
-            } else {
-                Image(systemName: attachment.kind.systemImageName)
-                    .font(.title3)
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
+        VStack(spacing: 2) {
+            Group {
+                if let systemFileIcon {
+                    Image(nsImage: systemFileIcon)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: Self.iconSize, height: Self.iconSize)
+                } else {
+                    Image(systemName: attachment.kind.systemImageName)
+                        .font(.system(size: 24))
+                        .foregroundStyle(.secondary)
+                }
             }
-            Text(attachment.fileName)
-                .font(.caption2)
-                .foregroundStyle(WNColor.textPrimary)
-                .lineLimit(2)
-                .truncationMode(.middle)
-                .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .padding(.top, Self.iconTopClearance)
+            .accessibilityHidden(true)
+
+            VStack(spacing: 1) {
+                Text(attachment.fileName)
+                    .font(.caption2)
+                    .foregroundStyle(WNColor.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Text(detail)
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, 6)
+        .padding(.top, 2)
+        .padding(.bottom, 6)
+        .frame(maxHeight: .infinity)
     }
 }
 
@@ -1247,8 +1408,11 @@ private struct PendingMediaUploadStatusBadge: View {
         case .uploading:
             ProgressView()
                 .controlSize(.small)
-                .scaleEffect(0.62)
-                .frame(width: 24, height: 24)
+                .scaleEffect(0.55)
+                .frame(
+                    width: PendingMediaDraftTileMetrics.cornerControlSize,
+                    height: PendingMediaDraftTileMetrics.cornerControlSize
+                )
                 .background(.regularMaterial, in: .circle)
                 .shadow(color: WNColor.shadow.opacity(0.1), radius: 4, y: 1)
         case .uploaded:
@@ -1257,9 +1421,12 @@ private struct PendingMediaUploadStatusBadge: View {
             Button(action: onRetry) {
                 Label(L10n.string("Retry upload"), systemImage: "arrow.clockwise")
                     .labelStyle(.iconOnly)
-                    .font(.caption.weight(.bold))
+                    .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(WNColor.fillContentQuaternary)
-                    .frame(width: 24, height: 24)
+                    .frame(
+                        width: PendingMediaDraftTileMetrics.cornerControlSize,
+                        height: PendingMediaDraftTileMetrics.cornerControlSize
+                    )
                     .background(WNColor.statusError, in: .circle)
             }
             .buttonStyle(.plain)
@@ -1322,62 +1489,99 @@ nonisolated enum PendingMediaDraftThumbnailDecoder {
     }
 }
 
-/// The composer while the mic is hot: a live waveform, the elapsed time, and Stop. There is no
-/// cancel here — stopping hands the recording to the voice-draft bar, whose trash can throws it
-/// away, so the one path out is the one the user was going to take anyway.
+/// The composer while the mic is hot, drawn in the text field's own capsule: the pulse dot in the
+/// + column, the take growing from the leading edge with its elapsed time beside it, and Stop in
+/// Send's place. There is no cancel here — stopping hands the recording to the voice-draft bar,
+/// whose trash can throws it away, so the one path out is the one the user was going to take
+/// anyway. Escape stops too, unless a field still on screen binds it (see
+/// `DictationComposerView`).
 struct VoiceRecordingComposerView: View {
     /// The visible tail of the recording, oldest first.
     let samples: [CGFloat]
     let durationSeconds: Double
+    var claimsEscape = true
     let onStop: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: ComposerFieldLayout.columnSpacing) {
             VoiceRecordingPulseDot()
+                .frame(
+                    width: MessagesLayout.composerInlineControlSize,
+                    height: MessagesLayout.composerInlineControlSize
+                )
 
-            VoiceRecordingWaveformView(
-                levels: samples,
-                window: .liveTail,
-                // Recording, so every bar is "live" rather than played — one token at full
-                // strength. Primary content rather than destructive red: a recording in progress is
-                // the composer doing what it was asked to, not an error.
-                barColor: WNColor.textPrimary
-            )
-            .frame(height: 30)
+            HStack(spacing: VoiceComposerFieldMetrics.timerSpacing) {
+                VoiceRecordingWaveformView(
+                    levels: samples,
+                    window: .liveTail,
+                    // Recording, so every bar is "live" rather than played — one token at full
+                    // strength. Primary content rather than destructive red: a recording in
+                    // progress is the composer doing what it was asked to, not an error.
+                    barColor: WNColor.textPrimary
+                )
+                .frame(maxWidth: VoiceComposerFieldMetrics.waveformMaxWidth)
+                .frame(height: VoiceComposerFieldMetrics.waveformHeight)
 
-            Text(Self.durationLabel(durationSeconds))
-                .font(.caption.weight(.semibold).monospacedDigit())
-                .foregroundStyle(.secondary)
-                .frame(minWidth: 44, alignment: .trailing)
-
-            // Stop is the only thing this bar asks for, so it wears the primary monochrome button
-            // tier rather than a destructive one. Finishing a recording hands off to the
-            // voice-draft bar, where discarding lives.
-            Button(action: onStop) {
-                Label(L10n.string("Finish recording"), systemImage: "stop.fill")
-                    .labelStyle(.iconOnly)
-                    .frame(width: 20, height: 20)
+                VoiceComposerDurationLabel(seconds: durationSeconds)
             }
-            .wnPrimaryButtonStyle()
-            .wnButtonShape(.circle)
-            .controlSize(.regular)
-            .help(L10n.string("Finish recording"))
-            .accessibilityLabel(L10n.string("Finish recording"))
-            .accessibilityIdentifier("composer.voiceRecording.stop")
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            // Stop is the only thing this bar asks for, so it takes Send's disc and place.
+            // Finishing a recording hands off to the voice-draft bar, where discarding lives.
+            ComposerInlineSendButton(
+                title: L10n.string("Finish recording"),
+                systemImage: "stop.fill",
+                isSending: false,
+                canSend: true,
+                accessibilityIdentifier: "composer.voiceRecording.stop",
+                keyboardShortcut: claimsEscape ? .cancelAction : nil,
+                action: onStop
+            )
         }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(WNColor.fillSecondary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
-        }
+        .modifier(VoiceComposerFieldSurface())
     }
 
-    private static func durationLabel(_ duration: Double) -> String {
-        MediaDurationLabel.string(for: duration)
+}
+
+/// The text field's one-line geometry and surface, for the bars that take its place while a voice
+/// message is recorded or staged, so the field keeps its glass, hairline and height throughout.
+private struct VoiceComposerFieldSurface: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .padding(.horizontal, ComposerFieldLayout.edgeInset)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, minHeight: MessagesLayout.composerControlSize)
+            .background {
+                MessagesComposerFieldBackground()
+            }
     }
+}
+
+enum VoiceComposerFieldMetrics {
+    /// The take grows to this width beside its timer, so the time stays next to the bars instead of
+    /// waiting at the far end of an empty strip.
+    static let waveformMaxWidth: CGFloat = 240
+    static let waveformHeight: CGFloat = 20
+    static let timerSpacing: CGFloat = 8
+    /// Fits "0:00" through "59:59" in monospaced digits.
+    static let timerMinWidth: CGFloat = 34
+}
+
+/// The take's elapsed or remaining time beside its waveform.
+private struct VoiceComposerDurationLabel: View {
+    let seconds: Double
+
+    var body: some View {
+        Text(MediaDurationLabel.string(for: seconds))
+            .font(.caption.weight(.semibold).monospacedDigit())
+            .foregroundStyle(.secondary)
+            .frame(minWidth: VoiceComposerFieldMetrics.timerMinWidth, alignment: .leading)
+    }
+}
+
+#Preview("Voice composer duration") {
+    VoiceComposerDurationLabel(seconds: 8)
+        .padding()
 }
 
 #Preview("Voice recording") {
@@ -1402,6 +1606,9 @@ struct VoiceMessageDraftComposerView: View {
     /// longer keeps Send off — the recording carries on uploading from its bubble — so this is the
     /// plain Send label; the bar still offers its own retry while the recording is staged.
     let sendHelp: String
+    /// Return sends the recording, as it sends a message from the text field, unless a field
+    /// still on screen (the search strip's) binds it.
+    var claimsReturn = true
     let onDiscard: () -> Void
     let onRetryUpload: () -> Void
     let onSend: () -> Void
@@ -1423,65 +1630,68 @@ struct VoiceMessageDraftComposerView: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: ComposerFieldLayout.columnSpacing) {
+            // In the + column, where the recording's pulse dot was: the same spot now plays it back.
             Button {
                 Task { await togglePlayback() }
             } label: {
                 Label(playbackActionLabel, systemImage: isPlaying || isPreparingPlayback ? "stop.fill" : "play.fill")
                     .labelStyle(.iconOnly)
-                    .frame(width: 20, height: 20)
+                    .composerInlineControlLabel()
             }
-            .wnSecondaryButtonStyle()
-            .controlSize(.regular)
+            .buttonStyle(.plain)
             .help(playbackActionLabel)
             // `help` becomes the tooltip, not the label: an icon-only button needs the action
             // spelled out or VoiceOver is left announcing the SF Symbol.
             .accessibilityLabel(playbackActionLabel)
             .accessibilityIdentifier("composer.voiceDraft.playback")
 
-            // The strip the mic was drawing a moment ago, standing still: the same view, the same
-            // bar width and pitch, the same length the take had reached. The transcript's playback
-            // waveform is drawn on other terms — a fixed bar count divided into whatever width it
-            // is given — and across a composer-wide bar that lands each bar about as wide as a
-            // finger, which is not what the user just watched themselves record.
-            //
-            // Unplayed bars are de-emphasized, played bars are full-strength content — the same
-            // reading the transcript's audio rows use, so progress is legible as one hue at two
-            // weights rather than two competing colors.
-            VoiceRecordingWaveformView(
-                levels: attachment.waveformSamples,
-                window: .stopped(recordedSeconds: attachment.durationSeconds),
-                barColor: Color(nsColor: .tertiaryLabelColor),
-                playback: VoiceRecordingWaveformView.PlaybackTint(
-                    progress: playbackProgress,
-                    playedColor: WNColor.textPrimary
+            HStack(spacing: VoiceComposerFieldMetrics.timerSpacing) {
+                // The strip the mic was drawing a moment ago, standing still: the same view, the
+                // same bar width and pitch, the same length the take had reached. The transcript's
+                // playback waveform is drawn on other terms — a fixed bar count divided into
+                // whatever width it is given — which across a composer-wide bar lands each bar
+                // about as wide as a finger.
+                //
+                // Unplayed bars are de-emphasized, played bars are full-strength content — the same
+                // reading the transcript's audio rows use, so progress is legible as one hue at two
+                // weights rather than two competing colors.
+                VoiceRecordingWaveformView(
+                    levels: attachment.waveformSamples,
+                    window: .stopped(recordedSeconds: attachment.durationSeconds),
+                    barColor: Color(nsColor: .secondaryLabelColor),
+                    playback: VoiceRecordingWaveformView.PlaybackTint(
+                        progress: playbackProgress,
+                        playedColor: WNColor.textPrimary
+                    )
                 )
-            )
-            .frame(height: 30)
+                .frame(maxWidth: VoiceComposerFieldMetrics.waveformMaxWidth)
+                .frame(height: VoiceComposerFieldMetrics.waveformHeight)
 
-            ZStack(alignment: .trailing) {
-                Text(MediaDurationLabel.string(for: isPlaying ? elapsedSeconds : (attachment.durationSeconds ?? 0)))
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .opacity(uploadState == .uploading || isSending ? 0 : 1)
+                // Send shows its own progress while the message goes out; an upload still running
+                // adds a small spinner beside the timer, so the length stays readable meanwhile.
+                VoiceComposerDurationLabel(
+                    seconds: isPlaying ? elapsedSeconds : (attachment.durationSeconds ?? 0)
+                )
 
-                if uploadState == .uploading || isSending {
+                if uploadState == .uploading {
                     ProgressView()
                         .controlSize(.small)
                 }
             }
-            .frame(minWidth: 44, alignment: .trailing)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             // Discard sits with Send rather than at the far left: the two decisions the bar asks
             // for — throw it away or send it — belong next to each other, past the recording.
             Button(role: .destructive, action: discard) {
                 Label(L10n.string("Delete recording"), systemImage: "trash")
                     .labelStyle(.iconOnly)
-                    .foregroundStyle(WNColor.intentionErrorContent)
-                    .frame(width: 20, height: 20)
+                    // Secondary like the other inline controls: red here would read as an error
+                    // beside the failed-upload retry, which keeps the only red glyph.
+                    .foregroundStyle(.secondary)
+                    .composerInlineControlLabel()
             }
-            .wnSecondaryButtonStyle()
-            .controlSize(.regular)
+            .buttonStyle(.plain)
             .disabled(isSending)
             .help(L10n.string("Delete recording"))
             .accessibilityLabel(L10n.string("Delete recording"))
@@ -1492,35 +1702,25 @@ struct VoiceMessageDraftComposerView: View {
                     Label(L10n.string("Retry upload"), systemImage: "arrow.clockwise")
                         .labelStyle(.iconOnly)
                         .foregroundStyle(WNColor.intentionErrorContent)
-                        .frame(width: 20, height: 20)
+                        .composerInlineControlLabel()
                 }
-                .wnSecondaryButtonStyle()
-                .controlSize(.regular)
+                .buttonStyle(.plain)
                 .help(L10n.string("Retry upload"))
                 .accessibilityLabel(L10n.string("Retry upload"))
             }
 
-            Button(action: send) {
-                Label(sendHelp, systemImage: "paperplane.fill")
-                    .labelStyle(.iconOnly)
-                    .frame(width: 20, height: 20)
-            }
-            .wnPrimaryButtonStyle()
-            .controlSize(.regular)
-            .disabled(!canSend)
-            .help(sendHelp)
-            .accessibilityLabel(sendHelp)
-            .accessibilityIdentifier("composer.voiceDraft.send")
+            // The text composer's own Send: the same disc, arrow and place.
+            ComposerInlineSendButton(
+                title: sendHelp,
+                systemImage: "arrow.up",
+                isSending: isSending,
+                canSend: canSend,
+                accessibilityIdentifier: "composer.voiceDraft.send",
+                keyboardShortcut: claimsReturn ? .defaultAction : nil,
+                action: send
+            )
         }
-        .wnButtonShape(.circle)
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background(WNColor.fillSecondary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
-        }
+        .modifier(VoiceComposerFieldSurface())
         // The player is built from one recording's bytes: if this view's identity outlives a
         // re-recording, drop it so playback cannot replay the discarded take.
         .onChange(of: attachment.id) { _, _ in
@@ -1758,6 +1958,8 @@ struct ComposerAudioWaveformView: View {
     }
 
     private func fillColor(for bar: ComposerAudioWaveformBar, index: Int, count: Int) -> Color {
+        // Nothing has played yet, so not even the first bar counts as passed.
+        guard progress > 0 else { return barColor }
         let played = CGFloat(index) / CGFloat(max(1, count - 1)) <= progress
         return played ? playedColor : barColor
     }
@@ -1807,19 +2009,23 @@ struct ReplyComposerContextView: View {
     let cancel: () -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: ComposerContextSurface.glyphSpacing(isEmbedded: isEmbedded)) {
+            // As tall as the title and quote beside it, one line or two, and the muted ink of a
+            // received message's quote bar, so the banner reads as the quote it will become.
             RoundedRectangle(cornerRadius: 2, style: .continuous)
-                .fill(WNColor.fillPrimary)
-                .frame(width: 3, height: 34)
+                .fill(MessageBubblePolarity.received.secondaryContent)
+                .frame(width: 3)
+                .frame(maxHeight: .infinity)
+                .frame(width: ComposerContextSurface.glyphColumnWidth(isEmbedded: isEmbedded))
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(ComposerReplyTitle.text(senderName: context.senderName))
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(WNColor.textPrimary)
                     .lineLimit(1)
 
                 Text(context.body)
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
@@ -1829,6 +2035,7 @@ struct ReplyComposerContextView: View {
 
             ComposerContextCancelButton(title: L10n.string("Cancel reply"), action: cancel)
         }
+        .fixedSize(horizontal: false, vertical: true)
         .modifier(ComposerContextSurface(isEmbedded: isEmbedded))
     }
 }
@@ -1843,7 +2050,7 @@ enum ComposerReplyTitle {
             return AttributedString(String(format: template, senderName))
         }
         var name = AttributedString(senderName)
-        name[AttributeScopes.SwiftUIAttributes.FontAttribute.self] = .caption.weight(.semibold)
+        name[AttributeScopes.SwiftUIAttributes.FontAttribute.self] = .subheadline.weight(.semibold)
         return AttributedString(String(template[..<placeholder.lowerBound])) + name
             + AttributedString(String(template[placeholder.upperBound...]))
     }
@@ -1856,18 +2063,21 @@ struct EditComposerContextView: View {
     var cancel: (() -> Void)? = nil
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: ComposerContextSurface.glyphSpacing(isEmbedded: isEmbedded)) {
+            // It stands in the + column, so it takes the inline controls' body size and secondary
+            // ink rather than reading as a smaller, fainter glyph than the + it sits above.
             Image(systemName: "pencil")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(WNColor.textPrimary)
+                .font(.body)
+                .foregroundStyle(.secondary)
+                .frame(width: ComposerContextSurface.glyphColumnWidth(isEmbedded: isEmbedded))
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(L10n.string("Editing message"))
-                    .font(.caption.weight(.semibold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundStyle(WNColor.textPrimary)
                 Text(context.originalBody)
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -1905,37 +2115,48 @@ struct ComposerDraftContextView: View {
     }
 }
 
-/// The ✕ that ends a reply or an edit.
+/// The ✕ that ends a reply or an edit, the size of the field's trailing controls so it sits in
+/// their column.
 private struct ComposerContextCancelButton: View {
     let title: String
     let action: () -> Void
 
     var body: some View {
+        // The plain secondary symbol of Emoji and Dictate: an available control, clearly
+        // stronger than a dimmed Save beneath it.
         Button(action: action) {
             Label(title, systemImage: "xmark")
                 .labelStyle(.iconOnly)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 24, height: 24)
-                .contentShape(Rectangle())
+                .composerInlineControlLabel()
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(.plain)
         .help(title)
         .accessibilityLabel(title)
     }
 }
 
-/// Inset to the field's text when embedded; its own filled card otherwise.
+/// On the field's columns when embedded — the glyph in the `+` column, the title on the text
+/// column, the ✕ in the trailing control column, a small gap above the text — and its own filled
+/// card otherwise.
 private struct ComposerContextSurface: ViewModifier {
     let isEmbedded: Bool
+
+    /// The glyph's column: the `+` column inside the field, the glyph's own width on a card.
+    static func glyphColumnWidth(isEmbedded: Bool) -> CGFloat? {
+        isEmbedded ? MessagesLayout.composerInlineControlSize : nil
+    }
+
+    static func glyphSpacing(isEmbedded: Bool) -> CGFloat {
+        isEmbedded ? ComposerFieldLayout.columnSpacing : 8
+    }
 
     func body(content: Content) -> some View {
         if isEmbedded {
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.leading, MessagesLayout.composerTextInset)
-                .padding(.trailing, 8)
-                .padding(.top, 8)
+                .padding(.horizontal, ComposerFieldLayout.edgeInset)
+                .padding(.top, 6)
+                .padding(.bottom, 4)
         } else {
             content
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1994,7 +2215,7 @@ private struct ComposerContextSurface: ViewModifier {
             )
             Text("Message")
                 .foregroundStyle(.secondary)
-                .padding(.leading, MessagesLayout.composerTextInset)
+                .padding(.leading, ComposerFieldLayout.textColumn)
                 .padding(.vertical, 8)
         }
         .background { MessagesComposerFieldBackground() }
@@ -2017,7 +2238,7 @@ private struct ComposerContextSurface: ViewModifier {
                 onCancelReply: {}
             )
             Text("Typo in the earlier note, fixed")
-                .padding(.leading, MessagesLayout.composerTextInset)
+                .padding(.leading, ComposerFieldLayout.textColumn)
                 .padding(.vertical, 8)
         }
         .background { MessagesComposerFieldBackground() }
@@ -2033,33 +2254,85 @@ struct MembershipEndedComposerNotice: View {
     let membership: ChatSelfMembership
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: membership.endedSymbolName ?? "")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
+        ComposerEndedFooter(
+            title: membership.endedDescription ?? "",
+            systemImage: membership.endedSymbolName,
+            detail: ChatSelfMembership.endedHistoryExplanation
+        )
+        .accessibilityIdentifier("composer.membershipEnded")
+    }
+}
 
-            VStack(alignment: .leading, spacing: 2) {
-                Text(membership.endedDescription ?? "")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
+/// The footer that stands in for the composer once this account can no longer send in a chat: a
+/// centred headline, and a line on what still works when there is one. It has no card of its
+/// own, like the pending invite (M-6): the footer's surface keeps scrolled messages out from
+/// under it.
+struct ComposerEndedFooter: View {
+    let title: String
+    let systemImage: String?
+    var detail: String? = nil
 
-                Text(ChatSelfMembership.endedHistoryExplanation)
+    var body: some View {
+        VStack(spacing: 8) {
+            MembershipEndedTitle(title: title, systemImage: systemImage)
+
+            if let detail {
+                Text(detail)
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(WNColor.backgroundPrimary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(WNColor.borderTertiary, lineWidth: 1)
-        }
-        .accessibilityIdentifier("composer.membershipEnded")
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .combine)
     }
+}
+
+/// The ended membership's headline, with its symbol beside it when it has one.
+private struct MembershipEndedTitle: View {
+    let title: String
+    let systemImage: String?
+
+    var body: some View {
+        Group {
+            if let systemImage {
+                Label(title, systemImage: systemImage)
+            } else {
+                Text(title)
+            }
+        }
+        .font(.subheadline.weight(.semibold))
+        .foregroundStyle(.primary)
+    }
+}
+
+#Preview("Ended footer") {
+    VStack(spacing: 12) {
+        ComposerEndedFooter(
+            title: ChatSelfMembership.left.endedDescription ?? "",
+            systemImage: ChatSelfMembership.left.endedSymbolName,
+            detail: ChatSelfMembership.endedHistoryExplanation
+        )
+        ComposerEndedFooter(
+            title: GroupLifecycle.ended.composerNotice ?? "",
+            systemImage: GroupLifecycle.ended.symbolName
+        )
+    }
+    .padding()
+    .frame(width: 480)
+}
+
+#Preview("Ended membership title") {
+    VStack(spacing: 12) {
+        MembershipEndedTitle(
+            title: ChatSelfMembership.left.endedDescription ?? "",
+            systemImage: ChatSelfMembership.left.endedSymbolName
+        )
+        MembershipEndedTitle(title: ChatSelfMembership.removed.endedDescription ?? "", systemImage: nil)
+    }
+    .padding()
 }
 
 /// Replaces the composer until the user accepts, declines, or blocks the inviter on a pending invite.

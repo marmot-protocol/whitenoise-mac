@@ -74,7 +74,7 @@ struct RejectedAttachmentTile: View {
         .buttonStyle(.plain)
         .help(reason)
         .accessibilityLabel(
-            "\(rejection.displayName(locale: locale)), \(L10n.string("This file wasn't attached", locale: locale))"
+            "\(rejection.displayName(locale: locale)), \(L10n.string("This file wasn’t attached", locale: locale))"
         )
         .accessibilityHint(reason)
         .popover(isPresented: $isExplanationPresented, arrowEdge: .top) {
@@ -105,7 +105,7 @@ struct RejectedAttachmentExplanation: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(L10n.string("This file wasn't attached", locale: locale))
+            Text(L10n.string("This file wasn’t attached", locale: locale))
                 .font(.headline)
                 .foregroundStyle(WNColor.intentionErrorContent)
             Text(rejection.displayName(locale: locale))

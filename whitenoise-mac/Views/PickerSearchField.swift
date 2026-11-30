@@ -7,7 +7,11 @@
 
 import SwiftUI
 
-/// Rounded-border search field with an inline clear button and optional focus-on-appear.
+/// Capsule search field with the magnifying glass and an inline clear button inside it, and
+/// optional focus-on-appear: the same quiet filled capsule as the sidebar and pane search fields
+/// (M-22, M-42). Inside a picker it shows focus as a hairline on the capsule instead of the
+/// system's accent ring or the window search fields' halo, which would be the heaviest edge on
+/// the popover.
 ///
 /// Escape handling intentionally lives on the enclosing picker or browser page rather than on this
 /// text field so pressing Escape still clears a non-empty query first even after keyboard focus
@@ -22,15 +26,20 @@ struct PickerSearchField: View {
     @FocusState private var isFocused: Bool
 
     var body: some View {
-        HStack(spacing: showsSearchIcon ? 8 : 6) {
+        HStack(spacing: 6) {
             if showsSearchIcon {
                 Image(systemName: "magnifyingglass")
+                    .font(.callout)
                     .foregroundStyle(.secondary)
                     .accessibilityHidden(true)
             }
             TextField(prompt, text: $text)
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.plain)
+                .font(.body)
                 .focused($isFocused)
+                .autocorrectionDisabled()
+                // Ink, not the accent: the caret and selection stay monochrome like the composer's.
+                .tint(WNColor.textPrimary)
                 .accessibilityIdentifier(accessibilityIdentifier ?? "")
             if !text.isEmpty {
                 Button {
@@ -38,11 +47,24 @@ struct PickerSearchField: View {
                     isFocused = true
                 } label: {
                     Image(systemName: "xmark.circle.fill")
+                        .font(.callout)
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.borderless)
                 .help(L10n.string("Clear search"))
                 .accessibilityLabel(L10n.string("Clear search"))
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background {
+            MessagesSearchFieldBackground()
+        }
+        .overlay {
+            if isFocused {
+                Capsule(style: .continuous)
+                    .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
+                    .allowsHitTesting(false)
             }
         }
         .onAppear {
@@ -67,6 +89,53 @@ extension View {
                 .accessibilityHidden(true)
         }
     }
+
+    /// An opaque system page behind a picker popover's content, so the transcript's high-contrast
+    /// bubbles never read through the grid as bands.
+    ///
+    /// The page sits inside the popover, inset from its rounded edge, so the system popover keeps
+    /// its own material, rim and shadow around it. A presentation background is deliberately not
+    /// used: it replaces the popover's chrome, which left a white picker with no visible boundary
+    /// over a white transcript. The page has no stroke of its own: the rim is the popover's, and a
+    /// second outline drew double corners and a line across the arrow.
+    func pickerContentBackground() -> some View {
+        background {
+            RoundedRectangle(cornerRadius: PickerPopoverMetrics.pageCornerRadius, style: .continuous)
+                .inset(by: PickerPopoverMetrics.pageInset)
+                .fill(Color(nsColor: .windowBackgroundColor))
+        }
+    }
+
+    /// Fades a picker grid's scrolling content out over a few points at its top and bottom edges,
+    /// so a row passing under the search field or the rail dissolves instead of being cut in half.
+    /// Matching content margins keep the first and last rows clear of the fade at rest; content
+    /// that already carries that much padding of its own passes `reservesMargins: false`.
+    func pickerScrollEdgeFade(top: CGFloat = 6, bottom: CGFloat = 8, reservesMargins: Bool = true) -> some View {
+        contentMargins(.top, reservesMargins ? top : 0, for: .scrollContent)
+            .contentMargins(.bottom, reservesMargins ? bottom : 0, for: .scrollContent)
+            .mask {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
+                        .frame(height: top)
+                    Rectangle()
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: bottom)
+                }
+            }
+    }
+}
+
+enum PickerPopoverMetrics {
+    /// Roughly the popover's own corner radius, so the inset page follows its outline instead of
+    /// drawing a tighter corner inside it. macOS 26 popovers are rounder than earlier ones.
+    static var pageCornerRadius: CGFloat {
+        if #available(macOS 26.0, *) {
+            return 22
+        }
+        return 16
+    }
+    /// Keeps the content's page off the popover's rim.
+    static let pageInset: CGFloat = 1
 }
 
 #Preview("PickerSearchField") {

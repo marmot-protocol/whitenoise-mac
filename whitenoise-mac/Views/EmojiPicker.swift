@@ -94,6 +94,18 @@ nonisolated enum ChatEmojiSearch {
     }
 }
 
+/// The picker's size. The width stays near the system character viewer's, so opened from a control
+/// at the window's trailing edge it stays inside the window; eight columns across it keep the grid
+/// as dense as the viewer's.
+enum ChatEmojiPickerMetrics {
+    static let width: CGFloat = 352
+    static let height: CGFloat = 430
+    static let columnCount = 8
+    /// Square with the column width (about 38 pt between the grid's 4 pt gaps), for standard and
+    /// custom emoji alike.
+    static let cellHeight: CGFloat = 38
+}
+
 private struct ChatEmojiCategory: Identifiable {
     let id: Int
     let titleKey: String
@@ -102,15 +114,16 @@ private struct ChatEmojiCategory: Identifiable {
     var title: String { L10n.string(titleKey) }
 
     static let all = [
+        // One outline style across the rail, like the system character viewer's tabs.
         Self(id: 0, titleKey: "Smileys & People", systemImage: "face.smiling"),
-        Self(id: 1, titleKey: "People & Body", systemImage: "person.fill"),
-        Self(id: 2, titleKey: "Animals & Nature", systemImage: "pawprint.fill"),
+        Self(id: 1, titleKey: "People & Body", systemImage: "person"),
+        Self(id: 2, titleKey: "Animals & Nature", systemImage: "pawprint"),
         Self(id: 3, titleKey: "Food & Drink", systemImage: "fork.knife"),
-        Self(id: 4, titleKey: "Travel & Places", systemImage: "car.fill"),
+        Self(id: 4, titleKey: "Travel & Places", systemImage: "car"),
         Self(id: 5, titleKey: "Activities", systemImage: "soccerball"),
-        Self(id: 6, titleKey: "Objects", systemImage: "lightbulb.fill"),
-        Self(id: 7, titleKey: "Symbols", systemImage: "heart.fill"),
-        Self(id: 8, titleKey: "Flags", systemImage: "flag.fill"),
+        Self(id: 6, titleKey: "Objects", systemImage: "lightbulb"),
+        Self(id: 7, titleKey: "Symbols", systemImage: "heart"),
+        Self(id: 8, titleKey: "Flags", systemImage: "flag"),
     ]
 }
 
@@ -200,6 +213,10 @@ private enum ChatEmojiRailSelection: Hashable {
     case category(Int)
 }
 
+/// The picker grid's scroll view, which the sections measure themselves against to tell the rail
+/// which one is at the top.
+private let chatEmojiGridCoordinateSpace = "chatEmojiGrid"
+
 struct ChatEmojiPicker: View {
     let disabledEmoji: Set<String>
     /// Custom emoji and emoji sets, offered where a pick can send one: a conversation's composer and
@@ -209,7 +226,9 @@ struct ChatEmojiPicker: View {
 
     @StateObject private var model = ChatEmojiPickerModel()
     @State private var query = ""
-    @State private var selectedRail: ChatEmojiRailSelection = .category(0)
+    /// The section at the top of the grid, reported by the sections as they scroll; nil until the
+    /// first report, when the rail highlights the first section shown.
+    @State private var visibleSection: ChatEmojiRailSelection?
     @State private var recentEmoji = ChatReactionDefaults.quick
     @State private var isBrowsingEmojiSets = false
     @Environment(\.dismiss) private var dismiss
@@ -237,8 +256,9 @@ struct ChatEmojiPicker: View {
                             focusOnAppear: true
                         )
                         .padding(.horizontal, 10)
-                        .padding(.vertical, 8)
-                        Divider()
+                        .padding(.top, 8)
+                        // The grid's own top margin and fade make up the rest of the gap.
+                        .padding(.bottom, 2)
                         ChatEmojiGridContent(
                             model: model,
                             query: query,
@@ -250,14 +270,19 @@ struct ChatEmojiPicker: View {
                                 onPick(emoji)
                             },
                             onPickCustom: { onPick($0.token) },
-                            onManageSets: { isBrowsingEmojiSets = true }
+                            onVisibleSectionChange: { visibleSection = $0 }
                         )
-                        Divider()
-                        ChatEmojiCategoryRail(
-                            hasCustom: custom != nil,
-                            selection: $selectedRail,
-                            proxy: proxy
-                        )
+                        // Search results have none of the rail's sections, so the rail steps away
+                        // while a query is shown rather than offering jumps to nothing.
+                        if isShowingSections {
+                            ChatEmojiCategoryRail(
+                                sections: railSections,
+                                selection: visibleSection ?? railSections.first,
+                                proxy: proxy,
+                                onSelect: { visibleSection = $0 },
+                                onManageSets: custom?.emojiSets == nil ? nil : { isBrowsingEmojiSets = true }
+                            )
+                        }
                     }
                 }
                 .pickerEscapeHandler {
@@ -269,7 +294,10 @@ struct ChatEmojiPicker: View {
                 }
             }
         }
-        .frame(width: 420, height: 430)
+        .frame(width: ChatEmojiPickerMetrics.width, height: ChatEmojiPickerMetrics.height)
+        // An opaque page under the grid, drawn inside the popover's own outline, so the transcript's
+        // dark bubbles never show through the emoji as bands and the popover keeps its rim.
+        .pickerContentBackground()
         .task {
             recentEmoji = ChatEmojiRecents.values()
         }
@@ -280,6 +308,26 @@ struct ChatEmojiPicker: View {
             await model.load()
             await model.search(query: query)
         }
+        // A query replaces the sections and clearing it rebuilds them at the top, so the rail starts
+        // again from the first section until the grid reports otherwise.
+        .onChange(of: query) { visibleSection = nil }
+    }
+
+    private var isShowingSections: Bool {
+        query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// The rail's jumps, only to sections the grid actually shows, in the grid's order.
+    private var railSections: [ChatEmojiRailSelection] {
+        var sections: [ChatEmojiRailSelection] = []
+        if !model.catalog.recents(from: recentEmoji).isEmpty {
+            sections.append(.recent)
+        }
+        if let custom, !CustomEmojiSendCatalog.pickerGroups(custom.sendables).isEmpty {
+            sections.append(.custom)
+        }
+        sections += ChatEmojiCategory.all.map { .category($0.id) }
+        return sections
     }
 }
 
@@ -291,13 +339,14 @@ private struct ChatEmojiGridContent: View {
     let custom: CustomEmojiPickerContent?
     let onPickStandard: (String) -> Void
     let onPickCustom: (CustomEmojiSendable) -> Void
-    let onManageSets: () -> Void
+    let onVisibleSectionChange: (ChatEmojiRailSelection) -> Void
 
     var body: some View {
         if model.catalog.entries.isEmpty, !model.didFail {
             ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if model.didFail {
-            ContentUnavailableView("Emoji unavailable", systemImage: "face.dashed")
+            WNEmptyStateView(title: L10n.string("Emoji Unavailable"), systemImage: "face.dashed")
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
             let customMatches = trimmed.isEmpty ? [] : (custom?.matching(query) ?? [])
@@ -310,7 +359,24 @@ private struct ChatEmojiGridContent: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 10, pinnedViews: [.sectionHeaders]) {
+                    // Headers scroll with their emoji: a plain caption on the popover, with no band
+                    // of its own to pin.
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        // Recently Used leads, then Custom Emoji, then the standard categories: the
+                        // order of the system character viewer and Messages.
+                        if trimmed.isEmpty {
+                            let recents = model.catalog.recents(from: recentEmoji)
+                            if !recents.isEmpty {
+                                ChatEmojiSection(
+                                    title: L10n.string("Recently Used"),
+                                    entries: recents,
+                                    disabledEmoji: disabledEmoji,
+                                    onPick: onPickStandard
+                                )
+                                .reportsTopSection(.recent, to: onVisibleSectionChange)
+                                .id("recent")
+                            }
+                        }
                         if let custom {
                             if trimmed.isEmpty {
                                 let groups = CustomEmojiSendCatalog.pickerGroups(custom.sendables)
@@ -319,11 +385,9 @@ private struct ChatEmojiGridContent: View {
                                         title: group.title, emoji: group.emoji, content: custom,
                                         disabledEmoji: disabledEmoji, onPick: onPickCustom
                                     )
+                                    .reportsTopSection(.custom, to: onVisibleSectionChange)
                                     // The rail's Custom Emoji control scrolls to the first group.
                                     .id(group.id == groups.first?.id ? "custom" : "custom-\(group.id)")
-                                }
-                                if custom.emojiSets != nil {
-                                    CustomEmojiManageSetsButton(action: onManageSets)
                                 }
                             } else if !customMatches.isEmpty {
                                 CustomEmojiPickerSection(
@@ -332,16 +396,6 @@ private struct ChatEmojiGridContent: View {
                             }
                         }
                         if trimmed.isEmpty {
-                            let recents = model.catalog.recents(from: recentEmoji)
-                            if !recents.isEmpty {
-                                ChatEmojiSection(
-                                    title: L10n.string("Recently used"),
-                                    entries: recents,
-                                    disabledEmoji: disabledEmoji,
-                                    onPick: onPickStandard
-                                )
-                                .id("recent")
-                            }
                             ForEach(ChatEmojiCategory.all) { category in
                                 ChatEmojiSection(
                                     title: category.title,
@@ -349,11 +403,12 @@ private struct ChatEmojiGridContent: View {
                                     disabledEmoji: disabledEmoji,
                                     onPick: onPickStandard
                                 )
+                                .reportsTopSection(.category(category.id), to: onVisibleSectionChange)
                                 .id("category-\(category.id)")
                             }
                         } else if !standardMatches.isEmpty {
                             ChatEmojiSection(
-                                title: L10n.string("Search results"),
+                                title: L10n.string("Search Results"),
                                 entries: standardMatches,
                                 disabledEmoji: disabledEmoji,
                                 onPick: onPickStandard
@@ -361,8 +416,10 @@ private struct ChatEmojiGridContent: View {
                         }
                     }
                     .padding(.horizontal, 10)
-                    .padding(.bottom, 8)
                 }
+                // Rows dissolve under the search field and above the rail rather than being cut.
+                .pickerScrollEdgeFade()
+                .coordinateSpace(.named(chatEmojiGridCoordinateSpace))
             }
         }
     }
@@ -374,10 +431,12 @@ private struct ChatEmojiSection: View {
     let disabledEmoji: Set<String>
     let onPick: (String) -> Void
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 8)
+    private let columns = Array(
+        repeating: GridItem(.flexible(), spacing: 4), count: ChatEmojiPickerMetrics.columnCount)
 
     var body: some View {
-        Section {
+        VStack(alignment: .leading, spacing: 0) {
+            EmojiPickerSectionHeader(title: title)
             LazyVGrid(columns: columns, spacing: 4) {
                 ForEach(entries) { entry in
                     ChatEmojiGridCell(
@@ -387,15 +446,29 @@ private struct ChatEmojiSection: View {
                     )
                 }
             }
-        } header: {
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 6)
-                .background(.bar)
         }
     }
+}
+
+/// A picker section's title: a plain secondary caption on the popover, scrolling with its emoji.
+struct EmojiPickerSectionHeader: View {
+    let title: String
+
+    var body: some View {
+        Text(title)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 4)
+            .padding(.bottom, 6)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+#Preview("Emoji picker section header") {
+    EmojiPickerSectionHeader(title: L10n.string("Recently Used"))
+        .padding(10)
+        .frame(width: ChatEmojiPickerMetrics.width)
 }
 
 private struct ChatEmojiGridCell: View {
@@ -409,7 +482,7 @@ private struct ChatEmojiGridCell: View {
         Button(action: onPick) {
             Text(entry.emoji)
                 .font(.system(size: 24))
-                .frame(maxWidth: .infinity, minHeight: 36)
+                .frame(maxWidth: .infinity, minHeight: ChatEmojiPickerMetrics.cellHeight)
                 .background(
                     isHovering && !isDisabled ? WNColor.fillSecondaryHover : .clear,
                     in: RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -426,43 +499,92 @@ private struct ChatEmojiGridCell: View {
 }
 
 private struct ChatEmojiCategoryRail: View {
-    let hasCustom: Bool
-    @Binding var selection: ChatEmojiRailSelection
+    let sections: [ChatEmojiRailSelection]
+    /// The section at the top of the grid, so the highlight always names what is in view.
+    let selection: ChatEmojiRailSelection?
     let proxy: ScrollViewProxy
+    let onSelect: (ChatEmojiRailSelection) -> Void
+    /// Opens the emoji-set browser, where the picker offers custom emoji with sets behind them.
+    let onManageSets: (() -> Void)?
 
     var body: some View {
-        HStack(spacing: 2) {
-            if hasCustom {
+        HStack(spacing: 1) {
+            ForEach(sections, id: \.self) { section in
                 ChatEmojiRailButton(
-                    systemImage: "sparkles",
-                    label: L10n.string("Custom Emoji"),
-                    selected: selection == .custom
+                    systemImage: section.systemImage,
+                    label: section.label,
+                    selected: selection == section
                 ) {
-                    selection = .custom
-                    proxy.scrollTo("custom", anchor: .top)
+                    onSelect(section)
+                    proxy.scrollTo(section.scrollID, anchor: .top)
                 }
             }
-            ChatEmojiRailButton(
-                systemImage: "clock.fill",
-                label: L10n.string("Recently used"),
-                selected: selection == .recent
-            ) {
-                selection = .recent
-                proxy.scrollTo("recent", anchor: .top)
-            }
-            ForEach(ChatEmojiCategory.all) { category in
+            if let onManageSets {
+                // Not a section: a way out to the set browser, set apart at the rail's far end.
+                // Equal spacers either side keep the divider centred between the last section and
+                // Emoji Sets, whatever room the sections leave.
+                Spacer(minLength: 0)
+                Divider()
+                    .frame(height: 16)
+                    .padding(.horizontal, 4)
+                Spacer(minLength: 0)
                 ChatEmojiRailButton(
-                    systemImage: category.systemImage,
-                    label: category.title,
-                    selected: selection == .category(category.id)
-                ) {
-                    selection = .category(category.id)
-                    proxy.scrollTo("category-\(category.id)", anchor: .top)
-                }
+                    systemImage: "square.grid.2x2",
+                    label: L10n.string("Emoji Sets"),
+                    selected: false,
+                    action: onManageSets
+                )
+                .accessibilityIdentifier("emojiPicker.emojiSets")
             }
         }
-        .padding(.horizontal, 7)
-        .padding(.vertical, 6)
+        // The search field's and section headers' 10 pt inset, so the rail lines up beneath them.
+        .padding(.horizontal, 10)
+        .padding(.top, 4)
+        .padding(.bottom, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+extension ChatEmojiRailSelection {
+    fileprivate var systemImage: String {
+        switch self {
+        case .custom: "sparkles"
+        case .recent: "clock"
+        case .category(let id): ChatEmojiCategory.all.first(where: { $0.id == id })?.systemImage ?? "face.smiling"
+        }
+    }
+
+    fileprivate var label: String {
+        switch self {
+        case .custom: L10n.string("Custom Emoji")
+        case .recent: L10n.string("Recently Used")
+        case .category(let id): ChatEmojiCategory.all.first(where: { $0.id == id })?.title ?? ""
+        }
+    }
+
+    fileprivate var scrollID: String {
+        switch self {
+        case .custom: "custom"
+        case .recent: "recent"
+        case .category(let id): "category-\(id)"
+        }
+    }
+}
+
+extension View {
+    /// Reports `section` once this section reaches the top of the picker grid, so the rail follows
+    /// scrolling rather than the last button pressed. A section counts while it spans a line just
+    /// inside the grid's top edge; the gap between two sections changes nothing.
+    fileprivate func reportsTopSection(
+        _ section: ChatEmojiRailSelection,
+        to report: @escaping (ChatEmojiRailSelection) -> Void
+    ) -> some View {
+        onGeometryChange(for: Bool.self) { proxy in
+            let frame = proxy.frame(in: .named(chatEmojiGridCoordinateSpace))
+            return frame.minY <= 1 && frame.maxY > 1
+        } action: { isAtTop in
+            if isAtTop { report(section) }
+        }
     }
 }
 
@@ -472,21 +594,25 @@ private struct ChatEmojiRailButton: View {
     let selected: Bool
     let action: () -> Void
 
+    static let side: CGFloat = 25
+
     @State private var isHovering = false
 
     var body: some View {
         Button(action: action) {
             Image(systemName: systemImage)
-                .font(.callout.weight(.medium))
+                .font(.callout)
                 .foregroundStyle(
                     selected ? WNColor.textPrimary : Color(nsColor: .secondaryLabelColor)
                 )
-                .frame(width: 34, height: 28)
+                // A round pill, the same width at every position: twelve of them (every section plus
+                // Emoji Sets) still fit the popover's width inside the 10 pt insets.
+                .frame(width: ChatEmojiRailButton.side, height: ChatEmojiRailButton.side)
                 .background(
-                    selected || isHovering ? WNColor.fillSecondary : .clear,
-                    in: RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    Color.primary.opacity(selected ? 0.12 : isHovering ? 0.07 : 0),
+                    in: Circle()
                 )
-                .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .onHover { isHovering = $0 }

@@ -37,6 +37,10 @@ final class GiphySearchViewModel {
     private(set) var results: [GiphySearchResult] = []
     private(set) var isLoading = false
     private(set) var errorMessage: String?
+    /// The trimmed query that `results` and `errorMessage` answer, or nil before any search has
+    /// finished. While it differs from `trimmedQuery` a newer search is pending or running, so the
+    /// picker shows its progress state rather than an empty state or the previous query's GIFs.
+    private(set) var completedQuery: String?
     private(set) var sendingResultID: GiphySearchResult.ID?
     private(set) var sendErrorMessage: String?
 
@@ -111,6 +115,12 @@ final class GiphySearchViewModel {
         query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// Whether `results` and `errorMessage` answer the query in the field. False from the first
+    /// keystroke of a new query until its search finishes, debounce included.
+    var hasCompletedCurrentQuery: Bool {
+        completedQuery == trimmedQuery
+    }
+
     /// Runs the current query after the debounce. Driven by the view's `.task(id: query)`, so a
     /// newer keystroke cancels the older search rather than racing it — no staleness counter.
     func searchAfterDebounce() async {
@@ -119,6 +129,7 @@ final class GiphySearchViewModel {
             results = []
             errorMessage = nil
             isLoading = false
+            completedQuery = nil
             return
         }
         do {
@@ -131,6 +142,7 @@ final class GiphySearchViewModel {
             let ids = Set(fetched.map(\.id))
             previews = previews.filter { ids.contains($0.key) }
             isLoading = false
+            completedQuery = issuedQuery
         } catch is CancellationError {
             return
         } catch {
@@ -138,6 +150,7 @@ final class GiphySearchViewModel {
             results = []
             isLoading = false
             errorMessage = UserFacingError.message(for: error)
+            completedQuery = issuedQuery
         }
     }
 

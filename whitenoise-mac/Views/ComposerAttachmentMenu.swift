@@ -5,6 +5,7 @@
 //  The composer's `+` button: every way to put something other than text into a message.
 //
 
+import AppKit
 import MarmotKit
 import SwiftUI
 
@@ -51,12 +52,14 @@ nonisolated enum ComposerAttachmentOption: String, CaseIterable, Hashable, Senda
         chat.canUseComposer && !isPeerBlocked && !isEditing
     }
 
+    /// Files and Poll end in an ellipsis because a panel or sheet follows; GIFs and Stickers open a
+    /// picker popover and Voice Message starts recording, so they do not.
     var titleKey: String {
         switch self {
-        case .files: "Files"
+        case .files: "Files…"
         case .gifs: "GIFs"
         case .stickers: "Stickers"
-        case .poll: "Poll"
+        case .poll: "Poll…"
         case .voiceMessage: "Voice Message"
         }
     }
@@ -65,7 +68,7 @@ nonisolated enum ComposerAttachmentOption: String, CaseIterable, Hashable, Senda
         switch self {
         case .files: "folder"
         case .gifs: "rectangle.stack.badge.play"
-        case .stickers: "face.dashed"
+        case .stickers: "seal"
         case .poll: "chart.bar.xaxis"
         // The iOS composer's voice symbol; the microphone belongs to Dictate in the field.
         case .voiceMessage: "waveform"
@@ -77,10 +80,13 @@ nonisolated enum ComposerAttachmentOption: String, CaseIterable, Hashable, Senda
 /// the leading edge inside the composer field, as a plain symbol: the field's glass is the only
 /// surface, so the controls on it carry none of their own (no glass on glass).
 ///
-/// A native macOS `Menu` provides standard keyboard navigation, VoiceOver menu semantics, and
-/// pointer feedback. Choosing **GIFs** or **Stickers** dismisses the menu and opens the picker in
-/// a popover anchored to the same control; a fresh picker model per opening means a closed picker
-/// keeps no stale query or results.
+/// The menu is AppKit's own, with its keyboard navigation, highlight and VoiceOver menu semantics,
+/// popped up from a plain button rather than a SwiftUI `Menu`, for two reasons: a SwiftUI menu
+/// button drops its items' symbols, and it always pulls down, which from a composer at the foot of
+/// the window runs the menu off the window's bottom edge. This one opens upward, over the
+/// transcript, with each item's template symbol. Choosing **GIFs** or **Stickers** dismisses the
+/// menu and opens the picker in a popover above the same control; a fresh picker model per opening
+/// means a closed picker keeps no stale query or results.
 ///
 /// `giphyAPIKey` is nil when this build carries no GIPHY key, or when the conversation cannot send
 /// right now; either way the GIFs entry is left out, the way the iOS menu leaves it out.
@@ -103,6 +109,7 @@ struct ComposerAttachmentMenu: View {
     var isVoiceMessageEnabled = true
 
     @State private var popoverPage: ComposerAttachmentPopoverPage?
+    @State private var anchor = ComposerAttachmentMenuAnchor()
 
     private var availableOptions: [ComposerAttachmentOption] {
         ComposerAttachmentOption.available(
@@ -114,29 +121,19 @@ struct ComposerAttachmentMenu: View {
     }
 
     var body: some View {
-        Menu {
-            ForEach(availableOptions, id: \.self) { option in
-                if option == .voiceMessage {
-                    // Recording is its own kind of send, kept apart from the things that join a message.
-                    Divider()
-                }
-                Button {
-                    select(option)
-                } label: {
-                    Label(L10n.string(option.titleKey), systemImage: option.systemImage)
-                }
-                .disabled(option == .voiceMessage && !isVoiceMessageEnabled)
-                .accessibilityIdentifier("composer.attachments.\(option.rawValue)")
-            }
+        Button {
+            anchor.popUp(
+                options: availableOptions,
+                isEnabled: { option in option != .voiceMessage || isVoiceMessageEnabled },
+                select: select
+            )
         } label: {
             Label(L10n.string("Add attachment"), systemImage: "plus")
                 .labelStyle(.iconOnly)
                 .composerInlineControlLabel()
         }
-        .menuLabelIcons()
-        .menuStyle(.button)
         .buttonStyle(.plain)
-        .menuIndicator(.hidden)
+        .background(ComposerAttachmentMenuAnchorView(anchor: anchor))
         .disabled(isDisabled)
         .help(L10n.string("Add attachment"))
         .accessibilityLabel(L10n.string("Add attachment"))
@@ -146,11 +143,13 @@ struct ComposerAttachmentMenu: View {
                 get: { popoverPage != nil },
                 set: { if !$0 { popoverPage = nil } }
             ),
-            arrowEdge: .bottom
+            // Above the control, over the transcript: the composer sits at the window's foot.
+            arrowEdge: .top
         ) {
             switch popoverPage {
             case .gifs(let searchModel):
                 GiphySearchView(model: searchModel) { popoverPage = nil }
+                    .pickerContentBackground()
             case .stickers(let library):
                 StickerPickerPopover(library: library, send: sendSticker) { popoverPage = nil }
             case nil:
@@ -186,6 +185,91 @@ struct ComposerAttachmentMenu: View {
                 )
             )
         }
+    }
+}
+
+/// Holds the AppKit view the `+` menu is positioned from, and builds and runs the menu.
+@MainActor
+private final class ComposerAttachmentMenuAnchor {
+    weak var view: NSView?
+
+    /// Between the control's top edge and the menu's bottom edge.
+    private static let gap: CGFloat = 6
+
+    func popUp(
+        options: [ComposerAttachmentOption],
+        isEnabled: (ComposerAttachmentOption) -> Bool,
+        select: @escaping (ComposerAttachmentOption) -> Void
+    ) {
+        guard let view, !options.isEmpty else { return }
+        let target = ComposerAttachmentMenuTarget(options: options, select: select)
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for (index, option) in options.enumerated() {
+            if option == .voiceMessage, index > 0 {
+                // Recording is its own kind of send, kept apart from the things that join a message.
+                menu.addItem(.separator())
+            }
+            let item = NSMenuItem(
+                title: L10n.string(option.titleKey),
+                action: #selector(ComposerAttachmentMenuTarget.choose(_:)),
+                keyEquivalent: ""
+            )
+            item.target = target
+            item.tag = index
+            item.image = NSImage(systemSymbolName: option.systemImage, accessibilityDescription: nil)
+            if #available(macOS 27.0, *) {
+                // macOS 27 hides menu item images unless asked; these symbols tell the kinds apart.
+                item.preferredImageVisibility = .visible
+            }
+            item.isEnabled = isEnabled(option)
+            item.identifier = NSUserInterfaceItemIdentifier("composer.attachments.\(option.rawValue)")
+            menu.addItem(item)
+        }
+        // `location` is the menu's top-left corner in the anchor's own coordinates. Placing it the
+        // menu's height above the control's top edge opens the menu upward, so it stays inside the
+        // window over the transcript instead of running off the window's bottom edge.
+        let rise = Self.gap + menu.size.height
+        let location = NSPoint(
+            x: view.bounds.minX,
+            y: view.isFlipped ? view.bounds.minY - rise : view.bounds.maxY + rise
+        )
+        // Tracking is synchronous, so `target` stays alive for the whole menu.
+        withExtendedLifetime(target) {
+            _ = menu.popUp(positioning: nil, at: location, in: view)
+        }
+    }
+}
+
+/// The menu items' target: runs the chosen option.
+@MainActor
+private final class ComposerAttachmentMenuTarget: NSObject {
+    let options: [ComposerAttachmentOption]
+    let select: (ComposerAttachmentOption) -> Void
+
+    init(options: [ComposerAttachmentOption], select: @escaping (ComposerAttachmentOption) -> Void) {
+        self.options = options
+        self.select = select
+    }
+
+    @objc func choose(_ item: NSMenuItem) {
+        guard options.indices.contains(item.tag) else { return }
+        select(options[item.tag])
+    }
+}
+
+/// A zero-content view behind the `+` control, so the menu can be positioned from its frame.
+private struct ComposerAttachmentMenuAnchorView: NSViewRepresentable {
+    let anchor: ComposerAttachmentMenuAnchor
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        anchor.view = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        anchor.view = view
     }
 }
 

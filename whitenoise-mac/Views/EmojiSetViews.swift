@@ -52,10 +52,12 @@ struct CustomEmojiPickerSection: View {
     let disabledEmoji: Set<String>
     let onPick: (CustomEmojiSendable) -> Void
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 8)
+    private let columns = Array(
+        repeating: GridItem(.flexible(), spacing: 4), count: ChatEmojiPickerMetrics.columnCount)
 
     var body: some View {
-        Section {
+        VStack(alignment: .leading, spacing: 0) {
+            EmojiPickerSectionHeader(title: title)
             LazyVGrid(columns: columns, spacing: 4) {
                 ForEach(emoji) { sendable in
                     CustomEmojiPickerCell(
@@ -66,13 +68,6 @@ struct CustomEmojiPickerSection: View {
                     )
                 }
             }
-        } header: {
-            Text(title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 6)
-                .background(.bar)
         }
     }
 }
@@ -88,7 +83,7 @@ private struct CustomEmojiPickerCell: View {
     var body: some View {
         Button(action: onPick) {
             CustomEmojiPickerImage(sendable: sendable, content: content, pointSize: 26)
-                .frame(maxWidth: .infinity, minHeight: 36)
+                .frame(maxWidth: .infinity, minHeight: ChatEmojiPickerMetrics.cellHeight)
                 .background(
                     isHovering && !isDisabled ? WNColor.fillSecondaryHover : .clear,
                     in: RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -150,20 +145,6 @@ private struct CustomEmojiImageOrLiteral: View {
                 .minimumScaleFactor(0.5)
                 .frame(minHeight: pointSize)
         }
-    }
-}
-
-/// The "Emoji Sets" control at the end of the picker's custom emoji.
-struct CustomEmojiManageSetsButton: View {
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Label(L10n.string("Emoji Sets"), systemImage: "square.grid.2x2")
-        }
-        .wnSecondaryButtonStyle()
-        .controlSize(.small)
-        .accessibilityIdentifier("emojiPicker.emojiSets")
     }
 }
 
@@ -233,13 +214,21 @@ private struct EmojiSetBrowserPage: View {
                         footer: L10n.string("Paste an emoji set’s naddr or address.")
                     ) {
                         HStack(spacing: 8) {
-                            TextField(L10n.string("Emoji set address"), text: $link)
-                                .textFieldStyle(.roundedBorder)
-                                .onSubmit(lookUp)
-                                .accessibilityIdentifier("emojiSets.link")
+                            // The pickers' capsule field, without the magnifying glass: this takes an
+                            // address rather than searching.
+                            PickerSearchField(
+                                prompt: L10n.string("Emoji set address"),
+                                text: $link,
+                                showsSearchIcon: false,
+                                accessibilityIdentifier: "emojiSets.link"
+                            )
+                            .onSubmit(lookUp)
                             Button(L10n.string("Open Link"), action: lookUp)
                                 .wnSecondaryButtonStyle()
-                                .controlSize(.small)
+                                // A regular capsule, the field's own height and shape beside it.
+                                .wnButtonShape(.capsule)
+                                .buttonBorderShape(.capsule)
+                                .controlSize(.regular)
                                 .disabled(EmojiSetPresentation.lookupInput(link) == nil || lookupRequest != nil)
                         }
                     }
@@ -278,8 +267,7 @@ private struct EmojiSetBrowserPage: View {
                     StickerBrowserSection(title: L10n.string("Discover")) {
                         PickerSearchField(
                             prompt: L10n.string("Search emoji sets or paste an npub"),
-                            text: $search,
-                            showsSearchIcon: false
+                            text: $search
                         )
                         EmojiSetDiscoverList(
                             state: StickerPackPresentation.discoveryState(
@@ -295,6 +283,8 @@ private struct EmojiSetBrowserPage: View {
                 }
                 .padding(14)
             }
+            // The page's 14 pt padding sits under the fade at rest; scrolled rows dissolve at the header.
+            .pickerScrollEdgeFade(top: 6, bottom: 6, reservesMargins: false)
         }
         .pickerEscapeHandler {
             if !search.isEmpty {
@@ -541,6 +531,8 @@ struct EmojiSetDetailPage: View {
                 }
                 .padding(14)
             }
+            // The page's 14 pt padding sits under the fade at rest; scrolled rows dissolve at the header.
+            .pickerScrollEdgeFade(top: 6, bottom: 6, reservesMargins: false)
         }
         .confirmationDialog(
             L10n.string("Remove this emoji set?"), isPresented: $confirmingRemove, titleVisibility: .visible
@@ -549,6 +541,8 @@ struct EmojiSetDetailPage: View {
         } message: {
             Text(L10n.string("Its emoji leave your picker. Messages you already sent keep them."))
         }
+        // Escape steps back to the set browser, like the Back button, rather than closing the picker.
+        .pickerEscapeHandler(onBack)
     }
 
     /// Emoji this device already stored, by shortcode, read locally instead of contacting the
@@ -757,12 +751,12 @@ private enum EmojiSetPreviewData {
 
 #Preview("Emoji sets") {
     EmojiSetBrowser(library: .preview(installed: [EmojiSetPreviewData.set]), onBack: {})
-        .frame(width: 420, height: 430)
+        .frame(width: ChatEmojiPickerMetrics.width, height: ChatEmojiPickerMetrics.height)
 }
 
 #Preview("Emoji set") {
     EmojiSetDetailPage(library: .preview(), initialSet: EmojiSetPreviewData.set, onBack: {})
-        .frame(width: 420, height: 430)
+        .frame(width: ChatEmojiPickerMetrics.width, height: ChatEmojiPickerMetrics.height)
 }
 
 #Preview("Custom emoji in the picker") {
@@ -776,8 +770,7 @@ private enum EmojiSetPreviewData {
             disabledEmoji: [],
             onPick: { _ in }
         )
-        CustomEmojiManageSetsButton {}
     }
     .padding(10)
-    .frame(width: 420, height: 200)
+    .frame(width: ChatEmojiPickerMetrics.width, height: 200)
 }

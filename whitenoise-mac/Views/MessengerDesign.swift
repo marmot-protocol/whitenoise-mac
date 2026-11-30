@@ -552,6 +552,13 @@ struct MessagesComposerFieldBackground: View {
                     .regular,
                     in: RoundedRectangle(cornerRadius: MessagesLayout.composerFieldCornerRadius, style: .continuous)
                 )
+                // Over a white transcript the glass alone leaves the field's edge almost invisible;
+                // a faint hairline keeps its outline without reading as a border or focus ring.
+                .overlay {
+                    RoundedRectangle(cornerRadius: MessagesLayout.composerFieldCornerRadius, style: .continuous)
+                        .strokeBorder(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 0.75)
+                        .allowsHitTesting(false)
+                }
         } else {
             RoundedRectangle(cornerRadius: MessagesLayout.composerFieldCornerRadius, style: .continuous)
                 .fill(.regularMaterial)
