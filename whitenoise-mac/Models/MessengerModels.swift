@@ -1302,10 +1302,6 @@ nonisolated struct MessageMediaDownload: Hashable, Sendable {
         payload.data
     }
 
-    func detailText(fallbackMediaType: String) -> String {
-        "\(mediaType.nilIfBlank ?? fallbackMediaType) - \(sizeLabel)"
-    }
-
     private static func sizeLabel(for sizeBytes: UInt64) -> String {
         ByteCountFormatter.string(fromByteCount: Int64(clamping: sizeBytes), countStyle: .file)
     }

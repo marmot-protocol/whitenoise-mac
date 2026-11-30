@@ -81,7 +81,7 @@ import Testing
         var presentation = MessageInlineActionPresentation()
         presentation.setPresented(true, .reactionPicker, for: Self.message)
 
-        presentation.setPresented(false, .overflow, for: Self.message)
+        presentation.setPresented(false, .fullEmojiPicker, for: Self.message)
 
         #expect(presentation.isPresented(.reactionPicker, for: Self.message))
     }
@@ -109,13 +109,15 @@ import Testing
         #expect(!presentation.acceptsReactionPick(for: Self.message))
     }
 
-    @Test func openingTheOverflowMenuReplacesThePicker() {
+    /// Only one popover is open on a row: the full picker opened from the strip's picker takes
+    /// its place rather than stacking over it.
+    @Test func openingAnotherPopoverReplacesThePicker() {
         var presentation = MessageInlineActionPresentation()
         presentation.setPresented(true, .reactionPicker, for: Self.message)
 
-        presentation.setPresented(true, .overflow, for: Self.message)
+        presentation.setPresented(true, .fullEmojiPicker, for: Self.message)
 
-        #expect(presentation.isPresented(.overflow, for: Self.message))
+        #expect(presentation.isPresented(.fullEmojiPicker, for: Self.message))
         #expect(!presentation.isPresented(.reactionPicker, for: Self.message))
     }
 
@@ -143,17 +145,15 @@ import Testing
     }
 
     /// A message that can no longer take reactions, for example because it was deleted, loses
-    /// its picker but keeps an open overflow menu, which may still offer other actions.
-    @Test func losingReactionsClosesOnlyThePicker() {
-        var picker = MessageInlineActionPresentation()
-        picker.setPresented(true, .reactionPicker, for: Self.message)
-        picker.reconcile(with: Self.eligibility(canReact: false))
-        #expect(!picker.isPresented(.reactionPicker, for: Self.message))
-
-        var overflow = MessageInlineActionPresentation()
-        overflow.setPresented(true, .overflow, for: Self.message)
-        overflow.reconcile(with: Self.eligibility(canReact: false))
-        #expect(overflow.isPresented(.overflow, for: Self.message))
+    /// its open picker, so a late pick cannot be sent to it.
+    @Test func losingReactionsClosesThePicker() {
+        for popover in [MessageInlineActionPresentation.Popover.reactionPicker, .fullEmojiPicker, .reactionBar] {
+            var presentation = MessageInlineActionPresentation()
+            presentation.setPresented(true, popover, for: Self.message)
+            presentation.reconcile(with: Self.eligibility(canReact: false))
+            #expect(!presentation.isPresented(popover, for: Self.message))
+            #expect(!presentation.acceptsReactionPick(for: Self.message))
+        }
     }
 
     @Test(arguments: [
@@ -161,7 +161,7 @@ import Testing
         (supportsChatActions: true, isSelectionMode: true),
     ])
     func aRowThatStopsOfferingActionsClosesEveryPopover(supportsChatActions: Bool, isSelectionMode: Bool) {
-        for popover in [MessageInlineActionPresentation.Popover.reactionPicker, .overflow] {
+        for popover in [MessageInlineActionPresentation.Popover.reactionPicker, .fullEmojiPicker] {
             var presentation = MessageInlineActionPresentation()
             presentation.setPresented(true, popover, for: Self.message)
 

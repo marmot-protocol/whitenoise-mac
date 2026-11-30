@@ -312,14 +312,10 @@ nonisolated struct MessageInlineActionPresentation: Equatable, Sendable {
         case fullEmojiPicker
         /// The quick-reaction bar a press and hold on the bubble shows above it (M-29).
         case reactionBar
-        case overflow
-
-        /// Whether the popover sends a reaction pick.
-        var picksReactions: Bool { self != .overflow }
 
         /// Whether the popover opens from the hover strip, which then stays up as its anchor. The
         /// full emoji picker and the press-and-hold bar open from the message itself.
-        var isAnchoredOnStrip: Bool { self == .reactionPicker || self == .overflow }
+        var isAnchoredOnStrip: Bool { self == .reactionPicker }
     }
 
     /// What the row currently allows. The strip's popovers close when it stops allowing them.
@@ -373,15 +369,14 @@ nonisolated struct MessageInlineActionPresentation: Equatable, Sendable {
     }
 
     /// Closes an open popover that the row no longer offers: another message, a row that has lost
-    /// its chat actions, selection mode, or a picker on a message that can no longer take
-    /// reactions. The overflow menu stays open when only reacting stops.
+    /// its chat actions, selection mode, or a message that can no longer take reactions.
     mutating func reconcile(with eligibility: Eligibility) {
-        guard let popover else { return }
+        guard popover != nil else { return }
         let isStillOffered =
             messageID == eligibility.messageID
             && eligibility.supportsChatActions
             && !eligibility.isSelectionMode
-            && (!popover.picksReactions || eligibility.canReact)
+            && eligibility.canReact
         if !isStillOffered { dismiss() }
     }
 

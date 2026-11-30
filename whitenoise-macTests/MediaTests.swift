@@ -5410,7 +5410,9 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(analysisCount.value == 1)
     }
 
-    @Test func messageMediaDownloadDetailTextPerformanceGuard() {
+    /// The size label an attachment's detail line shows is formatted once, when the download is
+    /// made, not on every redraw of the card.
+    @Test func messageMediaDownloadSizeLabelPerformanceGuard() {
         let download = MessageMediaDownload(
             data: Data(repeating: 0x52, count: 8 * 1024 * 1024),
             fileName: "image.png",
@@ -5423,7 +5425,7 @@ struct MediaTests: WorkspaceTestSupport {
 
         let cachedMilliseconds = measuredMilliseconds {
             for _ in 0..<100_000 {
-                cachedTotal += download.detailText(fallbackMediaType: "image/png").count
+                cachedTotal += download.sizeLabel.count
             }
         }
 
@@ -5433,7 +5435,7 @@ struct MediaTests: WorkspaceTestSupport {
                     fromByteCount: Int64(clamping: download.sizeBytes),
                     countStyle: .file
                 )
-                repeatedFormatterTotal += "\(download.mediaType) - \(size)".count
+                repeatedFormatterTotal += size.count
             }
         }
 

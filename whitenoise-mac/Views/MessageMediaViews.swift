@@ -96,6 +96,9 @@ final class ConversationHoverSelectionCoordinator {
             event.type == .rightMouseDown
             || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
         guard isSecondaryClick, let window = event.window, let contentView = window.contentView else { return false }
+        // A window with a sheet or alert attached, or under an app-modal panel, takes no clicks:
+        // leave the event to AppKit, which refuses it, rather than open the menu behind the sheet.
+        guard window.attachedSheet == nil, NSApp.modalWindow == nil else { return false }
         let point = contentView.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow
         guard let hit = contentView.hitTest(point) else { return false }
         var ancestor: NSView? = hit
@@ -125,11 +128,15 @@ final class ConversationHoverSelectionCoordinator {
         // fill on a later pass of the run loop, and the menu's modal tracking loop would start
         // before that pass ran, leaving the row unmarked for as long as the menu is open.
         let host = cell.host
-        Task { @MainActor [weak cell] in
+        Task { @MainActor [weak cell, weak window] in
             defer { isMenuTarget.wrappedValue = false }
             try? await Task.sleep(for: Self.menuTargetCommitDelay)
             // The row was recycled for another message in between: no menu for a row that moved.
             guard let cell, cell.rowId == messageID else { return }
+            // A sheet or modal panel that arrived during the wait takes the click, as it would
+            // have at the click itself.
+            guard let window, host.window === window, window.attachedSheet == nil, NSApp.modalWindow == nil
+            else { return }
             host.layoutSubtreeIfNeeded()
             host.displayIfNeeded()
             NSMenu.popUpContextMenu(menu, with: event, for: host)
@@ -142,22 +149,62 @@ final class ConversationHoverSelectionCoordinator {
     private static let menuTargetCommitDelay: Duration = .milliseconds(16)
 
     /// Copy for text selected inside the clicked row, offered beside the message's own Copy Text
-    /// (which copies the whole message). Nil when nothing in that row is selected.
+    /// (which copies the whole message). Nil when nothing in that row is selected, or when the
+    /// selection view cannot hand over its text without writing it to the general pasteboard.
     private static func copySelectionItem(in host: NSView, window: NSWindow) -> NSMenuItem? {
         guard let responder = window.firstResponder as? NSView,
             responder.isDescendant(of: host),
-            responder.responds(to: #selector(NSText.copy(_:)))
+            let text = selectedText(of: responder), !text.isEmpty
         else { return nil }
+        let copier = ConcealedSelectionCopier(text: text)
         let item = NSMenuItem(
-            title: L10n.string("Copy Selection"), action: #selector(NSText.copy(_:)), keyEquivalent: "")
-        item.target = responder
+            title: L10n.string("Copy Selection"), action: #selector(ConcealedSelectionCopier.copySelection(_:)),
+            keyEquivalent: "")
+        // A menu item holds its target weakly; the represented object keeps the copier alive.
+        item.target = copier
+        item.representedObject = copier
+        return item
+    }
+
+    /// The selected text, read without the responder's own Copy: that would publish the excerpt
+    /// on the general pasteboard without the concealed marker, where a clipboard manager can
+    /// keep it before the marked copy replaces it.
+    private static func selectedText(of responder: NSView) -> String? {
         if let textView = responder as? NSTextView {
-            return textView.selectedRange().length > 0 ? item : nil
+            let string = textView.string as NSString
+            let parts = textView.selectedRanges.map(\.rangeValue)
+                .filter { $0.length > 0 && NSMaxRange($0) <= string.length }
+                .map { string.substring(with: $0) }
+            return parts.isEmpty ? nil : parts.joined(separator: "\n")
         }
-        if let validator = responder as? NSMenuItemValidation {
-            return validator.validateMenuItem(item) ? item : nil
-        }
-        return nil
+        // Other selection views hand their selection over through a uniquely named pasteboard
+        // that only this call knows, released as soon as it is read.
+        guard let requestor = responder as? NSServicesMenuRequestor else { return nil }
+        let scratch = NSPasteboard.withUniqueName()
+        defer { scratch.releaseGlobally() }
+        scratch.clearContents()
+        guard requestor.writeSelection?(to: scratch, types: [.string]) == true else { return nil }
+        return scratch.string(forType: .string)
+    }
+}
+
+/// Copy Selection's action: the excerpt and the concealed marker Copy Text uses, which keeps it
+/// out of clipboard history, published together as one pasteboard item, so no reader ever sees
+/// the text without the marker.
+private final class ConcealedSelectionCopier: NSObject {
+    private let text: String
+
+    init(text: String) {
+        self.text = text
+    }
+
+    @MainActor @objc func copySelection(_ sender: Any?) {
+        let item = NSPasteboardItem()
+        item.setString(text, forType: .string)
+        item.setString(text, forType: WorkspaceState.concealedPasteboardType)
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.writeObjects([item])
     }
 }
 
@@ -202,8 +249,10 @@ struct ConversationMessageRow: View {
         // Only chat bubbles are selectable; `toggleMessageSelection` ignores system/notice rows,
         // so they must not show a checkbox or carry button semantics in selection mode. A deleted
         // message has nothing left to forward, copy or delete, so it is skipped too.
-        if workspace.isTimelineSelectionMode, Self.isSelectable(message) {
-            let isSelected = workspace.selectedTimelineMessageIds.contains(message.id)
+        let isSelected = workspace.selectedTimelineMessageIds.contains(message.id)
+        // A message deleted after it was selected keeps its mark until it is deselected, so the
+        // count in the toolbar never includes a row the reader cannot take back.
+        if workspace.isTimelineSelectionMode, Self.isSelectable(message) || isSelected {
             // The bubble draws its mark inside the band's trailing end
             // (`MessageSelectionMark`); the row only adds the quiet selection fill. While
             // selecting, the row is the only click target: a click on a reaction, a quote, a link
@@ -262,9 +311,13 @@ struct ConversationMessageRow: View {
             )
         } else if message.presentation.isChatBubble, message.isDeleted, message.deletionSource == .admin {
             // An admin's removal reads as an event in the chat, like a system message, rather
-            // than as something the author still says: no bubble, no menu, nothing to select.
+            // than as something the author still says: no bubble, nothing to select, and only
+            // Message Info in its menu.
             AdminDeletedMessageRow(
-                message: message, showsDebugMetadata: showsDebugMetadata, timestampLocale: timestampLocale)
+                message: message, showsDebugMetadata: showsDebugMetadata, timestampLocale: timestampLocale,
+                showsSelectedMark: workspace.isTimelineSelectionMode
+                    && workspace.selectedTimelineMessageIds.contains(message.id),
+                onShowInfo: { workspace.showMessageInfo(message) })
         } else if message.presentation.isChatBubble {
             MessageBubble(
                 message: message,
@@ -411,6 +464,11 @@ struct AdminDeletedMessageRow: View {
     let message: MessageItem
     var showsDebugMetadata = false
     var timestampLocale = AppLanguage.currentLocale
+    /// The message was selected before an admin removed it and is still selected: the caption
+    /// keeps the checked mark until it is deselected, and is never offered for selection again.
+    var showsSelectedMark = false
+    /// Opens Message Info, the one action the caption's menu keeps; nil offers no menu.
+    var onShowInfo: (() -> Void)? = nil
 
     var body: some View {
         VStack(spacing: 4) {
@@ -430,6 +488,18 @@ struct AdminDeletedMessageRow: View {
         .frame(maxWidth: 520)
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 24)
+        // In the same column as a bubble's mark, inside the selection band's trailing end.
+        .overlay(alignment: .trailing) {
+            if showsSelectedMark {
+                MessageSelectionMark(isSelected: true)
+                    .offset(x: MessageSelectionMark.trailingOffset)
+            }
+        }
+        .contextMenu {
+            if let onShowInfo {
+                Button(L10n.string("Message Info…"), action: onShowInfo)
+            }
+        }
     }
 }
 
@@ -1025,7 +1095,7 @@ struct MessageBubble: View {
 
     /// The message a menu or a reaction picker is acting on.
     private var isActionTarget: Bool {
-        isMenuTarget || inlineActionPresentation.isPresentingAny(for: message.id)
+        isMenuTarget || isReactionViewerPresented || inlineActionPresentation.isPresentingAny(for: message.id)
     }
 
     /// A caption-less sticker with nothing else in the message pins its footer to its corner.
@@ -1175,7 +1245,9 @@ struct MessageBubble: View {
     static let maxBubbleWidth: CGFloat = 540
 
     private var showsSelectionMark: Bool {
-        workspace.isTimelineSelectionMode && ConversationMessageRow.isSelectable(message)
+        workspace.isTimelineSelectionMode
+            && (ConversationMessageRow.isSelectable(message)
+                || workspace.selectedTimelineMessageIds.contains(message.id))
     }
 
     /// Only a row with an attachment can offer Download, so only its widths are measured.
@@ -1683,10 +1755,16 @@ struct MessageBubble: View {
                     message: message,
                     isInteractive: !isPlaceholder,
                     hasEarlierVersions: { [conversationModel, message] in
-                        try await !conversationModel.editHistory(messageIdHex: message.id, before: nil, limit: 1)
-                            .versions.isEmpty
+                        // The newest accepted version is the text the bubble already shows, so an
+                        // earlier one exists only when the history holds a second.
+                        try await conversationModel.editHistory(messageIdHex: message.id, before: nil, limit: 2)
+                            .versions.count > 1
                     },
-                    onShowHistory: { [workspace, message] in workspace.messagePendingEditHistory = message }
+                    onShowHistory: { [workspace, message] in
+                        // The read may finish after the reader has moved to another chat.
+                        guard workspace.selectedChat?.id == message.groupIdHex else { return }
+                        workspace.messagePendingEditHistory = message
+                    }
                 )
                 .id(message.id)
             }
@@ -1716,7 +1794,9 @@ private struct MessageEditedLabel: View {
     /// The text the message had when its history turned out empty. A later edit changes the text,
     /// and the history is read again on the next click.
     @State private var emptyHistoryBody: String?
-    @State private var isChecking = false
+    /// The history read a click started; cancelled when the row goes away (another chat, a
+    /// recycled row), so a late answer opens nothing.
+    @State private var checkTask: Task<Void, Never>?
     @State private var isHovering = false
 
     private var isKnownEmpty: Bool {
@@ -1724,28 +1804,35 @@ private struct MessageEditedLabel: View {
     }
 
     var body: some View {
-        if isKnownEmpty || !isInteractive {
-            Text(L10n.string("Edited"))
-                .help(isKnownEmpty ? L10n.string("Earlier versions aren’t available on this Mac.") : "")
-        } else {
-            Button(L10n.string("Edited"), action: check)
-                .buttonStyle(.plain)
-                // A link in the footer: the pointing hand, and an underline while pointed at.
-                .underline(isHovering)
-                .pointerStyle(.link)
-                .onHover { isHovering = $0 }
-                .help(L10n.string("View edit history"))
+        Group {
+            if isKnownEmpty || !isInteractive {
+                Text(L10n.string("Edited"))
+                    .help(isKnownEmpty ? L10n.string("Earlier versions aren’t available on this Mac.") : "")
+            } else {
+                Button(L10n.string("Edited"), action: check)
+                    .buttonStyle(.plain)
+                    // A link in the footer: the pointing hand, and an underline while pointed at.
+                    .underline(isHovering)
+                    .pointerStyle(.link)
+                    .onHover { isHovering = $0 }
+                    .help(L10n.string("View edit history"))
+            }
+        }
+        .onDisappear {
+            checkTask?.cancel()
+            checkTask = nil
         }
     }
 
     private func check() {
-        guard !isChecking else { return }
-        isChecking = true
+        guard checkTask == nil else { return }
         let checkedText = message.body
-        Task { @MainActor in
-            defer { isChecking = false }
+        checkTask = Task { @MainActor in
+            defer { checkTask = nil }
             do {
-                if try await hasEarlierVersions() {
+                let hasEarlier = try await hasEarlierVersions()
+                guard !Task.isCancelled else { return }
+                if hasEarlier {
                     onShowHistory()
                 } else {
                     emptyHistoryBody = checkedText
@@ -1753,6 +1840,7 @@ private struct MessageEditedLabel: View {
             } catch is CancellationError {
                 return
             } catch {
+                guard !Task.isCancelled else { return }
                 onShowHistory()
             }
         }
