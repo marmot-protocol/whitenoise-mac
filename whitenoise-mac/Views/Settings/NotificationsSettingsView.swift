@@ -26,20 +26,21 @@ struct NotificationsSettingsView: View {
             NotificationPermissionSection()
 
             // No footer: the switch names itself, and Native push carries the one explanation the
-            // group needs, under its own checkbox (M-33).
+            // group needs, under its own switch (M-33).
             SettingsSection {
+                // Shows the saved preference even while the permission is missing, like Native
+                // push below: the banner above says why it cannot deliver, and the disabled
+                // switch should not claim the preference itself is off.
                 WNToggle(
-                    L10n.string("Local notifications"),
                     isOn: Binding(
-                        get: {
-                            workspace.notificationAuthorizationStatus.canPostNotifications
-                                && workspace.notificationSettings.localNotificationsEnabled
-                        },
+                        get: { workspace.notificationSettings.localNotificationsEnabled },
                         set: { enabled in
                             Task { await workspace.setLocalNotificationsEnabled(enabled) }
                         }
                     )
-                )
+                ) {
+                    SettingsToggleLabel(title: L10n.string("Local notifications"))
+                }
 
                 NativePushRow()
             }
@@ -87,10 +88,12 @@ struct NotificationPermissionSection: View {
         case .notDetermined:
             SettingsSection {
                 LabeledContent {
+                    // The page's primary action while permission is undecided: nothing below
+                    // works without it.
                     Button(L10n.string("Allow Notifications")) {
                         Task { await workspace.requestLocalNotificationPermission() }
                     }
-                    .wnSecondaryButtonStyle()
+                    .wnPrimaryButtonStyle()
                 } label: {
                     SettingsToggleLabel(
                         title: L10n.string("Notifications aren't allowed yet"),
@@ -120,11 +123,12 @@ struct NotificationPermissionSection: View {
     }
 }
 
-/// The generic wake-up, as the dependent checkbox under Local notifications (C06, M-33): local
+/// The generic wake-up, as the dependent switch under Local notifications (C06, M-33): local
 /// notifications decide whether an alert is posted, this decides only whether the Mac is woken to
 /// post it. It supplements local notifications rather than replacing them, so while they are off
 /// (or notifications are not allowed) it stays visible but disabled, still showing its stored
-/// value, and sits indented under the switch it depends on.
+/// value. A switch aligned with the one above, like every other on/off setting in the window; the
+/// shared group and the disabled state say what it depends on.
 struct NativePushRow: View {
     @Environment(WorkspaceState.self) private var workspace
 
@@ -140,19 +144,16 @@ struct NativePushRow: View {
                 set: { enabled in
                     Task { await workspace.setNativePushEnabled(enabled) }
                 }
-            ),
-            presentation: .checkbox
+            )
         ) {
             SettingsToggleLabel(
                 title: L10n.string("Native push"),
                 subtitle: L10n.string(
-                    "Sends a generic wake-up so White Noise can check for new messages in the background. Without it, notifications may wait until White Noise is running. Message details never leave this Mac."
+                    "Sends a generic wake-up so White Noise can check for new messages in the background. Without it, notifications may wait until White Noise is running. The wake-up contains no message details."
                 )
             )
         }
         .disabled(workspace.activeAccount == nil || workspace.isSavingNotifications || !isEnabled)
-        // One step in from the switch above, the way System Settings sets off a dependent option.
-        .padding(.leading, 20)
     }
 }
 
@@ -160,7 +161,7 @@ struct NativePushRow: View {
 ///
 /// The example is the point of the group: "Sender only" names what is withheld, while
 /// `Alice · New message` shows what a person standing behind you would actually read. It sits
-/// inside the card with the rows it describes; the footer under the card keeps saying what the
+/// under the card rather than in it, so it cannot be read as a fourth choice, followed by what the
 /// choice means for the message's contents, which is the privacy statement this page makes.
 struct NotificationPreviewSection: View {
     @Environment(WorkspaceState.self) private var workspace
@@ -168,20 +169,13 @@ struct NotificationPreviewSection: View {
     var body: some View {
         @Bindable var workspace = workspace
 
-        SettingsSection(
-            title: L10n.string("Preview"),
-            footer: workspace.notificationPreviewMode.detail
-        ) {
-            Picker(L10n.string("Preview"), selection: $workspace.notificationPreviewMode) {
-                ForEach(NotificationPreviewMode.allCases) { mode in
-                    Text(mode.label).tag(mode)
-                }
-            }
-            .pickerStyle(.radioGroup)
-            .labelsHidden()
-            .accessibilityIdentifier("settings.notifications.preview")
-
-            NotificationPreviewExample(text: workspace.notificationPreviewMode.example)
+        Section {
+            // One labelled row: the grouped form puts "Preview" on the leading side and the radio
+            // column, each radio before its text, on the trailing side, like System Settings. The
+            // row label names the group, so the section carries no header repeating it.
+            NotificationPreviewPicker(selection: $workspace.notificationPreviewMode)
+        } footer: {
+            NotificationPreviewFooter(mode: workspace.notificationPreviewMode)
         }
         .disabled(
             !workspace.notificationAuthorizationStatus.canPostNotifications
@@ -190,11 +184,53 @@ struct NotificationPreviewSection: View {
     }
 }
 
+/// The three preview modes as one native labelled radio group. The system dims the radios and
+/// their labels while the group is disabled, but not the row label, so that label is a
+/// `SettingsToggleLabel`, which recedes with the rest of the row.
+struct NotificationPreviewPicker: View {
+    @Binding var selection: NotificationPreviewMode
+
+    var body: some View {
+        Picker(selection: $selection) {
+            ForEach(NotificationPreviewMode.allCases) { mode in
+                Text(mode.label)
+                    .tag(mode)
+            }
+        } label: {
+            SettingsToggleLabel(title: L10n.string("Preview"))
+        }
+        .pickerStyle(.radioGroup)
+        .tint(WNColor.switchOnTint)
+        .accessibilityIdentifier("settings.notifications.preview")
+    }
+}
+
+/// The example alert and what the chosen mode means for a message's contents.
+///
+/// Both recede together while the group is off, which is why `isEnabled` is read here and not by
+/// the section that disables it: a footer is not a control, so the form leaves its ink alone.
+struct NotificationPreviewFooter: View {
+    @Environment(\.isEnabled) private var isEnabled
+
+    let mode: NotificationPreviewMode
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            NotificationPreviewExample(text: mode.example)
+            Text(mode.detail)
+                .font(.caption)
+                .foregroundStyle(isEnabled ? WNColor.backgroundContentSecondary : WNColor.backgroundContentTertiary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
 /// The notification the chosen mode would post.
 ///
-/// A row of the group rather than a note under it, because it is the chosen option said back —
-/// so it recedes with the rest of the group when the group is off, which is why `isEnabled` is
-/// read here and not by the section that disables it.
+/// The chosen option said back, under the group's card. It recedes with the rest of the group
+/// when the group is off, which is why `isEnabled` is read here and not by the section that
+/// disables it.
 struct NotificationPreviewExample: View {
     @Environment(\.isEnabled) private var isEnabled
 
@@ -202,9 +238,28 @@ struct NotificationPreviewExample: View {
 
     var body: some View {
         Label(text, systemImage: "bell.badge")
+            .font(.callout)
             .foregroundStyle(isEnabled ? WNColor.backgroundContentSecondary : WNColor.backgroundContentTertiary)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
+}
+
+#Preview("Preview picker, disabled") {
+    Form {
+        Section {
+            NotificationPreviewPicker(selection: .constant(.senderOnly))
+        }
+        .disabled(true)
+    }
+    .formStyle(.grouped)
+    .frame(width: 480)
+}
+
+#Preview("Preview footer, disabled") {
+    NotificationPreviewFooter(mode: .senderOnly)
+        .disabled(true)
+        .padding()
+        .frame(width: 480)
 }
 
 #Preview("Notifications settings") {

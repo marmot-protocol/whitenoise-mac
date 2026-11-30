@@ -189,32 +189,34 @@ struct RemoteContentSection: View {
     .frame(width: 520, height: 360)
 }
 
-/// The two data-sharing choices, one group each.
+/// The two data-sharing choices, in one group named the way the one-time prompt and the prototype
+/// name the pair. Each switch explains itself in its own subtitle, as Remote Content's do, because
+/// the two share different things: usage sharing is anonymous, group logs carry group and message
+/// identifiers. The usage subtitle is the one place that says what is never included.
 ///
-/// The first group carries the name the pair goes by — "Diagnostics & Improvements", the same
-/// words the one-time prompt and the prototype use — so the reader meets it before either switch.
-/// The second is left unnamed on purpose: a second heading would split one feature in two, when
-/// what the gap between them actually marks is that turning one on says nothing about the other.
-/// That is also why the footers are separate — a shared one would have to describe both at once,
-/// which is how this pair ended up with no explanation at all.
+/// What the usage choice's exporters report sits directly under its switch while the switch is on:
+/// it describes that switch (product analytics and telemetry), not group logs.
 private struct DiagnosticsAndImprovementsSections: View {
     let model: DiagnosticsSettingsViewModel
 
     var body: some View {
-        SettingsSection(
-            title: L10n.string("Diagnostics & Improvements"),
-            footer: L10n.string(
-                "Shares anonymous reliability, performance, and feature-use data to help improve White Noise. Messages, media, contacts, profile details, and keys are never included."
-            )
-        ) {
-            DataSharingToggleRows(model: model, showsSymbols: false)
+        SettingsSection(title: L10n.string("Diagnostics & Improvements")) {
+            DataSharingToggleRows(model: model, showsSymbols: false, usageExplanation: .full, rows: .usage)
 
-            if let status = model.status {
+            // While sharing is off the rows would only repeat the switch ("Off", "Off"), so they
+            // appear once it is on, to say whether each exporter can actually send.
+            if model.settings?.decision == .granted, let status = model.status {
                 SettingsValueRow(
-                    title: L10n.string("Status"),
-                    value: exporterSummary(status)
+                    title: L10n.string("Usage"),
+                    value: exporterLabel(status.productAnalytics)
+                )
+                SettingsValueRow(
+                    title: L10n.string("Telemetry"),
+                    value: exporterLabel(status.telemetry)
                 )
             }
+
+            DataSharingToggleRows(model: model, showsSymbols: false, rows: .groupLogs)
         }
 
         if let error = model.error {
@@ -224,18 +226,11 @@ private struct DiagnosticsAndImprovementsSections: View {
         }
     }
 
-    private func exporterSummary(_ status: UsageDiagnosticsStatusFfi) -> String {
-        String(
-            format: L10n.string("Usage: %@. Diagnostics: %@."),
-            exporterLabel(status.productAnalytics),
-            exporterLabel(status.telemetry)
-        )
-    }
-
     private func exporterLabel(_ status: DiagnosticsExporterStatusFfi) -> String {
         switch status {
         case .disabled: L10n.string("Off")
-        case .consentRequired: L10n.string("Permission needed")
+        // Consent is the switch above, not a macOS permission: while it is off, nothing is shared.
+        case .consentRequired: L10n.string("Off")
         case .unconfigured: L10n.string("Not configured")
         case .unsupportedBuild: L10n.string("Unavailable in this build")
         case .ready: L10n.string("Ready to share")
@@ -426,7 +421,7 @@ struct SettingsBusyLabel: View {
 /// How an audit-log size is written, in the one place both pages read it from.
 enum AuditLogByteCount {
     static func string(_ bytes: UInt64) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .file)
+        ManageStoragePresentation.byteText(bytes)
     }
 }
 

@@ -8,10 +8,21 @@ import SwiftUI
 /// Each switch says what it shares in its own row, in the words iOS uses, so the reader does not
 /// have to find the explanation in a footer that describes both at once.
 struct DataSharingToggleRows: View {
+    /// Which of the two switches to draw. Settings draws them one at a time so the usage
+    /// switch's status rows can sit directly under it; the first-run prompt shows both together.
+    enum Rows {
+        case both
+        case usage
+        case groupLogs
+    }
+
     let model: DiagnosticsSettingsViewModel
+    /// Settings rows carry no glyph (M-33); the first-run prompt keeps them.
+    var showsSymbols = true
     /// How much the usage switch says about itself. The first-run prompt keeps it to one line;
     /// Settings gives the full explanation, including what is never included, under the switch.
     var usageExplanation: UsageExplanation = .brief
+    var rows: Rows = .both
 
     enum UsageExplanation {
         case brief
@@ -28,41 +39,24 @@ struct DataSharingToggleRows: View {
             }
         }
     }
-    /// Settings rows carry no glyph (M-33); the first-run prompt keeps them.
-    var showsSymbols = true
+
+    private var showsUsage: Bool { rows != .groupLogs }
+    private var showsGroupLogs: Bool { rows != .usage }
+
+    private var isSaving: Bool {
+        (showsUsage && model.isSavingUsage) || (showsGroupLogs && model.isSavingAudit)
+    }
 
     var body: some View {
-        WNToggle(
-            isOn: Binding(
-                get: { model.settings?.decision == .granted },
-                set: { enabled in Task { await model.setEnabled(enabled) } }
-            )
-        ) {
-            SettingsToggleLabel(
-                title: L10n.string("Share usage and telemetry"),
-                subtitle: usageExplanation.text,
-                systemImage: showsSymbols ? "waveform.path.ecg" : nil
-            )
+        if showsUsage {
+            UsageSharingToggle(model: model, showsSymbols: showsSymbols, explanation: usageExplanation)
         }
-        .disabled(model.settings == nil || model.isLoading || model.isSavingUsage)
 
-        WNToggle(
-            isOn: Binding(
-                get: { model.auditSettings?.enabled == true },
-                set: { enabled in Task { await model.setAuditEnabled(enabled) } }
-            )
-        ) {
-            SettingsToggleLabel(
-                title: L10n.string("Share group diagnostic logs"),
-                subtitle: L10n.string(
-                    "Automatically shares technical group logs, including group and message identifiers. May include logs already on this device."
-                ),
-                systemImage: showsSymbols ? "doc.text.magnifyingglass" : nil
-            )
+        if showsGroupLogs {
+            GroupLogSharingToggle(model: model, showsSymbols: showsSymbols)
         }
-        .disabled(model.auditSettings == nil || model.isLoading || model.isSavingAudit)
 
-        if model.isSavingUsage || model.isSavingAudit {
+        if isSaving {
             HStack(spacing: 10) {
                 ProgressView()
                     .controlSize(.small)
@@ -73,6 +67,51 @@ struct DataSharingToggleRows: View {
     }
 }
 
+private struct UsageSharingToggle: View {
+    let model: DiagnosticsSettingsViewModel
+    let showsSymbols: Bool
+    let explanation: DataSharingToggleRows.UsageExplanation
+
+    var body: some View {
+        WNToggle(
+            isOn: Binding(
+                get: { model.settings?.decision == .granted },
+                set: { enabled in Task { await model.setEnabled(enabled) } }
+            )
+        ) {
+            SettingsToggleLabel(
+                title: L10n.string("Share usage and telemetry"),
+                subtitle: explanation.text,
+                systemImage: showsSymbols ? "waveform.path.ecg" : nil
+            )
+        }
+        .disabled(model.settings == nil || model.isLoading || model.isSavingUsage)
+    }
+}
+
+private struct GroupLogSharingToggle: View {
+    let model: DiagnosticsSettingsViewModel
+    let showsSymbols: Bool
+
+    var body: some View {
+        WNToggle(
+            isOn: Binding(
+                get: { model.auditSettings?.enabled == true },
+                set: { enabled in Task { await model.setAuditEnabled(enabled) } }
+            )
+        ) {
+            SettingsToggleLabel(
+                title: L10n.string("Share group diagnostic logs"),
+                subtitle: L10n.string(
+                    "Automatically shares technical group logs, including group and message identifiers. May include logs already on this Mac."
+                ),
+                systemImage: showsSymbols ? "doc.text.magnifyingglass" : nil
+            )
+        }
+        .disabled(model.auditSettings == nil || model.isLoading || model.isSavingAudit)
+    }
+}
+
 #Preview {
     Form {
         DataSharingToggleRows(model: .preview())
@@ -80,9 +119,12 @@ struct DataSharingToggleRows: View {
     .frame(width: 520, height: 240)
 }
 
-#Preview("Full usage explanation") {
+#Preview("Settings rows") {
     Form {
-        DataSharingToggleRows(model: .preview(), usageExplanation: .full)
+        Section {
+            DataSharingToggleRows(model: .preview(), showsSymbols: false, usageExplanation: .full, rows: .usage)
+            DataSharingToggleRows(model: .preview(), showsSymbols: false, rows: .groupLogs)
+        }
     }
     .formStyle(.grouped)
     .frame(width: 520, height: 320)

@@ -4,6 +4,209 @@
     "" : {
       "extractionState" : "manual"
     },
+    "Blocking hides someone’s messages and prevents sending to them in direct chats. Existing history is retained." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blockieren blendet die Nachrichten einer Person aus und verhindert das Senden in direkten Chats. Der bisherige Verlauf bleibt erhalten."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Blocking hides someone’s messages and prevents sending to them in direct chats. Existing history is retained."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al bloquear a alguien, se ocultan sus mensajes y no puedes enviarle mensajes directos. Se conserva el historial existente."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estäminen piilottaa henkilön viestit ja estää lähettämästä hänelle viestejä kahdenkeskisissä keskusteluissa. Aiempi historia säilyy."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le blocage masque les messages d’une personne et empêche de lui envoyer des messages directs. L’historique est conservé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il blocco nasconde i messaggi di una persona e impedisce di inviarle messaggi diretti. La cronologia esistente viene conservata."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bloquear oculta as mensagens de uma pessoa e impede o envio de mensagens diretas a ela. O histórico existente é mantido."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Блокировка скрывает сообщения человека и запрещает отправлять ему личные сообщения. История сохраняется."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Engelleme, bir kişinin iletilerini gizler ve ona doğrudan ileti göndermenizi önler. Mevcut geçmiş korunur."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "屏蔽会隐藏对方的消息，并阻止你向其发送私聊消息。现有历史记录会保留。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "封鎖會隱藏對方的訊息，並阻止你向其傳送私聊訊息。現有歷史紀錄會保留。"
+          }
+        }
+      }
+    },
+    "Telemetry" : {
+      "comment" : "Settings > Developer Tools: section title for telemetry settings.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Telemetrie"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Telemetría"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Telemetria"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Télémétrie"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Telemetria"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Telemetria"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Телеметрия"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Telemetri"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "遥测"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "遙測"
+          }
+        }
+      }
+    },
+    "Usage" : {
+      "comment" : "Settings > Privacy: section title for anonymous usage reporting.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nutzung"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uso"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Käyttö"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilisation"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Utilizzo"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uso"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Использование"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kullanım"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用情况"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用情況"
+          }
+        }
+      }
+    },
     "… (message truncated)" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -92498,7 +92701,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Wird gespeichert …"
+            "value" : "Wird gespeichert…"
           }
         },
         "es" : {
@@ -138111,6 +138314,284 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你已傳送「%@」。正在等待代理程式…"
+          }
+        }
+      }
+    },
+    "Sends a generic wake-up so White Noise can check for new messages in the background. Without it, notifications may wait until White Noise is running. The wake-up contains no message details." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sendet ein generisches Wecksignal, damit White Noise im Hintergrund nach neuen Nachrichten suchen kann. Ohne Native Push können Benachrichtigungen warten, bis White Noise läuft. Das Wecksignal enthält keine Nachrichteninhalte."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envía una señal de activación genérica para que White Noise pueda buscar mensajes nuevos en segundo plano. Sin ella, las notificaciones pueden esperar a que White Noise esté en ejecución. La señal no contiene detalles de los mensajes."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lähettää yleisen herätyksen, jotta White Noise voi tarkistaa uudet viestit taustalla. Ilman sitä ilmoitukset saattavat tulla vasta, kun White Noise on käynnissä. Herätys ei sisällä viestien tietoja."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envoie un signal de réveil générique pour que White Noise puisse rechercher de nouveaux messages en arrière-plan. Sans lui, les notifications peuvent attendre que White Noise soit en cours d’exécution. Ce signal ne contient aucun détail des messages."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invia un segnale di attivazione generico così White Noise può cercare nuovi messaggi in background. Senza di esso, le notifiche possono attendere che White Noise sia in esecuzione. Il segnale non contiene dettagli dei messaggi."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envia um sinal de ativação genérico para o White Noise poder procurar mensagens novas em segundo plano. Sem ele, as notificações podem esperar até o White Noise estar em execução. O sinal não contém detalhes das mensagens."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отправляет обычный сигнал пробуждения, чтобы White Noise мог проверить новые сообщения в фоне. Без него уведомления могут ждать, пока White Noise не будет запущен. Сигнал не содержит данных сообщений."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "White Noise’un arka planda yeni mesajları kontrol edebilmesi için genel bir uyandırma sinyali gönderir. Bu sinyal olmadan bildirimler, White Noise çalışana kadar bekleyebilir. Uyandırma sinyali mesaj ayrıntısı içermez."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "发送通用唤醒信号，让 White Noise 可以在后台检查新消息。若未启用，通知可能要等到 White Noise 运行时才会送达。唤醒信号不包含任何消息内容。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "傳送通用喚醒訊號，讓 White Noise 可以在背景檢查新訊息。若未啟用，通知可能要等到 White Noise 執行時才會送達。喚醒訊號不包含任何訊息內容。"
+          }
+        }
+      }
+    },
+    "Automatically shares technical group logs, including group and message identifiers. May include logs already on this Mac." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teilt automatisch technische Gruppenprotokolle, einschließlich Gruppen- und Nachrichtenkennungen. Kann bereits auf diesem Mac gespeicherte Protokolle enthalten."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Automatically shares technical group logs, including group and message identifiers. May include logs already on this Mac."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comparte automáticamente registros técnicos de grupos, incluidos identificadores de grupos y mensajes. Puede incluir registros ya guardados en este Mac."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jakaa automaattisesti ryhmien teknisiä lokeja, myös ryhmien ja viestien tunnisteet. Voi sisältää lokeja, jotka ovat jo tällä Macilla."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Partage automatiquement les journaux techniques des groupes, y compris les identifiants de groupes et de messages. Peut inclure des journaux déjà présents sur ce Mac."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Condivide automaticamente i log tecnici dei gruppi, inclusi gli identificativi di gruppi e messaggi. Può includere log già presenti su questo Mac."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compartilha automaticamente registros técnicos de grupos, incluindo identificadores de grupos e mensagens. Pode incluir registros já armazenados neste Mac."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Автоматически отправляет технические журналы групп, включая идентификаторы групп и сообщений. Может включать журналы, уже сохранённые на этом Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grup ve mesaj tanımlayıcıları dâhil teknik grup günlüklerini otomatik olarak paylaşır. Bu Mac’te zaten bulunan günlükleri de içerebilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自动分享群组技术日志，包括群组和消息标识符。可能包含此 Mac 上已有的日志。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "自動分享群組技術日誌，包括群組和訊息識別碼。可能包含此 Mac 上已有的日誌。"
+          }
+        }
+      }
+    },
+    "Enabling group diagnostic log sharing may upload logs already stored on this Mac." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn du das Teilen von Gruppendiagnoseprotokollen aktivierst, können auch bereits auf diesem Mac gespeicherte Protokolle hochgeladen werden."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enabling group diagnostic log sharing may upload logs already stored on this Mac."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al activar el envío de registros de diagnóstico de grupos, es posible que se suban registros ya almacenados en este Mac."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kun otat ryhmien diagnostiikkalokien jakamisen käyttöön, myös tälle Macille jo tallennettuja lokeja voidaan lähettää."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’activation du partage des journaux de diagnostic des groupes peut entraîner l’envoi de journaux déjà stockés sur ce Mac."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’attivazione della condivisione dei log diagnostici dei gruppi può comportare il caricamento di log già memorizzati su questo Mac."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ativar o compartilhamento de registros de diagnóstico de grupos pode enviar registros já armazenados neste Mac."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "При включении отправки журналов диагностики групп могут быть отправлены журналы, уже сохранённые на этом Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grup tanılama günlüğü paylaşımını açmak, bu Mac’te zaten kayıtlı olan günlüklerin yüklenmesine neden olabilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "启用群组诊断日志共享后，此 Mac 上已存储的日志也可能被上传。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "啟用群組診斷日誌分享後，此 Mac 上已儲存的日誌也可能會被上傳。"
+          }
+        }
+      }
+    },
+    "Turning these off stops new recording and prevents new automatic uploads. An automatic log upload batch already in progress may finish. Turning these off does not delete data already stored on this Mac or our servers." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Deaktivieren dieser Optionen stoppt neue Aufzeichnungen und verhindert neue automatische Uploads. Ein bereits laufender automatischer Upload mehrerer Protokolle kann noch abgeschlossen werden. Bereits auf diesem Mac oder unseren Servern gespeicherte Daten werden dadurch nicht gelöscht."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turning these off stops new recording and prevents new automatic uploads. An automatic log upload batch already in progress may finish. Turning these off does not delete data already stored on this Mac or our servers."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Al desactivar estas opciones, se dejan de recopilar nuevos registros y se impiden nuevas subidas automáticas. Un lote de registros cuya subida automática ya esté en curso podría terminar de subirse. Desactivar estas opciones no elimina los datos ya almacenados en este Mac ni en nuestros servidores."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kun poistat nämä käytöstä, uutta tallennusta ei aloiteta eikä uusia automaattisia lähetyksiä tehdä. Jo käynnissä oleva automaattinen lokien lähetyserä voi vielä valmistua. Käytöstä poistaminen ei poista tietoja, jotka on jo tallennettu tälle Macille tai palvelimillemme."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La désactivation de ces options arrête les nouveaux enregistrements et empêche les nouveaux envois automatiques. L’envoi automatique d’un lot de journaux déjà en cours peut se terminer. La désactivation ne supprime pas les données déjà stockées sur ce Mac ou sur nos serveurs."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La disattivazione di queste opzioni interrompe le nuove registrazioni e impedisce nuovi caricamenti automatici. Il caricamento automatico di un insieme di log già in corso potrebbe completarsi. La disattivazione non elimina i dati già memorizzati su questo Mac o sui nostri server."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desativar essas opções interrompe novas gravações e impede novos envios automáticos. Um lote de registros cujo envio automático já esteja em andamento pode terminar de ser enviado. Desativar essas opções não exclui os dados já armazenados neste Mac ou nos nossos servidores."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отключение этих параметров прекращает новую запись и предотвращает новые автоматические отправки. Автоматическая отправка пакета журналов, которая уже началась, может завершиться. Отключение не удаляет данные, уже сохранённые на этом Mac или наших серверах."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu seçenekleri kapatmak yeni kayıtları durdurur ve yeni otomatik yüklemeleri engeller. Otomatik yüklemesi zaten başlamış olan bir günlük grubu yüklenmeye devam edip tamamlanabilir. Bu seçenekleri kapatmak, bu Mac’te veya sunucularımızda zaten kayıtlı olan verileri silmez."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭这些选项会停止新的记录并阻止新的自动上传。已开始自动上传的一批日志可能仍会完成上传。关闭这些选项不会删除此 Mac 或我们的服务器上已存储的数据。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉這些選項會停止新的記錄並阻止新的自動上傳。已開始自動上傳的一批日誌可能仍會完成上傳。關閉這些選項不會刪除此 Mac 或我們的伺服器上已儲存的資料。"
           }
         }
       }
