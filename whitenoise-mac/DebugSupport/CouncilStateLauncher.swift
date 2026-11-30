@@ -62,6 +62,14 @@
             case "search-open", "search-focused", "search-results", "search-none":
                 workspace.searchText = CouncilLaunch.searchText ?? ""
                 SidebarGlobalSearchViewModel.open(in: workspace, globalSearch: scope.globalMessageSearch)
+            case "info-open", "info-open-bottom":
+                // Chat Info beside the known chat, opened by a click on the toolbar's Info button.
+                guard await pause(milliseconds: 1500) else { return }
+                if let window = mainWindow { click(atTop: NSPoint(x: window.frame.width - 63, y: 26)) }
+                if id == "info-open-bottom" {
+                    guard await pause(milliseconds: 2000) else { return }
+                    scrollInspectorToEnd()
+                }
             case "new-chat":
                 workspace.showNewChat()
             case "new-group":
@@ -231,6 +239,27 @@
                     return
                 }
                 view = current.superview
+            }
+        }
+
+        /// Scrolls the trailing inspector's scroll view to its end, as a person scrolling down would.
+        private static func scrollInspectorToEnd() {
+            guard let window = mainWindow, let root = window.contentView else { return }
+            var found: [NSScrollView] = []
+            func walk(_ view: NSView) {
+                if let scroll = view as? NSScrollView {
+                    let frame = scroll.convert(scroll.bounds, to: nil)
+                    if frame.minX > window.frame.width - 340 { found.append(scroll) }
+                }
+                view.subviews.forEach(walk)
+            }
+            walk(root)
+            for scroll in found {
+                guard let document = scroll.documentView else { continue }
+                let maxY = max(0, document.frame.height - scroll.contentView.bounds.height)
+                let target = document.isFlipped ? maxY : 0
+                scroll.contentView.scroll(to: NSPoint(x: 0, y: target))
+                scroll.reflectScrolledClipView(scroll.contentView)
             }
         }
 
