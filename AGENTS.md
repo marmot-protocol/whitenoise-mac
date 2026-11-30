@@ -61,6 +61,13 @@ should start with [CONTRIBUTING.md](CONTRIBUTING.md); everything below applies t
   may run alongside it). Do not use `open -n`; before relaunching, quit or terminate the existing
   `White Noise Dev` process, then launch a single replacement through Xcode or `just run`.
   Never quit or relaunch an installed `White Noise`: it is the user's real app.
+- To see the app with realistic content, run `just demo`: White Noise Dev on the DEBUG-only
+  `-uiFixture showcase` demo (`ShowcaseFixtureWorkspace` in `DebugSupport/`). Three signed-in
+  profiles with direct chats, groups, invites, archived and left chats, attachments, a poll and
+  long histories, offline on the fake runtime and identical on every launch. Its data lives in a
+  fresh temporary directory, so it never touches White Noise Dev's accounts. Use it for design
+  checks, screenshots and QA of a screen; use your own accounts (`just run`) only for real relays.
+  Without the flag a Debug launch opens the normal development data.
 
 ## Build flavors
 
