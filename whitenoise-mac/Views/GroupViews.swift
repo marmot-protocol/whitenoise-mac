@@ -12,11 +12,13 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct GroupDiagnosticsValueRow: View {
-    @Environment(WorkspaceState.self) private var workspace
     let title: String
     let value: String
     var lineLimit = 2
     var copyable = true
+    /// The title's style. Diagnostics use a compact medium weight; a row among ordinary form rows
+    /// passes `.body` so its title matches its neighbours'.
+    var titleFont: Font = .subheadline.weight(.medium)
 
     private var displayValue: String {
         let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -27,26 +29,29 @@ struct GroupDiagnosticsValueRow: View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
-                    .font(.subheadline.weight(.medium))
+                    .font(titleFont)
 
                 Text(displayValue)
                     .font(.system(.caption, design: .monospaced))
                     .foregroundStyle(.secondary)
                     .lineLimit(lineLimit)
+                    // Keys and ids are told apart by both ends, so an overlong one loses its middle.
+                    .truncationMode(.middle)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
 
+            // A quiet trailing glyph that confirms the copy in place, as the profile's npub does.
             if copyable && !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                Button {
-                    workspace.copyText(value)
-                } label: {
-                    Image(systemName: "doc.on.doc")
-                        .frame(width: 24, height: 24)
+                CopyToClipboardButton(
+                    value: value, actionDescription: String(format: L10n.string("Copy %@"), title)
+                ) { isConfirming in
+                    Image(systemName: isConfirming ? "checkmark" : "doc.on.doc")
+                        .font(.callout)
+                        .foregroundStyle(
+                            isConfirming ? WNColor.intentionSuccessContent : WNColor.backgroundContentSecondary)
                 }
-                .wnSecondaryButtonStyle()
-                .controlSize(.small)
-                .help(String(format: L10n.string("Copy %@"), title))
+                .buttonStyle(.borderless)
             }
         }
     }
@@ -66,7 +71,7 @@ struct GroupMemberRow: View {
     }
 
     private var hasActions: Bool {
-        member.canPromote || member.canDemote || member.canRemove
+        member.canPromote || member.offersRemoveAdmin || member.canRemove
     }
 
     private var isGroupCommitInFlight: Bool {
@@ -80,9 +85,11 @@ struct GroupMemberRow: View {
                 Task { await workspace.showContactDetails(for: member) }
             } label: {
                 HStack(spacing: 10) {
+                    // The display name, not precomputed initials: the avatar derives its own, so the
+                    // roster draws the same two letters as the member picker.
                     ProfileImageAvatarView(
                         seed: member.id,
-                        initials: member.initials,
+                        initials: member.displayName,
                         sanitizedPictureURL: avatar.sanitizedPictureURL,
                         localImagePayload: avatar.imagePayload,
                         size: 36,
@@ -128,47 +135,23 @@ struct GroupMemberRow: View {
 
             if hasActions {
                 Menu {
-                    Group {
-                        if member.canPromote {
-                            Button {
-                                Task {
-                                    await workspace.promoteGroupMember(
-                                        member, advisory: session.accountScope?.groupChangeAdvisory)
-                                }
-                            } label: {
-                                Label(L10n.string("Make Admin"), systemImage: "star")
-                            }
-                        }
-
-                        if member.canDemote {
-                            Button {
-                                Task {
-                                    await workspace.demoteGroupMember(
-                                        member, advisory: session.accountScope?.groupChangeAdvisory)
-                                }
-                            } label: {
-                                Label(
-                                    member.isSelf ? L10n.string("Demote Myself") : L10n.string("Remove Admin"),
-                                    systemImage: "star.slash"
-                                )
-                            }
-                        }
-
-                        if member.canRemove {
-                            Button(role: .destructive) {
-                                showRemoveConfirmation = true
-                            } label: {
-                                Label(L10n.string("Remove from Group"), systemImage: "person.badge.minus")
-                            }
-                        }
-                    }
-                    .menuLabelIcons()
+                    GroupMemberActionItems(member: member, onRemove: { showRemoveConfirmation = true })
                 } label: {
-                    Image(systemName: "ellipsis.circle")
+                    Image(systemName: "ellipsis")
                         .frame(width: 28, height: 28)
                 }
                 .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help(L10n.string("More"))
+                .accessibilityLabel(L10n.string("More"))
                 .disabled(isGroupCommitInFlight)
+            }
+        }
+        // The same commands on a right-click anywhere on the row (M-30).
+        .contextMenu {
+            if hasActions && !isGroupCommitInFlight {
+                GroupMemberActionItems(member: member, onRemove: { showRemoveConfirmation = true })
             }
         }
         .confirmationDialog(
@@ -192,6 +175,75 @@ struct GroupMemberRow: View {
     }
 }
 
+/// A member's commands, shared by the row's trailing menu and its context menu so the two can
+/// never differ: text only, the role changes first, then removal on its own after a divider.
+/// Removal asks first, so its title carries an ellipsis and `onRemove` only opens the question.
+struct GroupMemberActionItems: View {
+    @Environment(WorkspaceState.self) private var workspace
+    @Environment(SessionState.self) private var session
+    let member: GroupMemberItem
+    let onRemove: () -> Void
+
+    var body: some View {
+        if member.canPromote {
+            Button(L10n.string("Make Admin")) {
+                Task {
+                    await workspace.promoteGroupMember(member, advisory: session.accountScope?.groupChangeAdvisory)
+                }
+            }
+        }
+
+        if member.offersRemoveAdmin {
+            Button(L10n.string("Remove Admin")) {
+                Task {
+                    await workspace.demoteGroupMember(member, advisory: session.accountScope?.groupChangeAdvisory)
+                }
+            }
+        }
+
+        if member.canRemove {
+            if member.canPromote || member.offersRemoveAdmin {
+                Divider()
+            }
+            Button(L10n.string("Remove from Group…"), role: .destructive, action: onRemove)
+        }
+    }
+}
+
+extension GroupMemberItem {
+    /// Whether the member menu offers Remove Admin. Your own admin role is given up only through
+    /// Step Down as Admin, which asks first, so your own row never offers it.
+    fileprivate var offersRemoveAdmin: Bool {
+        canDemote && !isSelf
+    }
+}
+
+#Preview("Member actions") {
+    let member = GroupMemberItem(
+        id: "member-2",
+        displayName: "Ivo Linden",
+        publishedDisplayName: nil,
+        profileName: "Ivo Linden",
+        npub: "npub1member2",
+        accountLabel: nil,
+        isLocal: false,
+        isAdmin: false,
+        isSelf: false,
+        canRemove: true,
+        canPromote: true,
+        canDemote: false
+    )
+    Form {
+        Section {
+            GroupMemberRow(member: member)
+        }
+    }
+    .formStyle(.grouped)
+    .environment(WorkspaceState.preview())
+    .environment(SessionState())
+    .frame(width: 320, height: 140)
+}
+
 /// Follow/unfollow for one contact. The control keeps its place in the row through all three
 /// states — reading, known, and failed — so a relationship that cannot be read reads as a
 /// problem to retry rather than as a feature that isn't there.
@@ -201,11 +253,16 @@ struct GroupMemberRow: View {
 struct ContactFollowControl: View {
     @Environment(WorkspaceState.self) private var workspace
     let accountIdHex: String
+    /// Draws the control as a settings row instead: "Follow" on the leading edge and a switch,
+    /// progress or Retry trailing. Chat info's Contact section uses it; the profile keeps the button.
+    var drawsAsRow = false
 
     var body: some View {
         // Never offer to follow another identity on this device, not just the active one.
         if !workspace.canOfferFollow(accountIdHex: accountIdHex) {
             EmptyView()
+        } else if drawsAsRow {
+            ContactFollowRow(accountIdHex: accountIdHex)
         } else {
             switch workspace.contactFollowStatus(accountIdHex: accountIdHex) {
             case .loading:
@@ -252,6 +309,71 @@ struct ContactFollowControl: View {
             }
         }
     }
+}
+
+/// Follow as a grouped-form row: a switch while the relationship is known, progress while it is
+/// read, and a Retry when it could not be. The switch runs the same toggle as the profile's
+/// button and is disabled while that toggle is in flight; it holds the value it was flipped to
+/// until the toggle settles, so it does not spring back for the length of the round trip.
+private struct ContactFollowRow: View {
+    @Environment(WorkspaceState.self) private var workspace
+    let accountIdHex: String
+    @State private var pendingValue: Bool?
+
+    var body: some View {
+        switch workspace.contactFollowStatus(accountIdHex: accountIdHex) {
+        case .loading:
+            LabeledContent(L10n.string("Follow")) {
+                ProgressView()
+                    .controlSize(.small)
+                    .accessibilityLabel(L10n.string("Checking…"))
+            }
+            .accessibilityIdentifier("contact.details.follow.loading")
+
+        case .known(let isFollowing):
+            WNToggle(
+                isOn: Binding(
+                    get: { pendingValue ?? isFollowing },
+                    set: { newValue in
+                        guard newValue != isFollowing, !workspace.isTogglingFollow else { return }
+                        pendingValue = newValue
+                        Task {
+                            await workspace.toggleFollow(accountIdHex: accountIdHex)
+                            pendingValue = nil
+                        }
+                    }
+                )
+            ) {
+                Text(L10n.string("Follow"))
+            }
+            .disabled(workspace.isTogglingFollow)
+            .accessibilityIdentifier("contact.details.follow")
+
+        case .unavailable:
+            LabeledContent(L10n.string("Follow")) {
+                Button(L10n.string("Retry")) {
+                    Task { await workspace.refreshFollowStatus(forContactIdHex: accountIdHex) }
+                }
+                .wnSecondaryButtonStyle()
+                .wnButtonShape(.capsule)
+                .buttonBorderShape(.capsule)
+                .controlSize(.regular)
+                .help(L10n.string("Couldn't check whether you follow this person."))
+                .accessibilityIdentifier("contact.details.follow.retry")
+            }
+        }
+    }
+}
+
+#Preview("Follow row") {
+    Form {
+        Section {
+            ContactFollowControl(accountIdHex: "peer", drawsAsRow: true)
+        }
+    }
+    .formStyle(.grouped)
+    .environment(WorkspaceState.preview())
+    .frame(width: 320, height: 120)
 }
 
 struct GroupImagePickerSheet: View {

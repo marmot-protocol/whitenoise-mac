@@ -2,38 +2,24 @@
 //  GroupMembershipStatusSections.swift
 //  whitenoise-mac
 //
-//  Where the reader stands in the group when that is not simply "a member": an invitation to
-//  answer, or a membership that has ended.
+//  Where the reader stands in the group when that is not simply "a member": an invitation still
+//  waiting for an answer, or a membership that has ended.
 //
 
 import SwiftUI
 
 struct GroupMembershipStatusSections: View {
     @Environment(WorkspaceState.self) private var workspace
-    @Environment(SessionState.self) private var session
     let snapshot: GroupDetailsSnapshot
 
     var body: some View {
+        // The invitation is answered where the conversation shows it (M-6); here it is only a
+        // status, so the pane does not offer a second Accept and Decline.
         if snapshot.pendingConfirmation {
             Section(L10n.string("Invitation")) {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(
-                        L10n.string(
-                            "Accept this invite to confirm membership, or decline it to remove the group from your chat list."
-                        )
-                    )
-                    .font(.callout)
+                Text(invitationStatus)
                     .foregroundStyle(WNColor.backgroundContentSecondary)
                     .fixedSize(horizontal: false, vertical: true)
-
-                    PendingInviteActionButtons(
-                        accept: { await workspace.acceptSelectedGroupInvite() },
-                        decline: { confirm in
-                            await workspace.declineSelectedGroupInvite(
-                                confirmAdminStepDown: confirm, advisory: session.accountScope?.groupChangeAdvisory)
-                        }
-                    )
-                }
             }
         }
 
@@ -55,5 +41,14 @@ struct GroupMembershipStatusSections: View {
                 }
             }
         }
+    }
+
+    /// Who sent the invitation when that is known, else that one is pending.
+    private var invitationStatus: String {
+        guard let inviter = workspace.inviterDisplayName(forGroupIdHex: snapshot.groupIdHex) else {
+            return L10n.string("Invite pending")
+        }
+        return String(
+            format: L10n.string("%@ invited you to a secure chat."), PeerDisplayText.templateFragment(inviter))
     }
 }

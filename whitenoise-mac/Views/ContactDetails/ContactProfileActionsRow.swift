@@ -32,6 +32,8 @@ struct ContactProfileActionsRow: View {
             .disabled(workspace.isCreatingChat)
         }
         .controlSize(.regular)
+        // Pills, like chat info's quick actions and other buttons standing on a bare surface.
+        .wnButtonShape(.capsule)
         .accessibilityIdentifier("contact.details.actions")
     }
 }

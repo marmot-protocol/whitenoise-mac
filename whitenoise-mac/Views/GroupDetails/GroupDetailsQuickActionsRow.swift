@@ -39,7 +39,10 @@ struct GroupDetailsQuickActionsRow: View {
                 } label: {
                     Label(L10n.string("Mute", locale: locale), systemImage: "bell.slash")
                 }
-                .menuStyle(.borderedButton)
+                // A button-style menu under the same bordered chrome as Search and Edit, so the
+                // row's shape below reaches it too; `.borderedButton` drew its own outline.
+                .menuStyle(.button)
+                .wnSecondaryButtonStyle()
                 .fixedSize()
                 .disabled(workspace.isMutatingChatPreferences(chat))
                 .accessibilityIdentifier("inspector.action.mute")
@@ -64,6 +67,8 @@ struct GroupDetailsQuickActionsRow: View {
             }
         }
         .controlSize(.regular)
+        // One outline for every quick action, the Mute menu included.
+        .wnButtonShape(.capsule)
     }
 }
 

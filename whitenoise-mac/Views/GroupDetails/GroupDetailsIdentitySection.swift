@@ -37,7 +37,6 @@ struct GroupDetailsIdentitySection: View {
                     title: snapshot.headerTitle(rememberedPeerName: chat.rememberedDirectPeerTitle),
                     subtitle: subtitle,
                     description: snapshot.description,
-                    onEditProfile: permissions.canEditProfile ? onEditProfile : nil,
                     onEditImage: permissions.canEditProfile ? { presentGroupImagePicker() } : nil
                 ) {
                     ProfileImageAvatarView(

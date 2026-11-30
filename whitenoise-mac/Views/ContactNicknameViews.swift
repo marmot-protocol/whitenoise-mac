@@ -27,28 +27,31 @@ struct ContactNicknameRow: View {
         // Absent for one of this device's own accounts: a local account's own label wins, so
         // there is no override to offer rather than a dead control.
         if workspace.canSetContactNickname(forContactAccountIdHex: accountIdHex) {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
+                // A settings row: the label, then the value and its buttons trailing (M-33).
                 LabeledContent(L10n.string("Nickname")) {
-                    HStack(spacing: 10) {
-                        if let nickname {
-                            Text(nickname)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        } else {
-                            Text(L10n.string("None"))
-                                .foregroundStyle(WNColor.backgroundContentSecondary)
-                        }
-
-                        Spacer()
+                    HStack(spacing: 8) {
+                        Text(nickname ?? L10n.string("None"))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
 
                         Button(nickname == nil ? L10n.string("Set…") : L10n.string("Edit…")) {
                             isEditingNickname = true
                         }
+                        .wnSecondaryButtonStyle()
+                        .wnButtonShape(.capsule)
+                        .buttonBorderShape(.capsule)
+                        .controlSize(.regular)
 
                         if nickname != nil {
                             Button(L10n.string("Remove"), role: .destructive) {
                                 workspace.setContactNickname(nil, forContactAccountIdHex: accountIdHex)
                             }
+                            .wnSecondaryButtonStyle()
+                            .wnButtonShape(.capsule)
+                            .buttonBorderShape(.capsule)
+                            .controlSize(.regular)
                         }
                     }
                 }
@@ -69,7 +72,8 @@ struct ContactNicknameRow: View {
 
                 Text(L10n.string("Only you see this on this device. It is never published."))
                     .font(.caption)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .contactNicknameEditor(
                 isPresented: $isEditingNickname, accountIdHex: accountIdHex, publishedName: publishedName
@@ -101,15 +105,19 @@ struct ContactNicknameHeaderActions: View {
     var body: some View {
         if workspace.canSetContactNickname(forContactAccountIdHex: accountIdHex) {
             let editTitle = L10n.string(nickname == nil ? "Set Nickname" : "Edit Nickname")
-            HStack(spacing: 6) {
-                Button(editTitle, systemImage: "pencil") {
+            HStack(spacing: 2) {
+                Button {
                     isEditingNickname = true
+                } label: {
+                    NicknameHeaderActionLabel(title: editTitle, systemImage: "pencil")
                 }
                 .help(editTitle)
 
                 if nickname != nil {
-                    Button(L10n.string("Remove Nickname"), systemImage: "xmark.circle") {
+                    Button {
                         workspace.setContactNickname(nil, forContactAccountIdHex: accountIdHex)
+                    } label: {
+                        NicknameHeaderActionLabel(title: L10n.string("Remove Nickname"), systemImage: "xmark.circle")
                     }
                     .help(L10n.string("Remove Nickname"))
                 }
@@ -124,6 +132,18 @@ struct ContactNicknameHeaderActions: View {
             .onChange(of: accountIdHex) { _, _ in isEditingNickname = false }
             .onChange(of: workspace.activeAccountId) { _, _ in isEditingNickname = false }
         }
+    }
+}
+
+/// One icon of the profile header's nickname actions, with a 24 pt square target.
+private struct NicknameHeaderActionLabel: View {
+    let title: String
+    let systemImage: String
+
+    var body: some View {
+        Label(title, systemImage: systemImage)
+            .frame(width: 24, height: 24)
+            .contentShape(Rectangle())
     }
 }
 
@@ -159,4 +179,10 @@ private struct ContactNicknameEditor: ViewModifier {
             .environment(\.locale, workspace.preferredLocale)
         }
     }
+}
+
+#Preview("Nickname header action") {
+    NicknameHeaderActionLabel(title: "Edit Nickname", systemImage: "pencil")
+        .labelStyle(.iconOnly)
+        .padding()
 }

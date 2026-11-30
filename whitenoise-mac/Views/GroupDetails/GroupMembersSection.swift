@@ -2,7 +2,7 @@
 //  GroupMembersSection.swift
 //  whitenoise-mac
 //
-//  The roster in group info: Add members, a search once the group is large, the first six
+//  The roster in group info: Add Members, a search once the group is large, the first six
 //  people, and "See all" for the rest. Ported from the iOS client's `membersSection`.
 //
 
@@ -30,7 +30,7 @@ struct GroupMembersSection: View {
         ) {
             if canInvite {
                 Button(action: onAddMembers) {
-                    Label(L10n.string("Add members"), systemImage: "person.badge.plus")
+                    Label(L10n.string("Add Members…"), systemImage: "person.badge.plus")
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(.rect)
                 }

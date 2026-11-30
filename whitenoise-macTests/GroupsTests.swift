@@ -1471,7 +1471,7 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(followIndex < messageIndex)
 
         // Chat info for a direct chat offers the same control, next to the nickname row.
-        #expect(source.contains("ContactFollowControl(accountIdHex: contactAccountIdHex)"))
+        #expect(source.contains("ContactFollowControl(accountIdHex: contactAccountIdHex"))
     }
 
     @Test func bothInvitePromptsAnswerThroughTheSharedActionButtons() throws {

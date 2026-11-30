@@ -2,8 +2,7 @@
 //  GroupProfileEditorSheet.swift
 //  whitenoise-mac
 //
-//  Editing a group's name and description, opened from group info's Edit menu or its
-//  "Add Description" link. Ported from the iOS client's "Edit Group Info" sheet.
+//  Editing a group's name and description, opened from group info's Edit quick action. Ported from the iOS client's "Edit Group Info" sheet.
 //
 
 import SwiftUI
@@ -39,13 +38,25 @@ struct GroupProfileEditorSheet: View {
                         "Everyone in the group will see this name and description. Leave the description blank to remove it."
                     )
                 ) {
-                    TextField(L10n.string("Group name"), text: $name)
+                    // Each field under its own label, its text leading, so the description reads as
+                    // something to write in rather than a value pinned to the trailing edge.
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(L10n.string("Group name"))
+                        TextField(L10n.string("Group name"), text: $name)
+                            .labelsHidden()
+                            .textFieldStyle(.roundedBorder)
+                    }
                     // The label stays "Description"; the prompt only fills an empty field (M-12).
-                    TextField(
-                        L10n.string("Description"), text: $description,
-                        prompt: Text(L10n.string("Add a description")), axis: .vertical
-                    )
-                    .lineLimit(3...6)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(L10n.string("Description"))
+                        TextField(
+                            L10n.string("Description"), text: $description,
+                            prompt: Text(L10n.string("Add a description")), axis: .vertical
+                        )
+                        .labelsHidden()
+                        .textFieldStyle(.roundedBorder)
+                        .lineLimit(2...4)
+                    }
                     SettingsErrorView(error: error)
                 }
             }
@@ -59,13 +70,22 @@ struct GroupProfileEditorSheet: View {
                     ProgressView()
                         .controlSize(.small)
                 }
-                Button(L10n.string("Cancel"), role: .cancel) { dismiss() }
-                    .wnSecondaryButtonStyle()
-                    .keyboardShortcut(.cancelAction)
-                Button(L10n.string("Save")) {
+                // One minimum for both, so the pair reads as matched capsules.
+                Button(role: .cancel) {
+                    dismiss()
+                } label: {
+                    Text(L10n.string("Cancel")).frame(minWidth: 72)
+                }
+                .wnSecondaryButtonStyle()
+                .keyboardShortcut(.cancelAction)
+                // The save is already on its way; closing now would hide its outcome.
+                .disabled(isSaving)
+                Button {
                     Task {
                         if await onSave() { dismiss() }
                     }
+                } label: {
+                    Text(L10n.string("Save")).frame(minWidth: 72)
                 }
                 .wnPrimaryButtonStyle()
                 .keyboardShortcut(.defaultAction)
@@ -75,6 +95,9 @@ struct GroupProfileEditorSheet: View {
             .padding(.bottom, 16)
         }
         .frame(width: 440)
+        // Nothing is focused or selected on open (M-31): the first keystroke never replaces the
+        // name. Tab still reaches Group name first.
+        .opensWithoutFieldFocus()
         .interactiveDismissDisabled(isSaving)
     }
 }

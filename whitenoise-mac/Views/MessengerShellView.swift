@@ -1176,6 +1176,7 @@ private struct ConversationView: View {
                         blockedUsersModel: blockedUsersModel,
                         onSearchInChat: openSearch,
                         onOpenSharedMediaLibrary: { isSharedMediaLibraryPresented = true },
+                        isSharedMediaLibraryPresented: isSharedMediaLibraryPresented,
                         onOpenSharedMediaViewer: { sharedMediaViewer = $0 }
                     )
                 }
@@ -1992,6 +1993,7 @@ private struct GroupDetailsPane: View {
     let blockedUsersModel: BlockedUsersViewModel
     let onSearchInChat: () -> Void
     let onOpenSharedMediaLibrary: () -> Void
+    let isSharedMediaLibraryPresented: Bool
     let onOpenSharedMediaViewer: (SharedMediaViewerPresentation) -> Void
 
     var body: some View {
@@ -2005,6 +2007,7 @@ private struct GroupDetailsPane: View {
             blockedUsersModel: blockedUsersModel,
             onSearchInChat: onSearchInChat,
             onOpenSharedMediaLibrary: onOpenSharedMediaLibrary,
+            isSharedMediaLibraryPresented: isSharedMediaLibraryPresented,
             onOpenSharedMediaViewer: onOpenSharedMediaViewer
         )
         .frame(maxWidth: .infinity, maxHeight: .infinity)

@@ -8,6 +8,9 @@ import SwiftUI
 /// is where older media, files, and paging live.
 struct RetainedSharedMediaSection: View {
     let model: AttachmentViewModel
+    /// False while the library is already open in the content column: the row that opens it is
+    /// left out, and so is the whole section when nothing else would be in it.
+    var showsLibraryRow = true
     let onOpenLibrary: () -> Void
     let onOpenMedia: (SharedMediaViewerPresentation) -> Void
 
@@ -16,31 +19,41 @@ struct RetainedSharedMediaSection: View {
 
     var body: some View {
         let visualItems = model.items.filter(\.isVisualMedia)
+        let isLoadingFirstPage = model.isLoading && model.items.isEmpty
+        let firstPageError = model.items.isEmpty ? model.error : nil
 
-        Section(L10n.string("Shared Media")) {
-            if model.isLoading && model.items.isEmpty {
-                RetainedSharedMediaLoadingRow()
-            } else if let error = model.error, model.items.isEmpty {
-                RetainedSharedMediaErrorRow(error: error) {
-                    Task { await model.refreshHistory() }
-                }
-            } else {
-                if !visualItems.isEmpty {
-                    RetainedSharedMediaStrip(
-                        items: SharedMediaStripPreview.visible(visualItems),
-                        model: model,
-                        // The viewer pages through everything loaded, not only the strip.
-                        onOpen: { item in
-                            SharedMediaViewerPresentation(items: visualItems, initial: item).map(onOpenMedia)
+        Group {
+            // An empty section would leave a bare "Shared Media" heading behind.
+            if isLoadingFirstPage || firstPageError != nil || !visualItems.isEmpty || showsLibraryRow {
+                Section(L10n.string("Shared Media")) {
+                    if isLoadingFirstPage {
+                        RetainedSharedMediaLoadingRow()
+                    } else if let firstPageError {
+                        RetainedSharedMediaErrorRow(error: firstPageError) {
+                            Task { await model.refreshHistory() }
                         }
-                    )
+                    } else {
+                        if !visualItems.isEmpty {
+                            RetainedSharedMediaStrip(
+                                items: SharedMediaStripPreview.visible(visualItems),
+                                model: model,
+                                // The viewer pages through everything loaded, not only the strip.
+                                onOpen: { item in
+                                    SharedMediaViewerPresentation(items: visualItems, initial: item).map(onOpenMedia)
+                                }
+                            )
+                        }
+                        // Never offered while the library is open, whatever it holds.
+                        if showsLibraryRow {
+                            DetailsDisclosureRow(
+                                title: L10n.string("View Shared Media"),
+                                systemImage: "photo.on.rectangle",
+                                value: "",
+                                action: onOpenLibrary
+                            )
+                        }
+                    }
                 }
-                DetailsDisclosureRow(
-                    title: L10n.string("View Shared Media"),
-                    systemImage: "photo.on.rectangle.angled",
-                    value: "",
-                    action: onOpenLibrary
-                )
             }
         }
         .task(id: model.groupIdHex) {
@@ -133,30 +146,54 @@ struct RetainedSharedMediaLoadingRow: View {
     }
 }
 
+/// One quiet row: what failed in secondary text, a small Retry trailing, and a second line only
+/// when the error says something the title does not.
 struct RetainedSharedMediaErrorRow: View {
     let error: AttachmentFeatureError
     let retry: () -> Void
 
+    private var title: String { L10n.string("Shared media unavailable") }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label(L10n.string("Shared media unavailable"), systemImage: "exclamationmark.triangle")
-                .font(.callout.weight(.medium))
-                .foregroundStyle(WNColor.backgroundContentSecondary)
-            Text(description)
-                .font(.caption)
-                .foregroundStyle(WNColor.backgroundContentSecondary)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .foregroundStyle(WNColor.backgroundContentSecondary)
+                if let detail {
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(WNColor.backgroundContentSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer(minLength: 0)
             Button(L10n.string("Retry"), action: retry)
+                .wnSecondaryButtonStyle()
+                .controlSize(.small)
         }
-        .padding(.vertical, 4)
     }
 
-    private var description: String {
+    private var detail: String? {
+        let message: String
         switch error {
-        case .unavailable(let message): message
-        case .invalidPage: L10n.string("Shared media unavailable")
-        case .assetBecameUnavailable, .truncatedAsset: L10n.string("Attachment couldn’t be read")
+        case .unavailable(let text): message = text
+        case .invalidPage: return nil
+        case .assetBecameUnavailable, .truncatedAsset: message = L10n.string("Attachment couldn’t be read")
+        }
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty || trimmed == title ? nil : trimmed
+    }
+}
+
+#Preview("Shared media error") {
+    Form {
+        Section("Shared Media") {
+            RetainedSharedMediaErrorRow(error: .invalidPage) {}
+            RetainedSharedMediaErrorRow(error: .truncatedAsset) {}
         }
     }
+    .formStyle(.grouped)
+    .frame(width: 320, height: 200)
 }
 
 struct RetainedFileList: View {
@@ -481,9 +518,11 @@ private struct RetainedFileRow: View {
                         Image(systemName: localAsset?.reference == nil ? "arrow.down.circle" : "square.and.arrow.down")
                     }
                     .buttonStyle(.borderless)
-                    .help(localAsset?.reference == nil ? L10n.string("Download") : L10n.string("Save file"))
+                    // Saving opens a save panel to pick a name and place, so it is named like the
+                    // menu command that does the same.
+                    .help(localAsset?.reference == nil ? L10n.string("Download") : L10n.string("Save As…"))
                     .accessibilityLabel(
-                        localAsset?.reference == nil ? L10n.string("Download") : L10n.string("Save file")
+                        localAsset?.reference == nil ? L10n.string("Download") : L10n.string("Save As…")
                     )
                 }
             }
@@ -673,7 +712,7 @@ extension View {
             )
             DetailsDisclosureRow(
                 title: L10n.string("View Shared Media"),
-                systemImage: "photo.on.rectangle.angled",
+                systemImage: "photo.on.rectangle",
                 value: "",
                 action: {}
             )

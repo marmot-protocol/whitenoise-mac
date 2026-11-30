@@ -2,14 +2,15 @@
 //  DeleteLocalGroupSection.swift
 //  whitenoise-mac
 //
-//  An admin's Delete Local Group, in group management rather than inside the Reports sheet.
+//  An admin's Delete Local Group, a row of the destructive section at the foot of group info
+//  rather than an action inside the Reports sheet.
 //
 
 import SwiftUI
 
 /// Resets the group on this device only, behind a destructive alert (M-9, M-31). The action, its
 /// eligibility (admins of a group) and its result handling are the ones the Reports sheet used.
-struct DeleteLocalGroupSection: View {
+struct DeleteLocalGroupRow: View {
     let model: GroupSafetyViewModel
     /// The group's own name (`GroupDetailsSnapshot.customName`), nil when nobody named it. Not the
     /// chat title, which for an unnamed group is a stand-in label.
@@ -20,12 +21,18 @@ struct DeleteLocalGroupSection: View {
     @State private var isDeleting = false
     @State private var error: String?
 
+    /// What the row does, drawn beneath its title.
+    static var caption: String {
+        L10n.string("Removes this group from this device only. Other members aren’t affected.")
+    }
+
     var body: some View {
-        Section {
+        VStack(alignment: .leading, spacing: 6) {
             DetailsDestructiveRow(
-                title: L10n.string("Delete Local Group"),
+                title: L10n.string("Delete Local Group…"),
                 systemImage: "trash",
-                isInProgress: isDeleting
+                isInProgress: isDeleting,
+                caption: Self.caption
             ) {
                 error = nil
                 showsConfirmation = true
@@ -33,10 +40,6 @@ struct DeleteLocalGroupSection: View {
             .disabled(model.isModerating)
 
             SettingsErrorView(error: error)
-        } footer: {
-            SettingsFooterText(
-                L10n.string("Removes this group from this device only. Other members aren’t affected.")
-            )
         }
         .alert(confirmationTitle, isPresented: $showsConfirmation) {
             Button(L10n.string("Cancel"), role: .cancel) {}
@@ -80,15 +83,17 @@ struct DeleteLocalGroupSection: View {
 #if DEBUG
     #Preview {
         Form {
-            DeleteLocalGroupSection(
-                model: GroupSafetyViewModel(
-                    accountRef: "preview",
-                    groupIdHex: "group",
-                    runtime: FakeMarmotRuntime(accounts: [], storageRootPath: NSTemporaryDirectory())
-                ),
-                groupName: "Book club",
-                onForgotten: {}
-            )
+            Section {
+                DeleteLocalGroupRow(
+                    model: GroupSafetyViewModel(
+                        accountRef: "preview",
+                        groupIdHex: "group",
+                        runtime: FakeMarmotRuntime(accounts: [], storageRootPath: NSTemporaryDirectory())
+                    ),
+                    groupName: "Book club",
+                    onForgotten: {}
+                )
+            }
         }
         .formStyle(.grouped)
     }

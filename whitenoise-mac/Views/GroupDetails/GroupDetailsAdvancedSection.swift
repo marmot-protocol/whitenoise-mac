@@ -12,10 +12,34 @@ import SwiftUI
 struct GroupDetailsAdvancedSection: View {
     let relays: [String]
     let groupIdHex: String
+    @State private var showsRelays = false
 
     var body: some View {
+        // One row style: body-weight titles from the same text edge, with Relays' disclosure on
+        // the trailing edge like the section's other openable rows rather than a leading triangle.
         Section(L10n.string("Advanced")) {
-            DisclosureGroup {
+            Button {
+                withAnimation(.smooth(duration: 0.2)) { showsRelays.toggle() }
+            } label: {
+                LabeledContent {
+                    HStack(spacing: 6) {
+                        Text(relays.count, format: .number)
+                            .foregroundStyle(.secondary)
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                            .rotationEffect(.degrees(showsRelays ? 90 : 0))
+                    }
+                } label: {
+                    Text(L10n.string("Relays"))
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .disabled(relays.isEmpty)
+            .accessibilityValue(Text(relays.count, format: .number))
+
+            if showsRelays {
                 ForEach(relays, id: \.self) { relay in
                     Text(relay)
                         .font(.system(.callout, design: .monospaced))
@@ -24,16 +48,9 @@ struct GroupDetailsAdvancedSection: View {
                         .truncationMode(.middle)
                         .textSelection(.enabled)
                 }
-            } label: {
-                LabeledContent {
-                    Text(relays.count, format: .number)
-                        .foregroundStyle(WNColor.backgroundContentSecondary)
-                } label: {
-                    Label(L10n.string("Relays"), systemImage: "network")
-                }
             }
 
-            GroupDiagnosticsValueRow(title: L10n.string("Group ID"), value: groupIdHex)
+            GroupDiagnosticsValueRow(title: L10n.string("Group ID"), value: groupIdHex, titleFont: .body)
         }
     }
 }

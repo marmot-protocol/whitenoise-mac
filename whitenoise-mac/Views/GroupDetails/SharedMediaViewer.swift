@@ -38,15 +38,22 @@ struct SharedMediaViewerOverlay: View {
     var body: some View {
         GeometryReader { geometry in
             ZStack {
-                // The message gallery's backdrop: the palette's black at viewer strength, so the
-                // pane behind does not read through the photo.
-                WNColor.shadow.opacity(0.92)
+                // Fully opaque: the library under the viewer has its own title, picker and
+                // thumbnails, and any of them showing through would compete with the photo.
+                WNColor.shadow
                     .onTapGesture(perform: onClose)
 
                 SharedMediaViewerPage(item: selectedItem, model: model, zoom: $zoom)
                     .id(selectedItem.id)
                     .frame(
-                        maxWidth: max(1, geometry.size.width - 104),
+                        // With paging, the margin leaves a gutter for the arrows so they never sit
+                        // on the photo.
+                        maxWidth: max(
+                            1,
+                            geometry.size.width
+                                - (canNavigate
+                                    ? SharedMediaViewerLayout.navigationGutterMargin
+                                    : SharedMediaViewerLayout.plainMargin)),
                         maxHeight: max(1, geometry.size.height - 120)
                     )
 
@@ -83,11 +90,10 @@ struct SharedMediaViewerOverlay: View {
                         }
                         .keyboardShortcut(.rightArrow, modifiers: [])
                     }
-                    .padding(.horizontal, 22)
+                    .padding(.horizontal, SharedMediaViewerLayout.edgeInset)
                 }
             }
         }
-        .onExitCommand(perform: onClose)
         // Each page starts fitted, as in the message gallery.
         .onChange(of: selectedIndex) { zoom.reset() }
         .retainedAttachmentErrorAlert($saveError)
@@ -109,7 +115,19 @@ struct SharedMediaViewerOverlay: View {
     }
 }
 
-/// The top bar's download button: what it does, and whether a save is already running.
+/// The viewer's horizontal geometry: the chrome's inset from the pane edge, the buttons' size, and
+/// how much width the photo gives up with and without the paging arrows beside it.
+private enum SharedMediaViewerLayout {
+    static let edgeInset: CGFloat = 22
+    /// The top bar's buttons and the paging arrows share one size.
+    static let buttonSide: CGFloat = 34
+    /// Clear space between an arrow and the photo.
+    static let arrowClearance: CGFloat = 12
+    static let plainMargin: CGFloat = 104
+    static let navigationGutterMargin: CGFloat = 2 * (edgeInset + buttonSide + arrowClearance)
+}
+
+/// The top bar's Save As button: what it does, and whether a save is already running.
 private struct SharedMediaViewerDownload {
     let isInFlight: Bool
     let perform: () -> Void
@@ -150,28 +168,32 @@ private struct SharedMediaViewerTopBar: View {
                                 .font(.body.weight(.bold))
                         }
                     }
-                    .frame(width: 34, height: 34)
+                    .frame(width: SharedMediaViewerLayout.buttonSide, height: SharedMediaViewerLayout.buttonSide)
                     .background(WNColor.fillContentQuaternary.opacity(0.14), in: Circle())
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(WNColor.fillContentQuaternary)
                 .disabled(download.isInFlight)
-                .help(L10n.string("Download"))
-                .accessibilityLabel(L10n.string("Download"))
+                // It opens a save panel to pick a name and place, so it is named like the menu
+                // command that does the same.
+                .help(L10n.string("Save As…"))
+                .accessibilityLabel(L10n.string("Save As…"))
             }
 
             Button(action: onClose) {
                 Image(systemName: "xmark")
                     .font(.body.weight(.bold))
-                    .frame(width: 34, height: 34)
+                    .frame(width: SharedMediaViewerLayout.buttonSide, height: SharedMediaViewerLayout.buttonSide)
                     .background(WNColor.fillContentQuaternary.opacity(0.14), in: Circle())
             }
             .buttonStyle(.plain)
             .foregroundStyle(WNColor.fillContentQuaternary)
+            // Escape closes the viewer wherever keyboard focus is, not only from inside it.
+            .keyboardShortcut(.cancelAction)
             .help(L10n.string("Close"))
             .accessibilityLabel(L10n.string("Close"))
         }
-        .padding(.horizontal, 22)
+        .padding(.horizontal, SharedMediaViewerLayout.edgeInset)
         .padding(.top, 18)
     }
 }
@@ -185,13 +207,17 @@ private struct SharedMediaViewerNavigationButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: systemName)
-                .font(.title.weight(.bold))
-                .frame(width: 54, height: 54)
-                .background(WNColor.fillContentQuaternary.opacity(isEnabled ? 0.16 : 0.06), in: Circle())
+                .font(.body.weight(.bold))
+                .frame(width: SharedMediaViewerLayout.buttonSide, height: SharedMediaViewerLayout.buttonSide)
+                .background(WNColor.fillContentQuaternary.opacity(0.14), in: Circle())
         }
         .buttonStyle(.plain)
-        .foregroundStyle(WNColor.fillContentQuaternary.opacity(isEnabled ? 0.96 : 0.28))
+        .foregroundStyle(WNColor.fillContentQuaternary)
         .disabled(!isEnabled)
+        // An arrow that can't page (the first or last item, or a zoomed photo) is not drawn at all
+        // rather than left as a faint disc; it keeps its place so the other one doesn't move.
+        .opacity(isEnabled ? 1 : 0)
+        .accessibilityHidden(!isEnabled)
         .help(accessibilityLabel)
         .accessibilityLabel(accessibilityLabel)
     }
@@ -329,9 +355,18 @@ private struct SharedMediaViewerUnavailable: View {
             Text(L10n.string("Attachment unavailable"))
                 .font(.callout.weight(.semibold))
             if let onRetry {
+                // Drawn like the viewer's other controls on the dark backdrop: a light tinted
+                // capsule the height of its round buttons, not a default bezel.
                 Button(action: onRetry) {
                     Label(L10n.string("Retry"), systemImage: "arrow.clockwise")
+                        .font(.callout.weight(.semibold))
+                        .padding(.horizontal, 14)
+                        .frame(height: SharedMediaViewerLayout.buttonSide)
+                        .background(WNColor.fillContentQuaternary.opacity(0.14), in: Capsule())
+                        .contentShape(Capsule())
                 }
+                .buttonStyle(.plain)
+                .foregroundStyle(WNColor.fillContentQuaternary)
             }
         }
         .foregroundStyle(WNColor.fillContentQuaternary)
@@ -341,7 +376,7 @@ private struct SharedMediaViewerUnavailable: View {
 
 #Preview("Chrome") {
     ZStack {
-        WNColor.shadow.opacity(0.92)
+        WNColor.shadow
         SharedMediaViewerUnavailable(onRetry: {})
         VStack {
             SharedMediaViewerTopBar(

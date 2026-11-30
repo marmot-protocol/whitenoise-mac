@@ -35,6 +35,8 @@ struct GroupDetailsSheet: View {
     var onSearchInChat: (() -> Void)? = nil
     /// Opens the spacious Shared Media library in the conversation content area.
     let onOpenSharedMediaLibrary: () -> Void
+    /// The library is already open in the content column, so the row that opens it is left out.
+    var isSharedMediaLibraryPresented = false
     /// Opens the full-size media viewer over the conversation content area.
     let onOpenSharedMediaViewer: (SharedMediaViewerPresentation) -> Void
 
@@ -132,6 +134,14 @@ struct GroupDetailsSheet: View {
                 != snapshot.description
     }
 
+    /// Whether the name draft is one Save can publish: a named group can't be renamed to blank,
+    /// while an unnamed group keeps an empty name so its description alone can still be edited.
+    private var hasSavableProfileName: Bool {
+        guard let snapshot = workspace.groupDetailsSnapshot else { return false }
+        return !workspace.groupProfileDraftName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || snapshot.customName == nil
+    }
+
     private var isGroupCommitInFlight: Bool {
         GroupCommitGuard.isInFlight(
             workspace: workspace, endingGroupIds: endingGroupIds, isBulkLeavingChats: isBulkLeavingChats)
@@ -180,14 +190,14 @@ struct GroupDetailsSheet: View {
                         let peer = directPeerMember(in: snapshot)
                         let aboutText = workspace.peerProfileFFICache[contactAccountIdHex]?.resolved.profileAbout?
                             .trimmingCharacters(in: .whitespacesAndNewlines)
+                        // One row style throughout: body-weight titles, values in secondary text,
+                        // and no leading symbols.
                         Section(L10n.string("Contact")) {
                             if let aboutText, !aboutText.isEmpty {
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(L10n.string("About"))
-                                        .font(.caption.weight(.medium))
-                                        .foregroundStyle(.secondary)
                                     Text(aboutText)
-                                        .font(.callout)
+                                        .foregroundStyle(.secondary)
                                         .textSelection(.enabled)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
@@ -196,7 +206,8 @@ struct GroupDetailsSheet: View {
                                 GroupDiagnosticsValueRow(
                                     title: L10n.string("Public Key"),
                                     value: peer.npub,
-                                    lineLimit: 1
+                                    lineLimit: 1,
+                                    titleFont: .body
                                 )
                             }
                             ContactNicknameRow(
@@ -206,17 +217,24 @@ struct GroupDetailsSheet: View {
                             if chat.directPeerAccountIdHex?.lowercased() == contactAccountIdHex.lowercased()
                                 || workspace.contactFollowStatus(accountIdHex: contactAccountIdHex) != .loading
                             {
-                                ContactFollowControl(accountIdHex: contactAccountIdHex)
+                                ContactFollowControl(accountIdHex: contactAccountIdHex, drawsAsRow: true)
                             }
                             // The route to the person's profile that the hidden roster row used to give.
                             DetailsDisclosureRow(
                                 title: L10n.string("View Profile"),
-                                systemImage: "person.crop.circle",
+                                systemImage: nil,
                                 value: ""
                             ) {
                                 Task { await showPeerProfile(peer: peer, accountIdHex: contactAccountIdHex) }
                             }
                         }
+                    }
+
+                    // A direct chat that may still add people offers it right under its person, as
+                    // one row in a section of its own, since it shows no roster.
+                    if chat.isDirect && permissions.canInvite {
+                        DirectChatAddMembersSection(onAddMembers: { isAddMembersPresented = true })
+                            .disabled(isGroupCommitInFlight)
                     }
 
                     // 2. Routine settings before the navigation rows (M-27): Chat Actions on direct
@@ -242,16 +260,19 @@ struct GroupDetailsSheet: View {
                         }
                     }
 
-                    // 3. Shared content
-                    RetainedSharedMediaSection(
-                        model: attachmentModel,
-                        onOpenLibrary: onOpenSharedMediaLibrary,
-                        onOpenMedia: onOpenSharedMediaViewer
-                    )
+                    // 3. Shared content. An invitation not yet accepted has no history to show.
+                    if !snapshot.pendingConfirmation {
+                        RetainedSharedMediaSection(
+                            model: attachmentModel,
+                            showsLibraryRow: !isSharedMediaLibraryPresented,
+                            onOpenLibrary: onOpenSharedMediaLibrary,
+                            onOpenMedia: onOpenSharedMediaViewer
+                        )
+                    }
 
-                    // 5. Members. A direct chat's person is already in Contact above, so its roster
-                    // only appears when it can still offer Add members.
-                    if !chat.isDirect || permissions.canInvite {
+                    // 5. Members. A group's only: a direct chat's person is already in Contact above,
+                    // and roles and removal mean nothing between two people.
+                    if !chat.isDirect {
                         GroupMembersSection(
                             members: snapshot.members,
                             avatars: memberAvatars(for: snapshot.members),
@@ -267,6 +288,14 @@ struct GroupDetailsSheet: View {
                         GroupModerationSection(model: safetyModel)
                     }
 
+                    // Giving up your own admin role: neutral and reversible, so it sits with the
+                    // admin tools, not among the destructive actions.
+                    if !chat.isDirect, snapshot.isSelfAdmin,
+                        disbandModel.reconciled(snapshot.disband).lifecycle == .active
+                    {
+                        GroupStepDownAdminSection(isLastAdmin: snapshot.isLastAdmin)
+                    }
+
                     // 6. Advanced information
                     GroupLinkedDevicesSection(model: accountDevicesModel)
                         .disabled(isGroupCommitInFlight)
@@ -279,23 +308,33 @@ struct GroupDetailsSheet: View {
 
                     // Block the person in a direct chat: the same control and confirmation as their
                     // contact details, so it no longer takes a trip through the roster.
-                    // Not for another profile on this Mac, as on the contact profile.
-                    if let peerAccountIdHex = directPeerAccountIdHex(in: snapshot),
-                        !isLocalProfile(peerAccountIdHex)
-                    {
+                    // Not for another profile on this Mac, as on the contact profile. Block User
+                    // joins the terminal section below; a blocked person's Unblock is not
+                    // destructive, so it keeps a section of its own here.
+                    let blockablePeer = directPeerAccountIdHex(in: snapshot).flatMap {
+                        isLocalProfile($0) ? nil : $0
+                    }
+                    let isPeerBlocked = blockablePeer.map { blockedUsersModel.isBlocked(accountID: $0) } ?? false
+                    if let blockablePeer, isPeerBlocked {
                         ContactBlockingSection(
                             model: blockedUsersModel,
-                            accountID: peerAccountIdHex,
+                            accountID: blockablePeer,
                             reporter: session.accountScope?.moderationReporter,
                             drawsAsDetailsRow: true
                         )
                     }
 
-                    // An admin's local reset of the group, out of the Reports sheet (M-9).
-                    if canModerate {
-                        let accountId = workspace.activeAccountId
-                        let groupIdHex = chat.id
-                        DeleteLocalGroupSection(model: safetyModel, groupName: snapshot.customName) {
+                    // 7. Destructive actions, one terminal section: a direct chat's Block User,
+                    // Leave, an admin's local reset of the group (out of the Reports sheet, M-9),
+                    // and End Group last.
+                    let accountId = workspace.activeAccountId
+                    let groupIdHex = chat.id
+                    GroupDetailsLeaveSection(
+                        chat: chat, snapshot: snapshot, conversationModel: conversationModel,
+                        disbandModel: disbandModel,
+                        localDeleteModel: canModerate ? safetyModel : nil,
+                        localDeleteIdentity: "\(accountId ?? ""):\(groupIdHex)",
+                        onLocalGroupForgotten: {
                             // Close only the pane the reset was confirmed from: same account, this
                             // group's info still open, and no profile opened over it meanwhile.
                             guard workspace.activeAccountId == accountId,
@@ -304,19 +343,24 @@ struct GroupDetailsSheet: View {
                                 workspace.contactDetailsTarget == nil
                             else { return }
                             workspace.closeGroupDetails()
-                        }
-                        // A new chat or account starts with no alert, progress or error left over.
-                        .id("\(accountId ?? ""):\(groupIdHex)")
-                    }
-
-                    // 7. Destructive actions (terminal section): Leave and End Group stay last.
-                    GroupDetailsLeaveSection(
-                        chat: chat, snapshot: snapshot, conversationModel: conversationModel,
-                        disbandModel: disbandModel)
+                        },
+                        blockControl: blockablePeer.flatMap { peer -> ContactBlockingSection? in
+                            isPeerBlocked
+                                ? nil
+                                : ContactBlockingSection(
+                                    model: blockedUsersModel,
+                                    accountID: peer,
+                                    reporter: session.accountScope?.moderationReporter,
+                                    drawsWithoutSection: true
+                                )
+                        })
 
                     SettingsErrorView(error: workspace.lastError)
                 }
                 .formStyle(.grouped)
+                // Rows scrolling up under the conversation's toolbar controls fade out beneath
+                // them instead of running into the glass.
+                .inspectorTopScrollEdgeEffect()
             } else if workspace.isLoadingGroupDetails {
                 ProgressView()
                     .controlSize(.regular)
@@ -357,7 +401,7 @@ struct GroupDetailsSheet: View {
                 name: $workspace.groupProfileDraftName,
                 description: $workspace.groupProfileDraftDescription,
                 isSaving: workspace.isSavingGroupProfile,
-                canSave: hasProfileChanges && !isGroupCommitInFlight,
+                canSave: hasProfileChanges && hasSavableProfileName && !isGroupCommitInFlight,
                 error: workspace.lastError,
                 onSave: {
                     await workspace.saveGroupProfile(advisory: profileAdvisory)
@@ -369,6 +413,36 @@ struct GroupDetailsSheet: View {
             // Sheets are hosted outside this view's hierarchy and inherit nothing from it, so
             // the app-language locale has to be handed over again.
             .environment(\.locale, workspace.preferredLocale)
+        }
+    }
+}
+
+extension View {
+    /// A soft top scroll edge effect on macOS 26 and later; nothing earlier. Shared by the
+    /// inspector's chat info and the profiles pushed over it.
+    @ViewBuilder
+    func inspectorTopScrollEdgeEffect() -> some View {
+        if #available(macOS 26.0, *) {
+            scrollEdgeEffectStyle(.soft, for: .top)
+        } else {
+            self
+        }
+    }
+
+    /// Hosts a pane's top bar over its scrolling form. On macOS 26 and later the bar sits in the
+    /// form's top safe area, so rows scroll on beneath it and fade out under the soft edge; earlier
+    /// releases have no edge effect, so the bar stacks above the form instead.
+    @ViewBuilder
+    func inspectorTopBar<Bar: View>(@ViewBuilder _ bar: () -> Bar) -> some View {
+        let barContent = bar()
+        if #available(macOS 26.0, *) {
+            safeAreaInset(edge: .top, spacing: 0) { barContent }
+                .scrollEdgeEffectStyle(.soft, for: .top)
+        } else {
+            VStack(spacing: 0) {
+                barContent
+                self
+            }
         }
     }
 }

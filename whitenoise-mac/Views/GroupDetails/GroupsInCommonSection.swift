@@ -25,20 +25,28 @@ struct GroupsInCommonSection: View {
         return subtitle
     }
 
+    /// Only groups: a direct chat with someone is not a group you share with them, so it is
+    /// left out of the list (and of the empty state's count).
+    static func sharedGroups(in chats: [ChatItem]) -> [ChatItem] {
+        chats.filter { !$0.isDirect }
+    }
+
     var body: some View {
+        let shown = Self.sharedGroups(in: groups)
         Section(L10n.string("Groups in Common")) {
-            if isLoading && groups.isEmpty {
+            if isLoading && shown.isEmpty {
                 HStack(spacing: 8) {
                     ProgressView()
                         .controlSize(.small)
                     Text(L10n.string("Checking shared groups…"))
                         .foregroundStyle(WNColor.backgroundContentSecondary)
                 }
-            } else if groups.isEmpty {
+            } else if shown.isEmpty && !hadFailures {
+                // Only a lookup that checked every group may say there are none.
                 Label(L10n.string("No groups in common"), systemImage: "person.2.slash")
                     .foregroundStyle(WNColor.backgroundContentSecondary)
-            } else {
-                ForEach(groups) { commonGroup in
+            } else if !shown.isEmpty {
+                ForEach(shown) { commonGroup in
                     Button {
                         onOpen(commonGroup)
                     } label: {
@@ -52,8 +60,10 @@ struct GroupsInCommonSection: View {
                                 isSelected: false
                             )
                             VStack(alignment: .leading, spacing: 2) {
+                                // The member rows' title style, so a person's groups read like the
+                                // group's people.
                                 Text(commonGroup.title)
-                                    .font(.callout.weight(.semibold))
+                                    .font(.body.weight(.medium))
                                     .foregroundStyle(WNColor.backgroundContentPrimary)
                                     .lineLimit(1)
                                 if let subtitle = Self.visibleSubtitle(of: commonGroup) {
@@ -65,8 +75,8 @@ struct GroupsInCommonSection: View {
                             }
                             Spacer()
                             Image(systemName: "chevron.right")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(WNColor.backgroundContentTertiary)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.tertiary)
                         }
                         .contentShape(Rectangle())
                     }

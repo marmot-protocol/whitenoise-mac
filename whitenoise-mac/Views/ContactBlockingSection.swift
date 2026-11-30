@@ -10,65 +10,42 @@ struct ContactBlockingSection: View {
     /// Draws the control as a chat info row, matching the inspector's Leave row beneath it, instead
     /// of a default form button. The confirmation and actions are the same either way.
     var drawsAsDetailsRow = false
+    /// Draws only the rows, for a caller that places Block User inside its own terminal
+    /// destructive section; the explanation then sits under the row instead of in a footer.
+    /// Implies `drawsAsDetailsRow`. Callers keep a blocked person's neutral Unblock in a section
+    /// of its own, so this is meant for the not-yet-blocked state.
+    var drawsWithoutSection = false
 
     @State private var pendingIntent: Bool?
 
     var body: some View {
-        Section {
-            if let error = model?.error {
-                SettingsErrorView(error: error)
-                Button(L10n.string("Retry")) {
-                    retry()
-                }
-                .disabled(model?.mutatingUserIDs.isEmpty == false)
-            }
-
-            if let model, model.mutatingUserIDs.contains(accountID.lowercased()) {
-                HStack(spacing: 8) {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text(
-                        model.isBlocked(accountID: accountID)
-                            ? L10n.string("Unblock User")
-                            : L10n.string("Block User")
+        Group {
+            if drawsWithoutSection {
+                // One row inside the caller's section, so the confirmation below is attached once
+                // rather than to each of the error, Retry and Block rows.
+                VStack(alignment: .leading, spacing: 6) {
+                    ContactBlockingRows(
+                        model: model,
+                        accountID: accountID,
+                        drawsAsDetailsRow: true,
+                        showsCaption: true,
+                        onRequest: { pendingIntent = $0 },
+                        onRetry: retry
                     )
-                    .foregroundStyle(WNColor.backgroundContentSecondary)
                 }
-            } else if drawsAsDetailsRow, !isBlocked {
-                DetailsDestructiveRow(title: L10n.string("Block User"), systemImage: "hand.raised") {
-                    pendingIntent = true
+            } else if model?.isBlocked(accountID: accountID) == true {
+                // Already blocked: the blocked notice above says what blocking means, so the
+                // explanation isn't repeated under Unblock.
+                Section {
+                    rows
                 }
-                .disabled(model?.canMutate(accountID: accountID) != true)
-            } else if drawsAsDetailsRow {
-                // Unblocking is not destructive: a neutral full-width row, like Archive.
-                Button {
-                    pendingIntent = false
-                } label: {
-                    Label(L10n.string("Unblock User"), systemImage: "person.crop.circle.badge.checkmark")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .disabled(model?.canMutate(accountID: accountID) != true)
             } else {
-                Button(role: isBlocked ? nil : .destructive) {
-                    pendingIntent = !isBlocked
-                } label: {
-                    Label(
-                        isBlocked ? L10n.string("Unblock User") : L10n.string("Block User"),
-                        systemImage: isBlocked
-                            ? "person.crop.circle.badge.checkmark"
-                            : "hand.raised"
-                    )
+                Section {
+                    rows
+                } footer: {
+                    Text(ContactBlockingRows.explanation)
                 }
-                .disabled(model?.canMutate(accountID: accountID) != true)
             }
-        } footer: {
-            Text(
-                L10n.string(
-                    "Blocking hides this person’s messages and prevents sending to them in direct chats. Existing history is retained."
-                )
-            )
         }
         .confirmationDialog(
             pendingIntent == true
@@ -103,6 +80,18 @@ struct ContactBlockingSection: View {
         }
     }
 
+    /// The rows inside this view's own section.
+    private var rows: ContactBlockingRows {
+        ContactBlockingRows(
+            model: model,
+            accountID: accountID,
+            drawsAsDetailsRow: drawsAsDetailsRow,
+            showsCaption: false,
+            onRequest: { pendingIntent = $0 },
+            onRetry: retry
+        )
+    }
+
     /// The reporter, when this build can reach the White Noise team about this contact's key.
     private var availableReporter: ModerationReporter? {
         guard let reporter, reporter.isAvailable, reportedAccountId != nil else { return nil }
@@ -114,10 +103,6 @@ struct ContactBlockingSection: View {
         MessageModerationEligibility.normalizedAccountId(accountID)
     }
 
-    private var isBlocked: Bool {
-        model?.isBlocked(accountID: accountID) == true
-    }
-
     private func retry() {
         if let uncertainIntent = model?.uncertainIntent,
             uncertainIntent.accountID == accountID.lowercased()
@@ -127,6 +112,83 @@ struct ContactBlockingSection: View {
             }
         } else {
             model?.start()
+        }
+    }
+}
+
+/// The block control's rows: an error with Retry, progress while a change runs, then Block or
+/// Unblock. The confirmation stays with `ContactBlockingSection`, which owns the pending intent.
+private struct ContactBlockingRows: View {
+    let model: BlockedUsersViewModel?
+    let accountID: String
+    let drawsAsDetailsRow: Bool
+    /// Puts the explanation under Block User when no section footer carries it.
+    let showsCaption: Bool
+    let onRequest: (Bool) -> Void
+    let onRetry: () -> Void
+
+    static var explanation: String {
+        L10n.string(
+            "Blocking hides this person’s messages and prevents sending to them in direct chats. Existing history is retained."
+        )
+    }
+
+    private var isBlocked: Bool {
+        model?.isBlocked(accountID: accountID) == true
+    }
+
+    var body: some View {
+        if let error = model?.error {
+            SettingsErrorView(error: error)
+            Button(L10n.string("Retry")) {
+                onRetry()
+            }
+            .disabled(model?.mutatingUserIDs.isEmpty == false)
+        }
+
+        if let model, model.mutatingUserIDs.contains(accountID.lowercased()) {
+            HStack(spacing: 8) {
+                ProgressView()
+                    .controlSize(.small)
+                Text(
+                    model.isBlocked(accountID: accountID)
+                        ? L10n.string("Unblock User")
+                        : L10n.string("Block User")
+                )
+                .foregroundStyle(WNColor.backgroundContentSecondary)
+            }
+        } else if drawsAsDetailsRow, !isBlocked {
+            DetailsDestructiveRow(
+                title: L10n.string("Block User…"),
+                systemImage: "hand.raised",
+                caption: showsCaption ? Self.explanation : nil
+            ) {
+                onRequest(true)
+            }
+            .disabled(model?.canMutate(accountID: accountID) != true)
+        } else if drawsAsDetailsRow {
+            // Unblocking is not destructive: a neutral full-width row, like Archive.
+            Button {
+                onRequest(false)
+            } label: {
+                Label(L10n.string("Unblock User…"), systemImage: "person.crop.circle.badge.checkmark")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .disabled(model?.canMutate(accountID: accountID) != true)
+        } else {
+            Button(role: isBlocked ? nil : .destructive) {
+                onRequest(!isBlocked)
+            } label: {
+                Label(
+                    isBlocked ? L10n.string("Unblock User…") : L10n.string("Block User…"),
+                    systemImage: isBlocked
+                        ? "person.crop.circle.badge.checkmark"
+                        : "hand.raised"
+                )
+            }
+            .disabled(model?.canMutate(accountID: accountID) != true)
         }
     }
 }
@@ -194,6 +256,16 @@ struct BlockedConversationComposerNotice: View {
         ContactBlockingSection(model: nil, accountID: "peer")
     }
     .frame(width: 520, height: 260)
+}
+
+#Preview("Block row in a terminal section") {
+    Form {
+        Section {
+            ContactBlockingSection(model: nil, accountID: "peer", drawsWithoutSection: true)
+        }
+    }
+    .formStyle(.grouped)
+    .frame(width: 320, height: 200)
 }
 
 #Preview("Blocked contact notice") {

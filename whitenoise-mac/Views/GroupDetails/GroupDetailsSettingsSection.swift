@@ -13,7 +13,6 @@ struct GroupDetailsSettingsSection: View {
     @Environment(\.endingGroupIds) private var endingGroupIds
     @Environment(\.isBulkLeavingChats) private var isBulkLeavingChats
     @Environment(SessionState.self) private var session
-    @State private var isTimerPresented = false
     @State private var showArchiveConfirmation = false
     var isDirect = false
     let snapshot: GroupDetailsSnapshot
@@ -26,26 +25,29 @@ struct GroupDetailsSettingsSection: View {
 
     var body: some View {
         SettingsSection(
-            title: L10n.string(isDirect ? "Chat Actions" : "Settings"),
-            footer: L10n.string("Archiving hides the chat from your main list. It doesn't notify anyone.")
+            title: L10n.string("Settings"),
+            // The note explains archiving, so an archived chat, whose row offers Unarchive, has none.
+            footer: snapshot.archived
+                ? nil : L10n.string("Archiving hides the chat from your main list. It doesn't notify anyone.")
         ) {
-            DetailsDisclosureRow(
-                title: L10n.string("Disappearing messages"),
-                systemImage: "timer",
-                value: DisappearingMessageOption.option(for: snapshot.disappearingMessageSecs).label,
-                action: permissions.canEditGroup ? { isTimerPresented = true } : nil
-            )
-            .disabled(isGroupCommitInFlight)
-            .popover(isPresented: $isTimerPresented, arrowEdge: .trailing) {
-                DisappearingTimerPopover(currentSeconds: snapshot.disappearingMessageSecs) { seconds in
-                    isTimerPresented = false
+            // A trailing pop-up for whoever may change the timer (M-27); the plain value for
+            // everyone else.
+            if permissions.canEditGroup {
+                DisappearingTimerPicker(currentSeconds: snapshot.disappearingMessageSecs) { seconds in
                     Task {
                         await workspace.setDisappearingMessages(
                             groupIdHex: snapshot.groupIdHex, seconds: seconds,
                             advisory: session.accountScope?.groupChangeAdvisory)
                     }
                 }
-                .environment(\.locale, workspace.preferredLocale)
+                .disabled(isGroupCommitInFlight)
+            } else {
+                DetailsDisclosureRow(
+                    title: L10n.string("Disappearing messages"),
+                    systemImage: "timer",
+                    value: DisappearingMessageOption.option(for: snapshot.disappearingMessageSecs).label,
+                    action: nil
+                )
             }
 
             // A local prune, not a group commit — so it stays available to a former member whose
@@ -120,8 +122,14 @@ struct GroupDetailsSettingsSection: View {
 
     private var archiveTitle: String {
         if workspace.isArchivingGroup {
-            return L10n.string(snapshot.archived ? "Unarchiving..." : "Archiving...")
+            return L10n.string(snapshot.archived ? "Unarchiving…" : "Archiving…")
         }
-        return archiveActionTitle
+        // The row opens a confirmation, so it carries an ellipsis; the confirming button does not.
+        switch (isDirect, snapshot.archived) {
+        case (true, true): return L10n.string("Unarchive Chat…")
+        case (true, false): return L10n.string("Archive Chat…")
+        case (false, true): return L10n.string("Unarchive Group…")
+        case (false, false): return L10n.string("Archive Group…")
+        }
     }
 }

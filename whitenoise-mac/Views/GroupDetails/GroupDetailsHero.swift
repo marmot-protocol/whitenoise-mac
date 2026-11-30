@@ -12,18 +12,16 @@ import SwiftUI
 ///
 /// It draws no avatar of its own: the caller hands one in, so this view depends on nothing but
 /// the values it is given and the avatar keeps whatever image policy its own view enforces.
-/// An empty description is offered to admins as "Add Description" — the empty state of the
-/// field is where the edit belongs, as on iOS — and to everyone else draws nothing at all.
+/// An empty description draws nothing; whoever may edit it reaches it through the Edit quick
+/// action beneath.
 struct GroupDetailsHero<Avatar: View, TitleAccessory: View>: View {
     let title: String
     /// One line of context under the name; `nil` draws none.
     let subtitle: String?
     let description: String
-    /// Set when the reader may edit the group's name and description.
-    var onEditProfile: (() -> Void)?
     /// Set when the reader may change the group image; the avatar becomes its button.
     var onEditImage: (() -> Void)?
-    /// Controls drawn after the name, on its first line — a contact's nickname actions.
+    /// Controls drawn just past the name's trailing edge — a contact's nickname actions.
     let titleAccessory: TitleAccessory
     let avatar: Avatar
 
@@ -31,7 +29,6 @@ struct GroupDetailsHero<Avatar: View, TitleAccessory: View>: View {
         title: String,
         subtitle: String?,
         description: String,
-        onEditProfile: (() -> Void)? = nil,
         onEditImage: (() -> Void)? = nil,
         @ViewBuilder titleAccessory: () -> TitleAccessory,
         @ViewBuilder avatar: () -> Avatar
@@ -39,7 +36,6 @@ struct GroupDetailsHero<Avatar: View, TitleAccessory: View>: View {
         self.title = title
         self.subtitle = subtitle
         self.description = description
-        self.onEditProfile = onEditProfile
         self.onEditImage = onEditImage
         self.titleAccessory = titleAccessory()
         self.avatar = avatar()
@@ -59,13 +55,21 @@ struct GroupDetailsHero<Avatar: View, TitleAccessory: View>: View {
             }
 
             VStack(spacing: 4) {
+                // A hidden copy of the accessory balances the real one, so the name stays centred
+                // under the avatar without measuring anything.
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    titleAccessory
+                        .hidden()
+                        .accessibilityHidden(true)
                     Text(title)
                         .font(.title3.weight(.semibold))
                         .foregroundStyle(.primary)
                         .multilineTextAlignment(.center)
-                        .lineLimit(2)
-
+                        // Long names wrap rather than cut off the part that tells groups apart;
+                        // the tooltip covers anything longer still.
+                        .lineLimit(4)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .help(title)
                     titleAccessory
                 }
 
@@ -85,10 +89,8 @@ struct GroupDetailsHero<Avatar: View, TitleAccessory: View>: View {
                     .lineLimit(4)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
-            } else if let onEditProfile {
-                Button(L10n.string("Add Description"), action: onEditProfile)
-                    .wnSecondaryButtonStyle()
-                    .controlSize(.small)
+                    // The whole of a description longer than four lines.
+                    .help(description)
             }
         }
         .frame(maxWidth: .infinity)
@@ -101,7 +103,6 @@ extension GroupDetailsHero where TitleAccessory == EmptyView {
         title: String,
         subtitle: String?,
         description: String,
-        onEditProfile: (() -> Void)? = nil,
         onEditImage: (() -> Void)? = nil,
         @ViewBuilder avatar: () -> Avatar
     ) {
@@ -109,7 +110,6 @@ extension GroupDetailsHero where TitleAccessory == EmptyView {
             title: title,
             subtitle: subtitle,
             description: description,
-            onEditProfile: onEditProfile,
             onEditImage: onEditImage,
             titleAccessory: { EmptyView() },
             avatar: avatar
@@ -136,7 +136,6 @@ extension GroupDetailsHero where TitleAccessory == EmptyView {
         title: "Design Crew",
         subtitle: "Group · 8 members",
         description: "",
-        onEditProfile: {},
         onEditImage: {}
     ) {
         AvatarView(
