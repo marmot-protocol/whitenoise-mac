@@ -384,8 +384,9 @@ struct MemberSearchField: View {
 }
 
 /// Contacts while the query is empty; contacts, discovered people, or the resolved identifier once
-/// it isn't. Rows toggle selection. A locked row (someone already in the group) shows as selected
-/// and can't be toggled, so a search for them still finds them instead of reading "No matches".
+/// it isn't. Rows toggle selection. A locked row (someone already in the group) is listed after
+/// the people who can still be picked, drawn plain with a trailing "Member" and can't be toggled,
+/// so a search for them still finds them instead of reading "No matches".
 // TODO(arch): reads WorkspaceState from the environment (extracted from ChooseMembersPanelView in
 // #951). First candidate to take its inputs through `init` once the compose search gets a view model.
 struct MemberSearchResults: View {
@@ -418,9 +419,12 @@ struct MemberSearchResults: View {
                             contactRows(workspace.composeContacts)
                         }
                     } else if workspace.looksLikeMemberRef(trimmedQuery) {
+                        let resolvedIsLocked =
+                            workspace.resolvedNewChatRecipient.map { isLocked($0.accountIdHex) } ?? false
                         ComposeIdentifierResults(
-                            selection: { isSelected($0.accountIdHex) || isLocked($0.accountIdHex) },
-                            isDisabled: workspace.resolvedNewChatRecipient.map { isLocked($0.accountIdHex) } ?? false,
+                            selection: { isLocked($0.accountIdHex) ? nil : isSelected($0.accountIdHex) },
+                            isDisabled: resolvedIsLocked,
+                            trailingNote: resolvedIsLocked ? L10n.string("Member") : nil,
                             onSelect: toggle
                         )
                     } else {
@@ -498,15 +502,23 @@ struct MemberSearchResults: View {
             .map { recipient in ComposeKeyboardEntry(id: recipient.accountIdHex) { toggle(recipient) } }
     }
 
+    /// Pickable people first, in their own order, then the locked ones, in theirs.
+    private func invitableFirst<Item>(_ items: [Item], id: (Item) -> String) -> [Item] {
+        items.filter { !isLocked(id($0)) } + items.filter { isLocked(id($0)) }
+    }
+
     @ViewBuilder
     private func contactRows(_ contacts: [ComposeContact]) -> some View {
-        ForEach(contacts.filter { isAllowed(accountID: $0.accountIdHex) }) { contact in
+        let allowed = contacts.filter { isAllowed(accountID: $0.accountIdHex) }
+        ForEach(invitableFirst(allowed, id: \.accountIdHex)) { contact in
+            let locked = isLocked(contact.accountIdHex)
             ComposeContactRow(
                 title: contact.title,
                 subtitle: contact.subtitle,
                 avatarSeed: contact.accountIdHex,
                 sanitizedPictureURL: contact.sanitizedPictureURL,
-                selection: isSelected(contact.accountIdHex) || isLocked(contact.accountIdHex)
+                selection: locked ? nil : isSelected(contact.accountIdHex),
+                trailingNote: locked ? L10n.string("Member") : nil
             ) {
                 toggle(contact.recipient)
             }
@@ -517,10 +529,13 @@ struct MemberSearchResults: View {
 
     @ViewBuilder
     private func discoveredRows(_ people: [DiscoveredPerson]) -> some View {
-        ForEach(people.filter { isAllowed(accountID: $0.accountIdHex) }) { person in
+        let allowed = people.filter { isAllowed(accountID: $0.accountIdHex) }
+        ForEach(invitableFirst(allowed, id: \.accountIdHex)) { person in
+            let locked = isLocked(person.accountIdHex)
             DiscoveredPersonRow(
                 person: person,
-                selection: isSelected(person.accountIdHex) || isLocked(person.accountIdHex)
+                selection: locked ? nil : isSelected(person.accountIdHex),
+                trailingNote: locked ? L10n.string("Member") : nil
             ) {
                 toggle(person.recipient)
             }
@@ -983,6 +998,8 @@ private struct ComposeIdentifierResults: View {
     private let selection: (NewChatRecipient) -> Bool?
     private let isBusy: (NewChatRecipient) -> Bool
     private let isDisabled: Bool
+    /// A trailing state for the row, such as "Member" for someone already in the group.
+    private let trailingNote: String?
     private let onPaste: (() -> Void)?
     private let onSelect: (NewChatRecipient) -> Void
 
@@ -990,12 +1007,14 @@ private struct ComposeIdentifierResults: View {
         selection: @escaping (NewChatRecipient) -> Bool? = { _ in nil },
         isBusy: @escaping (NewChatRecipient) -> Bool = { _ in false },
         isDisabled: Bool = false,
+        trailingNote: String? = nil,
         onPaste: (() -> Void)? = nil,
         onSelect: @escaping (NewChatRecipient) -> Void
     ) {
         self.selection = selection
         self.isBusy = isBusy
         self.isDisabled = isDisabled
+        self.trailingNote = trailingNote
         self.onPaste = onPaste
         self.onSelect = onSelect
     }
@@ -1013,7 +1032,8 @@ private struct ComposeIdentifierResults: View {
                 avatarSeed: recipient.accountIdHex,
                 sanitizedPictureURL: recipient.sanitizedPictureURL,
                 isBusy: isBusy(recipient),
-                selection: selection(recipient)
+                selection: selection(recipient),
+                trailingNote: trailingNote
             ) {
                 onSelect(recipient)
             }
@@ -1236,6 +1256,8 @@ private struct ComposeContactRow: View {
     var isBusy = false
     /// `nil` hides the selection indicator (tap opens a chat instead of toggling).
     var selection: Bool?
+    /// A short trailing state in secondary text, such as "Member" for someone already in the group.
+    var trailingNote: String?
     let action: () -> Void
     @Environment(\.composeKeyboardHighlightID) private var keyboardHighlightID
     @State private var isHovered = false
@@ -1245,7 +1267,9 @@ private struct ComposeContactRow: View {
         Button(action: action) {
             HStack(spacing: MessagesLayout.chatRowAvatarTextSpacing) {
                 // The same corner badge as the chat list's batch selection: one mark, one place,
-                // and the row keeps its geometry instead of gaining a trailing check column.
+                // and the row keeps its geometry instead of gaining a trailing check column. Only
+                // picked people carry it; an empty ring on every other row would read as clutter
+                // in a list where picking is the only thing a row does.
                 ProfileImageAvatarView(
                     seed: avatarSeed,
                     initials: title,
@@ -1254,8 +1278,9 @@ private struct ComposeContactRow: View {
                     isSelected: false
                 )
                 .overlay(alignment: .bottomLeading) {
-                    if let selection, !isBusy {
-                        ChatAvatarSelectionBadge(isSelected: selection)
+                    if selection == true, !isBusy {
+                        ChatAvatarSelectionBadge(isSelected: true)
+                            .transition(.scale.combined(with: .opacity))
                     }
                 }
                 VStack(alignment: .leading, spacing: 2) {
@@ -1279,6 +1304,10 @@ private struct ComposeContactRow: View {
                 if isBusy {
                     ProgressView()
                         .controlSize(.small)
+                } else if let trailingNote {
+                    Text(trailingNote)
+                        .font(.callout)
+                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
                 }
             }
             .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
@@ -1308,6 +1337,7 @@ private struct DiscoveredPersonRow: View {
     let person: DiscoveredPerson
     var isBusy = false
     var selection: Bool?
+    var trailingNote: String?
     let action: () -> Void
 
     var body: some View {
@@ -1319,6 +1349,7 @@ private struct DiscoveredPersonRow: View {
             provenance: UserDiscoveryPresentation.provenanceLabel(radius: person.radius),
             isBusy: isBusy,
             selection: selection,
+            trailingNote: trailingNote,
             action: action
         )
     }

@@ -30,6 +30,8 @@ struct GroupAddMembersSheet: View {
     /// Invite is resolving a typed identifier. The fold-in resolves off the field's own lookup, so
     /// `isResolvingNewChat` doesn't cover it; this keeps a second press from inviting twice.
     @State private var isFoldingIdentifier = false
+    /// This sheet's own Invite press, from resolving a typed identifier through the commit.
+    @State private var isSubmitting = false
     /// The Invite press in flight. Cancelled when the sheet goes away: a press resolving an
     /// identifier outlives the sheet, and must not commit for a user who pressed Cancel or Escape
     /// meanwhile. Once `inviteMembers` is running the commit is already on its way, and the
@@ -45,63 +47,94 @@ struct GroupAddMembersSheet: View {
             workspace: workspace, endingGroupIds: endingGroupIds, isBulkLeavingChats: isBulkLeavingChats)
     }
 
+    /// This sheet's Invite is resolving a pasted identifier or committing. The recipients are
+    /// fixed meanwhile, so the people shown are the people being invited. Group changes started
+    /// elsewhere only disable Invite.
+    private var isInviteInFlight: Bool {
+        isSubmitting
+    }
+
+    /// Past the identifier lookup the commit is on its way and can't be called back, so the sheet
+    /// stays up until it finishes.
+    private var isCommitting: Bool {
+        isSubmitting && !isFoldingIdentifier
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            GroupAddMembersHeader(onCancel: { dismiss() })
-            Divider()
-            VStack(spacing: 10) {
-                // Off `lastError`: the group details pane behind the sheet renders it for its own
-                // actions, so the search field must not paint a red line there, nor wipe one.
-                // Invite itself still goes through `inviteMembers`, which does both; that goes
-                // away with `lastError` as a global channel.
-                // Opening the sheet does not focus a field (M-31): the person clicks into it.
-                MemberSearchField(
-                    accessibilityIdentifier: "addMembers.search", keyboard: keyboard, reportsErrors: false,
-                    autofocus: false
-                )
-                // Invite has committed to the text it is resolving; an edit now would be
-                // ambiguous between "invite that one too" and "not that one". Focus comes back
-                // when the resolve ends, so an error can be fixed in place.
-                .disabled(isFoldingIdentifier)
-                if !staged.isEmpty {
-                    SelectedMemberChips(members: staged, isDimmed: isUnreachable) { member in
-                        staged.removeAll { $0.accountIdHex == member.accountIdHex }
+        MemberSearchResults(
+            listAccessibilityIdentifier: "addMembers.list",
+            keyboard: keyboard,
+            isSelected: { hex in staged.contains { $0.accountIdHex == hex } },
+            isLocked: { [lockedMemberIds] in lockedMemberIds.contains($0.lowercased()) },
+            onToggle: toggle
+        )
+        .disabled(isInviteInFlight)
+        .interactiveDismissDisabled(isCommitting)
+        // The sheet's chrome sits in the list's safe area rather than stacked around it, so rows
+        // stay crisp at rest and soften only once they actually scroll under the search field or
+        // the footer, with no rule boxing the list in.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                // The title sits on the sheet's own background; no hairline turns it into a title bar.
+                GroupAddMembersHeader(onCancel: { dismiss() })
+                VStack(spacing: 10) {
+                    // Off `lastError`: the group details pane behind the sheet renders it for its own
+                    // actions, so the search field must not paint a red line there, nor wipe one.
+                    // Invite itself still goes through `inviteMembers`, which does both; that goes
+                    // away with `lastError` as a global channel.
+                    // Opening the sheet does not focus a field (M-31): the person clicks into it. The
+                    // window's own automatic first responder is cleared too (`opensWithoutFieldFocus`).
+                    MemberSearchField(
+                        accessibilityIdentifier: "addMembers.search", keyboard: keyboard, reportsErrors: false,
+                        showsPaste: true, autofocus: false
+                    )
+                    // Invite has committed to the text it is resolving; an edit now would be
+                    // ambiguous between "invite that one too" and "not that one". Focus comes back
+                    // when the resolve ends, so an error can be fixed in place.
+                    .disabled(isInviteInFlight)
+                    // Absent, not reserved, while nothing is picked: the results list starts right
+                    // under the field and the first chip eases the list down when it arrives.
+                    if !staged.isEmpty {
+                        SelectedMemberChips(members: staged, isDimmed: isUnreachable) { member in
+                            staged.removeAll { $0.accountIdHex == member.accountIdHex }
+                        }
+                        .disabled(isInviteInFlight)
+                        .transition(.opacity)
                     }
                 }
+                .animation(.snappy(duration: 0.2), value: staged.isEmpty)
+                .padding(.horizontal, 20)
+                // The results list's own top inset and section header supply the gap to Contacts.
+                .padding(.bottom, 4)
+                if let inviteError {
+                    Text(inviteError)
+                        .font(.caption)
+                        .foregroundStyle(WNColor.backgroundContentDestructive)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 6)
+                }
+                // Deliberately not the destructive style, and never shown alongside a red line saying
+                // something different: who can't be added is an answer, not an error.
+                if let unreachableNotice {
+                    Text(unreachableNotice)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, 6)
+                        .accessibilityIdentifier("addMembers.notOnWhiteNoise")
+                }
             }
-            .padding(16)
-            if let inviteError {
-                Text(inviteError)
-                    .font(.caption)
-                    .foregroundStyle(WNColor.backgroundContentDestructive)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 6)
-            }
-            // Deliberately not the destructive style, and never shown alongside a red line saying
-            // something different: who can't be added is an answer, not an error.
-            if let unreachableNotice {
-                Text(unreachableNotice)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 6)
-                    .accessibilityIdentifier("addMembers.notOnWhiteNoise")
-            }
-            Divider()
-            MemberSearchResults(
-                listAccessibilityIdentifier: "addMembers.list",
-                keyboard: keyboard,
-                isSelected: { hex in staged.contains { $0.accountIdHex == hex } },
-                isLocked: { [lockedMemberIds] in lockedMemberIds.contains($0.lowercased()) },
-                onToggle: toggle
-            )
-            Divider()
+            .addMembersChromeBackground(edge: .top)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
             GroupAddMembersFooter(
                 inviteLabel: inviteLabel,
                 returnInvites: returnInvites,
+                isInFlight: isInviteInFlight,
+                isCancelDisabled: isCommitting,
                 isDisabled: (reachableStaged.isEmpty && pendingIdentifier == nil)
                     || isGroupCommitInFlight
                     || workspace.isResolvingNewChat
@@ -109,8 +142,14 @@ struct GroupAddMembersSheet: View {
                 onCancel: { dismiss() },
                 onInvite: { inviteTask = Task { await inviteStaged() } }
             )
+            .addMembersChromeBackground(edge: .bottom)
         }
-        .frame(width: 420, height: 520)
+        .addMembersSoftScrollEdges()
+        // A fixed height rather than one that follows the list: the results change with every
+        // keystroke, and a sheet that resized as the person typed would move Invite under the
+        // pointer. Sized for a handful of rows, so a short contact list leaves little empty space.
+        .frame(width: 420, height: 460)
+        .opensWithoutFieldFocus()
         // A fresh staging session asks the core again rather than inheriting marks from the last
         // sheet, which may have been a different group or a different day. The search starts empty
         // and is released on close, so no traversal outlives the sheet.
@@ -177,7 +216,9 @@ struct GroupAddMembersSheet: View {
     private func inviteStaged() async {
         let query = workspace.newChatQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         let isIdentifier = pendingIdentifier != nil
-        guard !isFoldingIdentifier else { return }
+        guard !isFoldingIdentifier, !isSubmitting else { return }
+        isSubmitting = true
+        defer { isSubmitting = false }
         if isIdentifier { inviteError = nil }
         isFoldingIdentifier = true
         // Pressed inside the field's 250 ms debounce, this resolve and the field's own lookup both
@@ -243,23 +284,53 @@ struct GroupAddMembersSheet: View {
     }
 }
 
+extension View {
+    /// The native soft scroll edges under the sheet's chrome on macOS 26 and later.
+    @ViewBuilder
+    fileprivate func addMembersSoftScrollEdges() -> some View {
+        if #available(macOS 26.0, *) {
+            scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+        } else {
+            self
+        }
+    }
+
+    /// Earlier systems draw no scroll edge effect, so the chrome takes the sheet's own background
+    /// to keep rows from showing through it, and the list gets a rule under the search field.
+    @ViewBuilder
+    fileprivate func addMembersChromeBackground(edge: VerticalEdge) -> some View {
+        if #available(macOS 26.0, *) {
+            self
+        } else {
+            background(Color(nsColor: .windowBackgroundColor))
+                .overlay(alignment: .bottom) {
+                    if edge == .top { Divider() }
+                }
+        }
+    }
+}
+
 private struct GroupAddMembersHeader: View {
     let onCancel: () -> Void
 
     var body: some View {
         HStack {
-            Text(L10n.string("Add members"))
+            Text(L10n.string("Add Members"))
                 .font(.headline)
             Spacer()
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 20)
+        .padding(.top, 16)
+        .padding(.bottom, 12)
     }
 }
 
 private struct GroupAddMembersFooter: View {
     let inviteLabel: String
     let returnInvites: Bool
+    /// Shows a small spinner beside the buttons while Invite resolves or commits.
+    let isInFlight: Bool
+    let isCancelDisabled: Bool
     let isDisabled: Bool
     let onCancel: () -> Void
     let onInvite: () -> Void
@@ -267,9 +338,18 @@ private struct GroupAddMembersFooter: View {
     var body: some View {
         HStack(spacing: 10) {
             Spacer()
-            Button(L10n.string("Cancel"), role: .cancel, action: onCancel)
-                .wnSecondaryButtonStyle()
-                .keyboardShortcut(.cancelAction)
+            if isInFlight {
+                ProgressView()
+                    .controlSize(.small)
+            }
+            // One minimum for both, so the pair reads as matched capsules; it also keeps Invite from
+            // jumping as its label grows with the count ("Invite 3").
+            Button(role: .cancel, action: onCancel) {
+                Text(L10n.string("Cancel")).frame(minWidth: 72)
+            }
+            .wnSecondaryButtonStyle()
+            .keyboardShortcut(.cancelAction)
+            .disabled(isCancelDisabled)
 
             Button(action: onInvite) {
                 Text(inviteLabel).frame(minWidth: 72)
@@ -278,7 +358,8 @@ private struct GroupAddMembersFooter: View {
             .wnPrimaryButtonStyle()
             .disabled(isDisabled)
         }
-        .padding(16)
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
     }
 }
 
