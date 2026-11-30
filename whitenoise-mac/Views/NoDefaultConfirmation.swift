@@ -170,7 +170,7 @@ final class NoDefaultConfirmationWindowView: NSView {
         .noDefaultConfirmation(item: $pending) { _ in
             NoDefaultConfirmationContent(
                 title: L10n.string("Block This User?"),
-                message: BlockUserConfirmationMessage.text(reportsToTeam: false),
+                message: L10n.string("You won't see their messages."),
                 choices: [.init(title: L10n.string("Block User")) {}],
                 cancelTitle: L10n.string("Cancel")
             )
