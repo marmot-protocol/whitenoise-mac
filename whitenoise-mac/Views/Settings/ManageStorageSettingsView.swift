@@ -86,13 +86,14 @@ struct ManageStorageOverviewView: View {
                     "Removed attachments stay in their messages. You can download them again while they're still available."
                 )
             ) {
-                DetailsDisclosureRow(
+                // The settings row that leads somewhere, text and chevron (M-33).
+                SettingsActionNavigationRow(
                     title: L10n.string("Largest Attachments"),
-                    systemImage: "arrow.up.arrow.down",
-                    value: "",
                     action: openLargestAttachments
                 )
-                ManageStorageRemoveOlderMenu(
+                // Nothing to list with no attachments, like the removal row beside it.
+                .disabled(model.usage?.attachmentCount == 0)
+                ManageStorageRemoveOlderRow(
                     pendingRemoval: $pendingRemoval,
                     inProgress: model.operation == .removeOlder(.account)
                 )
@@ -102,7 +103,11 @@ struct ManageStorageOverviewView: View {
                         text: L10n.string("Couldn't remove attachments. Try again."), intention: .failure)
                 }
             }
-            ManageStorageChatsSection(model: model, nicknames: nicknames, openChat: openChat)
+            // With no attachments at all, the figures above already say so; a "Chats" group
+            // repeating it in an empty row adds nothing.
+            if !(model.usage?.attachmentCount == 0 && model.chats.items.isEmpty && !model.chatsFailed) {
+                ManageStorageChatsSection(model: model, nicknames: nicknames, openChat: openChat)
+            }
         }
         .manageStorageRemoveOlderConfirmation($pendingRemoval, scope: .account, model: model)
     }
@@ -114,7 +119,7 @@ private struct ManageStorageUsageSection: View {
     var body: some View {
         SettingsSection(
             title: L10n.string("Storage Used"),
-            footer: L10n.string("What this profile keeps on this device. Other profiles are counted separately.")
+            footer: L10n.string("What this profile keeps on this Mac. Other profiles are counted separately.")
         ) {
             if let usage = model.usage {
                 LabeledContent {
@@ -246,6 +251,8 @@ struct ManageStorageLargestAttachmentsView: View {
                 scope: .account
             )
         }
+        // Not under a settings scaffold, so the page's capsules (M-4) are set here.
+        .wnButtonShape(.capsule)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
@@ -292,6 +299,8 @@ struct ManageStorageChatView: View {
                 scope: scope
             )
         }
+        // Not under a settings scaffold, so the page's capsules (M-4) are set here.
+        .wnButtonShape(.capsule)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .confirmationDialog(
             String(format: L10n.string("Remove all attachments in “%@”?"), PeerDisplayText.templateFragment(title)),
@@ -305,7 +314,7 @@ struct ManageStorageChatView: View {
         } message: {
             Text(
                 L10n.string(
-                    "Every downloaded attachment in this chat is removed from this device. Messages stay, and you can download attachments again while they're still available."
+                    "Every downloaded attachment in this chat is removed from this Mac. Messages stay, and you can download attachments again while they're still available."
                 ))
         }
         .manageStorageRemoveOlderConfirmation($pendingRemoval, scope: scope, model: model)
@@ -617,8 +626,10 @@ private struct ManageStorageTableFooterBar: View {
 
             Spacer(minLength: 0)
 
+            // A neutral capsule like Remove All Attachments… above: removing a downloaded copy can
+            // be undone by downloading it again, so the button is not drawn as destructive.
             if let selectedRow {
-                Button(role: .destructive) {
+                Button {
                     onRemoveSelected(selectedRow.attachment)
                 } label: {
                     ManageStorageActionLabel(
@@ -654,7 +665,7 @@ struct ManageStorageMigrationSection: View {
         case .paused(let needed):
             SettingsSection(
                 footer: L10n.string(
-                    "Free up space on this device, or remove attachments below, to continue. Nothing is deleted automatically."
+                    "Free up space on this Mac, or remove attachments below, to continue. Nothing is deleted automatically."
                 )
             ) {
                 LabeledContent {
@@ -666,7 +677,7 @@ struct ManageStorageMigrationSection: View {
             }
         case .compacting:
             SettingsSection(
-                footer: L10n.string("Returning freed space to your device. Chats may pause for a moment.")
+                footer: L10n.string("Returning freed space to your Mac. Chats may pause for a moment.")
             ) {
                 LabeledContent {
                     ProgressView()
@@ -720,6 +731,48 @@ struct ManageStorageChatRow: View {
     }
 }
 
+/// Account-wide removal by age as one settings row (M-33): what it removes, the age as a trailing
+/// pop-up, and the action after it as the Settings capsule (M-4). The row says "Attachments" and
+/// the pop-up says "Older Than …", so the age is named once and the row fits on one line. The
+/// action opens the same confirmation the menu does, naming the day. The label recedes with the
+/// controls while there is nothing to remove.
+struct ManageStorageRemoveOlderRow: View {
+    @Binding var pendingRemoval: ManageStoragePresentation.RemovalCutoff?
+    let inProgress: Bool
+    @State private var age = ManageStoragePresentation.RemovalAge.threeMonths
+
+    var body: some View {
+        HStack(spacing: 8) {
+            SettingsToggleLabel(title: L10n.string("Attachments"))
+                .fixedSize()
+                .accessibilityHidden(true)
+
+            Spacer(minLength: 8)
+
+            // The pop-up keeps the row's full name for VoiceOver, since the visible label is
+            // shared with the button beside it.
+            Picker(L10n.string("Remove Older Attachments"), selection: $age) {
+                ForEach(ManageStoragePresentation.RemovalAge.allCases, id: \.self) { age in
+                    Text(age.title).tag(age)
+                }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .fixedSize()
+
+            Button {
+                pendingRemoval = ManageStoragePresentation.RemovalCutoff(age: age, now: Date(), calendar: .current)
+            } label: {
+                ManageStorageActionLabel(title: L10n.string("Remove…"), inProgress: inProgress)
+            }
+            .wnSecondaryButtonStyle()
+            .wnSettingsRowButton()
+            .fixedSize()
+        }
+    }
+}
+
+/// Removal by age inside one chat's action bar, beside Remove All Attachments.
 struct ManageStorageRemoveOlderMenu: View {
     @Binding var pendingRemoval: ManageStoragePresentation.RemovalCutoff?
     let inProgress: Bool
@@ -831,10 +884,10 @@ private struct ManageStorageRemoveOlderConfirmation: ViewModifier {
         let format =
             scope == .account
             ? L10n.string(
-                "Attachments received before %@ are removed from this device in every chat. Messages stay, and you can download attachments again while they're still available."
+                "Attachments received before %@ are removed from this Mac in every chat. Messages stay, and you can download attachments again while they're still available."
             )
             : L10n.string(
-                "Attachments in this chat received before %@ are removed from this device. Messages stay, and you can download attachments again while they're still available."
+                "Attachments in this chat received before %@ are removed from this Mac. Messages stay, and you can download attachments again while they're still available."
             )
         return String(format: format, day)
     }
@@ -923,6 +976,7 @@ private struct ManageStorageRemoveOlderConfirmation: ViewModifier {
                 usage: ChatAttachmentUsageFfi(
                     groupIdHex: "a1", bytes: 185 * ManageStoragePreviewData.mebibyte, attachmentCount: 2),
                 showsChevron: true)
+            ManageStorageRemoveOlderRow(pendingRemoval: .constant(nil), inProgress: false)
             ManageStorageRemoveOlderMenu(pendingRemoval: .constant(nil), inProgress: true)
             ManageStorageActionLabel(title: "Clear Picture Cache", inProgress: false)
             ManageStorageByteText(bytes: 1_234_567)

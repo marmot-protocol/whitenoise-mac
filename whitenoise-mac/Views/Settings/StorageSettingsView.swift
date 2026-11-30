@@ -101,21 +101,28 @@ private struct StorageDownloadsSection: View {
     @Binding var alwaysAsksWhereToSave: Bool
     let onChangeFolder: () -> Void
 
+    private var folderName: String {
+        guard let destinationPath else {
+            return hasRefreshedDownloadFolder ? L10n.string("The chosen folder can’t be opened") : ""
+        }
+        return FileManager.default.displayName(atPath: destinationPath)
+    }
+
     var body: some View {
         SettingsSection(title: L10n.string("Downloads")) {
             // Downloads until the user picks another folder here; without this row there would
             // be no way to see where files went or to move them elsewhere.
             // The folder and the button that changes it share a row (M-33); the button opens the
             // open panel, hence the ellipsis.
+            // The folder goes by its Finder name ("Downloads") so label, folder and button keep
+            // one line; the full path is in the tooltip.
             LabeledContent(L10n.string("Save downloads to")) {
                 HStack {
-                    Text(
-                        destinationPath
-                            ?? (hasRefreshedDownloadFolder ? L10n.string("The chosen folder can’t be opened") : "")
-                    )
-                    .foregroundStyle(WNColor.backgroundContentSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                    Text(folderName)
+                        .foregroundStyle(WNColor.backgroundContentSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(destinationPath.map { ($0 as NSString).abbreviatingWithTildeInPath } ?? "")
 
                     Button(L10n.string("Change Folder…"), action: onChangeFolder)
                         .wnSecondaryButtonStyle()
@@ -170,7 +177,7 @@ private struct StorageLimitsSection: View {
         SettingsSection(
             title: L10n.string("Storage"),
             footer: L10n.string(
-                "Limits apply to this profile. Downloads pause when storage is full; existing files are kept. Remove individual downloads in Manage Storage. Automatic downloads also follow your media and network preferences."
+                "Limits apply to this profile. Downloads pause when storage is full; existing files are kept. Remove individual downloads in Manage Storage."
             ),
             showsFooterActions: model.policy != nil
         ) {
@@ -269,7 +276,7 @@ private struct StorageLimitRow: View {
 
     private var fieldText: Binding<String> {
         Binding(
-            get: { input ?? value.map { $0.formatted(.number.locale(locale)) } ?? "" },
+            get: { input ?? value.map { $0.formatted(.number.grouping(.never).locale(locale)) } ?? "" },
             set: { text in
                 input = text
                 isCommitted = false
@@ -359,7 +366,7 @@ private struct StorageLimitRow: View {
 }
 
 private enum StorageLimitRowMetrics {
-    /// Holds the widest accepted limit, "32,768", in the body font's monospaced digits with the
+    /// Holds the widest accepted limit, "32768", in the body font's monospaced digits with the
     /// rounded field's insets, so the field does not resize as the number is typed.
     static let numberFieldWidth: CGFloat = 72
 }
@@ -494,8 +501,9 @@ private enum StorageLimitUnits {
         return (retained, reserve, transfer)
     }
 
+    /// Written like every other size in Settings, so an empty cache reads "0 KB", not "Zero KB".
     static func byteCount(_ bytes: UInt64) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .file)
+        ManageStoragePresentation.byteText(bytes)
     }
 
     static func bytes(fromMebibytes mebibytes: Int) -> UInt64 {
