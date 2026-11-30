@@ -8,13 +8,14 @@
 import SwiftUI
 
 /// `whitenoise-ios`'s `WNProfilePrivacyNote`: an eye, two short lines, and a `Learn more` link, in a
-/// gray card at the top of the form, where the old public-profile notice stood.
+/// gray, borderless card at the top of the form, where the old public-profile notice stood.
 ///
 /// All three screens that edit a profile draw it in the same place — Sign Up, the account-setup
 /// profile step and Settings → Profile — directly above the Name field. On iOS `Learn more` opens
 /// `WNProfilePrivacyDetailsView` as a sheet; a sheet over a pane this small would cover the form it
 /// is explaining, so here the card opens in place and shows the details' two paragraphs under the
-/// summary. The strings are iOS's, translations included.
+/// summary. The strings are iOS's, translations included, except that they name the About field
+/// by its label here rather than calling it a bio.
 ///
 /// `Learn more` opens it; once open, the link gives way to a chevron in the top-right corner that
 /// closes it again. Each card state has exactly one control. See `ProfilePrivacyDisclosure`.
@@ -37,7 +38,7 @@ struct ProfilePrivacyNote: View {
         if showsContainer {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: "eye")
-                    .wnFont(.medium14)
+                    .font(.subheadline.weight(.medium))
                     .foregroundStyle(WNColor.backgroundContentPrimary)
                     .accessibilityHidden(true)
 
@@ -71,7 +72,7 @@ struct ProfilePrivacyNote: View {
                         .accessibilityIdentifier("profile.privacy-learn-more")
                     }
                 }
-                .wnFont(.medium12)
+                .font(.callout)
                 .foregroundStyle(WNColor.backgroundContentSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -84,11 +85,8 @@ struct ProfilePrivacyNote: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
-            .background(WNColor.backgroundSecondary, in: .rect(cornerRadius: 8, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(WNColor.borderTertiary, lineWidth: 1)
-            }
+            // Fill only: a stroked box above two stroked fields reads as one more field.
+            .background(WNColor.backgroundSecondary, in: .rect(cornerRadius: 10, style: .continuous))
         } else {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: "eye")
@@ -136,10 +134,11 @@ struct ProfilePrivacyNote: View {
         }
     }
 
-    /// iOS's catalog keys, shared literals so tests measure the strings the card draws.
-    static let summaryKey = "Your name, photo, and bio are public.\nShare only what you’re comfortable with."
+    /// iOS's catalog keys with "bio" read as the field's label, About; shared literals so tests
+    /// measure the strings the card draws.
+    static let summaryKey = "Your name, photo, and About are public.\nShare only what you’re comfortable with."
     static let detailKeys = [
-        "Anyone can see your name, photo, and bio, including people using other apps on the same network. You can use a nickname instead of your real name.",
+        "Anyone can see your name, photo, and About, including people using other apps on the same network. You can use a nickname instead of your real name.",
         "Share only what you’re comfortable making public. Photos may stay online even after you remove them from your profile.",
     ]
 }
@@ -153,7 +152,7 @@ struct ProfilePrivacyChevron: View {
         let label = L10n.string(ProfilePrivacyDisclosure.collapseLabelKey, locale: locale)
         Button(action: action) {
             Image(systemName: ProfilePrivacyDisclosure.chevronSymbol)
-                .wnFont(.semiBold12)
+                .font(.caption.weight(.semibold))
                 .foregroundStyle(WNColor.backgroundContentSecondary)
                 .frame(width: 12)
                 .contentShape(.rect)

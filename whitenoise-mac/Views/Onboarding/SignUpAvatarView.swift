@@ -69,7 +69,9 @@ struct ProfileDraftAvatarView: View {
         face
             .frame(width: size, height: size)
             .clipShape(.circle)
-            .modifier(AvatarChromeModifier(isSelected: false))
+            // The resting hairline only around a photo, whose edge can meet the window's colour.
+            // The solid disc has an edge of its own, and a ring inside it reads as a grey fringe.
+            .modifier(AvatarChromeModifier(isSelected: false, isEnabled: image != nil))
     }
 
     @ViewBuilder

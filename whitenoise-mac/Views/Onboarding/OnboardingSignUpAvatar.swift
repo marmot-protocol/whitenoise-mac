@@ -15,14 +15,12 @@ import SwiftUI
 /// **The affordance is a pill under the avatar, not a badge on it.** That is what
 /// `wn-ios-prototype`'s `SignUpView` draws: the face is inert, and a capsule beneath it reads
 /// `Add Photo` before a picture has been chosen and `Change Photo` after — the label carrying the
-/// state, which a camera glyph cannot. Drawn as the pane's own secondary tier;
-/// see the two modifiers on it. Settings → Profile keeps the on-avatar badge, because that
-/// page has no room under its avatar for a control and its picture is already published; this pane
-/// is asking for one.
+/// state, which a camera glyph cannot. Drawn as the pane's own secondary tier; see the two
+/// modifiers on it.
 ///
-/// Pressing it opens `wn-ios-prototype`'s source menu rather than going straight to a window —
-/// see `ProfileImageSourceMenu`, which owns both entries, the file import behind one of them, and
-/// the two appearances the two screens ask for.
+/// Pressing it opens the system menu of the two sources, "Choose File…" and "Find Image on Web…",
+/// as Settings → Profile's Add Photo does — see `ProfileImageSourceMenu`, which owns both entries,
+/// the file import behind one of them, and the appearances the screens ask for.
 struct OnboardingSignUpAvatar: View {
     @Environment(WorkspaceState.self) private var workspace
 
@@ -39,10 +37,9 @@ struct OnboardingSignUpAvatar: View {
             SignUpAvatarView(size: OnboardingLayout.signUpAvatarSize)
 
             ProfileImageSourceMenu(
-                destination: .signUpDraft, appearance: .pushButton, isEnabled: !isBusy
+                destination: .signUpDraft, appearance: .menu, isEnabled: !isBusy
             ) {
-                Text(L10n.string(hasPhoto ? "Change photo" : "Add photo"))
-                    .wnFont(OnboardingLayout.signUpPhotoPillTextStyle)
+                Text(L10n.string(hasPhoto ? "Change Photo" : "Add Photo"))
             }
             // The same tier the welcome pane's `Sign In` wears, handed over rather than named
             // again here: this is a secondary action standing on a bare onboarding pane, which is
@@ -61,4 +58,12 @@ struct OnboardingSignUpAvatar: View {
         // full-width: without this the avatar sits against the pane's leading edge.
         .frame(maxWidth: .infinity)
     }
+}
+
+#Preview {
+    OnboardingSignUpAvatar()
+        .environment(WorkspaceState.preview())
+        .controlSize(.large)
+        .wnButtonShape(.capsule)
+        .padding(40)
 }
