@@ -6,6 +6,8 @@ import SwiftUI
 struct ReportMessageSheet: View {
     let model: ReportMessageViewModel
     let dismiss: () -> Void
+    /// The pop-up opens on a placeholder, so nothing is reported until the reporter picks a reason.
+    @State private var chosenReason: ReportReasonFfi?
 
     var body: some View {
         @Bindable var model = model
@@ -15,18 +17,23 @@ struct ReportMessageSheet: View {
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(WNColor.textPrimary)
 
-                ReportReasonPicker(reason: $model.reason)
+                ReportReasonPicker(reason: $chosenReason)
                     .disabled(model.isLocked)
+                    .onChange(of: chosenReason) { _, reason in
+                        if let reason { model.reason = reason }
+                    }
 
-                TextField(
-                    L10n.string("Explanation (optional)"),
+                // The app's filled input with its label above, as the other sheets' fields are,
+                // rather than a white bordered box with its label as a placeholder.
+                WNInput(
+                    label: L10n.string("Explanation (optional)"),
+                    prompt: "",
                     text: $model.explanation,
-                    axis: .vertical
+                    lineLimit: 3,
+                    isEnabled: !model.isLocked
                 )
-                .font(.body)
-                .textFieldStyle(.roundedBorder)
-                .lineLimit(3...6)
-                .disabled(model.isLocked)
+                // Ink caret instead of the system accent.
+                .tint(WNColor.fillPrimary)
 
                 if model.reportsToGroup {
                     ReportSheetFootnote(
@@ -62,34 +69,40 @@ struct ReportMessageSheet: View {
             }
             .padding(20)
 
-            Divider()
-
             HStack {
                 Spacer()
                 if model.isSending {
                     ProgressView()
                         .controlSize(.small)
                 }
-                Button(L10n.string("Cancel")) {
+                // One minimum for both, so the pair reads as matched capsules.
+                Button {
                     guard !model.isSending else { return }
                     dismiss()
+                } label: {
+                    Text(L10n.string("Cancel")).frame(minWidth: 72)
                 }
                 .wnSecondaryButtonStyle()
                 .disabled(model.isSending)
                 .keyboardShortcut(.cancelAction)
-                Button(L10n.string("Report")) {
+                Button {
                     model.beginSubmit(onSubmitted: dismiss)
+                } label: {
+                    Text(L10n.string("Report")).frame(minWidth: 72)
                 }
                 .wnPrimaryButtonStyle()
-                // No Return default: the reason starts filled in, so Return on open (or in the
-                // explanation field) would send an irreversible report.
-                .disabled(!model.canSubmit)
+                // No Return default: Return in the explanation field would send an irreversible
+                // report. Live only once a reason is chosen.
+                .disabled(!model.canSubmit || chosenReason == nil)
             }
             .wnSheetFooterButtons()
+            // The form above ends in its own 20 pt padding, so the buttons sit 20 pt from it and
+            // from the sheet's bottom edge, as they do from the sides.
             .padding(.horizontal, 20)
-            .padding(.vertical, 12)
+            .padding(.bottom, 20)
         }
         .frame(width: 460)
+        .opensWithoutFieldFocus()
         .interactiveDismissDisabled(model.isSending)
         .onDisappear {
             model.cancelSubmissionTask()
@@ -97,16 +110,45 @@ struct ReportMessageSheet: View {
     }
 }
 
+/// The reason with its label above a native pop-up as wide as the explanation field below it.
+/// The label repeats `WNInput`'s own label (font, colour and spacing), so the sheet's two fields
+/// read as one column.
 private struct ReportReasonPicker: View {
-    @Binding var reason: ReportReasonFfi
+    @Binding var reason: ReportReasonFfi?
 
     var body: some View {
-        Picker(L10n.string("Reason"), selection: $reason) {
+        VStack(alignment: .leading, spacing: WNInputMetrics.labelSpacing) {
+            Text(L10n.string("Reason"))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(WNColor.textPrimary)
+                .accessibilityHidden(true)
+            ReportReasonPopUp(reason: $reason)
+        }
+    }
+}
+
+/// The reason pop-up, filling the column. From macOS 26 a menu picker hugs its title unless asked
+/// to size flexibly; earlier releases already stretch it across the frame.
+private struct ReportReasonPopUp: View {
+    @Binding var reason: ReportReasonFfi?
+
+    var body: some View {
+        let picker = Picker(L10n.string("Reason"), selection: $reason) {
+            Text(L10n.string("Choose a Reason")).tag(ReportReasonFfi?.none)
             ForEach(ReportPresentation.reasons, id: \.self) { reason in
-                Text(ReportPresentation.title(reason)).tag(reason)
+                Text(ReportPresentation.title(reason)).tag(ReportReasonFfi?.some(reason))
             }
         }
         .pickerStyle(.menu)
+        .labelsHidden()
+        if #available(macOS 26, *) {
+            picker
+                .buttonSizing(.flexible)
+                .frame(maxWidth: .infinity)
+        } else {
+            picker
+                .frame(maxWidth: .infinity)
+        }
     }
 }
 
@@ -161,4 +203,11 @@ private struct ReportSheetErrorText: View {
         ),
         dismiss: {}
     )
+}
+
+#Preview("Reason pop-up") {
+    @Previewable @State var reason: ReportReasonFfi? = nil
+    ReportReasonPicker(reason: $reason)
+        .padding(20)
+        .frame(width: 460)
 }

@@ -1,0 +1,163 @@
+//
+//  NoDefaultConfirmation.swift
+//  whitenoise-mac
+//
+//  A destructive confirmation shown as a native `NSAlert` sheet in which no button answers
+//  Return and Escape cancels (M-31). SwiftUI's `.alert` and `.confirmationDialog` always make one
+//  of their buttons the default on macOS, so a stray Return would carry out the action.
+//
+
+import AppKit
+import SwiftUI
+
+/// One action button of a `noDefaultConfirmation` alert.
+struct NoDefaultConfirmationChoice {
+    let title: String
+    var isDestructive = true
+    let action: () -> Void
+}
+
+/// What a `noDefaultConfirmation` alert says for one pending item.
+struct NoDefaultConfirmationContent {
+    let title: String
+    let message: String
+    /// The action buttons, first one rightmost (or topmost when stacked), as `NSAlert` orders them.
+    let choices: [NoDefaultConfirmationChoice]
+    let cancelTitle: String
+}
+
+extension View {
+    /// Shows an alert sheet on this view's window while `item` is set, and clears `item` when the
+    /// alert is answered. Clearing `item` from elsewhere takes the alert down as a Cancel; a
+    /// different item replaces it.
+    func noDefaultConfirmation<Item: Equatable>(
+        item: Binding<Item?>,
+        content: @escaping (Item) -> NoDefaultConfirmationContent
+    ) -> some View {
+        background {
+            if let pending = item.wrappedValue {
+                NoDefaultConfirmationHost(item: pending, content: content) { ended in
+                    if item.wrappedValue == ended { item.wrappedValue = nil }
+                }
+            }
+        }
+    }
+}
+
+/// Lives only while an item is pending, so the alert's lifetime follows the item's.
+private struct NoDefaultConfirmationHost<Item: Equatable>: NSViewRepresentable {
+    let item: Item
+    let content: (Item) -> NoDefaultConfirmationContent
+    let onEnd: (Item) -> Void
+
+    func makeCoordinator() -> Presenter {
+        Presenter()
+    }
+
+    func makeNSView(context: Context) -> NoDefaultConfirmationWindowView {
+        let view = NoDefaultConfirmationWindowView()
+        view.onWindow = { [presenter = context.coordinator] window in
+            presenter.windowDidAppear(window)
+        }
+        return view
+    }
+
+    func updateNSView(_ nsView: NoDefaultConfirmationWindowView, context: Context) {
+        context.coordinator.update(item: item, content: content(item), onEnd: onEnd, window: nsView.window)
+    }
+
+    static func dismantleNSView(_ nsView: NoDefaultConfirmationWindowView, coordinator: Presenter) {
+        coordinator.dismiss()
+    }
+
+    @MainActor
+    final class Presenter {
+        private struct Request {
+            let item: Item
+            let content: NoDefaultConfirmationContent
+            let onEnd: (Item) -> Void
+        }
+
+        private weak var window: NSWindow?
+        private var request: Request?
+        /// The item last put on screen. Kept after the alert ends, so the update that follows the
+        /// answer does not show the same item again.
+        private var presentedItem: Item?
+        private var alert: NSAlert?
+
+        func update(
+            item: Item,
+            content: NoDefaultConfirmationContent,
+            onEnd: @escaping (Item) -> Void,
+            window: NSWindow?
+        ) {
+            if let window { self.window = window }
+            guard presentedItem != item else { return }
+            request = Request(item: item, content: content, onEnd: onEnd)
+            presentIfPossible()
+        }
+
+        func windowDidAppear(_ window: NSWindow) {
+            self.window = window
+            presentIfPossible()
+        }
+
+        private func presentIfPossible() {
+            guard let request, let window else { return }
+            self.request = nil
+            dismiss()
+            presentedItem = request.item
+            let content = request.content
+            let alert = NSAlert()
+            alert.messageText = content.title
+            alert.informativeText = content.message
+            for choice in content.choices {
+                let button = alert.addButton(withTitle: choice.title)
+                // No action answers Return: the user picks it deliberately.
+                button.keyEquivalent = ""
+                button.hasDestructiveAction = choice.isDestructive
+            }
+            let cancel = alert.addButton(withTitle: content.cancelTitle)
+            cancel.keyEquivalent = "\u{1b}"
+            self.alert = alert
+            let choices = content.choices
+            alert.beginSheetModal(for: window) { [weak self] response in
+                if self?.alert === alert { self?.alert = nil }
+                let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+                if choices.indices.contains(index) { choices[index].action() }
+                request.onEnd(request.item)
+            }
+        }
+
+        /// Takes the alert down unanswered; its handler then runs as a Cancel.
+        func dismiss() {
+            guard let alert else { return }
+            self.alert = nil
+            alert.window.sheetParent?.endSheet(alert.window, returnCode: .cancel)
+        }
+    }
+}
+
+/// Reports the window it is placed in, which the alert sheet attaches to.
+final class NoDefaultConfirmationWindowView: NSView {
+    var onWindow: (@MainActor (NSWindow) -> Void)?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let window { onWindow?(window) }
+    }
+}
+
+#Preview("No-default confirmation") {
+    @Previewable @State var pending: String? = "Theo"
+    Button("Block Theo…") { pending = "Theo" }
+        .padding(40)
+        .noDefaultConfirmation(item: $pending) { _ in
+            NoDefaultConfirmationContent(
+                title: L10n.string("Block This User?"),
+                message: BlockUserConfirmationMessage.text(reportsToTeam: false),
+                choices: [.init(title: L10n.string("Block User")) {}],
+                cancelTitle: L10n.string("Cancel")
+            )
+        }
+}
