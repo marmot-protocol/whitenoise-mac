@@ -4,9 +4,9 @@
 //
 //  One relay: what it is, what this account uses it for, and the way to stop using it.
 //
-//  `wn-ios-prototype`'s `RelayDetailView`, which the settings drawer reaches by swapping the
-//  Relays page's body rather than by pushing — there is no navigation stack in the drawer, so
-//  the way back is the chevron `SettingsScaffold` draws beside the title.
+//  `wn-ios-prototype`'s `RelayDetailView`, which the Settings window reaches as a step of the
+//  Relays page (`SettingsStep.relay`): the window title names the relay, the sidebar keeps Relays
+//  selected, and the toolbar's Back returns to the list.
 //
 //  Two rules from `docs/screens/settings.md` are the whole design here:
 //
@@ -26,6 +26,7 @@ import SwiftUI
 struct RelayDetailSettingsView: View {
     let model: RelaySettingsViewModel
     let relay: RelayEndpointItem
+    /// Returns to the list without a way back here, once this relay is being removed.
     let onBack: () -> Void
 
     @State private var isRemovePresented = false
@@ -36,13 +37,10 @@ struct RelayDetailSettingsView: View {
     }
 
     var body: some View {
-        // The relay's name is the page title, so the prototype's `Name` row is not repeated
-        // underneath it — the header is that row. `URL` and `Status` are what remain of its
+        // The relay's name is the window title, so the prototype's `Name` row is not repeated
+        // underneath it — the title is that row. `URL` and `Status` are what remain of its
         // details section.
-        SettingsScaffold(
-            title: relay.displayName,
-            back: .dismissing(onBack)
-        ) {
+        SettingsScaffold(title: relay.displayName) {
             SettingsSection(
                 footer: relay.isInsecure
                     ? L10n.string(

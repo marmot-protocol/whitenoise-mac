@@ -439,8 +439,8 @@ struct SettingsTests: WorkspaceTestSupport {
         // pointing somewhere else rather than at the page already shown.
         router.navigate(to: .deleteProfile)
         router.navigate(to: .appearance)
-        #expect(router.backHistory.last != .appearance)
-        #expect(!router.backHistory.contains(.deleteProfile))
+        #expect(router.backHistory.last?.page != .appearance)
+        #expect(!router.backHistory.contains { $0.page == .deleteProfile })
     }
 
     @MainActor

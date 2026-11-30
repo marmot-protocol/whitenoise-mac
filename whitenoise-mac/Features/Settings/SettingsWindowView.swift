@@ -36,13 +36,14 @@ struct SettingsWindowView: View {
                     .safeAreaInset(edge: .top, spacing: 0) {
                         if workspace.isOffline { OfflineNoticeBand() }
                     }
+                    .settingsDetailTopScrollEdge()
                     .toolbar {
                         ToolbarItem(placement: .navigation) {
                             SettingsHistoryControls(coordinator: coordinator)
                         }
                     }
                 }
-                .navigationTitle(coordinator.page.title(in: workspace.preferredLocale))
+                .navigationTitle(coordinator.title(in: workspace.preferredLocale))
                 .deviceLinkSheet(
                     coordinator.hostsDeviceLinkSheet ? scope.deviceLinking : nil,
                     profileName: account.displayName,
@@ -146,10 +147,15 @@ private struct SettingsWindowRegistration: NSViewRepresentable {
             coordinator.register(window, sheetIsPresented: sheetIsPresented)
         }
 
-        /// A fixed-size preferences window (M-33): no resizing, and minimize and zoom dimmed.
-        /// SwiftUI's `Settings` scene has no modifier for the title-bar buttons, so this sets
-        /// them on the window directly; it is idempotent and repeats when the window becomes key.
+        /// A fixed-size window (M-33): no resizing, and minimize and zoom dimmed. The toolbar is
+        /// unified, as in System Settings: Back and Forward sit at the leading edge beside the
+        /// page title rather than in a band of their own under a centred title, which is what the
+        /// `Settings` scene's preference-style toolbar draws. SwiftUI has no modifier for either,
+        /// so this sets them on the window directly; it is idempotent and repeats when the window
+        /// becomes key.
         private static func applyFixedChrome(to window: NSWindow) {
+            if window.toolbarStyle != .unified { window.toolbarStyle = .unified }
+            window.titleVisibility = .visible
             window.styleMask.remove([.resizable, .miniaturizable])
             window.standardWindowButton(.zoomButton)?.isEnabled = false
             window.standardWindowButton(.miniaturizeButton)?.isEnabled = false
@@ -175,6 +181,20 @@ private struct SettingsWindowRegistration: NSViewRepresentable {
     }
 
 #endif
+
+extension View {
+    /// A hard top scroll edge on macOS 26 and later: the toolbar band keeps its own background, so
+    /// a page scrolled up never reads through behind the title and the Back and Forward arrows.
+    /// Earlier releases draw the opaque unified toolbar already.
+    @ViewBuilder
+    fileprivate func settingsDetailTopScrollEdge() -> some View {
+        if #available(macOS 26.0, *) {
+            scrollEdgeEffectStyle(.hard, for: .top)
+        } else {
+            self
+        }
+    }
+}
 
 /// Back and forward through the pages visited in this window (M-33), joined like System
 /// Settings' toolbar arrows.

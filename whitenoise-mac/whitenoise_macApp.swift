@@ -199,8 +199,10 @@ struct whitenoise_macApp: App {
         Settings {
             SettingsWindowView(coordinator: settings, workspace: workspace, session: session)
         }
-        // The window takes the view's fixed size and cannot be resized (M-33).
+        // The window takes the view's fixed size and cannot be resized (M-33). Unified, so the
+        // history arrows sit beside the page title (see `SettingsWindowRegistration`).
         .windowResizability(.contentSize)
+        .windowToolbarStyle(.unified(showsTitle: true))
     }
 
     private var runtimeIdentity: ObjectIdentifier? {

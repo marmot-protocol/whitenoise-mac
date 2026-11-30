@@ -164,7 +164,7 @@ struct SettingsDevicesStorageRelaysViewTests {
         await model.load()
 
         let host = HostedViewWindow(
-            ManageStorageLargestAttachmentsView(model: model, nicknames: .none) {}
+            ManageStorageLargestAttachmentsView(model: model, nicknames: .none)
                 .environment(WorkspaceState.preview())
                 .frame(width: 760, height: 520),
             size: CGSize(width: 760, height: 520)

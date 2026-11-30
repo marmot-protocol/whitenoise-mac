@@ -14,12 +14,52 @@ enum SettingsWindowIdentity {
     }
 }
 
+/// A step a settings page draws in place of itself: one relay, or one of Manage Storage's
+/// attachment lists. It is a place in the window's history like a page, so the window title names
+/// it and toolbar Back (⌘[) returns from it, while the sidebar keeps its page selected.
+enum SettingsStep: Hashable {
+    /// A relay's detail, by `RelayEndpointItem.id`, with the name it was opened under.
+    case relay(id: String, name: String)
+    case largestAttachments
+    /// One chat's attachments, with the chat title it was opened under.
+    case storageChat(groupIdHex: String, title: String)
+
+    /// The page that draws this step.
+    var page: SettingsPage {
+        switch self {
+        case .relay:
+            .relays
+        case .largestAttachments, .storageChat:
+            .manageStorage
+        }
+    }
+
+    func title(in locale: Locale) -> String {
+        switch self {
+        case .relay(_, let name):
+            name
+        case .largestAttachments:
+            L10n.string("Largest Attachments", locale: locale)
+        case .storageChat(_, let title):
+            title
+        }
+    }
+}
+
+/// Where the Settings window is: a page, and the step inside it when one is open.
+struct SettingsLocation: Hashable {
+    let page: SettingsPage
+    var step: SettingsStep?
+}
+
 /// Routes Settings for the current workspace. An account's form and sheet state lives in
 /// the Settings scene and is discarded when its account changes.
 @MainActor
 @Observable
 final class SettingsWindowCoordinator {
     private(set) var page: SettingsPage = .profile
+    /// The step open inside `page`, if any. Always one of `page`'s own steps.
+    private(set) var step: SettingsStep?
     private(set) var accountID: String?
     private(set) var pendingPage: SettingsPage?
     private(set) var hostsDeviceLinkSheet = false
@@ -28,16 +68,25 @@ final class SettingsWindowCoordinator {
     private(set) var lastError: String?
     /// Pages to step back and forward through from the window toolbar, in memory for this app
     /// session only. Cleared when the window closes or the active profile changes.
-    private(set) var backHistory: [SettingsPage] = []
-    private(set) var forwardHistory: [SettingsPage] = []
+    private(set) var backHistory: [SettingsLocation] = []
+    private(set) var forwardHistory: [SettingsLocation] = []
 
     var isPresented: Bool { accountID != nil }
     var canGoBack: Bool { !backHistory.isEmpty }
     var canGoForward: Bool { !forwardHistory.isEmpty }
     var parentPage: SettingsPage { page == .overview ? .profile : page.drawerPage }
+    var location: SettingsLocation { SettingsLocation(page: page, step: step) }
+
+    /// The window title: the open step, or else the page (M-33).
+    func title(in locale: Locale) -> String {
+        step?.title(in: locale) ?? page.title(in: locale)
+    }
 
     private var interruptedPage: SettingsPage?
     private var addProfileReturn: AddProfileReturn?
+    /// The relay ids the Relays page last listed, and for which profile, so a history entry for a
+    /// relay that has since gone resolves to the list instead of a detail that cannot draw.
+    @ObservationIgnored private var listedRelays: (accountID: String, ids: Set<String>)?
     private var lastErrorAccountID: String?
     @ObservationIgnored private weak var workspace: WorkspaceState?
     @ObservationIgnored private weak var window: NSWindow?
@@ -45,9 +94,13 @@ final class SettingsWindowCoordinator {
     @ObservationIgnored private var showWindow: (() -> Void)?
     @ObservationIgnored private var showMainWindow: (() -> Void)?
 
+    /// Where Settings was when Add Profile took over, so a cancelled Add Profile puts it back:
+    /// the page, any step open inside it, and the window's Back and Forward history.
     private struct AddProfileReturn {
         let accountID: String
-        let page: SettingsPage
+        let location: SettingsLocation
+        let backHistory: [SettingsLocation]
+        let forwardHistory: [SettingsLocation]
     }
 
     init(workspace: WorkspaceState) {
@@ -155,23 +208,45 @@ final class SettingsWindowCoordinator {
     func navigate(to destination: SettingsPage) {
         guard let workspace, workspace.showsMessengerChrome else { return }
         let resolved = availablePage(destination, developerModeEnabled: workspace.developerMode)
-        if resolved != page {
-            Self.record(page, in: &backHistory)
-            forwardHistory.removeAll()
+        visit(SettingsLocation(page: resolved))
+    }
+
+    /// Opens a step inside its page, as a place of its own in the window's history.
+    func show(_ step: SettingsStep) {
+        guard let workspace, workspace.showsMessengerChrome else { return }
+        visit(SettingsLocation(page: step.page, step: step))
+    }
+
+    /// The Relays page reports the relays it lists, whenever that list changes. A relay that is
+    /// gone takes its detail with it: the open step closes, and Back or Forward to it shows the
+    /// list, so the body, the window title and the arrows always describe the same place.
+    func relaysDidChange(listing ids: Set<String>) {
+        guard let accountID else { return }
+        listedRelays = (accountID, ids)
+        if case .relay(let id, _)? = step, !ids.contains(id) {
+            step = nil
         }
-        page = resolved
         trimHistory()
-        lastError = nil
-        lastErrorAccountID = nil
+    }
+
+    /// Returns from a step whose subject is going away (a relay being removed) to its page,
+    /// leaving no way Back or Forward into the step.
+    func leaveStep() {
+        guard step != nil else { return }
+        let left = location
+        backHistory.removeAll { $0 == left }
+        forwardHistory.removeAll { $0 == left }
+        step = nil
+        trimHistory()
     }
 
     func goBack() {
         guard let workspace, workspace.showsMessengerChrome else { return }
         while let previous = backHistory.popLast() {
-            let resolved = availablePage(previous, developerModeEnabled: workspace.developerMode)
-            guard resolved != page else { continue }
-            Self.record(page, in: &forwardHistory)
-            showPage(resolved)
+            let resolved = resolve(previous)
+            guard resolved != location else { continue }
+            Self.record(location, in: &forwardHistory)
+            show(resolved)
             return
         }
     }
@@ -179,41 +254,53 @@ final class SettingsWindowCoordinator {
     func goForward() {
         guard let workspace, workspace.showsMessengerChrome else { return }
         while let next = forwardHistory.popLast() {
-            let resolved = availablePage(next, developerModeEnabled: workspace.developerMode)
-            guard resolved != page else { continue }
-            Self.record(page, in: &backHistory)
-            showPage(resolved)
+            let resolved = resolve(next)
+            guard resolved != location else { continue }
+            Self.record(location, in: &backHistory)
+            show(resolved)
             return
         }
     }
 
+    private func visit(_ destination: SettingsLocation) {
+        if destination != location {
+            Self.record(location, in: &backHistory)
+            forwardHistory.removeAll()
+        }
+        show(destination)
+    }
+
     private func showPage(_ destination: SettingsPage) {
-        page = destination
+        show(SettingsLocation(page: destination))
+    }
+
+    private func show(_ destination: SettingsLocation) {
+        page = destination.page
+        step = destination.step
         trimHistory()
         lastError = nil
         lastErrorAccountID = nil
     }
 
     /// Delete Profile is never one history step away: it is reached only from its sidebar row.
-    private static func record(_ page: SettingsPage, in history: inout [SettingsPage]) {
-        guard page != .deleteProfile, history.last != page else { return }
-        history.append(page)
+    private static func record(_ location: SettingsLocation, in history: inout [SettingsLocation]) {
+        guard location.page != .deleteProfile, history.last != location else { return }
+        history.append(location)
     }
 
     /// Back and Forward always lead somewhere else. Leaving Delete Profile records nothing, so the
     /// page before it can end up on top of the stack (Profile, Delete Profile, Profile); a page
     /// that resolves to the current one (Key Packages with Developer Tools off) is dropped too.
     private func trimHistory() {
-        guard let workspace else { return }
-        let current = page
-        let leadsNowhere = { (entry: SettingsPage) in
-            self.availablePage(entry, developerModeEnabled: workspace.developerMode) == current
-        }
+        let current = location
+        let leadsNowhere = { (entry: SettingsLocation) in self.resolve(entry) == current }
         while let last = backHistory.last, leadsNowhere(last) { backHistory.removeLast() }
         while let last = forwardHistory.last, leadsNowhere(last) { forwardHistory.removeLast() }
     }
 
+    /// Also closes any open step: a step is a place in that history, never a starting point.
     private func clearHistory() {
+        step = nil
         backHistory.removeAll()
         forwardHistory.removeAll()
     }
@@ -222,7 +309,12 @@ final class SettingsWindowCoordinator {
         guard let workspace, workspace.showsMessengerChrome, let accountID,
             accountID == workspace.activeAccountId
         else { return }
-        addProfileReturn = AddProfileReturn(accountID: accountID, page: page)
+        addProfileReturn = AddProfileReturn(
+            accountID: accountID,
+            location: location,
+            backHistory: backHistory,
+            forwardHistory: forwardHistory
+        )
         close()
         workspace.showAccountOnboarding()
         focusMainWindow()
@@ -273,7 +365,9 @@ final class SettingsWindowCoordinator {
             lastErrorAccountID = nil
             clearHistory()
         }
-        page = availablePage(page, developerModeEnabled: workspace.developerMode)
+        let resolved = availablePage(page, developerModeEnabled: workspace.developerMode)
+        if resolved != page { step = nil }
+        page = resolved
     }
 
     /// Reconciles a Settings window opened directly by AppKit (e.g. macOS window restoration)
@@ -295,7 +389,9 @@ final class SettingsWindowCoordinator {
             lastError = nil
             self.lastErrorAccountID = nil
         }
-        page = availablePage(pendingPage ?? page, developerModeEnabled: workspace.developerMode)
+        let adopted = availablePage(pendingPage ?? page, developerModeEnabled: workspace.developerMode)
+        if adopted != page { step = nil }
+        page = adopted
         pendingPage = nil
         interruptedPage = nil
         accountID = activeID
@@ -353,7 +449,36 @@ final class SettingsWindowCoordinator {
             workspace.activeAccountId == origin.accountID,
             workspace.signedInAccounts.contains(where: { $0.id == origin.accountID })
         else { return }
-        open(at: origin.page)
+        reopen(restoring: origin)
+    }
+
+    /// Opens Settings where Add Profile found it: the same page, the step inside it when that
+    /// still exists, and the same Back and Forward history. If Settings was opened again some
+    /// other way in the meantime, that newer place wins and only the page is requested.
+    private func reopen(restoring origin: AddProfileReturn) {
+        let wasClosed = accountID == nil
+        open(at: origin.location.page)
+        guard wasClosed, accountID == origin.accountID else { return }
+        let restored = resolve(origin.location)
+        if restored.page == page { step = restored.step }
+        backHistory = origin.backHistory
+        forwardHistory = origin.forwardHistory
+        trimHistory()
+    }
+
+    /// A history entry as it can be shown now: a page Developer mode hides falls back to
+    /// Developer Tools, a step goes with its page, and a relay the Relays page no longer lists
+    /// falls back to that list.
+    private func resolve(_ entry: SettingsLocation) -> SettingsLocation {
+        let developerModeEnabled = workspace?.developerMode ?? false
+        let resolvedPage = availablePage(entry.page, developerModeEnabled: developerModeEnabled)
+        guard resolvedPage == entry.page else { return SettingsLocation(page: resolvedPage) }
+        if case .relay(let id, _)? = entry.step, let listedRelays, listedRelays.accountID == accountID,
+            !listedRelays.ids.contains(id)
+        {
+            return SettingsLocation(page: resolvedPage)
+        }
+        return entry
     }
 
     private func availablePage(_ destination: SettingsPage, developerModeEnabled: Bool) -> SettingsPage {
