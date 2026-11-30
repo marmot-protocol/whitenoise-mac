@@ -96,6 +96,8 @@ final class SettingsWindowCoordinator {
     @ObservationIgnored private var showAddProfile: (() -> Void)?
     /// Waiting for Add Profile's sheet to end before Settings comes back (`returnFromAddProfile`).
     @ObservationIgnored private var sheetEndObserver: NSObjectProtocol?
+    /// Brings Settings back if that sheet's end is never announced; cancelled once it is.
+    @ObservationIgnored private var sheetEndFallback: Task<Void, Never>?
 
     /// Where Settings was when Add Profile took over, so a cancelled Add Profile puts it back:
     /// the page, any step open inside it, and the window's Back and Forward history.
@@ -474,14 +476,18 @@ final class SettingsWindowCoordinator {
 
     private func reopen(_ origin: AddProfileReturn, afterSheetEndsOn sheetParent: NSWindow) {
         if let sheetEndObserver { NotificationCenter.default.removeObserver(sheetEndObserver) }
+        sheetEndFallback?.cancel()
         sheetEndObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didEndSheetNotification, object: sheetParent, queue: .main
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.finishReopen(restoring: origin) }
         }
-        // In case the sheet ends without the notification, Settings still comes back.
-        Task { [weak self] in
+        // In case the sheet ends without the notification, Settings still comes back. Each
+        // Cancel's fallback ends with that Cancel, so it can never restore an earlier origin over
+        // a later one.
+        sheetEndFallback = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
             self?.finishReopen(restoring: origin)
         }
     }
@@ -491,6 +497,8 @@ final class SettingsWindowCoordinator {
         guard let sheetEndObserver else { return }
         NotificationCenter.default.removeObserver(sheetEndObserver)
         self.sheetEndObserver = nil
+        sheetEndFallback?.cancel()
+        sheetEndFallback = nil
         guard let workspace, workspace.activeAccountId == origin.accountID else { return }
         reopen(restoring: origin)
     }
