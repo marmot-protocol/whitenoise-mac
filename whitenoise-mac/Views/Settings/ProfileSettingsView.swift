@@ -43,7 +43,7 @@ struct ProfileSettingsView: View {
 
                 ProfileNostrAddressField()
 
-                ProfileAboutField()
+                ProfileAboutField(text: $workspace.profileDraft.about, isEnabled: workspace.isProfileFormEnabled)
             } footerActions: {
                 ProfileEditingActions()
             }
@@ -66,18 +66,17 @@ struct ProfileSettingsView: View {
 /// across the row, so a wrapped biography reads as prose being edited instead of a value pushed to
 /// the row's trailing edge. Same draft and Save as the fields above it.
 struct ProfileAboutField: View {
-    @Environment(WorkspaceState.self) private var workspace
+    @Binding var text: String
+    let isEnabled: Bool
 
     var body: some View {
-        @Bindable var workspace = workspace
-
         VStack(alignment: .leading, spacing: 6) {
             Text(L10n.string("About"))
                 .accessibilityHidden(true)
 
             TextField(
                 L10n.string("About"),
-                text: $workspace.profileDraft.about,
+                text: $text,
                 prompt: Text(L10n.string("Introduce yourself")),
                 axis: .vertical
             )
@@ -86,7 +85,7 @@ struct ProfileAboutField: View {
             // Grows from one line, so a one-line bio reserves no blank lines under it.
             .lineLimit(1...6)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .disabled(!workspace.isProfileFormEnabled)
+            .disabled(!isEnabled)
             .accessibilityIdentifier("settings.profile.about")
         }
     }
@@ -288,11 +287,11 @@ struct ProfileIdentityHeaderView: View {
 }
 
 #Preview("About field") {
+    @Previewable @State var about = "Building private messaging for everyone."
     Form {
-        ProfileAboutField()
+        ProfileAboutField(text: $about, isEnabled: true)
     }
     .formStyle(.grouped)
-    .environment(WorkspaceState.preview())
     .frame(width: 520)
 }
 
