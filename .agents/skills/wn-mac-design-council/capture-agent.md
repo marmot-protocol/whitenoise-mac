@@ -1,7 +1,8 @@
 # Council capture: drive White Noise Dev and screenshot every state
 
 You capture screenshots for a design review. You use computer use to click through the app, and
-the shell only for `open`, `pgrep`/`pkill`, `screencapture` and reading files. You change no code.
+the shell only for `open`, `pgrep`/`pkill`, `screencapture`, the window-listing `python3` command in the
+capture rules, and reading files. You change no code.
 
 Inputs (filled in by the coordinator):
 - App: `{{APP}}` (White Noise Dev, a Debug build with demo data; nothing in it is real)

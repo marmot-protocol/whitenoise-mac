@@ -35,12 +35,12 @@ view names and symbols the trace reveals.
 
 Xcode 27.2's `xctrace` includes `triage`, `toc`, and `show`. Run `xctrace help`
 to confirm your version has them; if it doesn't, use the bundled parser for
-everything.
+everything. (Not in this copy: without `triage`, open the trace in Instruments.)
 
 | Question | Tool |
 |----------|------|
 | Which hangs happened, and what was the main thread doing? | `xctrace triage`, then `xctrace show` |
-| Hitches, SwiftUI updates, cause graph, log or signpost windows | `analyze_trace.py` |
+| Hitches, SwiftUI updates, cause graph, log or signpost windows | `analyze_trace.py` (not in this copy: use Instruments) |
 
 For Apple's full guidance, export its `xctrace` skill and read
 `xctrace/references/`:

@@ -34,20 +34,23 @@ conv="$(field "$output.json" conversation_id)"
 [ "$code" -eq 0 ] || fail "failed (exit $code)"
 field "$output.json" response > "$output"
 
-# A short answer that names no findings or verdict is a progress note ("I'll start by reading…"):
-# ask the same conversation to finish. A short complete review ("No findings") is kept as is, and
-# if finishing fails the first answer is kept rather than lost.
-if [ "$(wc -c < "$output")" -lt 2000 ] && [ -n "$conv" ] \
-  && ! grep -qiE 'finding|verdict|no issues|score' "$output"; then
-  cp "$output" "$output.first"
+# A finished review has review structure: a heading or bold label for findings or a verdict, a
+# numbered finding ("F1 ·", "1."), or a line saying there are no findings. A short answer without
+# it is a progress note ("I'll start by reading the files…"): ask the same conversation to finish.
+# GEMINI_COMPLETE_PATTERN overrides the check for briefs with another reply format.
+complete='^[[:space:]]*((#+|[*][*])[[:space:]]*(Findings|Verdict|Review)|F[0-9]+[[:space:]]|[0-9]+[.)][[:space:]]|(No|Zero) (supported |actionable )?(findings|issues))'
+complete="${GEMINI_COMPLETE_PATTERN:-$complete}"
+if ! grep -qiE "$complete" "$output"; then
+  [ -n "$conv" ] || fail "no complete review and no conversation to resume"
+  mv "$output" "$output.progress"  # kept for diagnostics
   agy --conversation "$conv" "${common[@]}" ${adds[@]+"${adds[@]}"} --print \
     "Finish the review now. Reply with the complete final review in the requested format, not a progress update. Stay read-only." \
     > "$output.json" 2>> "$output.log"
   code=$?
-  if [ "$code" -eq 0 ]; then field "$output.json" response > "$output"; fi
-  nonempty "$output" || cp "$output.first" "$output"
-  [ "$code" -eq 0 ] || echo "gemini: finishing request failed (exit $code); kept the first answer" >&2
-  rm -f "$output.first"
+  [ "$code" -eq 0 ] || fail "finishing request failed (exit $code); progress note in $output.progress"
+  field "$output.json" response > "$output"
+  grep -qiE "$complete" "$output" || fail "still no complete review after finishing; see $output.progress"
+  rm -f "$output.progress"
 fi
 nonempty "$output" || fail "empty review"
 echo "gemini model=$model conversation=$conv review=$output"

@@ -64,7 +64,7 @@ tier and say why in one line.
    Pass every folder the brief points to as a readable dir.
 
 Model and effort overrides for the two shell runners: `CODEX_MODEL`/`CODEX_EFFORT` and
-`GEMINI_MODEL`/`GEMINI_EFFORT`. Both runners exit non-zero on a failed or empty review; treat that as
+`GEMINI_MODEL`/`GEMINI_EFFORT` (and `GEMINI_COMPLETE_PATTERN` when a brief uses an unusual reply format). Both runners exit non-zero on a failed, empty or unfinished review; treat that as
 no review, never as a clean one.
 
 Run passes 2–4 in parallel when possible. The models are defaults: the requester may choose
