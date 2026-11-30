@@ -13,17 +13,12 @@ import SwiftUI
 /// `destructive` for removing someone from the group. The caller decides when it applies (an
 /// admin of an active group, never a direct chat); the last admin sees it disabled, with the reason.
 struct GroupStepDownAdminSection: View {
-    @Environment(WorkspaceState.self) private var workspace
-    @Environment(\.endingGroupIds) private var endingGroupIds
-    @Environment(\.isBulkLeavingChats) private var isBulkLeavingChats
-    @Environment(SessionState.self) private var session
     @State private var showsConfirmation = false
     let isLastAdmin: Bool
-
-    private var isGroupCommitInFlight: Bool {
-        GroupCommitGuard.isInFlight(
-            workspace: workspace, endingGroupIds: endingGroupIds, isBulkLeavingChats: isBulkLeavingChats)
-    }
+    /// A group change is already in flight, so this one waits.
+    let isBusy: Bool
+    /// Steps down, once the confirmation is answered.
+    let onStepDown: () -> Void
 
     var body: some View {
         Section {
@@ -35,7 +30,7 @@ struct GroupStepDownAdminSection: View {
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .disabled(isGroupCommitInFlight || isLastAdmin)
+            .disabled(isBusy || isLastAdmin)
         } footer: {
             // The one lasting reason the row is dimmed, said beside it.
             if isLastAdmin {
@@ -47,12 +42,8 @@ struct GroupStepDownAdminSection: View {
             isPresented: $showsConfirmation,
             titleVisibility: .visible
         ) {
-            Button(L10n.string("Step Down"), role: .destructive) {
-                Task {
-                    await workspace.selfDemoteSelectedGroupAdmin(advisory: session.accountScope?.groupChangeAdvisory)
-                }
-            }
-            .disabled(isGroupCommitInFlight)
+            Button(L10n.string("Step Down"), role: .destructive, action: onStepDown)
+                .disabled(isBusy)
             Button(L10n.string("Cancel"), role: .cancel) {}
         } message: {
             Text(L10n.string("You'll stay in the group, but another admin will need to restore your admin status."))
@@ -62,11 +53,9 @@ struct GroupStepDownAdminSection: View {
 
 #Preview {
     Form {
-        GroupStepDownAdminSection(isLastAdmin: false)
-        GroupStepDownAdminSection(isLastAdmin: true)
+        GroupStepDownAdminSection(isLastAdmin: false, isBusy: false, onStepDown: {})
+        GroupStepDownAdminSection(isLastAdmin: true, isBusy: false, onStepDown: {})
     }
     .formStyle(.grouped)
-    .environment(WorkspaceState.preview())
-    .environment(SessionState())
     .frame(width: 320, height: 220)
 }

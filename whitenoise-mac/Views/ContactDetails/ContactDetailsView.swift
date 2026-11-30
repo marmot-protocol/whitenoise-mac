@@ -37,9 +37,10 @@ struct ContactDetailsView: View {
         !isLocalProfile
     }
 
-    /// This person's place in the group whose info the profile was opened over.
+    /// This person's place in the group whose info the profile was opened over. None over a
+    /// direct chat: roles and removal mean nothing between two people (M-52).
     private var groupMember: GroupMemberItem? {
-        guard workspace.isGroupDetailsPresented else { return nil }
+        guard workspace.isGroupDetailsPresented, workspace.selectedChat?.isDirect != true else { return nil }
         return ContactGroupAction.member(accountIdHex: contact.accountIdHex, in: workspace.groupDetailsSnapshot)
     }
 

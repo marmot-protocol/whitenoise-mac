@@ -412,17 +412,20 @@ struct GroupsTests: WorkspaceTestSupport {
     }
 
     @Test func detailsPaneHeadersPlaceBackButtonAtLeadingEdge() throws {
-        // Both Group Info / Contact Info inspector headers and Shared Media library headers draw
-        // their return/close action at the leading edge via `GroupDetailsTopBar`, before `Spacer(`.
+        // The chat info and profile inspector headers draw their return/close action at the
+        // leading edge via `GroupDetailsTopBar`, before `Spacer(`.
         let header = try SourceContract.viewBody("GroupDetailsTopBar")
         let backIndex = try #require(header.range(of: "systemImage: backSymbol")?.lowerBound)
         let spacerIndex = try #require(header.range(of: "Spacer(")?.lowerBound)
         #expect(backIndex < spacerIndex, "the back button must sit before the spacer")
 
+        // The profile hands that bar to `.inspectorTopBar`, which pins it above the form's rows,
+        // and its back control closes the profile (back to chat info when it was pushed).
         let contactBody = try SourceContract.viewBody("ContactDetailsView")
+        let insetIndex = try #require(contactBody.range(of: ".inspectorTopBar {")?.upperBound)
         let topBarIndex = try #require(contactBody.range(of: "GroupDetailsTopBar(")?.lowerBound)
-        let formIndex = try #require(contactBody.range(of: "Form {")?.lowerBound)
-        #expect(topBarIndex < formIndex)
+        #expect(insetIndex <= topBarIndex, "the profile's header must be the inspector's top bar")
+        #expect(contactBody.contains("onBack: { workspace.closeContactDetails() }"))
     }
 
     @MainActor
@@ -736,7 +739,7 @@ struct GroupsTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func groupMemberContactDetailsListDirectChatButNotTheOpenGroup() async throws {
+    @Test func groupMemberContactDetailsListNeitherTheOpenGroupNorADirectChat() async throws {
         let account = desktopAccount()
         let aliceIdHex = "alice1234567890alice1234567890alice1234567890alice1234567890"
         let runtime = FakeMarmotRuntime(accounts: [account])
@@ -768,11 +771,11 @@ struct GroupsTests: WorkspaceTestSupport {
 
         await state.showContactDetails(for: alice)
 
-        // The open group is dropped; the direct chat the viewer shares with Alice still shows.
-        #expect(state.commonGroupsForContact.map(\.id) == ["direct-group"])
-        let directMessageGroup = try #require(state.commonGroupsForContact.first)
-        #expect(directMessageGroup.isDirect)
+        // The open group is dropped, and the direct chat with Alice is not a group in common
+        // (M-52), so nothing is listed and the lookup is complete.
+        #expect(state.commonGroupsForContact.isEmpty)
         #expect(!state.commonGroupsLoadHadFailures)
+        #expect(!state.isLoadingCommonGroups)
     }
 
     @MainActor
@@ -814,9 +817,10 @@ struct GroupsTests: WorkspaceTestSupport {
         await state.showContactDetails(for: message)
 
         // Tapping a sender inside "group" opens their card from that group, so it is not
-        // reported back as a group in common.
+        // reported back as a group in common; the direct chat with them is not a group either.
         #expect(state.contactDetailsTarget?.accountIdHex == aliceIdHex)
-        #expect(state.commonGroupsForContact.map(\.id) == ["direct-group"])
+        #expect(state.commonGroupsForContact.isEmpty)
+        #expect(!state.commonGroupsLoadHadFailures)
     }
 
     @MainActor
@@ -1474,20 +1478,17 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(source.contains("ContactFollowControl(accountIdHex: contactAccountIdHex"))
     }
 
-    @Test func bothInvitePromptsAnswerThroughTheSharedActionButtons() throws {
+    @Test func invitationsAnswerOnlyInTheTranscriptThroughTheSharedActionButtons() throws {
         // These are private SwiftUI views, so this source-shape regression guards the wiring
-        // directly. The composer prompt and chat info answer the same invite, and answering it was
-        // written out twice — which is how the two came to disagree about the icon, the label and,
-        // visibly, the shape: `Accept` named no border shape at all and drew as the platform's
-        // capsule beside an 8pt rounded-rectangle `Decline`.
-        for (unit, acceptCall) in [
-            (SourceContract.ViewUnit.composer, "await workspace.acceptGroupInvite(for: chat)"),
-            (SourceContract.ViewUnit.group, "await workspace.acceptSelectedGroupInvite()"),
-        ] {
-            let source = try SourceContract.source(of: unit)
-            #expect(source.contains("PendingInviteActionButtons("))
-            #expect(source.contains(acceptCall))
-        }
+        // directly. An invitation is answered where the conversation shows it (M-6), through the
+        // shared buttons. Written out twice, the answer rows drifted in icon, label and shape.
+        let composer = try SourceContract.source(of: .composer)
+        #expect(composer.contains("await workspace.acceptGroupInvite(for: chat)"))
+        #expect(composer.contains("PendingInviteActionButtons("))
+
+        // Chat info only states that an invitation is pending; it offers no second answer row.
+        let group = try SourceContract.source(of: .group)
+        #expect(!group.contains("PendingInviteActionButtons("))
 
         // The pair is one tier each, using the shared native push-button modifiers.
         let pairSource = try SourceContract.source(of: .pendingInviteActionButtons)

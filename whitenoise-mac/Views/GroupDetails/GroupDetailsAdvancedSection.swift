@@ -37,7 +37,10 @@ struct GroupDetailsAdvancedSection: View {
             }
             .buttonStyle(.plain)
             .disabled(relays.isEmpty)
-            .accessibilityValue(Text(relays.count, format: .number))
+            // The rotating chevron says whether the list is open; VoiceOver hears it with the count.
+            .accessibilityValue(
+                "\(relays.count.formatted()), \(showsRelays ? L10n.string("Expanded") : L10n.string("Collapsed"))"
+            )
 
             if showsRelays {
                 ForEach(relays, id: \.self) { relay in

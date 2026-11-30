@@ -79,6 +79,24 @@ struct GroupMemberRow: View {
             workspace: workspace, endingGroupIds: endingGroupIds, isBulkLeavingChats: isBulkLeavingChats)
     }
 
+    /// The row's trailing menu and its context menu offer exactly the same commands.
+    private var memberActionItems: GroupMemberActionItems {
+        GroupMemberActionItems(
+            member: member,
+            onPromote: {
+                Task {
+                    await workspace.promoteGroupMember(member, advisory: session.accountScope?.groupChangeAdvisory)
+                }
+            },
+            onDemote: {
+                Task {
+                    await workspace.demoteGroupMember(member, advisory: session.accountScope?.groupChangeAdvisory)
+                }
+            },
+            onRemove: { showRemoveConfirmation = true }
+        )
+    }
+
     var body: some View {
         HStack(spacing: 10) {
             Button {
@@ -135,7 +153,7 @@ struct GroupMemberRow: View {
 
             if hasActions {
                 Menu {
-                    GroupMemberActionItems(member: member, onRemove: { showRemoveConfirmation = true })
+                    memberActionItems
                 } label: {
                     Image(systemName: "ellipsis")
                         .frame(width: 28, height: 28)
@@ -151,7 +169,7 @@ struct GroupMemberRow: View {
         // The same commands on a right-click anywhere on the row (M-30).
         .contextMenu {
             if hasActions && !isGroupCommitInFlight {
-                GroupMemberActionItems(member: member, onRemove: { showRemoveConfirmation = true })
+                memberActionItems
             }
         }
         .confirmationDialog(
@@ -179,26 +197,18 @@ struct GroupMemberRow: View {
 /// never differ: text only, the role changes first, then removal on its own after a divider.
 /// Removal asks first, so its title carries an ellipsis and `onRemove` only opens the question.
 struct GroupMemberActionItems: View {
-    @Environment(WorkspaceState.self) private var workspace
-    @Environment(SessionState.self) private var session
     let member: GroupMemberItem
+    let onPromote: () -> Void
+    let onDemote: () -> Void
     let onRemove: () -> Void
 
     var body: some View {
         if member.canPromote {
-            Button(L10n.string("Make Admin")) {
-                Task {
-                    await workspace.promoteGroupMember(member, advisory: session.accountScope?.groupChangeAdvisory)
-                }
-            }
+            Button(L10n.string("Make Admin"), action: onPromote)
         }
 
         if member.offersRemoveAdmin {
-            Button(L10n.string("Remove Admin")) {
-                Task {
-                    await workspace.demoteGroupMember(member, advisory: session.accountScope?.groupChangeAdvisory)
-                }
-            }
+            Button(L10n.string("Remove Admin"), action: onDemote)
         }
 
         if member.canRemove {
@@ -262,7 +272,14 @@ struct ContactFollowControl: View {
         if !workspace.canOfferFollow(accountIdHex: accountIdHex) {
             EmptyView()
         } else if drawsAsRow {
-            ContactFollowRow(accountIdHex: accountIdHex)
+            ContactFollowRow(
+                status: workspace.contactFollowStatus(accountIdHex: accountIdHex),
+                isToggling: workspace.isTogglingFollow,
+                onToggle: { [workspace, accountIdHex] in await workspace.toggleFollow(accountIdHex: accountIdHex) },
+                onRetry: { [workspace, accountIdHex] in
+                    Task { await workspace.refreshFollowStatus(forContactIdHex: accountIdHex) }
+                }
+            )
         } else {
             switch workspace.contactFollowStatus(accountIdHex: accountIdHex) {
             case .loading:
@@ -316,12 +333,15 @@ struct ContactFollowControl: View {
 /// button and is disabled while that toggle is in flight; it holds the value it was flipped to
 /// until the toggle settles, so it does not spring back for the length of the round trip.
 private struct ContactFollowRow: View {
-    @Environment(WorkspaceState.self) private var workspace
-    let accountIdHex: String
+    let status: ContactFollowStatus
+    /// A follow change is in flight, for this contact or another.
+    let isToggling: Bool
+    let onToggle: () async -> Void
+    let onRetry: () -> Void
     @State private var pendingValue: Bool?
 
     var body: some View {
-        switch workspace.contactFollowStatus(accountIdHex: accountIdHex) {
+        switch status {
         case .loading:
             LabeledContent(L10n.string("Follow")) {
                 ProgressView()
@@ -335,10 +355,10 @@ private struct ContactFollowRow: View {
                 isOn: Binding(
                     get: { pendingValue ?? isFollowing },
                     set: { newValue in
-                        guard newValue != isFollowing, !workspace.isTogglingFollow else { return }
+                        guard newValue != isFollowing, !isToggling else { return }
                         pendingValue = newValue
                         Task {
-                            await workspace.toggleFollow(accountIdHex: accountIdHex)
+                            await onToggle()
                             pendingValue = nil
                         }
                     }
@@ -346,20 +366,18 @@ private struct ContactFollowRow: View {
             ) {
                 Text(L10n.string("Follow"))
             }
-            .disabled(workspace.isTogglingFollow)
+            .disabled(isToggling)
             .accessibilityIdentifier("contact.details.follow")
 
         case .unavailable:
             LabeledContent(L10n.string("Follow")) {
-                Button(L10n.string("Retry")) {
-                    Task { await workspace.refreshFollowStatus(forContactIdHex: accountIdHex) }
-                }
-                .wnSecondaryButtonStyle()
-                .wnButtonShape(.capsule)
-                .buttonBorderShape(.capsule)
-                .controlSize(.regular)
-                .help(L10n.string("Couldn't check whether you follow this person."))
-                .accessibilityIdentifier("contact.details.follow.retry")
+                Button(L10n.string("Retry"), action: onRetry)
+                    .wnSecondaryButtonStyle()
+                    .wnButtonShape(.capsule)
+                    .buttonBorderShape(.capsule)
+                    .controlSize(.regular)
+                    .help(L10n.string("Couldn't check whether you follow this person."))
+                    .accessibilityIdentifier("contact.details.follow.retry")
             }
         }
     }

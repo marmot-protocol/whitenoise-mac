@@ -25,14 +25,10 @@ struct GroupsInCommonSection: View {
         return subtitle
     }
 
-    /// Only groups: a direct chat with someone is not a group you share with them, so it is
-    /// left out of the list (and of the empty state's count).
-    static func sharedGroups(in chats: [ChatItem]) -> [ChatItem] {
-        chats.filter { !$0.isDirect }
-    }
-
     var body: some View {
-        let shown = Self.sharedGroups(in: groups)
+        // `GroupsInCommon.candidates` already leaves direct chats out, so the rows and the
+        // failure state describe the same conversations.
+        let shown = groups
         Section(L10n.string("Groups in Common")) {
             if isLoading && shown.isEmpty {
                 HStack(spacing: 8) {

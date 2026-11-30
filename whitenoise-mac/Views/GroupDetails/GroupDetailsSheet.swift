@@ -293,7 +293,16 @@ struct GroupDetailsSheet: View {
                     if !chat.isDirect, snapshot.isSelfAdmin,
                         disbandModel.reconciled(snapshot.disband).lifecycle == .active
                     {
-                        GroupStepDownAdminSection(isLastAdmin: snapshot.isLastAdmin)
+                        GroupStepDownAdminSection(
+                            isLastAdmin: snapshot.isLastAdmin,
+                            isBusy: isGroupCommitInFlight,
+                            onStepDown: {
+                                Task {
+                                    await workspace.selfDemoteSelectedGroupAdmin(
+                                        advisory: session.accountScope?.groupChangeAdvisory)
+                                }
+                            }
+                        )
                     }
 
                     // 6. Advanced information
