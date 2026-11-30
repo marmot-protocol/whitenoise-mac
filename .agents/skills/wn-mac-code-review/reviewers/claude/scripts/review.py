@@ -69,7 +69,9 @@ def prepare(args):
                 omitted_head.remove(name)
         for name in paths:
             source, destination = repo / name, bundle / "head" / name
-            if destination.is_file():
+            if destination.is_dir() and not destination.is_symlink():
+                shutil.rmtree(destination)  # a tracked directory replaced by a file of the same name
+            elif destination.is_file():
                 destination.unlink()
             if source.is_symlink() or not source.resolve().is_relative_to(repo):
                 omitted_head.append(name)

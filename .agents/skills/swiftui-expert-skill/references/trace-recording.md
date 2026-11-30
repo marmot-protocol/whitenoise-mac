@@ -1,5 +1,11 @@
 # Recording an Instruments Trace
 
+> **Not in this copy:** `scripts/record_trace.py` and `scripts/analyze_trace.py` were not copied
+> into this repository. Record with `xcrun xctrace record` and inspect with `xcrun xctrace export`
+> (or open the trace in Instruments) directly. The parser-only analyses below (hitches, SwiftUI
+> update counts, the cause graph, log and signpost windows, `--fanin-for`) aren't available here;
+> say so instead of running a missing script.
+
 Use this reference when the user asks to record a new trace — either to
 attach to a running app, launch one fresh, or capture a specific session
 of actions they'll perform interactively.

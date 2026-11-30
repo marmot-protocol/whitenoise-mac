@@ -81,6 +81,18 @@ class ReviewTests(unittest.TestCase):
         self.assertFalse((bundle / "head/second.txt").exists())
         self.assertNotIn("private local value", (bundle / "diff.patch").read_text())
 
+    def test_worktree_handles_a_directory_replaced_by_a_file(self):
+        (self.repo / "config").mkdir()
+        (self.repo / "config/value.txt").write_text("nested\n")
+        self.git("add", ".")
+        self.git("commit", "-qm", "add config directory")
+        self.head = self.git("rev-parse", "HEAD").strip()
+        self.git("rm", "-rq", "config")
+        (self.repo / "config").write_text("now a file\n")
+        self.git("add", "config")
+        bundle = self.prepare(worktree=True)
+        self.assertEqual((bundle / "head/config").read_text(), "now a file\n")
+
     def test_advanced_base_uses_common_ancestor_not_endpoint_diff(self):
         ancestor = self.base
         self.base = self.git("commit-tree", self.head + "^{tree}", "-p", ancestor,

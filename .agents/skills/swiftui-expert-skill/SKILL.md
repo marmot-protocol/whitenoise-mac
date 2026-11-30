@@ -43,6 +43,13 @@ description: Use when writing, reviewing, or refactoring SwiftUI code for iOS or
 - Gate version-specific APIs with `#available` and provide fallbacks
 
 ### Record a new Instruments trace
+
+> **Not in this copy:** `scripts/record_trace.py` and `scripts/analyze_trace.py` were not copied
+> into this repository. Record with `xcrun xctrace record` and inspect with `xcrun xctrace export`
+> (or open the trace in Instruments) directly. The parser-only analyses below (hitches, SwiftUI
+> update counts, the cause graph, log and signpost windows, `--fanin-for`) aren't available here;
+> say so instead of running a missing script.
+
 Trigger when the user asks to "record a trace", "profile the app", "capture a session", etc. Full reference: `references/trace-recording.md`.
 
 1. **Confirm target** — attach to a running app, launch an app, or record all processes? If the user didn't say, ask. List connected devices when useful:

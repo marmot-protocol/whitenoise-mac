@@ -1,5 +1,11 @@
 # Instruments Trace Analysis
 
+> **Not in this copy:** `scripts/record_trace.py` and `scripts/analyze_trace.py` were not copied
+> into this repository. Record with `xcrun xctrace record` and inspect with `xcrun xctrace export`
+> (or open the trace in Instruments) directly. The parser-only analyses below (hitches, SwiftUI
+> update counts, the cause graph, log and signpost windows, `--fanin-for`) aren't available here;
+> say so instead of running a missing script.
+
 Use this reference whenever the user references an Xcode Instruments `.trace`
 file. A target SwiftUI source file is **optional** — if provided, you can
 cite specific lines; without one, the trace still surfaces view names,
