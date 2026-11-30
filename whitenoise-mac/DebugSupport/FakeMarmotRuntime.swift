@@ -104,6 +104,12 @@
         private(set) var attachmentHistoryPageReadCount = 0
         var attachmentHistoryPageHook: (@Sendable () async -> Void)?
         var attachmentLocalAssetResults: [AttachmentLocalAssetFfi] = []
+        /// A chat's whole attachment history, served as one page; a chat without an entry here falls
+        /// back to the queue and `attachmentHistoryPageResult`. Filled by `installRetainedAttachments`.
+        var attachmentHistoryByGroupId: [String: [AttachmentEntryFfi]] = [:]
+        /// Targets whose plaintext is already retained: local asset reads find their bytes and their
+        /// transfers read as ready. Filled by `installRetainedAttachments`.
+        var retainedAttachmentsByTarget: [AttachmentLocalTargetFfi: AttachmentLocalAssetFfi] = [:]
         var attachmentLocalAssetsHook: (@Sendable () async -> Void)?
         var attachmentTransferSnapshots: [AttachmentTransferSnapshotFfi] = []
         var attachmentTransferDelayNanoseconds: UInt64 = 0
@@ -1344,6 +1350,50 @@
             mediaDownloadsByPlaintextSha256[record.reference.plaintextSha256] = download
         }
 
+        /// Installs a chat's attachment history with every accepted attachment already downloaded,
+        /// replacing what the chat had, so Shared Media shows the bytes without a transfer.
+        func installRetainedAttachments(
+            _ attachments: [(entry: AttachmentEntryFfi, bytes: Data)], groupIdHex: String
+        ) {
+            attachmentHistoryByGroupId[groupIdHex] = attachments.map { $0.entry }
+            for (entry, bytes) in attachments {
+                guard case .accepted(let attachmentIndex, _) = entry.attachment else { continue }
+                let target = AttachmentLocalTargetFfi(
+                    messageIdHex: entry.messageIdHex,
+                    sourceMessageIdHex: entry.sourceMessageIdHex,
+                    attachmentIndex: attachmentIndex
+                )
+                let reference = "retained:\(entry.messageIdHex):\(attachmentIndex)"
+                attachmentBytesByReference[reference] = bytes
+                retainedAttachmentsByTarget[target] = AttachmentLocalAssetFfi(
+                    reference: reference, byteCount: UInt64(bytes.count))
+            }
+        }
+
+        private func retainedTransferStatus(for target: AttachmentLocalTargetFfi) -> AttachmentTransferStatusFfi {
+            guard let asset = retainedAttachmentsByTarget[target] else {
+                return AttachmentTransferStatusFfi(
+                    reference: nil, state: .notRequested, attempt: 0, received: 0, total: nil, retryAt: nil)
+            }
+            return AttachmentTransferStatusFfi(
+                reference: asset.reference,
+                state: .ready,
+                attempt: 1,
+                received: asset.byteCount,
+                total: asset.byteCount,
+                retryAt: nil
+            )
+        }
+
+        /// One ready-state snapshot for `targets` when any of them is retained; nil leaves the
+        /// configured `attachmentTransferSnapshots` in charge.
+        private func retainedTransferSnapshot(for targets: [AttachmentLocalTargetFfi])
+            -> AttachmentTransferSnapshotFfi?
+        {
+            guard targets.contains(where: { retainedAttachmentsByTarget[$0] != nil }) else { return nil }
+            return AttachmentTransferSnapshotFfi(items: targets.map(retainedTransferStatus(for:)))
+        }
+
         func installProfile(accountIdHex: String, profile: UserProfileMetadataFfi) {
             profilesByAccountId[accountIdHex] = profile
         }
@@ -1869,6 +1919,17 @@
                 await hook()
             }
             if !attachmentHistoryPageQueue.isEmpty { return attachmentHistoryPageQueue.removeFirst() }
+            if let entries = attachmentHistoryByGroupId[groupIdHex] {
+                // The fake cannot mint cursors, so the whole history is one page, newest first.
+                return .page(
+                    page: AttachmentPageFfi(
+                        entries: entries.sorted { $0.timelineAt > $1.timelineAt },
+                        version: AttachmentHistoryVersion(noPointer: .init()),
+                        nextCursor: nil,
+                        hasMore: false
+                    )
+                )
+            }
             return attachmentHistoryPageResult
         }
 
@@ -1879,7 +1940,7 @@
                 await hook()
             }
             if attachmentLocalAssetResults.isEmpty {
-                return targets.map { _ in AttachmentLocalAssetFfi(reference: nil, byteCount: 0) }
+                return targets.map { retainedAttachmentsByTarget[$0] ?? AttachmentLocalAssetFfi(reference: nil, byteCount: 0) }
             }
             return attachmentLocalAssetResults
         }
@@ -1887,15 +1948,19 @@
         func attachmentTransferSnapshot(
             accountRef: String, groupIdHex: String, targets: [AttachmentLocalTargetFfi]
         ) async throws -> AttachmentTransferSnapshotFfi {
-            attachmentTransferSnapshots.first ?? AttachmentTransferSnapshotFfi(items: [])
+            if attachmentTransferSnapshots.isEmpty, let retained = retainedTransferSnapshot(for: targets) {
+                return retained
+            }
+            return attachmentTransferSnapshots.first ?? AttachmentTransferSnapshotFfi(items: [])
         }
 
         func subscribeAttachmentTransfers(
             accountRef: String, groupIdHex: String, targets: [AttachmentLocalTargetFfi]
         ) async throws -> AttachmentTransferSubscription {
             attachmentTransferSubscriptionCount += 1
+            let retained = attachmentTransferSnapshots.isEmpty ? retainedTransferSnapshot(for: targets) : nil
             return FakeAttachmentTransferSubscription(
-                snapshots: attachmentTransferSnapshots,
+                snapshots: retained.map { [$0] } ?? attachmentTransferSnapshots,
                 updateDelayNanoseconds: attachmentTransferDelayNanoseconds
             )
         }
@@ -1914,7 +1979,10 @@
         func requestAutomaticAttachment(
             accountRef: String, groupIdHex: String, target: AttachmentLocalTargetFfi
         ) async throws -> AutomaticAttachmentRequestFfi {
-            automaticAttachmentResult
+            if retainedAttachmentsByTarget[target] != nil {
+                return AutomaticAttachmentRequestFfi(status: retainedTransferStatus(for: target), newlyQueued: false)
+            }
+            return automaticAttachmentResult
         }
 
         func requestExplicitAttachment(

@@ -1421,10 +1421,27 @@
         /// Serves every attachment through the runtime, so the transcript and Shared Media load them
         /// on the same download path a real attachment takes.
         func installMedia(in runtime: FakeMarmotRuntime) {
+            // Chat Info's Shared Media reads the attachment history and retained bytes, not the
+            // media records, so each attachment is installed there too, already downloaded.
+            var retained: [(entry: AttachmentEntryFfi, bytes: Data)] = []
             for line in lines where !line.attachments.isEmpty {
                 let record = timelineRecord(for: line)
                 for case .accepted(let index, let reference) in record.media {
                     let asset = line.attachments[Int(index)]
+                    if !line.deletedByAdmin {
+                        let entry = AttachmentEntryFfi(
+                            messageIdHex: record.messageIdHex,
+                            sourceMessageIdHex: record.sourceMessageIdHex ?? record.messageIdHex,
+                            sender: record.sender,
+                            timelineAt: record.timelineAt,
+                            receivedAt: record.receivedAt,
+                            sourceEpoch: reference.sourceEpoch,
+                            category: asset.isImage ? .image : .file,
+                            role: .shared,
+                            attachment: .accepted(attachmentIndex: index, reference: reference)
+                        )
+                        retained.append((entry: entry, bytes: asset.data))
+                    }
                     runtime.installMediaRecord(
                         MediaRecordFfi(
                             messageIdHex: record.messageIdHex,
@@ -1446,6 +1463,7 @@
                     )
                 }
             }
+            runtime.installRetainedAttachments(retained, groupIdHex: chat.id)
         }
 
         private static func hex(_ seed: String, length: Int) -> String {
