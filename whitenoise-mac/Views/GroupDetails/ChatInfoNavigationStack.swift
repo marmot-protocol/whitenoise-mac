@@ -9,70 +9,99 @@
 
 import SwiftUI
 
-/// The one destination chat info pushes. It names no person: the profile on top always shows
-/// the workspace's current contact, so relabelling or resolving that contact never re-pushes.
-enum ChatInfoDestination: Hashable {
-    case contact
-}
-
-/// Drives a `NavigationStack` from the workspace's existing inspector state, which stays the
-/// only source of truth: the path is `[.contact]` exactly when chat info is open with a contact
-/// over it, and popping it only asks the owner to close the contact.
+/// Switches the inspector between chat info and a member's profile from the workspace's existing
+/// inspector state, which stays the only source of truth: the profile is pushed exactly when chat
+/// info is open with a contact over it, and going back only asks the owner to close the contact.
 ///
-/// The stack supplies the hierarchy and its transition; the panes keep their own header. A
-/// nested stack's back button belongs to the window toolbar, and this inspector sits under the
-/// conversation's toolbar, whose leading slot holds the chat title, so the system button is
-/// hidden rather than left to land beside the title.
+/// The push happens in place, inside the inspector column. A `NavigationStack` here would hand its
+/// destination to the window's split view, which then replaced the whole conversation with the
+/// profile. Chat info stays mounted underneath, so its scroll position survives the round trip,
+/// and the profile slides in over it from the trailing edge (a cross-fade with Reduce Motion). The
+/// profile's own header carries the back button.
 struct ChatInfoNavigationStack<ChatInfo: View, Contact: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The contact whose profile is open, if any. Read live, so the pushed page follows the
     /// owner's contact as it resolves or is relabelled.
     let contact: () -> NewChatRecipient?
     /// Whether chat info itself is open, which makes it the root and the profile a push.
     let showsChatInfo: Bool
-    /// Back from a pushed profile, by any route the stack offers.
+    /// Back from a pushed profile. The profile's back button calls the owner's close action
+    /// itself; this stays part of the type's contract for any other route back.
     let onPopContact: () -> Void
     @ViewBuilder let chatInfo: () -> ChatInfo
     /// The profile view; the flag is true when it was pushed over chat info.
     @ViewBuilder let contactDetails: (NewChatRecipient, Bool) -> Contact
 
-    /// The profile last shown on top, so it stays drawn while a pop slides it away.
+    /// The profile last shown on top, so it stays drawn while going back slides it away.
     @State private var lastPushedContact: NewChatRecipient?
-
-    private var path: Binding<[ChatInfoDestination]> {
-        Binding(
-            get: { showsChatInfo && contact() != nil ? [.contact] : [] },
-            set: { newPath in
-                // Back only from a profile actually pushed: an empty write over a profile that is
-                // the root (chat info closed) is not a pop and must not close it.
-                if newPath.isEmpty, showsChatInfo, contact() != nil { onPopContact() }
-            }
-        )
-    }
 
     var body: some View {
         let currentContact = contact()
-        NavigationStack(path: path) {
-            Group {
-                if showsChatInfo {
-                    chatInfo()
-                } else if let currentContact {
-                    contactDetails(currentContact, false)
+        let isPushed = showsChatInfo && currentContact != nil
+        ZStack {
+            if showsChatInfo {
+                // Faded out rather than covered: the inspector's backdrop is translucent, so no
+                // fill drawn behind the profile hides the rows underneath.
+                chatInfo()
+                    .mask { InspectorTopFadeMask(ramp: 24) }
+                    .opacity(isPushed ? 0 : 1)
+                    .allowsHitTesting(!isPushed)
+                    .accessibilityHidden(isPushed)
+                if isPushed {
+                    // The profile's own back bar rests at the top of the safe area, so its fade ends there.
+                    ChatInfoPushedContact(contact: contact, popping: lastPushedContact, content: contactDetails)
+                        .mask { InspectorTopFadeMask(ramp: 0) }
+                        .transition(reduceMotion ? .opacity : .move(edge: .trailing))
+                        .zIndex(1)
                 }
-            }
-            .navigationDestination(for: ChatInfoDestination.self) { _ in
-                ChatInfoPushedContact(contact: contact, popping: lastPushedContact, content: contactDetails)
-                    .navigationBarBackButtonHidden(true)
+            } else if let currentContact {
+                contactDetails(currentContact, false)
+                    .mask { InspectorTopFadeMask(ramp: 0) }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Clips the sliding profile to the column's sides, and fades rows out as they scroll up
+        // under the window toolbar. The toolbar's glass belongs to the conversation, so the
+        // system's scroll-edge effect never reaches the inspector; a plain clip stopped rows in
+        // a hard line instead.
+        .mask { Rectangle().ignoresSafeArea() }
+        .animation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.3), value: isPushed)
         .onChange(of: currentContact, initial: true) { _, newContact in
             if let newContact { lastPushedContact = newContact }
         }
     }
 }
 
+/// Opaque below the top safe area and fading to clear across it, so content scrolled under the
+/// toolbar band dissolves rather than meeting the glass in a hard edge.
+private struct InspectorTopFadeMask: View {
+    /// How far below the top safe area the fade reaches.
+    let ramp: CGFloat
+
+    var body: some View {
+        GeometryReader { proxy in
+            let band = proxy.safeAreaInsets.top
+            VStack(spacing: 0) {
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0),
+                        .init(color: .clear, location: band * 0.7 / max(band + ramp, 1)),
+                        .init(color: .black, location: 1),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .frame(height: band + ramp)
+                Rectangle()
+            }
+            .ignoresSafeArea()
+        }
+    }
+}
+
 /// The profile pushed over chat info. Its own body reads the owner's contact, so the page
-/// redraws whenever that contact changes; the last one shown stands in only while a pop slides
-/// the page away after the contact is cleared.
+/// redraws whenever that contact changes; the last one shown stands in only while going back
+/// slides the page away after the contact is cleared.
 private struct ChatInfoPushedContact<Content: View>: View {
     let contact: () -> NewChatRecipient?
     let popping: NewChatRecipient?
