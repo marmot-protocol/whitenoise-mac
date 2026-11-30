@@ -735,9 +735,6 @@ import Testing
     /// last point of the document.
     @Test func theSignUpPaneScrollsToCreateProfileWhenTallerThanTheWindow() throws {
         let natural = try Self.signUpPaneHeight()
-        let header = OnboardingFixtures.hostedSize(
-            OnboardingHeaderRow(exit: .back {}).frame(width: Self.minimumWindowWidth)
-        ).height
         let geometry = try #require(
             OnboardingFixtures.scrollGeometry(
                 OnboardingSignUpView().environment(Self.signUpWorkspace()),
@@ -747,7 +744,7 @@ import Testing
         )
 
         #expect(geometry.documentHeight > geometry.viewportHeight, "\(geometry)")
-        #expect(geometry.documentHeight >= natural - header - 1, "the column was squeezed: \(geometry)")
+        #expect(geometry.documentHeight >= natural - 1, "the column was squeezed: \(geometry)")
         #expect(abs(geometry.visibleTop) <= 0.5, "the pane did not open at its top, where the card is")
         #expect(abs(geometry.maximumVisibleBottom - geometry.documentHeight) <= 1, "\(geometry)")
     }

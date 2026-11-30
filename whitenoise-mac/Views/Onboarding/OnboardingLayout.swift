@@ -24,19 +24,6 @@ import SwiftUI
 /// Not `nonisolated`: `ControlSize` and friends inherit the module's MainActor default. Asserting
 /// these values still needs nothing but the main actor.
 enum OnboardingLayout {
-    /// How far left of the content column the header row's exit control hangs.
-    ///
-    /// The control belongs *to* the column — it is the way back out of the form, not out of the
-    /// window — but it does not belong *in* it. Sitting on the column's leading edge it lines up
-    /// with the Name label and the notice's box and reads as the first item of the form; pinned to
-    /// the pane's own margin instead, it drifts further from the form the wider the window gets.
-    /// So it hangs in the gutter immediately outside the column: clear of the form's left edge, and
-    /// still travelling with it when the window is resized.
-    ///
-    /// One control width plus `actionSpacing`, so the whole circle clears the column with the same
-    /// air between them that the pane puts between two stacked buttons.
-    static let headerControlOverhang: CGFloat = MessagesLayout.circleControlSize + actionSpacing
-
     /// The action column — buttons on the welcome pane, the key field and its CTA on sign-in.
     ///
     /// 360 is the width the sign-in field already used before this pane was rebuilt, and it is

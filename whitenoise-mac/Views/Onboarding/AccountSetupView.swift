@@ -51,14 +51,17 @@ private struct AccountSetupChecklistPane: View {
     let model: OnboardingCoordinator
     let guide: AccountSetupGuide
     @Binding var acknowledgesRecoveryRisk: Bool
-    @State private var confirmsCancel = false
+    /// Set while the Cancel Sign-In confirmation is on screen.
+    @State private var pendingCancel: PendingCancelSignIn?
+
+    private struct PendingCancelSignIn: Equatable {}
 
     /// Hidden, not disabled, while a command runs or the cancellation finishes, since there is
     /// nothing for the control to do; and once setup is ready, where Open Chats is the only way on
     /// and cancelling would sign a finished profile back out.
     private var exit: OnboardingExitControl? {
         guard Self.canCancelSignIn(model) else { return nil }
-        return .cancelSignIn { confirmsCancel = true }
+        return .cancelSignIn { pendingCancel = PendingCancelSignIn() }
     }
 
     /// Read from the model rather than this view's `guide`, so the alert's button, which runs
@@ -112,25 +115,33 @@ private struct AccountSetupChecklistPane: View {
         )
         .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: guide)
         // Cancelling signs the profile out and drops the setup so far, so it asks first. Neither
-        // button is the default: Return must not cancel.
-        .alert(L10n.string("Cancel Sign-In?", locale: locale), isPresented: $confirmsCancel) {
-            Button(L10n.string("Keep Setting Up", locale: locale), role: .cancel) {}
-            Button(L10n.string("Cancel Sign-In", locale: locale), role: .destructive) {
-                guard Self.canCancelSignIn(model) else { return }
-                Task { await model.cancel() }
-            }
-        } message: {
-            Text(
-                L10n.string(
+        // button answers Return, which must not cancel; a SwiftUI alert would make one of them the
+        // default.
+        .noDefaultConfirmation(item: $pendingCancel) { _ in
+            NoDefaultConfirmationContent(
+                title: L10n.string("Cancel Sign-In?", locale: locale),
+                message: L10n.string(
                     "This profile won’t be signed in on this Mac, and changes already made to it are kept.",
                     locale: locale
-                )
+                ),
+                choices: [
+                    NoDefaultConfirmationChoice(title: L10n.string("Cancel Sign-In", locale: locale)) {
+                        // Checked again where it runs: a checkpoint that arrives between the answer
+                        // and this task (setup reaching ready, say) leaves nothing to cancel.
+                        Task {
+                            guard Self.canCancelSignIn(model) else { return }
+                            await model.cancel()
+                        }
+                    }
+                ],
+                cancelTitle: L10n.string("Keep Setting Up", locale: locale)
             )
         }
-        // A setup that finishes while the alert is up has nothing left to cancel: Open Chats is
-        // the only way on, so the question goes away with the toolbar control that asked it.
-        .onChange(of: guide.phase == .ready) { _, isReady in
-            if isReady { confirmsCancel = false }
+        // Once there is nothing left to cancel (setup reached ready, a command started, or a
+        // cancellation is already finishing), the question goes away with the toolbar control
+        // that asked it.
+        .onChange(of: Self.canCancelSignIn(model)) { _, canCancel in
+            if !canCancel { pendingCancel = nil }
         }
     }
 }

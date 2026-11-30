@@ -233,7 +233,7 @@ import Testing
                 )
             } actions: {
                 AccountSetupStepButton(titleKey: "Save", model: model, active: .constant(nil)) {}
-                AccountSetupStepButton(titleKey: "Not Now", tier: .secondary, model: model, active: .constant(nil)) {}
+                AccountSetupStepButton(titleKey: "Not Now", tier: .plain, model: model, active: .constant(nil)) {}
             }
             .controlSize(.large)
             .wnButtonShape(.capsule)
@@ -263,10 +263,17 @@ import Testing
             AccountSetupProfileForm(displayName: .constant(""), about: .constant(""))
         } actions: {
             AccountSetupStepButton(titleKey: "Save", model: model, active: .constant(nil)) {}
-            AccountSetupStepButton(titleKey: "Not Now", tier: .secondary, model: model, active: .constant(nil)) {}
+            AccountSetupStepButton(titleKey: "Not Now", tier: .plain, model: model, active: .constant(nil)) {}
         }
         .controlSize(.large)
         .wnButtonShape(.capsule)
+        // What `AccountSetupStepScreen` hands its step, so the heading carries its "Step N of M"
+        // line, as on the real screen.
+        .environment(
+            \.accountSetupStepProgress,
+            AccountSetupStepProgressContext(
+                guide: AccountSetupGuide(snapshot: model.settledSnapshot, recoveryRequired: false), step: .profile)
+        )
         .environment(\.locale, locale)
         .environment(WorkspaceState.preview())
         let columnHeight = try #require(ImageRenderer(content: column).nsImage?.size.height)

@@ -182,75 +182,6 @@ extension View {
         }
 }
 
-/// The account-setup step screen's top row: its way back to the setup checklist and the step's
-/// position. The full-window onboarding panes put their way out in the window toolbar instead (see
-/// `OnboardingToolbarExitButton`).
-///
-/// Reserving the height unconditionally is what keeps the hero from jumping when the pane swaps:
-/// the scaffold's two `Spacer`s centre the hero in whatever is left below this row, so a row that
-/// appeared only on sign-in would shift the hero down by its height on the way in and back up on
-/// the way out.
-///
-/// **The control travels with the column, in the gutter beside it.** Everything else on an
-/// onboarding pane — the hero, the fields, the buttons — lives in one `contentWidth` column down
-/// the middle, and the way back out belongs to that column too. Pinned to the pane's own margin
-/// instead, it drifts further from the thing it belongs to the wider the window gets: on a
-/// maximised display it is a lone circle in the top-left corner of an otherwise empty half of the
-/// screen, half a metre from the form it goes back from.
-///
-/// It hangs `OnboardingLayout.headerControlOverhang` outside the column rather than sitting on its
-/// leading edge, because flush with the edge it lines up with the Name label under it and joins the
-/// form instead of standing beside it. The pane's margin stays on as a floor, for the case where
-/// the column and its gutter are wider than the pane has room for.
-///
-/// An account-setup step screen also centres an `accessory` in the row — where it stands in the
-/// setup — so the row carries both the way back and what it goes back to without adding height.
-struct OnboardingHeaderRow<Accessory: View>: View {
-    let exit: OnboardingExitControl?
-    var isExitEnabled = true
-    @ViewBuilder var accessory: Accessory
-
-    var body: some View {
-        HStack {
-            if let exit {
-                Button(action: exit.action) {
-                    Image(systemName: exit.symbol)
-                        .font(.subheadline.weight(.semibold))
-                        .frame(width: 14, height: 14)
-                }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.circle)
-                .controlSize(.regular)
-                .help(L10n.string(exit.helpKey))
-                .accessibilityLabel(L10n.string(exit.helpKey))
-                .accessibilityIdentifier(exit.accessibilityIdentifier)
-                .disabled(!isExitEnabled)
-            }
-
-            Spacer(minLength: 0)
-        }
-        .frame(height: MessagesLayout.circleControlSize)
-        .overlay { accessory }
-        // The column plus a gutter at each end, then the centring, then the floor — in that order,
-        // so a pane too narrow for all three loses width from the gutters rather than from the
-        // margin. Centred, a box this much wider than the column puts its leading edge exactly one
-        // overhang left of the column's, which is where the control goes.
-        .frame(maxWidth: OnboardingLayout.contentWidth + 2 * OnboardingLayout.headerControlOverhang)
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, OnboardingLayout.edgePadding)
-        // The pane starts at the window's top edge in a `.hiddenTitleBar` window, so this control
-        // would otherwise land under the traffic lights — or under the offline band, when one is
-        // up. See `WindowTitlebarClearance`.
-        .sidebarTitlebarClearance()
-    }
-}
-
-extension OnboardingHeaderRow where Accessory == EmptyView {
-    init(exit: OnboardingExitControl?) {
-        self.init(exit: exit) { EmptyView() }
-    }
-}
-
 /// Where the onboarding panes are drawn: filling the window, for a first profile, or as the Add
 /// Profile sheet over a signed-in workspace (M-13, M-14).
 enum OnboardingPresentation {
@@ -369,8 +300,8 @@ private struct OnboardingSheetExitButton: View {
     }
 }
 
-/// The part of an onboarding pane under its header row, scrolling once it is taller than the
-/// window when `isEnabled`.
+/// A full-window onboarding pane's column, scrolling once it is taller than the window when
+/// `isEnabled`.
 ///
 /// The column inside is laid out against the visible height — `minHeight` is the viewport — so
 /// while it fits, its `Spacer`s split the spare height exactly as an unscrolled pane does and

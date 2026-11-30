@@ -73,7 +73,10 @@ struct AccountSetupStepBackControl: ViewModifier {
             .onboardingPaneControls()
             .toolbar {
                 ToolbarItem(placement: .navigation) {
+                    // Identified by its enabled state, as in `OnboardingScaffold`: the window's
+                    // toolbar does not always redraw an item whose `disabled` alone changed.
                     OnboardingToolbarExitButton(exit: exit, isEnabled: isEnabled)
+                        .id(isEnabled)
                 }
             }
             .onExitCommand(perform: isEnabled ? exit.action : nil)
@@ -519,7 +522,8 @@ struct AccountSetupSecureMessagingStep: View {
 
         AccountSetupStepLayout(step: .keyPackage) {
             AccountSetupCallout(
-                titleKey: failed && !model.isBusy ? "Couldn’t Prepare Secure Messaging" : AccountSetupGuide.headingKey(.keyPackage),
+                titleKey: failed && !model.isBusy
+                    ? "Couldn’t Prepare Secure Messaging" : AccountSetupGuide.headingKey(.keyPackage),
                 symbol: "lock.shield",
                 isError: failed && !model.isBusy,
                 isLoading: model.isBusy

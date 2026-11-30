@@ -26,8 +26,8 @@ struct AccountSetupProfileStep: View {
     /// The form as it opened, so leaving asks first only when something was changed since.
     @State private var initialDisplayName = ""
     @State private var initialAbout = ""
-    @State private var confirmsDiscard = false
-    @State private var confirmsSkip = false
+    /// The confirmation on screen, if any: leaving, or skipping, with edits that would be lost.
+    @State private var pendingConfirmation: PendingConfirmation?
     /// About is multi-line, so Return is held back from Save while it has focus.
     @State private var isAboutFocused = false
 
@@ -121,7 +121,7 @@ struct AccountSetupProfileStep: View {
                 // disabled, and two bars there read as two inert controls.
                 AccountSetupStepButton(titleKey: Self.notNowKey, tier: .plain, model: model, active: $active) {
                     if hasUnsavedEdits {
-                        confirmsSkip = true
+                        pendingConfirmation = .skip
                     } else {
                         await model.skip(.profile)
                     }
@@ -159,29 +159,54 @@ struct AccountSetupProfileStep: View {
         .avatarCropSheet($cropModel)
         .onAppear(perform: prefill)
         .accountSetupStepBack(.backToSetup(back), isEnabled: !model.isBusy)
-        // Toolbar Back, ⌘[ and Escape all come here. Neither button is the default: Return must
-        // not discard.
-        .alert(L10n.string("Discard Changes?", locale: locale), isPresented: $confirmsDiscard) {
-            Button(L10n.string("Cancel", locale: locale), role: .cancel) {}
-            Button(L10n.string("Discard", locale: locale), role: .destructive) { model.endReview() }
-        } message: {
-            Text(L10n.string("Your name, photo, and About won’t be saved.", locale: locale))
+        // Toolbar Back, ⌘[ and Escape all ask through `.discard`; Not Now on an edited form skips
+        // the step and drops the edits, so it asks through `.skip`. Neither button answers Return,
+        // which must not discard; a SwiftUI alert would make one of them the default.
+        .noDefaultConfirmation(item: $pendingConfirmation) { pending in
+            NoDefaultConfirmationContent(
+                title: L10n.string("Discard Changes?", locale: locale),
+                message: L10n.string("Your name, photo, and About won’t be saved.", locale: locale),
+                choices: [confirmationChoice(for: pending)],
+                cancelTitle: L10n.string(pending == .skip ? "Keep Editing" : "Cancel", locale: locale)
+            )
         }
-        // Not Now on an edited form skips the step and drops the edits, so it asks first. Neither
-        // button is the default: Return must not discard.
-        .alert(L10n.string("Discard Changes?", locale: locale), isPresented: $confirmsSkip) {
-            Button(L10n.string("Keep Editing", locale: locale), role: .cancel) {}
-            Button(L10n.string("Discard and Skip", locale: locale), role: .destructive, action: skipDiscardingEdits)
-        } message: {
-            Text(L10n.string("Your name, photo, and About won’t be saved.", locale: locale))
+        // A question whose answer can no longer be carried out, or that has nothing left to
+        // discard, goes away: MarmotKit started work (Back and Not Now are off meanwhile), or the
+        // step stopped being skippable.
+        .onChange(of: canKeepConfirmation) { _, canKeep in
+            if !canKeep { pendingConfirmation = nil }
         }
     }
 
+    private enum PendingConfirmation: Equatable { case discard, skip }
+
     private static let notNowKey = "Not Now"
+
+    /// Whether the confirmation on screen still asks something that can be answered.
+    private var canKeepConfirmation: Bool {
+        guard let pendingConfirmation else { return true }
+        guard hasUnsavedEdits, !model.isBusy else { return false }
+        return pendingConfirmation == .discard || plan.canSkip
+    }
+
+    /// The destructive answer to `pending`: discard and go back to the checklist, or discard and
+    /// skip the step.
+    private func confirmationChoice(for pending: PendingConfirmation) -> NoDefaultConfirmationChoice {
+        switch pending {
+        case .discard:
+            NoDefaultConfirmationChoice(title: L10n.string("Discard", locale: locale)) {
+                guard !model.isBusy else { return }
+                model.endReview()
+            }
+        case .skip:
+            NoDefaultConfirmationChoice(
+                title: L10n.string("Discard and Skip", locale: locale), action: skipDiscardingEdits)
+        }
+    }
 
     /// Skips the step after the user agreed to drop the form, spinning Not Now as a direct skip does.
     private func skipDiscardingEdits() {
-        guard isEnabled else { return }
+        guard isEnabled, plan.canSkip else { return }
         active = Self.notNowKey
         Task {
             await model.skip(.profile)
@@ -192,7 +217,7 @@ struct AccountSetupProfileStep: View {
     /// Back to the checklist: straight away from an untouched form, after asking otherwise.
     private func back() {
         if hasUnsavedEdits {
-            confirmsDiscard = true
+            pendingConfirmation = .discard
         } else {
             model.endReview()
         }

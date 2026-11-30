@@ -8,8 +8,9 @@ import SwiftUI
 /// relay for existing settings, or retry. iOS opens the editor and the search as sheets of their
 /// own; here they replace the screen's column, with Cancel — or Escape — back to the overview. The
 /// toolbar's Back and ⌘[ go back to the overview from there too. Every way out of the editor except
-/// a successful Review Changes asks first when the edited list differs from the one the editor
-/// opened with (blank rows aside); only from the overview do Back and ⌘[ leave the step.
+/// a successful Review Changes asks first when the list holds an address leaving would lose — one
+/// typed there, or one of a proposal withdrawn to edit it; only from the overview do Back and ⌘[
+/// leave the step.
 struct AccountSetupRelayStep: View {
     @Environment(\.locale) private var locale
     let model: OnboardingCoordinator
@@ -19,9 +20,14 @@ struct AccountSetupRelayStep: View {
 
     @State private var mode: Mode
     @State private var draft: AccountSetupRelayDraft
-    /// The list the editor opened with, to tell an edited draft from an untouched one.
+    /// What leaving the editor keeps, to tell a draft with something to lose from an untouched
+    /// one: an empty list, since a proposal opened for editing has already been withdrawn and
+    /// lives only in the draft.
     @State private var draftOrigin: AccountSetupRelayDraft
-    @State private var confirmsDiscard = false
+    /// Set while the Discard Changes confirmation is on screen.
+    @State private var pendingDiscard: PendingDiscard?
+
+    private struct PendingDiscard: Equatable {}
 
     /// `initialMode` opens the editor or the search directly, for a preview; the screen always
     /// starts on the overview.
@@ -45,7 +51,7 @@ struct AccountSetupRelayStep: View {
             case .overview:
                 AccountSetupRelayOverview(model: model, step: step) { proposal in
                     draft = AccountSetupRelayDraft(proposal: proposal, step: step)
-                    draftOrigin = draft
+                    draftOrigin = AccountSetupRelayDraft(proposal: nil, step: step)
                     mode = .editing
                 } search: {
                     mode = .searching
@@ -58,19 +64,31 @@ struct AccountSetupRelayStep: View {
             }
         }
         .accountSetupStepBack(exit, isEnabled: !model.isBusy)
-        // Neither button is the default: Return must not discard.
-        .alert(L10n.string("Discard Changes?", locale: locale), isPresented: $confirmsDiscard) {
-            Button(L10n.string("Cancel", locale: locale), role: .cancel) {}
-            Button(L10n.string("Discard", locale: locale), role: .destructive) { mode = .overview }
-        } message: {
-            Text(L10n.string("Your changes to the relay list won’t be saved.", locale: locale))
+        // Neither button answers Return, which must not discard; a SwiftUI alert would make one
+        // of them the default.
+        .noDefaultConfirmation(item: $pendingDiscard) { _ in
+            NoDefaultConfirmationContent(
+                title: L10n.string("Discard Changes?", locale: locale),
+                message: L10n.string("Your changes to the relay list won’t be saved.", locale: locale),
+                choices: [
+                    NoDefaultConfirmationChoice(title: L10n.string("Discard", locale: locale)) {
+                        guard mode == .editing, !model.isBusy else { return }
+                        mode = .overview
+                    }
+                ],
+                cancelTitle: L10n.string("Cancel", locale: locale)
+            )
+        }
+        // The editor's way out is off while MarmotKit works, so the question it asked goes too.
+        .onChange(of: mode == .editing && !model.isBusy) { _, canLeave in
+            if !canLeave { pendingDiscard = nil }
         }
     }
 
     /// From the editor or the search back to the overview, asking first if the list was edited.
     private func back() {
         if mode == .editing, !draft.hasSameRelays(as: draftOrigin) {
-            confirmsDiscard = true
+            pendingDiscard = PendingDiscard()
         } else {
             mode = .overview
         }
