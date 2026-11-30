@@ -90,9 +90,9 @@ def validate_release_tag(tag: str, marketing_version: str, build_number: str) ->
         )
 
 
-def extract_changelog_notes(changelog_path: pathlib.Path, version: str) -> str:
+def extract_changelog_notes(changelog_path: pathlib.Path, version: str) -> str | None:
     if not changelog_path.is_file():
-        return f"Release {version}."
+        return None
     text = changelog_path.read_text(encoding="utf-8")
     pattern = re.compile(
         rf"^##\s+\[?v?{re.escape(version)}\]?[^\n]*\n(.*?)(?=^##\s+|\Z)",
@@ -100,9 +100,9 @@ def extract_changelog_notes(changelog_path: pathlib.Path, version: str) -> str:
     )
     m = pattern.search(text)
     if not m:
-        return f"Release {version}."
+        return None
     notes = m.group(1).strip()
-    return notes if notes else f"Release {version}."
+    return notes if notes else None
 
 
 def markdown_to_plain_whats_new(markdown: str) -> str:
@@ -147,7 +147,7 @@ def promote_build(
     platform: str,
     version: str,
     build_number: str,
-    release_notes: str,
+    release_notes: str | None,
     locale: str = "en-US",
 ) -> dict:
     q_bundle = urllib.parse.quote(bundle_id)
@@ -251,7 +251,7 @@ def promote_build(
     )
 
     notes_updated = False
-    plain_notes = markdown_to_plain_whats_new(release_notes)
+    plain_notes = markdown_to_plain_whats_new(release_notes) if release_notes else ""
     if plain_notes:
         locs = client.request(
             "GET",
@@ -328,7 +328,7 @@ def main(argv: list[str] | None = None) -> int:
 
     notes = extract_changelog_notes(pathlib.Path(args.changelog), args.version)
     if args.extract_notes_only:
-        print(notes)
+        print(notes if notes else f"Release {args.version}.")
         return 0
 
     if not (args.key_id and args.issuer_id and args.p8_path):

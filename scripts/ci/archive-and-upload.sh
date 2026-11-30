@@ -8,6 +8,11 @@ set -euo pipefail
 
 cd "$(dirname "$0")/../.."
 
+if [[ -z "${CI:-}" && -z "${GITHUB_ACTIONS:-}" ]]; then
+  echo "error: archive-and-upload.sh overwrites and deletes Config/AppSecrets.xcconfig; run in CI only." >&2
+  exit 1
+fi
+
 FLAVOR="${1:-}"
 BUILD_NUMBER_OVERRIDE="${2:-}"
 
