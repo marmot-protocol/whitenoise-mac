@@ -43,8 +43,8 @@ struct OnboardingSignUpView: View {
     @Environment(\.onboardingPresentation) private var presentation
     /// About is a multi-line field, so Return is held back from Create Profile while it has focus.
     @FocusState private var isAboutFocused: Bool
-    /// Back on a draft that holds something asks before throwing it away.
-    @State private var confirmsDiscard = false
+    /// Back on a draft that holds something asks before throwing it away: the alert on screen.
+    @State private var pendingExit: OnboardingSignUpExitAlert?
 
     /// Whether the pane scrolls once it outgrows the window — always, in the app. Tests measuring
     /// the pane's natural height turn it off: an `ImageRenderer` sizes a scroll view by rules that
@@ -177,16 +177,19 @@ struct OnboardingSignUpView: View {
                 .environment(\.locale, workspace.preferredLocale)
         }
         // Back is deliberate where Escape is not, so it may leave a filled draft, but only after
-        // saying what goes with it. Neither button is the default: Return must not discard.
+        // saying what goes with it. Neither button answers Return, which must not discard; a
+        // SwiftUI alert would make one of them the default.
         //
         // Once a failed attempt has already created the identity, leaving goes on into the app
         // with that profile rather than throwing it away (`WorkspaceState.cancelSignUp()`), so the
         // alert says that instead of promising nothing is kept.
-        .alert(L10n.string(discardAlert.titleKey), isPresented: $confirmsDiscard) {
-            Button(L10n.string(discardAlert.cancelKey), role: .cancel) {}
-            Button(L10n.string(discardAlert.confirmKey), role: .destructive, action: cancel)
-        } message: {
-            Text(L10n.string(discardAlert.messageKey))
+        .noDefaultConfirmation(item: $pendingExit) { alert in
+            NoDefaultConfirmationContent(
+                title: L10n.string(alert.titleKey),
+                message: L10n.string(alert.messageKey),
+                choices: [NoDefaultConfirmationChoice(title: L10n.string(alert.confirmKey), action: cancel)],
+                cancelTitle: L10n.string(alert.cancelKey)
+            )
         }
     }
 
@@ -214,7 +217,7 @@ struct OnboardingSignUpView: View {
         if workspace.signUpCreatedAccountRef == nil, workspace.signUpDraft == SignUpDraft() {
             cancel()
         } else {
-            confirmsDiscard = true
+            pendingExit = discardAlert
         }
     }
 
