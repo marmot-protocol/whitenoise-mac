@@ -231,7 +231,8 @@ struct AddNewDeviceSheet: View {
     private static var steps: [String] {
         [
             L10n.string("On the new device, sign in to this profile with its private key."),
-            L10n.string("Open Settings → Devices there and choose Link This Mac."),
+            // The new device may be a phone, whose action has another name, so no button is named.
+            L10n.string("Open Settings → Devices there and ask to link it."),
             L10n.string("The request appears here. Check that both screens show the same emoji."),
         ]
     }

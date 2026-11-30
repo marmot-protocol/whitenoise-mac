@@ -394,67 +394,67 @@
         }
       }
     },
-    "Open Settings → Devices there and choose Link This Mac." : {
+    "Open Settings → Devices there and ask to link it." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Öffne dort Einstellungen → Geräte und wähle „Diesen Mac verknüpfen“."
+            "value" : "Öffne dort Einstellungen → Geräte und frage an, es zu verknüpfen."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abre allí Ajustes → Dispositivos y elige Vincular este Mac."
+            "value" : "Abre allí Ajustes → Dispositivos y solicita vincularlo."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Avaa siellä Asetukset → Laitteet ja valitse Linkitä tämä Mac."
+            "value" : "Avaa siellä Asetukset → Laitteet ja pyydä linkitystä."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ouvrez-y Réglages → Appareils et choisissez Associer ce Mac."
+            "value" : "Ouvrez-y Réglages → Appareils et demandez à l’associer."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lì apri Impostazioni → Dispositivi e scegli Collega questo Mac."
+            "value" : "Lì apri Impostazioni → Dispositivi e chiedi di collegarlo."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abra lá Configurações → Dispositivos e escolha Vincular este Mac."
+            "value" : "Abra lá Configurações → Dispositivos e peça para vinculá-lo."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Откройте там «Настройки» → «Устройства» и выберите «Привязать этот Mac»."
+            "value" : "Откройте там «Настройки» → «Устройства» и запросите привязку."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Orada Ayarlar → Cihazlar’ı açın ve Bu Mac’i Bağla’yı seçin."
+            "value" : "Orada Ayarlar → Cihazlar’ı açın ve bağlanmayı isteyin."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在那台设备上打开“设置”→“设备”，然后选择“关联这台 Mac”。"
+            "value" : "在那台设备上打开“设置”→“设备”，然后请求关联。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在那台裝置上打開「設定」→「裝置」，然後選擇「連結這台 Mac」。"
+            "value" : "在那台裝置上打開「設定」→「裝置」，然後請求連結。"
           }
         }
       }

@@ -7,6 +7,11 @@ import MarmotKit
 nonisolated enum DeviceLinkPresentation {
     static let maxLabelBytes = 64
 
+    /// A typed device name as a rename saves it (`DeviceLinkingViewModel.rename`): trimmed.
+    static func savedLabel(_ typed: String) -> String {
+        typed.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     // MARK: New device (this device asked to be linked)
 
     static func title(for state: NewDeviceLinkStateFfi) -> String {

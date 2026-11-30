@@ -557,7 +557,10 @@ struct LinkedDeviceSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             if let device = model.device(slotIdHex: slotIdHex) {
                 let busy = model.isBusy(.device(slotIdHex: device.slotIdHex))
-                let hasUnsavedName = label != device.label
+                // Compared as `rename` saves it, trimmed, so a saved name with a stray space
+                // doesn't read as a new edit.
+                let hasUnsavedName =
+                    DeviceLinkPresentation.savedLabel(label) != DeviceLinkPresentation.savedLabel(device.label)
                 let isNameTooLong =
                     label.trimmingCharacters(in: .whitespacesAndNewlines).utf8.count
                     > DeviceLinkPresentation.maxLabelBytes
@@ -596,7 +599,7 @@ struct LinkedDeviceSheet: View {
                     .disabled(hasUnsavedName && (busy || isNameTooLong))
                     // Not while a new name is typed but unsaved, so Return in the name field still
                     // saves it rather than closing the sheet on it.
-                    .keyboardShortcut(label == device.label ? KeyboardShortcut.defaultAction : nil)
+                    .keyboardShortcut(hasUnsavedName ? nil : KeyboardShortcut.defaultAction)
                 }
                 .modifier(LinkedDeviceSheetFooterButtons())
                 // As far from the bottom edge as from the trailing one; the form's own bottom
@@ -642,8 +645,26 @@ struct LinkedDeviceSheet: View {
         .frame(width: 460)
         .fixedSize(horizontal: false, vertical: true)
         .opensWithoutFieldFocus()
+        // Escape always leaves, dropping a name typed but not saved, even while Done waits for a
+        // name it can save or would retry a failed rename.
+        .background {
+            Button(L10n.string("Cancel")) { dismiss() }
+                .keyboardShortcut(.cancelAction)
+                .opacity(0)
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
+        }
         .onAppear {
             label = model.device(slotIdHex: slotIdHex)?.label ?? ""
+        }
+        // A rename from another device replaces the name shown here unless one is being typed, so
+        // Done never writes the old name back as though it were an edit.
+        .onChange(of: model.device(slotIdHex: slotIdHex)?.label) { previous, current in
+            if let current,
+                DeviceLinkPresentation.savedLabel(label) == DeviceLinkPresentation.savedLabel(previous ?? "")
+            {
+                label = current
+            }
         }
         // Removed meanwhile, here or from another device: go back to the list rather than leave
         // the reader on a sheet about a device that's gone.
@@ -692,7 +713,9 @@ private struct LinkedDeviceSheetForm: View {
         let isTooLong =
             label.trimmingCharacters(in: .whitespacesAndNewlines).utf8.count
             > DeviceLinkPresentation.maxLabelBytes
-        let canSave = !busy && label != device.label && !isTooLong
+        let canSave =
+            !busy && !isTooLong
+            && DeviceLinkPresentation.savedLabel(label) != DeviceLinkPresentation.savedLabel(device.label)
 
         Form {
             SettingsSection(title: L10n.string("Device Name")) {
