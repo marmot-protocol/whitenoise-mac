@@ -186,6 +186,8 @@ struct DeleteProfileConfirmationForm: View {
                 isEnabled: !model.isDeleting,
                 disablesAutocorrection: true
             )
+            // `WNInput` cuts its field to the button shape; the scaffold's capsule is for buttons.
+            .wnButtonShape(.rounded)
             .onSubmit(submit)
 
             Text(DeleteProfileConfirmationHint.text(challenge: challenge))

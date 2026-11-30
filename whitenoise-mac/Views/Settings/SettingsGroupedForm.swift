@@ -27,12 +27,48 @@ import SwiftUI
 /// The note is the reason this exists: `Section`'s own `footer` renders outside the group's
 /// card, which is where an explanation belongs. Prefer one `SettingsSection` per decision
 /// so each one can be explained on its own.
-struct SettingsSection<Content: View>: View {
+///
+/// A list's actions (Add Relay…, Clear…) go in `footerActions`: regular buttons trailing under
+/// the note, outside the card, the way System Settings ends a list (M-33). An action that opens a
+/// sheet keeps its ellipsis. The footer cuts them to the Settings capsule and makes them neutral
+/// by default; a style named on one button — `.wnPrimaryButtonStyle()`, say — overrides that
+/// default for that button alone.
+///
+/// Write the actions unconditionally and say whether they show with `showsFooterActions`, rather
+/// than wrapping them in an `if`: the section cannot see that an `if`, `ForEach` or `Group` came
+/// out empty, and would keep a blank band under the card. With no footer text and
+/// `showsFooterActions` false, no footer is built at all.
+struct SettingsSection<Content: View, FooterActions: View>: View {
     var title: String?
     var footer: String?
     /// Passed through to the footer — see `SettingsFooterText.isSelectable`.
     var isFooterSelectable = false
-    @ViewBuilder let content: Content
+    /// Whether `footerActions` is drawn. Always false for a section built without actions.
+    let showsFooterActions: Bool
+    let content: Content
+    let footerActions: FooterActions
+
+    init(
+        title: String? = nil,
+        footer: String? = nil,
+        isFooterSelectable: Bool = false,
+        showsFooterActions: Bool = true,
+        @ViewBuilder content: () -> Content,
+        @ViewBuilder footerActions: () -> FooterActions
+    ) {
+        self.title = title
+        self.footer = footer
+        self.isFooterSelectable = isFooterSelectable
+        self.showsFooterActions = showsFooterActions
+        self.content = content()
+        self.footerActions = footerActions()
+    }
+
+    /// Whether anything is drawn under the card — see `body` for why an empty footer is not
+    /// merely blank.
+    private var hasFooter: Bool {
+        footer != nil || showsFooterActions
+    }
 
     // Each combination builds a *different* `Section`, rather than one `Section` whose header and
     // footer are `if let`s. An `if let` yields `_ConditionalContent<Text, EmptyView>`, and only a
@@ -40,33 +76,89 @@ struct SettingsSection<Content: View>: View {
     // allotted the header's space, leaving a blank band above a group that has no name. Passing
     // no header at all cannot be misread.
     var body: some View {
-        switch (title, footer) {
-        case (let title?, let footer?):
+        switch (title, hasFooter) {
+        case (let title?, true):
             Section {
                 content
             } header: {
                 Text(title)
             } footer: {
-                SettingsFooterText(footer, isSelectable: isFooterSelectable)
+                SettingsSectionFooter(
+                    text: footer,
+                    isSelectable: isFooterSelectable,
+                    showsActions: showsFooterActions,
+                    actions: footerActions
+                )
             }
 
-        case (let title?, nil):
+        case (let title?, false):
             Section {
                 content
             } header: {
                 Text(title)
             }
 
-        case (nil, let footer?):
+        case (nil, true):
             Section {
                 content
             } footer: {
-                SettingsFooterText(footer, isSelectable: isFooterSelectable)
+                SettingsSectionFooter(
+                    text: footer,
+                    isSelectable: isFooterSelectable,
+                    showsActions: showsFooterActions,
+                    actions: footerActions
+                )
             }
 
-        case (nil, nil):
+        case (nil, false):
             Section {
                 content
+            }
+        }
+    }
+}
+
+extension SettingsSection where FooterActions == EmptyView {
+    init(
+        title: String? = nil,
+        footer: String? = nil,
+        isFooterSelectable: Bool = false,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.init(
+            title: title,
+            footer: footer,
+            isFooterSelectable: isFooterSelectable,
+            showsFooterActions: false,
+            content: content,
+            footerActions: { EmptyView() }
+        )
+    }
+}
+
+/// What sits under a group's card: the note, then the list's actions trailing beneath it.
+///
+/// The actions are cut to the Settings button (M-4) and default to the neutral tier, so a
+/// caller writes plain `Button`s; one that needs the primary tier names it on that button.
+private struct SettingsSectionFooter<Actions: View>: View {
+    let text: String?
+    let isSelectable: Bool
+    let showsActions: Bool
+    let actions: Actions
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            if let text {
+                SettingsFooterText(text, isSelectable: isSelectable)
+            }
+
+            if showsActions {
+                HStack {
+                    actions
+                }
+                .wnSecondaryButtonStyle()
+                .wnSettingsRowButton()
+                .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
     }
@@ -110,29 +202,54 @@ struct SettingsFooterText: View {
 
 /// A row that opens another settings page, drawn as the disclosure row it is.
 ///
-/// Rare on purpose: the drawer lists every page but one, so this exists for a page that
-/// belongs *inside* another — Key Packages inside Developer mode, which is how
-/// `wn-ios-prototype` reaches it, by a `NavigationLink` in Developer Tools rather than by a
-/// row in the settings hub.
+/// The whole row is the link (M-33): the page's name, then — when the page has one worth
+/// reading before going in — its value or count as trailing secondary text before the chevron
+/// (M-24), never in a capsule. No leading symbol: the sidebar is where pages wear one.
+///
+/// Rare on purpose: the drawer lists most pages, so this exists for a page that belongs
+/// *inside* another — Key Packages inside Developer mode, which is how `wn-ios-prototype`
+/// reaches it, by a `NavigationLink` in Developer Tools rather than by a row in the settings hub.
 struct SettingsNavigationRow: View {
     @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
     // Same reason as `SettingsSidebarRow`: the title is the only language-dependent thing in
     // the body, so reading the locale here is what re-renders it on a language switch.
     @Environment(\.locale) private var locale
     let page: SettingsPage
+    /// Already-localized text — a count ("3") or a summary ("On") — shown before the chevron.
+    var value: String?
 
     var body: some View {
-        Button {
+        SettingsActionNavigationRow(title: page.title(in: locale), value: value) {
             settings?.navigate(to: page)
-        } label: {
+        }
+    }
+}
+
+/// `SettingsNavigationRow` for a step inside the current page rather than another page — Manage
+/// Storage's Largest Attachments, say. The same row: the name, an optional value, the chevron.
+struct SettingsActionNavigationRow: View {
+    let title: String
+    /// Already-localized text — a count ("3") or a summary ("On") — shown before the chevron.
+    var value: String?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
             HStack(spacing: 8) {
-                Label(page.title(in: locale), systemImage: page.systemImage)
+                Text(title)
 
                 Spacer(minLength: 0)
+
+                if let value {
+                    Text(value)
+                        .foregroundStyle(WNColor.backgroundContentSecondary)
+                        .lineLimit(1)
+                }
 
                 Image(systemName: "chevron.right")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(WNColor.backgroundContentTertiary)
+                    .accessibilityHidden(true)
             }
             // The whole row is the target, not just the words in it — the shape the account
             // switcher's rows and the group panel's rows already take.
@@ -148,6 +265,10 @@ struct SettingsNavigationRow: View {
 /// `monospaced` is for a value read character by character — a byte count, a key, a path.
 /// `truncatesMiddle` keeps both ends of a value whose middle is the disposable part, which
 /// is a path or an identifier rather than a sentence.
+///
+/// A middle-truncated value always shares the name's line: the grouped form's `LabeledContent`
+/// moves a long value under its name before it truncates, which breaks the column a reader scans.
+/// The name keeps its full width and the value gives way in the middle instead.
 struct SettingsValueRow: View {
     let title: String
     let value: String
@@ -156,20 +277,68 @@ struct SettingsValueRow: View {
     var isSelectable = false
 
     var body: some View {
-        LabeledContent(title) {
-            // See `SettingsFooterText` for why selectability is a branch and not a ternary.
-            let readout =
-                Text(value)
-                .font(monospaced ? .system(.callout, design: .monospaced) : nil)
-                .foregroundStyle(WNColor.backgroundContentSecondary)
-                .lineLimit(truncatesMiddle ? 1 : nil)
-                .truncationMode(truncatesMiddle ? .middle : .tail)
-
-            if isSelectable {
-                readout.textSelection(.enabled)
-            } else {
-                readout
+        if truncatesMiddle {
+            SettingsSingleLineValueRow(title: title) {
+                SettingsValueText(
+                    value: value,
+                    monospaced: monospaced,
+                    truncatesMiddle: true,
+                    isSelectable: isSelectable
+                )
             }
+            // Read as one element, name then value, the way `LabeledContent` is.
+            .accessibilityElement(children: .combine)
+        } else {
+            LabeledContent(title) {
+                SettingsValueText(
+                    value: value,
+                    monospaced: monospaced,
+                    truncatesMiddle: false,
+                    isSelectable: isSelectable
+                )
+            }
+        }
+    }
+}
+
+/// A value row kept on one line: the name at its full width, then the value (and any trailing
+/// control) at the trailing edge, with the value the part that gives way.
+struct SettingsSingleLineValueRow<Value: View>: View {
+    let title: String
+    @ViewBuilder let value: Value
+
+    var body: some View {
+        // First baseline, so a value that runs to more than one line (a list of relays) starts
+        // level with its name rather than centring the name against it.
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(title)
+                .fixedSize()
+            Spacer(minLength: 8)
+            value
+        }
+    }
+}
+
+/// The de-emphasised value of `SettingsValueRow`.
+private struct SettingsValueText: View {
+    let value: String
+    let monospaced: Bool
+    let truncatesMiddle: Bool
+    let isSelectable: Bool
+
+    var body: some View {
+        // See `SettingsFooterText` for why selectability is a branch and not a ternary.
+        let readout =
+            Text(value)
+            .font(monospaced ? .system(.callout, design: .monospaced) : nil)
+            .foregroundStyle(WNColor.backgroundContentSecondary)
+            .lineLimit(truncatesMiddle ? 1 : nil)
+            .truncationMode(truncatesMiddle ? .middle : .tail)
+
+        if isSelectable {
+            readout.textSelection(.enabled)
+        } else {
+            readout
         }
     }
 }
@@ -178,9 +347,9 @@ struct SettingsValueRow: View {
 /// item that still needs approval.
 ///
 /// One shape for all of them, because the pages had four: a bare tinted `Label`, a `Label`
-/// at `.medium10`, an untinted one, and a `VStack` that also owned a button. The tint is the
-/// only thing a caller chooses, and it comes from `intention` so a result cannot be drawn in
-/// a colour the palette does not have a meaning for.
+/// at `.medium10`, an untinted one, and a `VStack` that also owned a button. The caller chooses
+/// the `intention`, which picks the symbol. Colour is monochrome (M-22): a success or a warning
+/// is secondary text the symbol tells apart, and only a failure is red, because it is an error.
 struct SettingsStatusNote: View {
     enum Intention {
         case success
@@ -189,8 +358,7 @@ struct SettingsStatusNote: View {
 
         var color: Color {
             switch self {
-            case .success: WNColor.intentionSuccessContent
-            case .warning: WNColor.intentionWarningContent
+            case .success, .warning: WNColor.backgroundContentSecondary
             case .failure: WNColor.intentionErrorContent
             }
         }
@@ -209,11 +377,19 @@ struct SettingsStatusNote: View {
     var systemImage: String?
 
     var body: some View {
-        Label(text, systemImage: systemImage ?? intention.systemImage)
-            .font(.subheadline)
-            .foregroundStyle(intention.color)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        // Caption, the size of a row's subtitle, so a note under a switch never reads louder
+        // than the explanation above it; the glyph sits tight against the first line rather than
+        // in `Label`'s icon column, which detached it from the words in a grouped form.
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Image(systemName: systemImage ?? intention.systemImage)
+                .accessibilityHidden(true)
+            Text(text)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.caption)
+        .foregroundStyle(intention.color)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -236,4 +412,87 @@ struct SettingsVersionFooter: View {
     private static var buildNumber: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
     }
+}
+
+#Preview("Settings section footer actions") {
+    Form {
+        SettingsSection(
+            title: "Relays",
+            footer: "White Noise reads and sends messages through these relays."
+        ) {
+            SettingsValueRow(title: "wss://relay.example.com", value: "Connected")
+        } footerActions: {
+            Button {
+            } label: {
+                Text(verbatim: "Add Relay…")
+            }
+        }
+
+        // The conditional action is hidden by the flag, not by an `if`, so no band is left.
+        SettingsSection(showsFooterActions: false) {
+            SettingsValueRow(title: "Blocked accounts", value: "None")
+        } footerActions: {
+            Button {
+            } label: {
+                Text(verbatim: "Unblock All")
+            }
+        }
+
+        SettingsSection {
+            SettingsValueRow(title: "Defaults", value: "Changed")
+        } footerActions: {
+            Button {
+            } label: {
+                Text(verbatim: "Restore Defaults")
+            }
+            Button {
+            } label: {
+                Text(verbatim: "Save")
+            }
+            .wnPrimaryButtonStyle()
+        }
+    }
+    .formStyle(.grouped)
+    .frame(width: 520, height: 360)
+}
+
+#Preview("Settings navigation rows") {
+    Form {
+        SettingsSection {
+            SettingsNavigationRow(page: .blockedUsers, value: "3")
+            SettingsNavigationRow(page: .keyPackages)
+            SettingsActionNavigationRow(title: "Largest Attachments") {}
+        }
+    }
+    .formStyle(.grouped)
+    .frame(width: 520, height: 200)
+}
+
+#Preview("Settings value rows") {
+    Form {
+        Section {
+            SettingsValueRow(title: "Version", value: "1.4.0 (812)")
+            SettingsValueRow(
+                title: "Marmot",
+                value: "0.19.0 · 3f9c2a1b7e5d4c6a8b0f1e2d3c4b5a69 · 2026-11-28T10:42:17Z",
+                monospaced: true,
+                truncatesMiddle: true,
+                isSelectable: true
+            )
+        }
+    }
+    .formStyle(.grouped)
+    .frame(width: 480)
+}
+
+#Preview("Settings status notes") {
+    Form {
+        SettingsSection {
+            SettingsStatusNote(text: "Reclaimed 120 MB.", intention: .success)
+            SettingsStatusNote(text: "Approve White Noise in Login Items.", intention: .warning)
+            SettingsStatusNote(text: "Couldn't clear the cache. Try again.", intention: .failure)
+        }
+    }
+    .formStyle(.grouped)
+    .frame(width: 520, height: 220)
 }

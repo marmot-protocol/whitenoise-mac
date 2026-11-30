@@ -10,8 +10,8 @@ import SwiftUI
 struct ProfileImagePickerSheet: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
-    @FocusState private var isSearchFocused: Bool
     @State private var cropModel: AvatarCropViewModel?
+    @FocusState private var isSearchFieldFocused: Bool
 
     static let sheetWidth: CGFloat = 620
     static let sheetHeight: CGFloat = 600
@@ -39,23 +39,21 @@ struct ProfileImagePickerSheet: View {
             ProfileImagePickerHeader(
                 destination: workspace.profileImagePickerDestination,
                 activeAccount: workspace.activeAccount,
-                sanitizedDraftPictureURL: workspace.profileDraft.sanitizedPictureURL,
-                onClose: { workspace.closeProfileImagePicker() }
+                sanitizedDraftPictureURL: workspace.profileDraft.sanitizedPictureURL
             )
-
-            Divider()
 
             VStack(spacing: 12) {
                 HStack(spacing: 8) {
                     TextField(L10n.string("Search images"), text: $workspace.profileImageSearchQuery)
                         .textFieldStyle(.roundedBorder)
-                        .focused($isSearchFocused)
+                        .focused($isSearchFieldFocused)
                         .onSubmit(searchIfPossible)
 
+                    // Return in the field searches; the sheet's one primary action is Next.
                     Button(action: searchIfPossible) {
                         Label(L10n.string("Search"), systemImage: "magnifyingglass")
                     }
-                    .wnPrimaryButtonStyle()
+                    .wnSecondaryButtonStyle()
                     .disabled(!canSearch)
                     .help(L10n.string("Search"))
                 }
@@ -82,17 +80,17 @@ struct ProfileImagePickerSheet: View {
                 onSelect: { workspace.selectProfileImage($0) }
             )
 
-            Divider()
-
             ProfileImagePickerConfirmationBar(
                 selectedResult: workspace.selectedProfileImageResult,
                 isUploading: workspace.isUploadingProfileImage,
+                claimsReturn: !isSearchFieldFocused,
                 onCancel: { workspace.closeProfileImagePicker() },
                 onNext: cropSelectedResult
             )
         }
         .frame(width: Self.sheetWidth, height: Self.sheetHeight)
-        .defaultFocus($isSearchFocused, true)
+        // Nothing is focused on open (M-31); the search field is still the first stop for Tab.
+        .opensWithoutFieldFocus()
         .avatarCropSheet($cropModel)
     }
 
@@ -122,7 +120,6 @@ private struct ProfileImagePickerHeader: View {
     let destination: WorkspaceState.ProfileImagePickerDestination
     let activeAccount: AccountItem?
     let sanitizedDraftPictureURL: URL?
-    let onClose: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
@@ -142,16 +139,14 @@ private struct ProfileImagePickerHeader: View {
             }
 
             VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.string("Find image on web"))
-                    .font(.headline)
+                Text(L10n.string("Find Image on Web"))
+                    .font(.title3.weight(.semibold))
                 Text(L10n.string("Search for a picture, then pick one."))
                     .font(.caption)
                     .foregroundStyle(WNColor.backgroundContentSecondary)
             }
 
             Spacer()
-
-            GlassCircleCloseButton(appearance: .outline, action: onClose)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 16)
@@ -233,8 +228,14 @@ private struct ProfileImagePickerEmptyState: View {
 private struct ProfileImagePickerConfirmationBar: View {
     let selectedResult: GroupImageSearchResult?
     let isUploading: Bool
+    /// False while the search field has focus, so Return there still runs the search.
+    let claimsReturn: Bool
     let onCancel: () -> Void
     let onNext: () -> Void
+
+    private var canContinue: Bool {
+        selectedResult != nil && !isUploading
+    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -257,16 +258,26 @@ private struct ProfileImagePickerConfirmationBar: View {
                     .controlSize(.small)
             }
 
-            Button(L10n.string("Cancel"), action: onCancel)
-                .wnSecondaryButtonStyle()
-                .keyboardShortcut(.cancelAction)
-                .disabled(isUploading)
+            // The sheet's one way out is Cancel (or Esc); one minimum for both, so the pair reads as
+            // matched capsules (M-4, M-31).
+            Button(action: onCancel) {
+                Text(L10n.string("Cancel")).frame(minWidth: 72)
+            }
+            .wnSecondaryButtonStyle()
+            .keyboardShortcut(.cancelAction)
+            .disabled(isUploading)
 
-            Button(L10n.string("Next"), action: onNext)
-                .wnPrimaryButtonStyle()
-                .disabled(selectedResult == nil || isUploading)
-                .accessibilityIdentifier("profile-image-picker.done")
+            Button(action: onNext) {
+                Text(L10n.string("Next")).frame(minWidth: 72)
+            }
+            .wnPrimaryButtonStyle()
+            .keyboardShortcut(canContinue && claimsReturn ? .defaultAction : nil)
+            .disabled(!canContinue)
+            .accessibilityIdentifier("profile-image-picker.done")
         }
+        // Sheet footer capsules (M-4, M-31): one large capsule height for the pair.
+        .wnButtonShape(.capsule)
+        .controlSize(.large)
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
     }

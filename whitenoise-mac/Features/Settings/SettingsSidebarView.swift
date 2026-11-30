@@ -129,12 +129,7 @@ private struct SettingsSidebarActiveProfileRow: View {
                         .foregroundStyle(.primary)
                         .lineLimit(1)
 
-                    CopyableKeyLabel(
-                        accountIdHex: account.accountIdHex,
-                        head: 8,
-                        tail: 6,
-                        showsCopyButton: false
-                    )
+                    CopyableKeyLabel(accountIdHex: account.accountIdHex, showsCopyButton: false)
                 }
 
                 Spacer(minLength: 0)
