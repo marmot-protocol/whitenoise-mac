@@ -101,7 +101,7 @@ struct OnboardingKeyField: View {
         // it is attached, and again for each request; the focus cue follows AppKit's real focus.
         .background {
             SearchFieldFirstResponderBridge(
-                wantsInitialFocus: focusOnAppear,
+                wantsInitialFocus: focusOnAppear && !hasAppKitEdited,
                 focusRequest: focusRequest,
                 onFocusRequestHandled: { handled in
                     if focusRequest == handled { focusRequest = nil }
@@ -118,6 +118,11 @@ struct OnboardingKeyField: View {
                     }
                 }
             )
+            // Revealing swaps the AppKit field, and the bridge holds on to the one it found, so a
+            // new bridge finds the replacement: otherwise a Clear while revealed focuses the field
+            // being taken away, and editing the revealed key reads as not editing. Arrival focus
+            // is not asked for again once the field has been edited.
+            .id(isRevealed)
         }
     }
 
