@@ -11,7 +11,7 @@ import SwiftUI
 
 /// Switches the inspector between chat info and a member's profile from the workspace's existing
 /// inspector state, which stays the only source of truth: the profile is pushed exactly when chat
-/// info is open with a contact over it, and going back only asks the owner to close the contact.
+/// info is open with a contact over it. The profile's own Back and Escape close the contact.
 ///
 /// The push happens in place, inside the inspector column. A `NavigationStack` here would hand its
 /// destination to the window's split view, which then replaced the whole conversation with the
@@ -25,9 +25,6 @@ struct ChatInfoNavigationStack<ChatInfo: View, Contact: View>: View {
     let contact: () -> NewChatRecipient?
     /// Whether chat info itself is open, which makes it the root and the profile a push.
     let showsChatInfo: Bool
-    /// Back from a pushed profile. The profile's back button calls the owner's close action
-    /// itself; this stays part of the type's contract for any other route back.
-    let onPopContact: () -> Void
     @ViewBuilder let chatInfo: () -> ChatInfo
     /// The profile view; the flag is true when it was pushed over chat info.
     @ViewBuilder let contactDetails: (NewChatRecipient, Bool) -> Contact
@@ -47,6 +44,10 @@ struct ChatInfoNavigationStack<ChatInfo: View, Contact: View>: View {
                     .opacity(isPushed ? 0 : 1)
                     .allowsHitTesting(!isPushed)
                     .accessibilityHidden(isPushed)
+                    // Out of the key loop too, so Tab never lands on a control nobody can see.
+                    .disabled(isPushed)
+                    // Still mounted, so its work that only makes sense on screen holds off.
+                    .environment(\.isCoveredByPushedProfile, isPushed)
                 if isPushed {
                     // The profile's own back bar rests at the top of the safe area, so its fade ends there.
                     ChatInfoPushedContact(contact: contact, popping: lastPushedContact, content: contactDetails)
@@ -70,6 +71,12 @@ struct ChatInfoNavigationStack<ChatInfo: View, Contact: View>: View {
             if let newContact { lastPushedContact = newContact }
         }
     }
+}
+
+extension EnvironmentValues {
+    /// True for chat info while a member's profile is pushed over it: the page stays mounted to
+    /// keep its scroll position, but is not on screen.
+    @Entry var isCoveredByPushedProfile = false
 }
 
 /// Opaque below the top safe area and fading to clear across it, so content scrolled under the
@@ -128,7 +135,6 @@ private struct ChatInfoPushedContact<Content: View>: View {
         ChatInfoNavigationStack(
             contact: { previewContact },
             showsChatInfo: true,
-            onPopContact: {},
             chatInfo: { Form { Text(verbatim: "Chat info") }.formStyle(.grouped) },
             contactDetails: { contact, _ in
                 Form { Text(verbatim: contact.displayName ?? "") }.formStyle(.grouped)

@@ -1163,7 +1163,6 @@ private struct ConversationView: View {
             ChatInfoNavigationStack(
                 contact: { workspace.contactDetailsTarget },
                 showsChatInfo: workspace.isGroupDetailsPresented,
-                onPopContact: { workspace.closeContactDetails() },
                 chatInfo: {
                     GroupDetailsPane(
                         chat: chat,
