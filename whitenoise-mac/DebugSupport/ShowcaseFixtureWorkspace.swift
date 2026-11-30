@@ -39,6 +39,10 @@
             if CouncilLaunch.is("empty-account"), let index = chatsByViewer.firstIndex(where: { $0.0 == .mara }) {
                 chatsByViewer[index].1 = []
             }
+            if CouncilLaunch.stateId?.hasPrefix("set") == true {
+                // Settings captures include the Devices page, which needs device linking on.
+                runtime.deviceGroupsEnabled = true
+            }
             if CouncilLaunch.is("notice-catching-up") {
                 runtime.inboxCatchingUp = true
                 runtime.catchingUpGroupIds = [ShowcaseScript.riverLoopId]
