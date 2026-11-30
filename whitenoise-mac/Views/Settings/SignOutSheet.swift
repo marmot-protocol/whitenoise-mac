@@ -61,33 +61,32 @@ struct SignOutSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
+            // A step above the profile name under it, like the other sheets' titles.
             Text(L10n.string("Sign Out"))
-                .font(.headline)
+                .font(.title3.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
 
             SignOutAccountIdentity(account: account)
 
-            Divider()
+            // An option of this one sign-out, not a setting, so a checkbox rather than a switch,
+            // worded like the explanation under it and the red button it turns on. The explanation
+            // is part of the checkbox's label, so it lines up with the label's text rather than
+            // with the box, and the tint stays monochrome (M-22). It describes what checking the
+            // box does and stays the same either way; the button title already shows the state.
+            WNToggle(isOn: $wipesLocalData, presentation: .checkbox) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L10n.string("Erase data from this Mac"))
 
-            VStack(alignment: .leading, spacing: 8) {
-                WNToggle(isOn: $wipesLocalData) {
-                    Text(L10n.string("Wipe Data From This Device"))
-                        .font(.body)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .disabled(stage != nil)
-
-                SettingsFooterText(
-                    wipesLocalData
-                        ? L10n.string(
-                            "This account and all of its local data will be permanently removed from this Mac. Previous chats won't return."
-                        )
-                        : L10n.string(
-                            "The account and its local data will stay on this Mac so you can sign in again later.")
-                )
-                if wipesLocalData, handsOffToLinkedDevices {
-                    SettingsFooterText(L10n.string(LinkedDeviceHandOff.note))
+                    SettingsFooterText(
+                        L10n.string(
+                            "Removes this account and all of its local data from this Mac. This can’t be undone.")
+                    )
+                    if wipesLocalData, handsOffToLinkedDevices {
+                        SettingsFooterText(L10n.string(LinkedDeviceHandOff.note))
+                    }
                 }
             }
+            .disabled(stage != nil)
 
             if wipesLocalData {
                 SignOutWipeConfirmationField(
@@ -97,11 +96,19 @@ struct SignOutSheet: View {
                 )
             }
 
+            // Above the footer, so the buttons stay the sheet's last row.
+            if let error = settings?.lastError {
+                SettingsErrorView(error: error)
+            }
+
             HStack(spacing: 10) {
                 Spacer(minLength: 0)
 
-                Button(L10n.string("Cancel")) {
+                // One minimum for both, so the pair reads as matched capsules.
+                Button(role: .cancel) {
                     dismiss()
+                } label: {
+                    Text(L10n.string("Cancel")).frame(minWidth: 72)
                 }
                 .wnSecondaryButtonStyle()
                 .keyboardShortcut(.cancelAction)
@@ -115,14 +122,10 @@ struct SignOutSheet: View {
                 )
                 .disabled(stage == nil && !canSignOut)
             }
-            // Sheet footer buttons are large capsules of one height (M-4). Pinned here because
-            // the sheet does not sit under a Settings scaffold to inherit the shape from.
+            // Large capsules of one height in a sheet footer (M-4, M-31), set on the footer itself
+            // because the sheet does not sit under a Settings scaffold.
             .wnButtonShape(.capsule)
             .controlSize(.large)
-
-            if let error = settings?.lastError {
-                SettingsErrorView(error: error)
-            }
         }
         .padding(20)
         .frame(width: 420)
@@ -193,13 +196,13 @@ private struct SignOutConfirmButton: View {
     var body: some View {
         if wipesLocalData {
             Button(role: .destructive, action: action) {
-                SignOutConfirmLabel(isBusy: isBusy)
+                SignOutConfirmLabel(title: L10n.string("Sign Out and Erase Data"), isBusy: isBusy)
             }
             .accessibilityValue(Text(busyLabel ?? ""))
             .wnDestructiveButtonStyle()
         } else {
             Button(action: action) {
-                SignOutConfirmLabel(isBusy: isBusy)
+                SignOutConfirmLabel(title: L10n.string("Sign Out"), isBusy: isBusy)
             }
             .accessibilityValue(Text(busyLabel ?? ""))
             .wnPrimaryButtonStyle()
@@ -209,6 +212,8 @@ private struct SignOutConfirmButton: View {
 }
 
 private struct SignOutConfirmLabel: View {
+    /// Names the erase when the sheet wipes this Mac's data, so the red button says all it does.
+    let title: String
     let isBusy: Bool
 
     var body: some View {
@@ -216,8 +221,9 @@ private struct SignOutConfirmLabel: View {
             if isBusy {
                 ProgressView().controlSize(.small)
             }
-            Text(L10n.string("Sign Out"))
+            Text(title)
         }
+        .frame(minWidth: 72)
     }
 }
 
@@ -228,7 +234,9 @@ private struct SignOutAccountIdentity: View {
         HStack(spacing: 12) {
             ProfileImageAvatarView(
                 seed: account.accountIdHex,
-                initials: account.initials,
+                // The display name, as the Profile page passes it, so the monogram is the same two
+                // letters wherever this account is shown.
+                initials: account.displayName,
                 sanitizedPictureURL: account.sanitizedPictureURL,
                 size: 48,
                 isSelected: false
@@ -250,19 +258,25 @@ private struct SignOutWipeConfirmationField: View {
     let isDisabled: Bool
 
     var body: some View {
+        // The phrase to type is named in the sentence above the field; the field's own prompt
+        // stays neutral, so an empty field never looks as though the name is already typed.
         VStack(alignment: .leading, spacing: 8) {
-            TextField(challenge, text: $confirmationInput)
-                .textFieldStyle(.roundedBorder)
-                .autocorrectionDisabled()
-                .disabled(isDisabled)
-                .accessibilityLabel(Text(L10n.string("Wipe Data From This Device")))
-
             SettingsFooterText(
                 String(
                     format: L10n.string(
                         "Type “%@” to confirm permanent removal of this account and its local data."),
                     challenge)
             )
+
+            TextField(
+                L10n.string("Erase data from this Mac"),
+                text: $confirmationInput,
+                prompt: Text(L10n.string("Profile name"))
+            )
+            .labelsHidden()
+            .textFieldStyle(.roundedBorder)
+            .autocorrectionDisabled()
+            .disabled(isDisabled)
         }
     }
 }

@@ -3,51 +3,89 @@ import SwiftUI
 
 struct QuarantinedGroupsSettingsView: View {
     let model: QuarantinedGroupsViewModel
+    /// Set once the first read has finished, so the page never claims an empty list it has not
+    /// read yet.
+    @State private var hasFinishedFirstLoad = false
 
     var body: some View {
         SettingsScaffold(
             title: L10n.string("Quarantined Groups"),
             back: .developerMode
         ) {
-            SettingsSection(
-                footer: L10n.string(
-                    "Marmot quarantines a stored group when it cannot safely hydrate its MLS state. Retrying is non-destructive: it does not delete history, bypass validation, or rejoin the group."
-                )
-            ) {
-                if model.groups.isEmpty {
-                    // One line, no art (M-33).
-                    Text(L10n.string("No Quarantined Groups"))
-                        .foregroundStyle(WNColor.backgroundContentSecondary)
-                } else {
-                    ForEach(model.groups, id: \.groupIdHex) { group in
-                        QuarantinedGroupSettingsRow(
-                            group: group,
-                            isRetrying: model.retryingGroupIDs.contains(group.groupIdHex),
-                            onRetry: {
-                                Task { await model.retry(group.groupIdHex) }
-                            }
-                        )
+            // One state at a time: the list, or else loading, a failed read, or a successful empty
+            // read, never two of them claiming different things about the same list.
+            if !model.groups.isEmpty {
+                QuarantinedGroupsListSection(model: model)
+                if let error = model.error {
+                    SettingsSection {
+                        SettingsErrorView(error: error.message)
                     }
                 }
-            }
-
-            if let error = model.error {
-                SettingsSection(title: L10n.string("Load Failed")) {
-                    Text(error.message)
-                        .font(.subheadline)
-                        .foregroundStyle(WNColor.intentionErrorContent)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Button(L10n.string("Retry Loading")) {
-                        Task { await model.load() }
-                    }
-                    .wnSecondaryButtonStyle()
-                    .disabled(model.isLoading)
+            } else if let error = model.error, !model.isLoading {
+                QuarantinedGroupsLoadFailedSection(message: error.message) {
+                    Task { await model.load() }
+                }
+            } else if model.isLoading || !hasFinishedFirstLoad {
+                SettingsSection(footer: QuarantinedGroupReason.explanation) {
+                    ManageStorageLoadingRow()
+                }
+            } else {
+                SettingsSection(footer: QuarantinedGroupReason.explanation) {
+                    // One line, no art (M-33).
+                    Text(L10n.string("No quarantined groups"))
+                        .foregroundStyle(WNColor.backgroundContentSecondary)
                 }
             }
         }
         .task(id: ObjectIdentifier(model)) {
             await model.load()
+            hasFinishedFirstLoad = true
+        }
+    }
+}
+
+/// The quarantined groups. What a retry does is explained only when one of them can be retried.
+private struct QuarantinedGroupsListSection: View {
+    let model: QuarantinedGroupsViewModel
+
+    private var hasRetryableGroup: Bool {
+        model.groups.contains { QuarantinedGroupReason.canRetry($0.reason) }
+    }
+
+    var body: some View {
+        SettingsSection(
+            footer: hasRetryableGroup
+                ? L10n.string(
+                    "Marmot quarantines a stored group when it cannot safely hydrate its MLS state. Retrying is non-destructive: it does not delete history, bypass validation, or rejoin the group."
+                ) : QuarantinedGroupReason.explanation
+        ) {
+            ForEach(model.groups, id: \.groupIdHex) { group in
+                QuarantinedGroupSettingsRow(
+                    group: group,
+                    isRetrying: model.retryingGroupIDs.contains(group.groupIdHex),
+                    onRetry: {
+                        Task { await model.retry(group.groupIdHex) }
+                    }
+                )
+            }
+        }
+    }
+}
+
+/// A first read that failed: the reason and the one way to try again, in place of the list.
+private struct QuarantinedGroupsLoadFailedSection: View {
+    let message: String
+    let onRetry: () -> Void
+
+    var body: some View {
+        SettingsSection(title: L10n.string("Load Failed")) {
+            Text(message)
+                .font(.subheadline)
+                .foregroundStyle(WNColor.intentionErrorContent)
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(L10n.string("Retry Loading"), action: onRetry)
+                .wnSecondaryButtonStyle()
         }
     }
 }
@@ -59,10 +97,13 @@ private struct QuarantinedGroupSettingsRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            // The whole identifier, cut by layout rather than in the string, so selecting and
+            // copying it copies the real value.
             SettingsValueRow(
                 title: L10n.string("Group ID"),
-                value: DisplayText.short(group.groupIdHex, head: 12, tail: 8),
+                value: group.groupIdHex,
                 monospaced: true,
+                truncatesMiddle: true,
                 isSelectable: true
             )
 
@@ -93,6 +134,13 @@ private struct QuarantinedGroupSettingsRow: View {
 }
 
 nonisolated enum QuarantinedGroupReason {
+    /// What the page lists, for every state that does not already explain it: a group is held
+    /// here when its stored state fails to load safely at account open.
+    static var explanation: String {
+        L10n.string(
+            "A group is quarantined when White Noise can’t safely load its stored encryption state on this Mac.")
+    }
+
     static func title(_ reason: AppGroupHydrationQuarantineReasonFfi) -> String {
         switch reason {
         case .openMlsLoadFailed: L10n.string("OpenMLS load failed")
@@ -110,6 +158,14 @@ nonisolated enum QuarantinedGroupReason {
     static func canRetry(_ reason: AppGroupHydrationQuarantineReasonFfi) -> Bool {
         reason != .rewindRestoreFailed
     }
+}
+
+#Preview("Load failed") {
+    Form {
+        QuarantinedGroupsLoadFailedSection(message: "The account is not open.", onRetry: {})
+    }
+    .formStyle(.grouped)
+    .frame(width: 520)
 }
 
 #Preview("Empty") {

@@ -231,10 +231,10 @@ struct ProfileKeysSourceContractTests {
         // local data stays. Arming the wipe on open would quietly invert it.
         #expect(sheet.contains("@State private var wipesLocalData = false"))
         // Drawn as `WNToggle`, not a bare `Toggle`. A sheet is its own presentation and inherits
-        // none of `ContentView`'s tint, so an untinted switch here falls back to the blue system
+        // none of `ContentView`'s tint, so an untinted checkbox here falls back to the blue system
         // accent — the exact defect that component exists to remove, and the reason the app has
-        // no bare switch left.
-        #expect(sheet.contains("WNToggle(isOn: $wipesLocalData)"))
+        // no bare toggle left. A checkbox, because it is an option of this one sign-out.
+        #expect(sheet.contains("WNToggle(isOn: $wipesLocalData, presentation: .checkbox)"))
         // An armed wipe never survives a change of account: the host re-renders an open sheet for
         // whichever account is active, and the typed confirmation was given for the old one.
         #expect(sheet.contains(".onChange(of: account.id)"))
@@ -243,7 +243,7 @@ struct ProfileKeysSourceContractTests {
         #expect(sheet.contains("AccountWipeConfirmation.matches"))
         // The teardown's progress is drawn inside that button, not in a view swapped in for the
         // form: the sheet keeps its shape while the sign-out runs.
-        // The label's text never changes; the stage's wording is VoiceOver's value only.
+        // The label's text never follows the stage; the stage's wording is VoiceOver's value only.
         #expect(!sheet.contains("stage?.labelKey ?? \"Sign Out\""))
         #expect(sheet.contains("busyLabel: stage.map { L10n.string($0.labelKey) }"))
         #expect(!sheet.contains("progress(stage)"))

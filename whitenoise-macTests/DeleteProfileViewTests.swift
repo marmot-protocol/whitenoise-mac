@@ -21,11 +21,13 @@ struct DeleteProfileViewTests {
         )
     }
 
-    /// An empty field must not look filled in: its placeholder names the field rather than showing
-    /// the profile name, which read as already typed beside a button that stayed off.
+    /// An empty field must not look filled in: its placeholder asks for the profile name in a
+    /// sentence rather than showing the bare name, which read as already typed beside a button
+    /// that stayed off.
     @Test func theEmptyFieldDoesNotShowTheNameToType() {
-        #expect(DeleteProfileConfirmationForm.fieldPrompt == L10n.string("Profile name"))
-        #expect(DeleteProfileConfirmationForm.fieldPrompt != challenge)
+        let prompt = DeleteProfileConfirmationHint.prompt(challenge: challenge)
+        #expect(prompt != challenge)
+        #expect(prompt.contains(challenge))
     }
 
     /// Inside the page's grouped `Form`, the field is one editable box: its prompt is a real
@@ -35,14 +37,12 @@ struct DeleteProfileViewTests {
         let model = DeleteProfileViewModel(removeAccount: { _ in nil })
         let host = NSHostingView(
             rootView: Form {
-                Section {
-                    DeleteProfileConfirmationForm(
-                        model: model,
-                        account: account,
-                        challenge: challenge,
-                        isAccountMutationInProgress: false
-                    )
-                }
+                DeleteProfileConfirmationForm(
+                    model: model,
+                    account: account,
+                    challenge: challenge,
+                    isAccountMutationInProgress: false
+                )
             }
             .formStyle(.grouped)
             .frame(width: 520, height: 400)
@@ -56,7 +56,8 @@ struct DeleteProfileViewTests {
         let fields = Self.textFields(in: host).filter(\.isEditable)
         let field = try #require(fields.first)
         #expect(fields.count == 1)
-        #expect(field.placeholderString == DeleteProfileConfirmationForm.fieldPrompt)
+        // The phrase to type is a label above the field, so the placeholder is a neutral one.
+        #expect(field.placeholderString == L10n.string("Profile name"))
         // The box spans the form's column; a label-plus-field row leaves it in the trailing half.
         #expect(field.convert(field.bounds, to: nil).minX < host.bounds.width / 4)
     }

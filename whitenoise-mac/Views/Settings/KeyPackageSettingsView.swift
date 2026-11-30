@@ -17,58 +17,44 @@ struct KeyPackageSettingsView: View {
             title: L10n.string("Key Packages"),
             back: .developerMode
         ) {
-            SettingsSection(title: L10n.string("Key Packages")) {
-                if model.isLoading && model.inventory.isEmpty {
+            // One group per package, named by its state, so the state reads as the heading it is
+            // and each package's rows are divided like any other settings group. Without packages
+            // a single headerless group says why: the window title already names the list.
+            if model.isLoading && model.inventory.isEmpty {
+                SettingsSection {
                     ProgressView()
                         .controlSize(.small)
                         .frame(maxWidth: .infinity)
-                } else if model.inventory.isEmpty {
-                    // One line, no art (M-33); Refresh sits in the footer.
+                }
+            } else if model.inventory.isEmpty, let error = model.error {
+                // A failed read says so in place of the list, rather than claiming there are
+                // no key packages beside the error.
+                SettingsSection {
+                    KeyPackageErrorText(message: error.message)
+                }
+            } else if model.inventory.isEmpty {
+                // One line, no art (M-33).
+                SettingsSection {
                     Text(L10n.string("No key packages"))
                         .foregroundStyle(WNColor.backgroundContentSecondary)
-                } else {
-                    ForEach(model.inventory, id: \.stableDisplayID) { entry in
-                        KeyPackageInventoryRow(entry: entry)
-                    }
                 }
-            } footerActions: {
-                // Refresh reads the relays for both lists; it trails the first one (M-33), as
-                // text — the busy label's glyph is for its spinner, not for the button at rest.
-                Button {
-                    Task { await model.refresh() }
-                } label: {
-                    SettingsBusyLabel(
-                        title: L10n.string("Refresh"),
-                        systemImage: "arrow.clockwise",
-                        isBusy: model.isRefreshing
-                    )
-                }
-                .labelStyle(.titleOnly)
-                .disabled(model.isRefreshing)
-            }
-
-            SettingsSection(title: L10n.string("Relay Event History")) {
-                if model.relayEvents.isEmpty {
-                    // Relay events arrive only with Refresh, so the empty list says how to fill it
-                    // rather than claiming the relays have none.
-                    Text(L10n.string("Relay events appear after Refresh."))
-                        .foregroundStyle(WNColor.backgroundContentSecondary)
-                } else {
-                    ForEach(model.relayEvents, id: \.eventIdHex) { event in
-                        KeyPackageRelayEventRow(event: event)
+            } else {
+                ForEach(model.inventory, id: \.stableDisplayID) { entry in
+                    SettingsSection(title: entry.localState.displayLabel) {
+                        KeyPackageInventoryRows(entry: entry)
                     }
                 }
             }
 
-            if let error = model.error {
+            // A failure with the list already shown keeps the list and reports underneath it;
+            // with nothing to show, the group above already carries the error.
+            if let error = model.error, !model.inventory.isEmpty {
                 SettingsSection {
-                    Text(error.message)
-                        .font(.subheadline)
-                        .foregroundStyle(WNColor.intentionErrorContent)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
+                    KeyPackageErrorText(message: error.message)
                 }
             }
+
+            KeyPackageRelayHistorySections(model: model)
         }
         .task(id: ObjectIdentifier(model)) {
             await model.loadLocalInventory()
@@ -76,124 +62,159 @@ struct KeyPackageSettingsView: View {
     }
 }
 
-struct KeyPackageInventoryRow: View {
+/// What the relays returned on the last Refresh, one group per event. The first group carries the
+/// list's name; Refresh trails the last group, because the relay history is what it fills (M-33).
+struct KeyPackageRelayHistorySections: View {
+    let model: KeyPackageSettingsViewModel
+
+    var body: some View {
+        if model.relayEvents.isEmpty {
+            SettingsSection(title: L10n.string("Relay Event History")) {
+                if model.hasReadRelays {
+                    Text(L10n.string("No relay events"))
+                        .foregroundStyle(WNColor.backgroundContentSecondary)
+                } else {
+                    // Relay events arrive only with Refresh, so until one succeeds the empty list
+                    // says how to fill it rather than claiming the relays have none.
+                    Text(L10n.string("Relay events appear after Refresh"))
+                        .foregroundStyle(WNColor.backgroundContentSecondary)
+                }
+            } footerActions: {
+                KeyPackageRefreshButton(model: model)
+            }
+        } else {
+            ForEach(Array(model.relayEvents.enumerated()), id: \.element.eventIdHex) { index, event in
+                SettingsSection(
+                    title: index == 0 ? L10n.string("Relay Event History") : nil,
+                    showsFooterActions: index == model.relayEvents.count - 1
+                ) {
+                    KeyPackageRelayEventRows(event: event)
+                } footerActions: {
+                    KeyPackageRefreshButton(model: model)
+                }
+            }
+        }
+    }
+}
+
+/// Refresh reads the relays for both lists, as text: the busy label's glyph is for its spinner,
+/// not for the button at rest.
+struct KeyPackageRefreshButton: View {
+    let model: KeyPackageSettingsViewModel
+
+    var body: some View {
+        Button {
+            Task { await model.refresh() }
+        } label: {
+            SettingsBusyLabel(
+                title: L10n.string("Refresh"),
+                systemImage: "arrow.clockwise",
+                isBusy: model.isRefreshing
+            )
+        }
+        .labelStyle(.titleOnly)
+        .disabled(model.isRefreshing)
+    }
+}
+
+/// A failed read of the key packages, in the error ink, selectable so it can be copied.
+struct KeyPackageErrorText: View {
+    let message: String
+
+    var body: some View {
+        Text(message)
+            .foregroundStyle(WNColor.intentionErrorContent)
+            .textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// One local key package's rows; its state is the group's header.
+struct KeyPackageInventoryRows: View {
     let entry: AccountKeyPackageInventoryEntryFfi
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                KeyPackageTag(text: entry.localState.displayLabel)
-                Spacer(minLength: 0)
-                Text(
-                    ByteCountFormatter.string(
-                        fromByteCount: Int64(clamping: entry.record.keyPackageBytes),
-                        countStyle: .file
-                    )
-                )
-                .font(.caption)
-                .monospacedDigit()
-                .foregroundStyle(WNColor.backgroundContentSecondary)
-            }
+        KeyPackageIdentifierRow(title: L10n.string("Event"), value: entry.record.eventIdHex)
+        KeyPackageIdentifierRow(title: "KeyPackageRef", value: entry.record.keyPackageRefHex)
+        KeyPackageIdentifierRow(title: L10n.string("Slot"), value: entry.record.keyPackageId)
 
-            KeyPackageValueRow(title: L10n.string("Event"), value: entry.record.eventIdHex)
-            KeyPackageValueRow(title: "KeyPackageRef", value: entry.record.keyPackageRefHex)
-            KeyPackageValueRow(title: L10n.string("Slot"), value: entry.record.keyPackageId)
-
-            if !entry.record.sourceRelays.isEmpty {
-                KeyPackageRelayList(relays: entry.record.sourceRelays)
-            }
+        if !entry.record.sourceRelays.isEmpty {
+            KeyPackageRelayList(relays: entry.record.sourceRelays)
         }
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(entry.localState.accessibilityLabel)
+
+        KeyPackageSizeRow(bytes: entry.record.keyPackageBytes)
     }
 }
 
-struct KeyPackageRelayEventRow: View {
+/// One relay event's rows, under the Relay Event History groups.
+struct KeyPackageRelayEventRows: View {
     let event: AccountKeyPackageRelayEventFfi
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
-                KeyPackageTag(text: event.isCurrent ? L10n.string("Current") : L10n.string("Superseded"))
+        SettingsValueRow(
+            title: L10n.string("Status"),
+            value: event.isCurrent ? L10n.string("Current") : L10n.string("Superseded")
+        )
+        SettingsValueRow(title: L10n.string("Published"), value: KeyPackageDisplay.date(event.createdAt))
+        KeyPackageIdentifierRow(title: L10n.string("Event"), value: event.eventIdHex)
+        KeyPackageIdentifierRow(title: "KeyPackageRef", value: event.keyPackageRefHex)
 
-                Text(KeyPackageDisplay.date(event.createdAt))
-                    .font(.caption)
-                    .foregroundStyle(WNColor.backgroundContentSecondary)
-
-                Spacer(minLength: 0)
-
-                Text(
-                    ByteCountFormatter.string(
-                        fromByteCount: Int64(clamping: event.keyPackageBytes),
-                        countStyle: .file
-                    )
-                )
-                .font(.caption)
-                .monospacedDigit()
-                .foregroundStyle(WNColor.backgroundContentSecondary)
-            }
-
-            KeyPackageValueRow(title: L10n.string("Event"), value: event.eventIdHex)
-            KeyPackageValueRow(title: "KeyPackageRef", value: event.keyPackageRefHex)
-
-            if !event.sourceRelays.isEmpty {
-                KeyPackageRelayList(relays: event.sourceRelays)
-            }
+        if !event.sourceRelays.isEmpty {
+            KeyPackageRelayList(relays: event.sourceRelays)
         }
-        .padding(.vertical, 4)
-        .accessibilityElement(children: .combine)
+
+        KeyPackageSizeRow(bytes: event.keyPackageBytes)
     }
 }
 
-/// A neutral word tag — a key package's state, or whether a relay event is current. Monochrome
-/// (M-22) and drawn like Devices' "This Mac" tag, so a status word looks the same across Settings.
-struct KeyPackageTag: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .font(.caption.weight(.medium))
-            .foregroundStyle(WNColor.backgroundContentSecondary)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(WNColor.fillSecondary, in: Capsule())
-    }
-}
-
-struct KeyPackageValueRow: View {
+/// An identifier on one line, cut in the middle by layout rather than in the string, so selecting
+/// and copying it copies the real value.
+struct KeyPackageIdentifierRow: View {
     let title: String
     let value: String
 
     var body: some View {
-        LabeledContent {
-            Text(value.isEmpty ? L10n.string("Unknown") : DisplayText.short(value, head: 12, tail: 10))
-                .font(.system(.caption, design: .monospaced))
-                .foregroundStyle(WNColor.backgroundContentSecondary)
-                .textSelection(.enabled)
-        } label: {
-            Text(title)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(WNColor.backgroundContentSecondary)
-        }
+        SettingsValueRow(
+            title: title,
+            value: value.isEmpty ? L10n.string("Unknown") : value,
+            monospaced: !value.isEmpty,
+            truncatesMiddle: true,
+            isSelectable: !value.isEmpty
+        )
     }
 }
 
+struct KeyPackageSizeRow: View {
+    let bytes: UInt64
+
+    var body: some View {
+        SettingsValueRow(
+            title: L10n.string("Size"),
+            value: ManageStoragePresentation.byteText(bytes),
+            monospaced: true
+        )
+    }
+}
+
+/// The relays a package or event was read from: the name once, each relay on its own line,
+/// middle-truncated so its host and path both stay readable.
 struct KeyPackageRelayList: View {
     let relays: [String]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(L10n.string("Source relays"))
-                .font(.caption.weight(.medium))
-                .foregroundStyle(WNColor.backgroundContentSecondary)
-            ForEach(relays, id: \.self) { relay in
-                Text(relay)
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(WNColor.backgroundContentSecondary)
-                    .textSelection(.enabled)
+        SettingsSingleLineValueRow(title: L10n.string("Source relays")) {
+            VStack(alignment: .trailing, spacing: 2) {
+                ForEach(relays, id: \.self) { relay in
+                    Text(relay)
+                        .font(.system(.callout, design: .monospaced))
+                        .foregroundStyle(WNColor.backgroundContentSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                }
             }
         }
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -214,14 +235,12 @@ private extension AccountKeyPackageLocalStateFfi {
     var displayLabel: String {
         switch self {
         case .notLocal: L10n.string("Observed on relays")
-        case .current: L10n.string("Current on this device")
-        case .pendingReplacement: L10n.string("Pending replacement on this device")
-        case .retainedPrivateMaterial: L10n.string("Retained on this device")
-        case .otherOwned: L10n.string("Owned by this device")
+        case .current: L10n.string("Current on this Mac")
+        case .pendingReplacement: L10n.string("Pending replacement on this Mac")
+        case .retainedPrivateMaterial: L10n.string("Retained on this Mac")
+        case .otherOwned: L10n.string("Owned by this Mac")
         }
     }
-
-    var accessibilityLabel: String { displayLabel }
 }
 
 #Preview("Key Packages") {
@@ -230,38 +249,36 @@ private extension AccountKeyPackageLocalStateFfi {
         .frame(width: 760, height: 640)
 }
 
-#Preview("Key Package Inventory Row") {
-    KeyPackageInventoryRow(
-        entry: AccountKeyPackageInventoryEntryFfi(record: .preview, localState: .current)
-    )
-    .padding()
-    .frame(width: 520)
-}
-
-#Preview("Key Package Tags") {
-    HStack {
-        KeyPackageTag(text: "Current")
-        KeyPackageTag(text: "Superseded")
-        KeyPackageTag(text: "Pending replacement on this device")
+#Preview("Key Package Groups") {
+    Form {
+        SettingsSection(title: "Current on this Mac") {
+            KeyPackageInventoryRows(
+                entry: AccountKeyPackageInventoryEntryFfi(record: .preview, localState: .current)
+            )
+        }
+        SettingsSection(title: "Relay Event History") {
+            KeyPackageRelayEventRows(
+                event: AccountKeyPackageRelayEventFfi(
+                    accountIdHex: "abcdef",
+                    keyPackageId: "slot-1",
+                    keyPackageRefHex: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+                    eventIdHex: "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+                    createdAt: 1_700_000_000,
+                    keyPackageBytes: 512,
+                    sourceRelays: ["wss://relay.example.com", "wss://nos.lol"],
+                    isCurrent: true
+                )
+            )
+        }
     }
-    .padding()
+    .formStyle(.grouped)
+    .frame(width: 520, height: 560)
 }
 
-#Preview("Key Package Relay Event") {
-    KeyPackageRelayEventRow(
-        event: AccountKeyPackageRelayEventFfi(
-            accountIdHex: "abcdef",
-            keyPackageId: "slot-1",
-            keyPackageRefHex: "0123456789abcdef",
-            eventIdHex: "fedcba9876543210",
-            createdAt: 1_700_000_000,
-            keyPackageBytes: 512,
-            sourceRelays: ["wss://relay.example.com"],
-            isCurrent: true
-        )
-    )
-    .padding()
-    .frame(width: 520)
+#Preview("Key Package Error") {
+    KeyPackageErrorText(message: "The relays could not be reached.")
+        .padding()
+        .frame(width: 520)
 }
 
 private extension AccountKeyPackageFfi {
