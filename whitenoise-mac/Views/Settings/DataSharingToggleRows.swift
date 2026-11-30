@@ -9,6 +9,25 @@ import SwiftUI
 /// have to find the explanation in a footer that describes both at once.
 struct DataSharingToggleRows: View {
     let model: DiagnosticsSettingsViewModel
+    /// How much the usage switch says about itself. The first-run prompt keeps it to one line;
+    /// Settings gives the full explanation, including what is never included, under the switch.
+    var usageExplanation: UsageExplanation = .brief
+
+    enum UsageExplanation {
+        case brief
+        case full
+
+        var text: String {
+            switch self {
+            case .brief:
+                L10n.string("Automatically shares feature-use counts and app performance with White Noise.")
+            case .full:
+                L10n.string(
+                    "Shares anonymous reliability, performance, and feature-use data to help improve White Noise. Messages, media, contacts, profile details, and keys are never included."
+                )
+            }
+        }
+    }
 
     var body: some View {
         WNToggle(
@@ -19,9 +38,7 @@ struct DataSharingToggleRows: View {
         ) {
             SettingsToggleLabel(
                 title: L10n.string("Share usage and telemetry"),
-                subtitle: L10n.string(
-                    "Automatically shares feature-use counts and app performance with White Noise."
-                ),
+                subtitle: usageExplanation.text,
                 systemImage: "waveform.path.ecg"
             )
         }
@@ -59,4 +76,12 @@ struct DataSharingToggleRows: View {
         DataSharingToggleRows(model: .preview())
     }
     .frame(width: 520, height: 240)
+}
+
+#Preview("Full usage explanation") {
+    Form {
+        DataSharingToggleRows(model: .preview(), usageExplanation: .full)
+    }
+    .formStyle(.grouped)
+    .frame(width: 520, height: 320)
 }

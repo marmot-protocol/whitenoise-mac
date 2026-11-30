@@ -219,11 +219,24 @@ struct SettingsNavigationRow: View {
     var value: String?
 
     var body: some View {
-        Button {
+        SettingsActionNavigationRow(title: page.title(in: locale), value: value) {
             settings?.navigate(to: page)
-        } label: {
+        }
+    }
+}
+
+/// `SettingsNavigationRow` for a step inside the current page rather than another page — Manage
+/// Storage's Largest Attachments, say. The same row: the name, an optional value, the chevron.
+struct SettingsActionNavigationRow: View {
+    let title: String
+    /// Already-localized text — a count ("3") or a summary ("On") — shown before the chevron.
+    var value: String?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
             HStack(spacing: 8) {
-                Text(page.title(in: locale))
+                Text(title)
 
                 Spacer(minLength: 0)
 
@@ -252,6 +265,10 @@ struct SettingsNavigationRow: View {
 /// `monospaced` is for a value read character by character — a byte count, a key, a path.
 /// `truncatesMiddle` keeps both ends of a value whose middle is the disposable part, which
 /// is a path or an identifier rather than a sentence.
+///
+/// A middle-truncated value always shares the name's line: the grouped form's `LabeledContent`
+/// moves a long value under its name before it truncates, which breaks the column a reader scans.
+/// The name keeps its full width and the value gives way in the middle instead.
 struct SettingsValueRow: View {
     let title: String
     let value: String
@@ -260,20 +277,68 @@ struct SettingsValueRow: View {
     var isSelectable = false
 
     var body: some View {
-        LabeledContent(title) {
-            // See `SettingsFooterText` for why selectability is a branch and not a ternary.
-            let readout =
-                Text(value)
-                .font(monospaced ? .system(.callout, design: .monospaced) : nil)
-                .foregroundStyle(WNColor.backgroundContentSecondary)
-                .lineLimit(truncatesMiddle ? 1 : nil)
-                .truncationMode(truncatesMiddle ? .middle : .tail)
-
-            if isSelectable {
-                readout.textSelection(.enabled)
-            } else {
-                readout
+        if truncatesMiddle {
+            SettingsSingleLineValueRow(title: title) {
+                SettingsValueText(
+                    value: value,
+                    monospaced: monospaced,
+                    truncatesMiddle: true,
+                    isSelectable: isSelectable
+                )
             }
+            // Read as one element, name then value, the way `LabeledContent` is.
+            .accessibilityElement(children: .combine)
+        } else {
+            LabeledContent(title) {
+                SettingsValueText(
+                    value: value,
+                    monospaced: monospaced,
+                    truncatesMiddle: false,
+                    isSelectable: isSelectable
+                )
+            }
+        }
+    }
+}
+
+/// A value row kept on one line: the name at its full width, then the value (and any trailing
+/// control) at the trailing edge, with the value the part that gives way.
+struct SettingsSingleLineValueRow<Value: View>: View {
+    let title: String
+    @ViewBuilder let value: Value
+
+    var body: some View {
+        // First baseline, so a value that runs to more than one line (a list of relays) starts
+        // level with its name rather than centring the name against it.
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(title)
+                .fixedSize()
+            Spacer(minLength: 8)
+            value
+        }
+    }
+}
+
+/// The de-emphasised value of `SettingsValueRow`.
+private struct SettingsValueText: View {
+    let value: String
+    let monospaced: Bool
+    let truncatesMiddle: Bool
+    let isSelectable: Bool
+
+    var body: some View {
+        // See `SettingsFooterText` for why selectability is a branch and not a ternary.
+        let readout =
+            Text(value)
+            .font(monospaced ? .system(.callout, design: .monospaced) : nil)
+            .foregroundStyle(WNColor.backgroundContentSecondary)
+            .lineLimit(truncatesMiddle ? 1 : nil)
+            .truncationMode(truncatesMiddle ? .middle : .tail)
+
+        if isSelectable {
+            readout.textSelection(.enabled)
+        } else {
+            readout
         }
     }
 }
@@ -312,11 +377,19 @@ struct SettingsStatusNote: View {
     var systemImage: String?
 
     var body: some View {
-        Label(text, systemImage: systemImage ?? intention.systemImage)
-            .font(.subheadline)
-            .foregroundStyle(intention.color)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
+        // Caption, the size of a row's subtitle, so a note under a switch never reads louder
+        // than the explanation above it; the glyph sits tight against the first line rather than
+        // in `Label`'s icon column, which detached it from the words in a grouped form.
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Image(systemName: systemImage ?? intention.systemImage)
+                .accessibilityHidden(true)
+            Text(text)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.caption)
+        .foregroundStyle(intention.color)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -388,10 +461,28 @@ struct SettingsVersionFooter: View {
         SettingsSection {
             SettingsNavigationRow(page: .blockedUsers, value: "3")
             SettingsNavigationRow(page: .keyPackages)
+            SettingsActionNavigationRow(title: "Largest Attachments") {}
         }
     }
     .formStyle(.grouped)
     .frame(width: 520, height: 200)
+}
+
+#Preview("Settings value rows") {
+    Form {
+        Section {
+            SettingsValueRow(title: "Version", value: "1.4.0 (812)")
+            SettingsValueRow(
+                title: "Marmot",
+                value: "0.19.0 · 3f9c2a1b7e5d4c6a8b0f1e2d3c4b5a69 · 2026-11-28T10:42:17Z",
+                monospaced: true,
+                truncatesMiddle: true,
+                isSelectable: true
+            )
+        }
+    }
+    .formStyle(.grouped)
+    .frame(width: 480)
 }
 
 #Preview("Settings status notes") {

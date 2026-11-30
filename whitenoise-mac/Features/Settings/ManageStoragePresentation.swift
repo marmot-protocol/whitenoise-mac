@@ -80,8 +80,13 @@ nonisolated enum ManageStoragePresentation {
         }
     }
 
+    /// Numeric even at nothing ("0 KB", not "Zero KB"), so an empty figure reads in the same
+    /// column of numbers as the others and beside a count like "0 attachments".
     static func byteText(_ bytes: UInt64) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .file)
+        let formatter = ByteCountFormatter()
+        formatter.countStyle = .file
+        formatter.allowsNonnumericFormatting = false
+        return formatter.string(fromByteCount: Int64(clamping: bytes))
     }
 
     enum RemovalAge: CaseIterable, Hashable {
