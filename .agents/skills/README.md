@@ -61,9 +61,30 @@ Xcode skills.
 Separately, a **design council** lifts one whole surface, and the designer turns its proposals into
 approved decisions in the guide, which every later step builds to.
 
+## Adding a skill
+
+Have a workflow that helps you on this repo (a performance check, a localization pass, an MDK-change
+checklist, a release routine)? Share it here so everyone's agents can use it. Keep the folder useful:
+
+1. **One skill per job.** If your skill does the same job as one here, improve that one instead of
+   adding a second. A different job gets its own skill.
+2. **Name it `wn-mac-<job>`** (`wn-ios-<job>` in the iOS repo), in its own folder with a `SKILL.md`.
+   The front matter has `name:` (the folder name) and a one-line `description:` that says what it's
+   for and when to use it. Add "Only when someone asks" for anything that costs real time or tokens,
+   runs other models or operates the app. Quote the description if it contains `: `.
+3. **Keep it neutral.** No personal permissions, paths, device choices or PR habits: write "the person
+   who asked" and point to `AGENTS.md` for build, test and repository rules. Your own preferences stay
+   in your personal agent setup, which applies on top of the repo.
+4. **Keep it safe.** Scripts use paths relative to the skill or the repo, fail loudly when something
+   fails, and never turn off an agent's approvals or sandbox by default.
+5. **Add it by PR**, with a row in the table above and in the skills index in `AGENTS.md`.
+
+Skills that only you use can stay in your home folder (`~/.claude/skills`, `~/.agents/skills`); the
+repo is for the ones that help the team.
+
 ## Updating
 
 - AvdLee's skill: copy a tagged release of
   [SwiftUI-Agent-Skill](https://github.com/AvdLee/SwiftUI-Agent-Skill) (`SKILL.md`, `references/`,
   `LICENSE`) and update `PINNED.txt`.
-- Skills: keep one skill per job; extend an existing skill before adding a new one.
+- A skill here: change it by PR like any other file; keep it to one job.
