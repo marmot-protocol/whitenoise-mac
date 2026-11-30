@@ -1,64 +1,62 @@
 ---
 name: wn-mac-design-review
-description: Review a requested White Noise macOS screen, flow, or UI diff for monochrome brand consistency, native Mac components and interactions, and preservation of existing behavior. Use for focused Mac design review; not as an automatic multi-agent code review or permission to run the app.
+description: "Review a White Noise Mac screen, flow or UI diff against the patterns guide and its design decisions: native components, Mac interaction, monochrome identity, restraint, states and unchanged behavior. Use for a requested design review, as the first pass of wn-mac-code-review on UI changes, and as the lenses a design council uses. Reviews only; does not fix, build or run the app unless asked."
 ---
 
 # White Noise Mac design review
 
-Use [wn-mac-design](../wn-mac-design/SKILL.md) and only its task-relevant
-references. Read the current user request and `AGENTS.md` first. Review-only
-requests authorize inspection, not fixes, GitHub comments, builds or launches.
-This skill does not invoke the iOS review cycle or independent reviewers.
+A focused review of UI against [the patterns guide](../../../docs/macos-ui-patterns.md), its design
+decisions and [wn-mac-design](../wn-mac-design/SKILL.md) (identity, restraint, polish checklist).
+Read `AGENTS.md` and the request first. A review request allows inspection, not fixes, GitHub
+comments, builds or launching the app.
 
-## Establish evidence
+## Evidence
 
-Inspect the complete requested diff, including relevant new local files, and the
-current issue body. Check related PRs when ownership overlaps. For a screenshot
-review, distinguish what the image shows from what only code or interaction can
-establish. If no running-app evidence was requested or supplied, review the source
-and state that boundary; do not launch or capture the app to fill it in.
+- The complete diff, including relevant new files, and the surrounding views it changes.
+- The screen plan and the issue, if there are any.
+- Screenshots only when someone supplied them. Say what an image shows and what only code or running
+  the app can establish. Without screenshots, review the source and say so; don't launch or capture
+  the app to fill the gap.
 
-## Review lenses
+## Lenses
 
-Use the concrete IDs in the
-[macOS UI patterns guide](../../../docs/macos-ui-patterns.md). Check only the
-applicable patterns, rather than turning the catalog into an app-wide audit:
+Check only the guide entries that apply to the change, not the whole app:
 
-| Requested surface | Review against |
+| Change touches | Review against |
 | --- | --- |
-| Shared styling | F01–F08: semantic pairs, typography, native metrics and meaningful color exceptions |
-| Shell/navigation | Organization map, N01–N09, K01–K10: iOS relationships, Mac panes, selection and command routing |
-| Form/settings/inspector | G01–G08, C01–C14, S01–S08: sections versus boxes, control semantics, category/parent relationships |
-| Modal/editor | P01–P07, E02–E04: task ownership, default/cancel, focus return, truthful commit and recovery |
-| Conversation/media | T01–T12, D01–D08: grouping, text interaction, existing behavior, file/consent lifetime |
-| Motion/feedback | M01–M10, E01–E07: native motion, bounded transitions, no animation-driven completion or lost state |
+| Shared styling | F01–F08: monochrome roles, type, spacing, symbols, copy |
+| Shell and navigation | Organization table, N01–N11, K01–K10: panes, toolbar, search, selection, commands |
+| Forms, Settings, chat info | G01–G08, C01–C14, S01–S08: sections, control semantics, parent relationships |
+| Sheets and editors | P01–P07, E02–E04: ownership, default and cancel, focus, truthful completion |
+| Conversation and media | T01–T14, D01–D08: rows, bubbles, composer, files and consent |
+| Motion and feedback | M01–M10, E01–E07: native motion, notices, empty states |
 
-Name the violated pattern and visible consequence in a finding. A documented
-Mac adaptation is not an iOS consistency defect. A common category renamed or
-reparented without a Mac reason is a consistency concern. Existing source and
-historical mockups are evidence of the current implementation, not automatic
-design requirements.
+Then ask, on the lines the diff touches:
 
-Also check the guide's availability table against the actual deployment target,
-localized copy, feature-model ownership, and required previews. Verify action and
-enablement parity across menu/toolbar/context menu, account targeting, draft
-retention, IME handling, and attachment lifetime where the diff affects them.
-Do not label runtime behavior verified from source inspection alone or require
-architectural cleanup unrelated to the diff.
+1. **Native first.** Is each region a system component or one from `components.md`? For each custom
+   control: which system or White Noise component does it imitate, and why wasn't that used?
+2. **Mac fit.** Keyboard route, menus and shortcuts, hover, focus and its return, windows and resizing;
+   action and enablement parity across menu, toolbar and context menu.
+3. **Identity.** Monochrome roles, text styles, glass only on controls.
+4. **Restraint and consistency** (`wn-mac-design` §3): filler; one role with two looks; spacing off the
+   0–24 scale or the same relationship spaced two ways; literal frames or radii without existing
+   metrics or a guide entry.
+5. **States and polish:** the `wn-mac-design` checklist items the change affects.
+6. **APIs.** Each new Apple API has availability checked and a macOS 15.6 fallback (the guide's
+   availability table); check doubtful ones with sosumi.
+7. **Behavior unchanged:** same actions, consent, account target, drafts, attachments and data.
 
-Native controls should retain their existing accessibility support. Dedicated
-accessibility, VoiceOver or extreme-text-size QA needs an explicit request; it is
-not an automatic review stage or a pending follow-up.
+A documented Mac adaptation in the guide is not an iOS consistency defect. Deliberate color
+exceptions (destructive, focus, links, avatars, emoji) are not monochrome violations. Old mockups and
+existing code are evidence of the current state, not requirements. Native controls keep their
+existing accessibility support.
 
-## Deliver useful findings
+## Findings
 
-For each verified finding, name the concrete mismatch, the affected interaction,
-evidence (file/line or supplied capture), and the smallest correction within scope.
-Separate product defects from optional taste and missing runtime evidence. Do not
-report deliberate system-colour exceptions as monochrome violations or stale
-theme mockups as requirements. Avoid duplicate findings on one shared cause.
+For each verified finding: the screen and element, what is non-native, inconsistent or unfinished,
+the guide entry it breaks (ID, and the decision number when one applies), the evidence (file:line or
+the supplied capture), and the smallest fix within scope. Keep defects apart from taste and from what
+only the running app can show. One finding per shared cause. Say plainly when nothing actionable
+remains, and list only checks you actually ran.
 
-Report when no actionable findings remain. Summarize only checks actually run.
-If fixes are explicitly requested, make bounded local changes in the task worktree
-and re-review changed areas; do not repeat unchanged checks or start mandatory
-review rounds. Never infer commit, push, PR, build or app-operation approval.
+If fixes are requested, make bounded changes and re-review only what changed.
