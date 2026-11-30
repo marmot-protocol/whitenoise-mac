@@ -57,7 +57,10 @@ promote-without-rebuild**:
    RC on `develop`, cut and test a new staging build, and start again.
 3. Branch `release/YYYY.MM.DD` from that soaked commit/tag:
    - Run `just promote-stable` (`scripts/promote-stable.sh`) to swap the RC pin for the Stable
-     MarmotKit release promoted from it (`Vendored/MarmotKit/MARMOT_VERSION`).
+     MarmotKit release promoted from it (`Vendored/MarmotKit/MARMOT_VERSION`). `promote-stable`
+     refuses any Stable release whose source is not the RC's source or the single release commit
+     on top of it, and prints how many generated Swift lines changed (expect version strings at
+     most).
    - Bump `MARKETING_VERSION` (`YYYY.MM.DD`) and `CURRENT_PROJECT_VERSION` on the
      `whitenoise-mac` target (verify with `python3 scripts/ci/read-app-version.py`).
    - Update release notes (`CHANGELOG.md` when present).
@@ -75,14 +78,15 @@ promote-without-rebuild**:
 7. Once internal soak passes, check out `origin/master` and run `just tag-release`:
    - Verifies `HEAD == origin/master` and Stable MarmotKit, reads `MARKETING_VERSION` and
      `CURRENT_PROJECT_VERSION`, creates an immutable annotated `vYYYY.MM.DD` tag (or
-     `vYYYY.MM.DD-build.<N>` for a same-day rebuild), and prints the `git push origin <tag>`
-     command.
+     `vYYYY.MM.DD-build.<N>` for a same-day rebuild before App Store release), and prints the
+     `git push origin <tag>` command.
 8. Push the tag (`git push origin <tag>`). This triggers `.github/workflows/mac-appstore-publish.yml`:
    - Verifies the tag is annotated, its commit is an ancestor of `origin/master`, MarmotKit is
      Stable, and the tag matches `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION`.
    - **Does NOT rebuild:** uses `scripts/ci/asc-promote.py` to locate that exact already-uploaded
      TestFlight build in App Store Connect, attaches it + release notes to the App Store version,
-     and creates the GitHub Release for the tag.
+     and creates the GitHub Release for the tag. Final submission for App Store Review remains a
+     manual click in App Store Connect.
 9. Merge `master` back into `develop` (regular merge commit), keeping `develop`'s RC pin (the next
    daily RC bump or `just sync-rc` moves `develop` onto the latest RC).
 
@@ -100,11 +104,21 @@ data (`dev.ipf.whitenoise.mac`). Production only ever opens a database with a St
 
 ## GitHub Environments, secrets, and rulesets
 
-`mac-ci.yml` stays completely credential-free. Release workflows use Xcode Cloud Signing
-(`CODE_SIGNING_ALLOWED=NO` during `archive`, then `xcodebuild -exportArchive` with
-`signingStyle=automatic`, `destination=upload`, `manageAppVersionAndBuildNumber=false`, and
-`-allowProvisioningUpdates` authenticated via the App Store Connect API key — no `.p12`
-certificates or `.provisionprofile` files required).
+`mac-ci.yml` stays completely credential-free. Release workflows run
+`scripts/ci/archive-and-upload.sh`: they archive with ad-hoc signing (`CODE_SIGN_STYLE=Manual
+CODE_SIGN_IDENTITY=-`) so `whitenoise-mac.entitlements` (including `com.apple.security.app-sandbox`)
+are embedded without minting ephemeral Development certificates, export via Xcode Cloud Signing
+(`method=app-store-connect`, `destination=export`, `signingStyle=automatic`,
+`manageAppVersionAndBuildNumber=false`, `-allowProvisioningUpdates`, authenticated with an
+Admin/App Manager App Store Connect API key — no `.p12` certificates or `.provisionprofile` files
+required), expand the `.pkg` and verify `com.apple.security.app-sandbox` with `codesign`, and
+upload the verified `.pkg` with `xcrun altool`.
+
+> **Security note on `ASC_API_KEY_*` scope:** These three secrets are currently provisioned as
+> `marmot-protocol` org secrets scoped to `whitenoise-ios` and `whitenoise-mac`. Because GitHub
+> org secrets are readable by any branch workflow in those repos (outside environment protection),
+> moving them into `apple-staging-signing` and `apple-production-signing` environment secrets
+> (ideally with separate revocable keys) provides stricter branch and reviewer isolation.
 
 ### GitHub Environments
 
@@ -121,17 +135,20 @@ certificates or `.provisionprofile` files required).
 | Org secret (`marmot-protocol`) | `ASC_API_KEY_P8_BASE64` | Base64-encoded App Store Connect API `.p8` key (Cloud Signing + ASC API) |
 | Org secret (`marmot-protocol`) | `ASC_API_KEY_ID` | App Store Connect API Key ID |
 | Org secret (`marmot-protocol`) | `ASC_API_ISSUER_ID` | App Store Connect API Issuer UUID |
-| Repo secret | `MARMOTKIT_BUMP_TOKEN` | Fine-grained PAT for `.github/workflows/marmotkit-rc-bump.yml` |
+| Repo secret | `MARMOTKIT_BUMP_TOKEN` | Fine-grained PAT (contents + pull-requests write) for `.github/workflows/marmotkit-rc-bump.yml` — a PR opened with `GITHUB_TOKEN` starts no CI workflows |
 | Both environments | `OTLP_TOKEN_WN_MAC`, `AUDIT_LOG_TOKEN_WN_MAC`, `GIPHY_API_KEY_WN_MAC` | Written to `Config/AppSecrets.xcconfig` in CI |
 
 ### Rulesets
 
 - `develop` is the default branch, so pull requests target it and GitHub runs scheduled workflows
   (`marmotkit-rc-bump.yml`, `mac-staging-nightly.yml`) from its copy.
-- **Branch ruleset (`Protect master and develop`):** covers both branches by name: no deletion or
-  force-push, pull requests only, `PR Checks` required, `merge` allowed.
+- **Branch ruleset (`Protect master and develop`):** covers both branches by explicit name (a
+  ruleset targeting "the default branch" would leave `master` unprotected when the default moved):
+  no deletion or force-push, pull requests only, `PR Checks` required, `merge` allowed.
 - **Branch ruleset (`Require signed commits on all branches`):** every branch requires signed
-  commits. The RC bump workflow commits through GitHub's API (`scripts/ci/signed-commit.py`).
+  commits. The RC bump workflow commits through GitHub's API (`scripts/ci/signed-commit.py`) and
+  marks its commits with a `MarmotKit-RC-Bump: true` trailer so it can tell them from hand-made
+  commits.
 - **Tag rulesets:**
   - `Protect release and staging tags` (`staging/*`, `v*`): blocks deletion and force-update.
   - `Restrict v* release tag creation` (`v*`): restricts creation to release maintainers

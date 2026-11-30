@@ -54,7 +54,9 @@ def der_ecdsa_to_p1363(der: bytes, size: int = 32) -> bytes:
     return r.to_bytes(size, "big") + s.to_bytes(size, "big")
 
 
-def make_asc_jwt(key_id: str, issuer_id: str, p8_path: pathlib.Path, now: int | None = None) -> str:
+def make_asc_jwt(
+    key_id: str, issuer_id: str, p8_path: pathlib.Path, now: int | None = None
+) -> str:
     issued_at = int(time.time()) if now is None else now
     header = {"alg": "ES256", "kid": key_id, "typ": "JWT"}
     payload = {
@@ -101,6 +103,15 @@ def extract_changelog_notes(changelog_path: pathlib.Path, version: str) -> str:
         return f"Release {version}."
     notes = m.group(1).strip()
     return notes if notes else f"Release {version}."
+
+
+def markdown_to_plain_whats_new(markdown: str) -> str:
+    """Convert Markdown changelog notes into clean plain text for App Store Connect."""
+    lines = []
+    for raw in markdown.splitlines():
+        line = re.sub(r"^#+\s*", "", raw.strip())
+        lines.append(line)
+    return "\n".join(lines).strip()[:4000]
 
 
 class AscClient:
@@ -187,6 +198,32 @@ def promote_build(
     if editable:
         app_store_version_id = editable[0]["id"]
         created_version = False
+    elif versions:
+        existing = versions[0]
+        existing_id = existing["id"]
+        existing_state = existing.get("attributes", {}).get("appStoreState", "UNKNOWN")
+        attached = client.request(
+            "GET", f"/appStoreVersions/{existing_id}/build"
+        ).get("data")
+        attached_id = attached.get("id") if isinstance(attached, dict) else None
+        if attached_id == build_id:
+            return {
+                "app_id": app_id,
+                "build_id": build_id,
+                "app_store_version_id": existing_id,
+                "created_version": False,
+                "already_promoted": True,
+                "app_store_state": existing_state,
+                "notes_updated": False,
+                "version": version,
+                "build_number": build_number,
+                "platform": platform,
+            }
+        raise RuntimeError(
+            f"App Store version {version} ({existing_id}) already exists in non-editable "
+            f"state '{existing_state}' with build '{attached_id}' (expected '{build_id}'). "
+            "Bump MARKETING_VERSION for a new App Store release."
+        )
     else:
         created = client.request(
             "POST",
@@ -214,15 +251,15 @@ def promote_build(
     )
 
     notes_updated = False
-    trimmed_notes = release_notes.strip()[:4000]
-    if trimmed_notes:
+    plain_notes = markdown_to_plain_whats_new(release_notes)
+    if plain_notes:
         locs = client.request(
             "GET",
-            f"/appStoreVersions/{app_store_version_id}/appStoreVersionLocalizations?limit=20",
+            f"/appStoreVersions/{app_store_version_id}/appStoreVersionLocalizations?limit=50",
         ).get("data", [])
         target_loc = next(
             (l for l in locs if l.get("attributes", {}).get("locale") == locale),
-            locs[0] if locs else None,
+            None,
         )
         if target_loc is not None:
             client.request(
@@ -232,17 +269,24 @@ def promote_build(
                     "data": {
                         "type": "appStoreVersionLocalizations",
                         "id": target_loc["id"],
-                        "attributes": {"whatsNew": trimmed_notes},
+                        "attributes": {"whatsNew": plain_notes},
                     }
                 },
             )
             notes_updated = True
+        else:
+            print(
+                f"warning: locale '{locale}' not found on App Store version "
+                f"{app_store_version_id}; skipping whatsNew update.",
+                file=sys.stderr,
+            )
 
     return {
         "app_id": app_id,
         "build_id": build_id,
         "app_store_version_id": app_store_version_id,
         "created_version": created_version,
+        "already_promoted": False,
         "notes_updated": notes_updated,
         "version": version,
         "build_number": build_number,
@@ -263,6 +307,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--issuer-id", help="App Store Connect API Issuer ID")
     parser.add_argument("--p8-path", help="Path to AuthKey .p8 file")
     parser.add_argument(
+        "--validate-tag-only",
+        action="store_true",
+        help="Validate --tag against --version/--build-number and exit",
+    )
+    parser.add_argument(
         "--extract-notes-only",
         action="store_true",
         help="Print extracted release notes and exit without calling App Store Connect",
@@ -271,6 +320,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.tag:
         validate_release_tag(args.tag, args.version, args.build_number)
+    if args.validate_tag_only:
+        if not args.tag:
+            print("error: --validate-tag-only requires --tag", file=sys.stderr)
+            return 1
+        return 0
 
     notes = extract_changelog_notes(pathlib.Path(args.changelog), args.version)
     if args.extract_notes_only:

@@ -2,7 +2,7 @@ name: Mac Staging Nightly
 
 on:
   schedule:
-    # Nightly at 06:00 UTC (after MDK's daily RC bump).
+    # Nightly at 06:00 UTC. Skips automatically if develop HEAD already has a staging/* tag.
     - cron: "0 6 * * *"
   workflow_dispatch:
     inputs:
@@ -28,111 +28,51 @@ jobs:
     permissions:
       contents: write
 
-    env:
-      WN_ARCHIVE_PATH: ${{ github.workspace }}/build/WhiteNoise-Mac-Staging.xcarchive
-      WN_EXPORT_PATH: ${{ github.workspace }}/build/export
-
     steps:
-      - name: Verify develop branch
-        run: |
-          if [ "$GITHUB_REF" != "refs/heads/develop" ]; then
-            echo "error: Mac Staging Nightly may only run on refs/heads/develop (got $GITHUB_REF)." >&2
-            exit 1
-          fi
-
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
+      - name: Check if scheduled build is needed
+        id: check
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "schedule" ] && [ -n "$(git tag --points-at HEAD 'staging/*')" ]; then
+            echo "HEAD already has a staging/* tag; skipping scheduled nightly build."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Verify MarmotKit release channel
+        if: steps.check.outputs.should_build == 'true'
         run: scripts/ci/check-marmotkit-channel.sh develop
 
       - name: Cache MarmotKit binary artifact
+        if: steps.check.outputs.should_build == 'true'
         uses: ./.github/actions/marmotkit-cache
 
-      - name: Write Config/AppSecrets.xcconfig
+      - name: Archive, verify, and upload Staging TestFlight
+        if: steps.check.outputs.should_build == 'true'
         env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          ASC_API_KEY_P8_BASE64: ${{ secrets.ASC_API_KEY_P8_BASE64 }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
           OTLP_TOKEN_WN_MAC: ${{ secrets.OTLP_TOKEN_WN_MAC }}
           AUDIT_LOG_TOKEN_WN_MAC: ${{ secrets.AUDIT_LOG_TOKEN_WN_MAC }}
           GIPHY_API_KEY_WN_MAC: ${{ secrets.GIPHY_API_KEY_WN_MAC }}
         run: |
-          umask 077
-          {
-            printf 'OTLP_TOKEN_WN_MAC = %s\n' "$OTLP_TOKEN_WN_MAC"
-            printf 'AUDIT_LOG_TOKEN_WN_MAC = %s\n' "$AUDIT_LOG_TOKEN_WN_MAC"
-            printf 'GIPHY_API_KEY_WN_MAC = %s\n' "$GIPHY_API_KEY_WN_MAC"
-          } > Config/AppSecrets.xcconfig
-
-      - name: Prepare App Store Connect API key
-        env:
-          ASC_API_KEY_P8_BASE64: ${{ secrets.ASC_API_KEY_P8_BASE64 }}
-          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
-        run: |
-          umask 077
-          KEY_PATH="$RUNNER_TEMP/AuthKey_${ASC_API_KEY_ID}.p8"
-          printf '%s' "$ASC_API_KEY_P8_BASE64" | base64 --decode > "$KEY_PATH"
-          chmod 600 "$KEY_PATH"
-          echo "ASC_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
-
-      - name: Compute build-time CURRENT_PROJECT_VERSION
-        id: build-number
-        run: |
           # Build-time only (never committed to develop). Monotonic YYYYMMDD.<run_number>.
           STAMP="$(date -u +%Y%m%d).${GITHUB_RUN_NUMBER}"
-          echo "value=$STAMP" >> "$GITHUB_OUTPUT"
           echo "Staging build number: $STAMP"
-
-      - name: Archive whitenoise-mac (Staging)
-        run: |
-          xcodebuild archive \
-            -project whitenoise-mac.xcodeproj \
-            -scheme "whitenoise-mac (Staging)" \
-            -configuration Release-Staging \
-            -destination "generic/platform=macOS" \
-            -archivePath "$WN_ARCHIVE_PATH" \
-            CURRENT_PROJECT_VERSION="${{ steps.build-number.outputs.value }}" \
-            CODE_SIGNING_ALLOWED=NO
-
-      - name: Export and upload to Staging TestFlight (Cloud Signing)
-        env:
-          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
-          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
-          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
-        run: |
-          EXPORT_PLIST="$RUNNER_TEMP/ExportOptions-Staging.plist"
-          cat > "$EXPORT_PLIST" <<EOF
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-            <key>destination</key>
-            <string>upload</string>
-            <key>manageAppVersionAndBuildNumber</key>
-            <false/>
-            <key>method</key>
-            <string>app-store-connect</string>
-            <key>signingStyle</key>
-            <string>automatic</string>
-            <key>teamID</key>
-            <string>${APPLE_TEAM_ID}</string>
-            <key>uploadSymbols</key>
-            <true/>
-          </dict>
-          </plist>
-          EOF
-
-          xcodebuild -exportArchive \
-            -archivePath "$WN_ARCHIVE_PATH" \
-            -exportPath "$WN_EXPORT_PATH" \
-            -exportOptionsPlist "$EXPORT_PLIST" \
-            -allowProvisioningUpdates \
-            -authenticationKeyPath "$ASC_KEY_PATH" \
-            -authenticationKeyID "$ASC_API_KEY_ID" \
-            -authenticationKeyIssuerID "$ASC_API_ISSUER_ID"
+          scripts/ci/archive-and-upload.sh staging "$STAMP"
 
       - name: Create staging bookmark tag
-        if: ${{ github.event_name == 'schedule' || inputs.tag_staging }}
+        if: ${{ steps.check.outputs.should_build == 'true' && (github.event_name == 'schedule' || inputs.tag_staging) }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -146,8 +86,3 @@ jobs:
             -f ref="refs/tags/${TAG}" \
             -f sha="${GITHUB_SHA}" >/dev/null
           echo "Created bookmark tag: ${TAG} -> ${GITHUB_SHA}"
-
-      - name: Clean up secrets
-        if: always()
-        run: |
-          rm -f Config/AppSecrets.xcconfig "${ASC_KEY_PATH:-}" "$RUNNER_TEMP/ExportOptions-Staging.plist"
