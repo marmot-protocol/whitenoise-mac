@@ -37,7 +37,7 @@ Light by default (Dark on request), window 1280 × 820 pt, demo `-uiFixture show
 | 28 | search-focused | Pill search field expanded and focused, empty | `-councilState` (same path as search-open) |
 
 Every state is reached by `-councilState <id>` (the DEBUG launcher,
-`whitenoise-mac/DebugSupport/CouncilStateLauncher.swift`, not on `develop` yet), never by driving the UI: menus are
+`whitenoise-mac/DebugSupport/CouncilStateLauncher.swift`), never by driving the UI: menus are
 opened from inside the app (clicks posted to its own event queue, or the row's context menu popped
 up directly), so no Accessibility permission is needed. Menus are separate windows; the launcher
 lists the app's own windows and the menu window is captured by id.

@@ -26,11 +26,12 @@ Browne's `council` skill (t3dotgg/tstack, MIT).
 ## Where
 
 - Work in a task worktree and branch for the surface, cut as `AGENTS.md` says.
-- Capture needs the DEBUG council launcher (`-uiFixture showcase -councilState
-  <id> -councilAppearance light|dark -councilWindowIdFile <file>`) and the demo
-  fixture. **Neither the launcher nor the `showcase` fixture is on `develop` yet**
-  (`develop` has only `-uiFixture heavy-chat`). Until they land, have someone
-  supply the captures and run the council on those.
+- Capture needs the showcase demo (`whitenoise-mac/DebugSupport/ShowcaseFixtureWorkspace.swift`,
+  `just demo`) and the DEBUG council launcher
+  (`whitenoise-mac/DebugSupport/CouncilStateLauncher.swift`), which takes
+  `-uiFixture showcase -councilState <id> -councilAppearance light|dark
+  -councilWindowIdFile <file>`. Check both files exist in the run's tree. If either
+  is missing, have someone supply the captures and run the council on those.
 - Round outputs (screenshots, briefs, member reviews, decision sheets, the
   decision log) go outside the repo or in a git-ignored folder. Never commit
   them; screenshots never go into the repo.

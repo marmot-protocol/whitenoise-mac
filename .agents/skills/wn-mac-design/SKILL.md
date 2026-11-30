@@ -117,8 +117,9 @@ say so; never invent one.
 - [ ] Keyboard route, default and cancel buttons, menu/toolbar/context-menu parity, hover, focus after
       dismissal.
 - [ ] Copy follows the guide's copy rules (F08) and goes through the localization catalog.
-- [ ] Every new view has a `#Preview` with sample data. When you choose to run the app, the DEBUG
-      fixture `-uiFixture heavy-chat` gives realistic chat data.
+- [ ] Every new view has a `#Preview` with sample data. When you choose to run the app, `just demo`
+      opens it on realistic demo data (if your checkout has that recipe; otherwise the DEBUG
+      fixture `-uiFixture heavy-chat` gives one large chat).
 - [ ] Existing actions, consent and behavior unchanged.
 
 ## 7. Behavior stays put
