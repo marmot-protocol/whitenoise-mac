@@ -65,6 +65,9 @@
                 SidebarGlobalSearchViewModel.open(in: workspace, globalSearch: scope.globalMessageSearch)
             case "info-open", "info-open-bottom":
                 // Chat Info beside the known chat, opened by a click on the toolbar's Info button.
+                // Only over the showcase chat: without the fixture it would open whatever the
+                // development app restored.
+                guard workspace.selection == .chat(riverLoopId) else { return }
                 guard await pause(milliseconds: 1500) else { return }
                 if let window = mainWindow { click(atTop: NSPoint(x: window.frame.width - 63, y: 26)) }
                 if id == "info-open-bottom" {
