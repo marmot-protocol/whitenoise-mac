@@ -198,15 +198,15 @@ struct SettingsTests: WorkspaceTestSupport {
         // The re-render on a language switch comes from a SwiftUI dependency, which only a
         // source contract can guard: the shipped sidebar rows must read `\.locale` and
         // localize through it. Dropping the read reintroduces the stale-label bug.
-        let categoryRowSource = try SourceContract.declaration("SettingsSidebarCategoryRow")
+        let categoryLabelSource = try SourceContract.declaration("SettingsSidebarCategoryLabel")
         let destructiveSectionSource = try SourceContract.declaration("SettingsSidebarDestructiveSection")
 
-        for viewSource in [categoryRowSource, destructiveSectionSource] {
+        for viewSource in [categoryLabelSource, destructiveSectionSource] {
             let normalized = viewSource.components(separatedBy: .whitespacesAndNewlines).joined()
             #expect(normalized.contains("@Environment(\\.locale)privatevarlocale"))
         }
-        #expect(categoryRowSource.contains("page.title(in: locale)"))
-        #expect(destructiveSectionSource.contains("L10n.string(\"Sign Out\", locale: locale)"))
+        #expect(categoryLabelSource.contains("page.title(in: locale)"))
+        #expect(destructiveSectionSource.contains("L10n.string(\"Sign Out…\", locale: locale)"))
     }
 
     @MainActor
@@ -444,6 +444,33 @@ struct SettingsTests: WorkspaceTestSupport {
     }
 
     @MainActor
+    @Test func settingsHistoryLeadsToTheRelayListOnceARelayIsGone() {
+        // A relay's detail is a step in the window's history. Once the relay is gone (Restore
+        // Defaults, or a removal from another device) neither the open step nor Back may land on a
+        // detail with nothing to draw under the old relay's title.
+        let workspace = WorkspaceState.preview()
+        defer { withExtendedLifetime(workspace) {} }
+        let router = SettingsWindowCoordinator(workspace: workspace)
+        router.open(show: {})
+        router.navigate(to: .relays)
+        router.relaysDidChange(listing: ["wss://a.example", "wss://b.example"])
+        router.show(.relay(id: "wss://a.example", name: "a.example"))
+        #expect(router.parentPage == .relays)
+
+        router.relaysDidChange(listing: ["wss://b.example"])
+        #expect(router.location == SettingsLocation(page: .relays))
+
+        router.show(.relay(id: "wss://b.example", name: "b.example"))
+        router.navigate(to: .appearance)
+        router.relaysDidChange(listing: [])
+        router.goBack()
+        #expect(router.location == SettingsLocation(page: .relays))
+        // The list the gone relay fell back to is not offered a second time.
+        router.goBack()
+        #expect(router.location == SettingsLocation(page: .profile))
+    }
+
+    @MainActor
     @Test func settingsReopensAtLastPageWithFreshHistoryButNeverAtDeleteProfile() {
         // The coordinator holds its workspace weakly; keep it alive through the last assertion.
         let workspace = WorkspaceState.preview()
@@ -484,6 +511,7 @@ struct SettingsTests: WorkspaceTestSupport {
         )
         state.draftText = "Keep this draft"
         router.open(at: .manageStorage)
+        router.show(.largestAttachments)
         #expect(router.parentPage == .storage)
 
         router.beginAddProfile()
@@ -496,6 +524,10 @@ struct SettingsTests: WorkspaceTestSupport {
         state.leaveAccountOnboarding()
         #expect(openedPages == [.manageStorage, .manageStorage])
         #expect(router.accountID == accountID)
+        // The step and the history come back with the page (M-58).
+        #expect(router.location == SettingsLocation(page: .manageStorage, step: .largestAttachments))
+        router.goBack()
+        #expect(router.location == SettingsLocation(page: .manageStorage))
         #expect(state.selection == .chat(chat.id))
         #expect(state.draftText == "Keep this draft")
     }
