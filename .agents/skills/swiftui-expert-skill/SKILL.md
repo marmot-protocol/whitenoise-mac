@@ -54,14 +54,15 @@ Trigger when the user asks to "record a trace", "profile the app", "capture a se
 
 1. **Confirm target** — attach to a running app, launch an app, or record all processes? If the user didn't say, ask. List connected devices when useful:
    ```bash
-   python3 "${SKILL_DIR}/scripts/record_trace.py" --list-devices
+   xcrun xctrace list devices   # this copy has no record_trace.py
    ```
 2. **Pick a template based on target kind** — the `SwiftUI` template populates the SwiftUI lane on any **real device**: a physical iOS/iPadOS device **or the host Mac**. The only exception is the **iOS Simulator**, where the SwiftUI lane comes back empty — switch to `--template "Time Profiler"` in that case (gives Time Profiler + Hangs, but no Animation Hitches). Always check `--list-devices`: `simulators` kind → `Time Profiler`; `devices` kind (real devices and the host Mac) → default `SwiftUI`. Full decision table in `references/trace-recording.md`.
 3. **Start the recording**. For agent-driven sessions where the user says "I'll tell you when I'm done", start in the background and use a stop-file:
    ```bash
-   python3 "${SKILL_DIR}/scripts/record_trace.py" \
-       --device "<name|udid>" --attach "<AppName>" \
-       --stop-file /tmp/stop-trace --output ~/Desktop/session.trace
+   # This copy has no record_trace.py (no stop-file); record with xctrace directly and stop
+   # with Ctrl+C or --time-limit.
+   xcrun xctrace record --device "<name|udid>" --template SwiftUI \
+       --attach "<AppName>" --output ~/Desktop/session.trace
    ```
    For interactive sessions, just tell the user to press Ctrl+C when done.
 4. **Signal stop** — when the user says they've finished exercising the app, `touch /tmp/stop-trace`. The script cleanly SIGINTs xctrace and waits up to 60s for finalisation.

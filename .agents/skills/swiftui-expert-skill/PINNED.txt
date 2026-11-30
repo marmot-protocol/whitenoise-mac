@@ -6,4 +6,4 @@ Local changes (kept small; re-apply after an update, or drop once upstream has t
 - references/list-patterns.md, references/performance-patterns.md: onChange(of:initial: true) so the cached list fills on first appearance.
 - references/view-structure.md: .background(.background.secondary) instead of the UIKit-only secondarySystemBackground.
 - references/toolbar-patterns.md: iOS-only toolbar placements guarded with #if os(iOS).
-- SKILL.md, references/trace-analysis.md, references/trace-recording.md: a note that the trace scripts aren't in this copy, and what to use instead; the parser rows in trace-analysis.md say so inline.
+- SKILL.md, references/trace-analysis.md, references/trace-recording.md: a note that the trace scripts aren't in this copy, and what to use instead; the parser rows in trace-analysis.md say so inline, and SKILL.md's two recording commands use xcrun xctrace directly.
