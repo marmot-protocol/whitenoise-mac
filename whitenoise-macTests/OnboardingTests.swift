@@ -117,14 +117,30 @@ import Testing
             "the rounded tier's edge starts at \(rounded)pt — this test can no longer tell the two apart")
     }
 
-    /// Both onboarding panes set the shape, and they set it on the *pane*. A pane that set it on
-    /// one of two stacked buttons would ship a pill above a rounded rectangle.
-    @Test func bothOnboardingPanesCutTheirButtonsToAPill() throws {
+    /// The panes get the shape from the scaffold they are built on, which sets it on the whole
+    /// pane, in the window and in the Add Profile sheet alike. A pane built outside the scaffold,
+    /// or a scaffold layout that stopped setting it, would ship rounded buttons under a capsule
+    /// field — or a pill above a rounded rectangle, had a pane set it on one of two buttons.
+    @Test func everyOnboardingPaneHandsItsControlsALargePill() throws {
         for pane: SourceContract.ViewUnit in [.onboardingWelcome, .onboardingSignIn, .onboardingSignUp] {
             let source = try SourceContract.source(of: pane)
+            #expect(source.contains("OnboardingScaffold("), "\(pane) is no longer built on the onboarding scaffold")
+        }
+
+        for presentation in [OnboardingPresentation.window, .sheet] {
+            let recorder = OnboardingControlEnvironmentRecorder()
+            _ = OnboardingFixtures.hostedSize(
+                OnboardingScaffold(
+                    hero: { EmptyView() },
+                    content: { OnboardingControlEnvironmentProbe(recorder: recorder) },
+                    actions: { EmptyView() }
+                )
+                .environment(\.onboardingPresentation, presentation)
+            )
             #expect(
-                source.contains(".wnButtonShape(.capsule)"),
-                "\(pane) no longer asks for the prototype's pill")
+                recorder.shape == .capsule,
+                "\(presentation): the pane's controls are \(String(describing: recorder.shape))")
+            #expect(recorder.controlSize == .large, "\(presentation): \(String(describing: recorder.controlSize))")
         }
     }
 
@@ -389,13 +405,13 @@ import Testing
     /// The pill's two labels have to be two different strings in every language, since the whole
     /// reason it is a label rather than a camera glyph is that it carries the state.
     @Test func thePickerPillSaysWhetherThereIsAlreadyAPhoto() {
-        #expect(L10n.string("Add photo") != L10n.string("Change photo"))
+        #expect(L10n.string("Add Photo") != L10n.string("Change Photo"))
     }
 
     /// And it is the pane's own secondary tier — the raised one `Sign In` wears — rather than a
     /// bordered style of its own.
     ///
-    /// `ProfileImageSourceMenu.Appearance.pushButton` names no `buttonStyle`, so what this pill
+    /// `ProfileImageSourceMenu.Appearance.menu` names no `buttonStyle`, so what this pill
     /// wears is whatever the pane hands down; the probe checks what actually arrived. A ring is
     /// what any other push style would bring with it (`.bordered`, and the ringed secondary this
     /// app used to ship), so the ring is what is looked for, with a ringed copy of the same
@@ -433,10 +449,9 @@ import Testing
             SignUpAvatarView(size: OnboardingLayout.signUpAvatarSize)
 
             ProfileImageSourceMenu(
-                destination: .signUpDraft, appearance: .pushButton, isEnabled: true
+                destination: .signUpDraft, appearance: .menu, isEnabled: true
             ) {
-                Text(L10n.string("Add photo"))
-                    .wnFont(OnboardingLayout.signUpPhotoPillTextStyle)
+                Text(L10n.string("Add Photo"))
             }
             .onboardingActionTier(.secondary)
             // `.capsule` because `pickerEdgeColumns` sets that on the container, the way the pane
@@ -996,5 +1011,29 @@ import Testing
             max(
                 abs(lhs.greenComponent - rhs.greenComponent),
                 abs(lhs.blueComponent - rhs.blueComponent)))
+    }
+}
+
+/// What the onboarding scaffold's content reads from the environment, written by
+/// `OnboardingControlEnvironmentProbe` as it is laid out.
+@MainActor private final class OnboardingControlEnvironmentRecorder {
+    var shape: WNButtonShape?
+    var controlSize: ControlSize?
+
+    func record(shape: WNButtonShape, controlSize: ControlSize) {
+        self.shape = shape
+        self.controlSize = controlSize
+    }
+}
+
+/// Stands where a pane's controls stand and reports the shape and size they would be drawn at.
+private struct OnboardingControlEnvironmentProbe: View {
+    @Environment(\.wnButtonShape) private var shape
+    @Environment(\.controlSize) private var controlSize
+    let recorder: OnboardingControlEnvironmentRecorder
+
+    var body: some View {
+        let _ = recorder.record(shape: shape, controlSize: controlSize)
+        Color.clear.frame(width: 1, height: 1)
     }
 }
