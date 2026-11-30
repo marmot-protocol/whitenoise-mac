@@ -26,6 +26,9 @@ struct GroupLinkedDevicesReadyBanner: View {
                         Text(L10n.string("Linked devices are ready for this chat"))
                             .font(.subheadline.weight(.semibold))
                             .foregroundStyle(WNColor.backgroundContentPrimary)
+                        // Avoid vertical `fixedSize`: `NavigationSplitView` probes column
+                        // min-height at zero width, which wraps vertically-fixed text one
+                        // character per line and expands the split view past the window bounds.
                         Text(
                             L10n.string(
                                 "Everyone here has updated. Turn it on so members’ linked devices can join."
@@ -33,7 +36,7 @@ struct GroupLinkedDevicesReadyBanner: View {
                         )
                         .font(.caption)
                         .foregroundStyle(WNColor.backgroundContentSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .layoutPriority(1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -73,7 +76,7 @@ struct GroupLinkedDevicesReadyBanner: View {
                     Text(error)
                         .font(.caption)
                         .foregroundStyle(WNColor.intentionErrorContent)
-                        .fixedSize(horizontal: false, vertical: true)
+                        .layoutPriority(1)
                 }
             }
             .padding(.horizontal, 14)

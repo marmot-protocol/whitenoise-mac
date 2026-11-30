@@ -190,6 +190,111 @@ struct SettingsDevicesStorageRelaysViewTests {
         #expect(Self.hostedSize(PostLinkChatsNoticeBanner(model: model, onOpenDevicesSettings: {})).height == 0)
     }
 
+    @Test func sidebarCalloutsAndReadyBannerStayWithinNavigationSplitViewHeight() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.deviceGroupsEnabled = true
+        let slotA = String(repeating: "a", count: 64)
+        let slotB = String(repeating: "b", count: 64)
+        runtime.deviceLinking.devices = [
+            LinkedDeviceFfi(
+                slotIdHex: slotA, isThisDevice: true, label: "Mac", client: "whitenoise", platform: "macOS",
+                linkedAt: 100, linkedBySlotIdHex: slotB, status: .active, addToAllChats: true, bringHistory: true,
+                keepWhileInactive: false, lastActiveAt: nil, inactive: false, removalPending: false),
+            LinkedDeviceFfi(
+                slotIdHex: slotB, isThisDevice: false, label: "iPhone", client: "whitenoise", platform: "iOS",
+                linkedAt: 50, linkedBySlotIdHex: nil, status: .active, addToAllChats: true, bringHistory: true,
+                keepWhileInactive: false, lastActiveAt: nil, inactive: false, removalPending: false),
+        ]
+        let group = directGroup()
+        let chatId = group.groupIdHex
+        runtime.installGroups([group])
+        runtime.accountDevicesActivations[chatId] = .eligible
+
+        let workspace = WorkspaceState(
+            appActivityProvider: { true },
+            conversationWindowVisibilityProvider: { true },
+            clientFactory: { runtime }
+        )
+        await workspace.bootstrap()
+        let activeAccount = try #require(workspace.activeAccount)
+        workspace.selection = .chat(chatId)
+
+        let session = SessionState()
+        await session.activate(account: activeAccount, runtime: workspace.client, connectivityAvailable: true)
+
+        let scope = try #require(session.accountScope)
+        await scope.deviceLinking.refreshAll()
+        _ = scope.selectConversation(groupIdHex: chatId)
+        let accountDevices = scope.accountDevicesModel(groupIdHex: chatId)
+        await accountDevices.load()
+
+        let windowHeight: CGFloat = 640
+        let host = HostedViewWindow(
+            MessengerShellView(settings: SettingsWindowCoordinator(workspace: workspace))
+                .environment(workspace)
+                .environment(session)
+                .frame(width: 1040, height: windowHeight),
+            size: CGSize(width: 1040, height: windowHeight)
+        )
+        defer { host.close() }
+
+        #expect(
+            await host.settle {
+                scope.deviceLinking.showsPostLinkChatsNotice && accountDevices.showsReadyBanner
+            })
+        if let contentView = host.window.contentView {
+            let splitViews = Self.descendants(of: contentView, as: NSSplitView.self)
+            #expect(!splitViews.isEmpty)
+            for splitView in splitViews {
+                #expect(
+                    splitView.frame.height <= windowHeight + 1,
+                    "NavigationSplitView expanded to \(Int(splitView.frame.height))pt inside a \(Int(windowHeight))pt window"
+                )
+            }
+        }
+        if let drawing = await host.settleDrawing(until: {
+            DrawnText.contains("Linked devices are ready for this chat", in: $0)
+        }) {
+            #expect(DrawnText.contains("can join", in: drawing))
+            #expect(DrawnText.contains("Turn On", in: drawing))
+        } else {
+            let text = host.snapshot().map { DrawnText.recognized(in: $0) } ?? "<no snapshot>"
+            Issue.record("Expected GroupLinkedDevicesReadyBanner inside MessengerShellView; saw: \(text)")
+        }
+
+        // Verify the sidebar column itself renders the full post-link notice above the chat list
+        // without truncating its body text when competing with `List` for vertical space.
+        let sidebarHost = HostedViewWindow(
+            ChatListDrawerView(
+                model: scope.chatListModel,
+                historyNotices: scope.historyNotices,
+                recoveryStatus: scope.recoveryStatus,
+                selection: scope.chatListSelection,
+                search: scope.chatListSearch,
+                globalSearch: scope.globalMessageSearch,
+                attentionModel: scope.attentionModel,
+                deviceLinking: scope.deviceLinking
+            )
+            .environment(workspace)
+            .frame(width: 300, height: 520),
+            size: CGSize(width: 300, height: 520)
+        )
+        defer { sidebarHost.close() }
+
+        if let sidebarDrawing = await sidebarHost.settleDrawing(until: {
+            DrawnText.contains("Missing older chats?", in: $0)
+        }) {
+            #expect(DrawnText.contains("turns it on", in: sidebarDrawing))
+            #expect(DrawnText.contains("Got It", in: sidebarDrawing))
+            #expect(DrawnText.contains("Devices", in: sidebarDrawing))
+        } else {
+            let text = sidebarHost.snapshot().map { DrawnText.recognized(in: $0) } ?? "<no snapshot>"
+            Issue.record("Expected untruncated PostLinkChatsNoticeBanner in ChatListDrawerView; saw: \(text)")
+        }
+        await session.deactivate()
+    }
+
     @Test func devicesSettingsViewShowsClosedChatsBreakdownAndActionableTurnOnRow() async {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
