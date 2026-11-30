@@ -3183,6 +3183,16 @@
                 details.group.archived = archived
                 groupDetailsById[groupIdHex] = details
             }
+            // Installed per-account rows (the showcase fixture) are their own list source.
+            for accountRef in windowChatListRowsByAccountRef.keys {
+                let rows = windowChatListRowsByAccountRef[accountRef] ?? []
+                guard let rowIndex = rows.firstIndex(where: { $0.groupIdHex == groupIdHex }) else { continue }
+                windowChatListRowsByAccountRef[accountRef]?[rowIndex].archived = archived
+                if archived {
+                    windowChatListRowsByAccountRef[accountRef]?[rowIndex].pinned = false
+                    windowChatListRowsByAccountRef[accountRef]?[rowIndex].pinnedPosition = nil
+                }
+            }
             return groups[index]
         }
 
@@ -4976,6 +4986,9 @@
             groups.remove(at: index)
             groupDetailsById[groupIdHex] = nil
             groupManagementStateById[groupIdHex] = nil
+            for accountRef in windowChatListRowsByAccountRef.keys {
+                windowChatListRowsByAccountRef[accountRef]?.removeAll { $0.groupIdHex == groupIdHex }
+            }
             return true
         }
 
