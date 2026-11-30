@@ -76,7 +76,7 @@ struct NewDeviceLinkSheet: View {
         let state = model.snapshot.newDevice
         DeviceLinkSheetFrame(
             profileName: profileName,
-            title: state.map(DeviceLinkPresentation.title(for:)) ?? L10n.string("Link to Another Device"),
+            title: state.map(DeviceLinkPresentation.title(for:)) ?? L10n.string("Link This Mac"),
             message: state.map(DeviceLinkPresentation.message(for:))
                 ?? L10n.string("Asking your other devices to link this Mac…"),
             error: model.actionError
@@ -198,7 +198,7 @@ struct AddNewDeviceSheet: View {
     var body: some View {
         DeviceLinkSheetFrame(
             profileName: profileName,
-            title: L10n.string("Add a New Device"),
+            title: L10n.string("Add Device"),
             message: L10n.string("Linking starts on the new device. Keep White Noise open here while you do this."),
             error: nil
         ) {
@@ -231,7 +231,7 @@ struct AddNewDeviceSheet: View {
     private static var steps: [String] {
         [
             L10n.string("On the new device, sign in to this profile with its private key."),
-            L10n.string("Open Settings → Devices there and choose Link to Another Device."),
+            L10n.string("Open Settings → Devices there and choose Link This Mac."),
             L10n.string("The request appears here. Check that both screens show the same emoji."),
         ]
     }

@@ -16,13 +16,12 @@ struct DevicesSettingsView: View {
     @State private var selectedDevice: LinkedDeviceSelection?
 
     var body: some View {
-        // No page subtitle (M-33): the device list's own title names the profile being linked.
+        // No page subtitle (M-33); the sidebar's identity row already names the profile.
         SettingsScaffold(title: L10n.string("Devices")) {
             if model.isAvailable {
                 DeviceWarningsSection(model: model)
                 LinkedDevicesSection(
                     model: model,
-                    profileName: profileName,
                     onSelect: { selectedDevice = LinkedDeviceSelection(id: $0) }
                 )
                 DeviceLinkSection(model: model)
@@ -155,17 +154,16 @@ private struct DeviceWarningRow: View {
 /// The device list, with the two ways to grow it trailing under it (M-33).
 private struct LinkedDevicesSection: View {
     let model: DeviceLinkingViewModel
-    let profileName: String?
     let onSelect: (String) -> Void
 
     var body: some View {
         let linking = model.snapshot.newDevice.map(DeviceLinkPresentation.isActive) == true
         SettingsSection(
-            title: title,
+            title: L10n.string("Your Devices"),
             footer: footer
         ) {
             if model.devices.isEmpty {
-                Text(L10n.string("This Mac isn’t linked to any other devices yet."))
+                Text(L10n.string("Not linked to other devices yet"))
                     .foregroundStyle(WNColor.backgroundContentSecondary)
             } else {
                 ForEach(model.devices, id: \.slotIdHex) { device in
@@ -173,8 +171,10 @@ private struct LinkedDevicesSection: View {
                 }
             }
         } footerActions: {
-            // MDK lets only the new device start a link, so offer both sides and say which is which.
-            Button(L10n.string("Add a New Device…")) {
+            // MDK lets only the new device start a link, so offer both sides: Add Device waits here
+            // for a new device to ask, Link This Mac asks a device already signed in. Short labels,
+            // and the same words the footer and the other device use.
+            Button(L10n.string("Add Device…")) {
                 model.showAddNewDevice()
             }
             .disabled(linking)
@@ -182,18 +182,12 @@ private struct LinkedDevicesSection: View {
                 Task { await model.startLink() }
             } label: {
                 DeviceActionBusyLabel(
-                    title: L10n.string("Link This Mac to Another Device…"),
+                    title: L10n.string("Link This Mac…"),
                     isBusy: model.isBusy(.startLink)
                 )
             }
             .disabled(linking || model.isBusy(.startLink))
         }
-    }
-
-    /// Names the profile whose devices these are, now that the window shows no page subtitle.
-    private var title: String {
-        let name = profileName.map(PeerDisplayText.templateFragment) ?? ""
-        return name.isEmpty ? L10n.string("Your Devices") : String(format: L10n.string("Devices for %@"), name)
     }
 
     /// What the list holds back, then how the two actions under it work.
@@ -204,7 +198,7 @@ private struct LinkedDevicesSection: View {
         }
         paragraphs.append(
             L10n.string(
-                "To add a new device, sign in to this profile on it, then choose Link to Another Device there. You’ll be asked to approve it here."
+                "Choose Add Device to approve a request from your other device. Choose Link This Mac if this Mac is the new device."
             ))
         if !model.otherDevices.isEmpty {
             paragraphs.append(
@@ -451,13 +445,13 @@ private struct SignInsSection: View {
             model.otherDevices.isEmpty && !model.startedFresh
             && model.signIns.contains { $0.beforeThisDevice && $0.state == .prompt }
         SettingsSection(
-            title: L10n.string("Sign-ins"),
+            title: L10n.string("Sign-Ins"),
             footer: model.startedFresh
                 ? L10n.string("You started fresh on this Mac. Only chats you’re invited to from now on are here.")
                 : L10n.string("Sign-ins to your profile that none of your devices recognizes.")
         ) {
             if model.signIns.isEmpty {
-                Text(L10n.string("No unrecognized sign-ins."))
+                Text(L10n.string("No unrecognized sign-ins"))
                     .foregroundStyle(WNColor.backgroundContentSecondary)
             }
             ForEach(model.signIns, id: \.slotIdHex) { signIn in
@@ -563,15 +557,19 @@ struct LinkedDeviceSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             if let device = model.device(slotIdHex: slotIdHex) {
                 let busy = model.isBusy(.device(slotIdHex: device.slotIdHex))
+                let hasUnsavedName = label != device.label
+                let isNameTooLong =
+                    label.trimmingCharacters(in: .whitespacesAndNewlines).utf8.count
+                    > DeviceLinkPresentation.maxLabelBytes
+                // No hairlines under the title or over the buttons: the form's own spacing
+                // separates them, as in the other short-editor sheets (M-31).
                 LinkedDeviceSheetHeader(
                     device: device,
                     profileName: profileName
                 )
-                Divider()
                 LinkedDeviceSheetForm(model: model, device: device, label: $label)
-                Divider()
                 // Settings-style sheet: its controls apply as they change, so it ends with one Done
-                // (M-9, M-31), in the large sheet-footer capsule (M-4).
+                // (M-9, M-31) as the default action, in the large sheet-footer capsule (M-4).
                 HStack(spacing: 8) {
                     if !device.isThisDevice && !device.removalPending {
                         // Neutral: red belongs to the confirmation's own button (M-22).
@@ -580,13 +578,31 @@ struct LinkedDeviceSheet: View {
                             .disabled(busy)
                     }
                     Spacer(minLength: 0)
-                    Button(L10n.string("Done")) { dismiss() }
-                        .wnSecondaryButtonStyle()
-                        .keyboardShortcut(.cancelAction)
+                    Button {
+                        // A typed name is saved with the same rename as Save, then the sheet
+                        // closes; if the rename fails the sheet stays, showing why, with the name.
+                        guard hasUnsavedName else {
+                            dismiss()
+                            return
+                        }
+                        Task {
+                            if await model.rename(slotIdHex: device.slotIdHex, label: label) { dismiss() }
+                        }
+                    } label: {
+                        Text(L10n.string("Done")).frame(minWidth: 72)
+                    }
+                    .wnPrimaryButtonStyle()
+                    // A name too long to save is explained under the field; Done waits for it.
+                    .disabled(hasUnsavedName && (busy || isNameTooLong))
+                    // Not while a new name is typed but unsaved, so Return in the name field still
+                    // saves it rather than closing the sheet on it.
+                    .keyboardShortcut(label == device.label ? KeyboardShortcut.defaultAction : nil)
                 }
                 .modifier(LinkedDeviceSheetFooterButtons())
+                // As far from the bottom edge as from the trailing one; the form's own bottom
+                // inset is the gap above.
                 .padding(.horizontal, 20)
-                .padding(.vertical, 12)
+                .padding(.bottom, 20)
                 .confirmationDialog(
                     String(format: L10n.string("Remove %@?"), DeviceLinkPresentation.name(of: device)),
                     isPresented: $confirmingRemoval
@@ -608,16 +624,24 @@ struct LinkedDeviceSheet: View {
                         .font(.body)
                     HStack {
                         Spacer(minLength: 0)
-                        Button(L10n.string("Done")) { dismiss() }
-                            .wnSecondaryButtonStyle()
-                            .keyboardShortcut(.cancelAction)
+                        Button {
+                            dismiss()
+                        } label: {
+                            Text(L10n.string("Done")).frame(minWidth: 72)
+                        }
+                        .wnPrimaryButtonStyle()
+                        .keyboardShortcut(.defaultAction)
                     }
                     .modifier(LinkedDeviceSheetFooterButtons())
                 }
                 .padding(20)
             }
         }
+        // One column that sizes to its content (M-31), with nothing focused as it opens; Tab
+        // still reaches the name field first.
         .frame(width: 460)
+        .fixedSize(horizontal: false, vertical: true)
+        .opensWithoutFieldFocus()
         .onAppear {
             label = model.device(slotIdHex: slotIdHex)?.label ?? ""
         }
@@ -652,8 +676,8 @@ private struct LinkedDeviceSheetHeader: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20)
+        // The form's own top inset is the gap to the first row.
         .padding(.top, 16)
-        .padding(.bottom, 12)
     }
 }
 
@@ -664,11 +688,11 @@ private struct LinkedDeviceSheetForm: View {
 
     var body: some View {
         let busy = model.isBusy(.device(slotIdHex: device.slotIdHex))
-        let isTooLong = label.utf8.count > DeviceLinkPresentation.maxLabelBytes
-        let canSave =
-            !busy && label != device.label
-            && label.trimmingCharacters(in: .whitespacesAndNewlines).utf8.count
-                <= DeviceLinkPresentation.maxLabelBytes
+        // Measured trimmed, as Save and Done measure it, so the caption never disagrees with them.
+        let isTooLong =
+            label.trimmingCharacters(in: .whitespacesAndNewlines).utf8.count
+            > DeviceLinkPresentation.maxLabelBytes
+        let canSave = !busy && label != device.label && !isTooLong
 
         Form {
             SettingsSection(title: L10n.string("Device Name")) {
@@ -679,17 +703,20 @@ private struct LinkedDeviceSheetForm: View {
                         prompt: Text(L10n.string("e.g. iPhone"))
                     )
                     .labelsHidden()
+                    // A bordered field across the row, so it reads as editable rather than as a value.
                     .textFieldStyle(.roundedBorder)
+                    .frame(maxWidth: .infinity)
                     .disabled(busy)
                     .onSubmit {
                         guard canSave else { return }
                         Task { await model.rename(slotIdHex: device.slotIdHex, label: label) }
                     }
 
+                    // Neutral: Done is the sheet's one prominent, default button.
                     Button(L10n.string("Save")) {
                         Task { await model.rename(slotIdHex: device.slotIdHex, label: label) }
                     }
-                    .wnPrimaryButtonStyle()
+                    .wnSecondaryButtonStyle()
                     .disabled(!canSave)
                 }
 
@@ -752,7 +779,7 @@ private struct LinkedDeviceSheetForm: View {
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
-        .frame(height: 410)
+        .scrollDisabled(true)
     }
 }
 
