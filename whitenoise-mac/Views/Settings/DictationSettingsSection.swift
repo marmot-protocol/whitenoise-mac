@@ -13,7 +13,7 @@ struct DictationSettingsSection: View {
         SettingsSection(
             title: L10n.string("Dictation"),
             footer: L10n.string(
-                "Click the waveform button next to the message field and speak; your words appear in the field for you to check and send. macOS turns your speech into text on this Mac and downloads its speech model from Apple. The audio isn't saved or sent."
+                "Click the microphone button in the message field and speak; your words appear in the field for you to check and send. macOS turns your speech into text on this Mac and downloads its speech model from Apple. The audio isn't saved or sent."
             )
         ) {
             WNToggle(
@@ -49,15 +49,17 @@ struct DictationSettingsSection: View {
 /// that would never finish.
 @available(macOS 26.0, *)
 private struct DictationSpeechModelRow: View {
+    @Environment(\.isEnabled) private var isEnabled
+
     let status: DictationModelStatus
     let isDictationEnabled: Bool
     let download: () -> Void
 
     var body: some View {
-        LabeledContent(L10n.string("Speech Model")) {
+        LabeledContent {
             HStack(spacing: 8) {
                 Text(statusText)
-                    .foregroundStyle(WNColor.backgroundContentSecondary)
+                    .foregroundStyle(isEnabled ? WNColor.backgroundContentSecondary : WNColor.backgroundContentTertiary)
 
                 if status.offersDownload {
                     Button(L10n.string("Download"), action: download)
@@ -65,6 +67,11 @@ private struct DictationSpeechModelRow: View {
                         .accessibilityLabel(L10n.string("Download Speech Model"))
                 }
             }
+        } label: {
+            // Recedes with the row while dictation is off, like `SettingsToggleLabel`: the form
+            // dims only the controls, so the name would otherwise still read as live.
+            Text(L10n.string("Speech Model"))
+                .foregroundStyle(isEnabled ? WNColor.backgroundContentPrimary : WNColor.backgroundContentTertiary)
         }
     }
 

@@ -13,7 +13,7 @@ import SwiftUI
 /// reason to give sits under it as its explanation; the selected method's code and address
 /// follow; and the card donation is a link row of its own. No hero art.
 ///
-/// The copy is the Flutter client's: "As a 501(c)3 non-profit…" is the shipped product line and
+/// The copy is the Flutter client's: "As a 501(c)(3) non-profit…" is the shipped product line and
 /// is already written in all ten of this catalog's languages.
 ///
 /// No wallet, payment or network integration — the same boundary the prototype's spec draws.
@@ -24,7 +24,7 @@ struct DonateSettingsView: View {
         SettingsScaffold(title: L10n.string("Donate")) {
             SettingsSection(
                 footer: L10n.string(
-                    "As a 501(c)3 non-profit, White Noise exists solely for your privacy and freedom, not for profit. Your support keeps us independent and uncompromised."
+                    "As a 501(c)(3) non-profit, White Noise exists solely for your privacy and freedom, not for profit. Your support keeps us independent and uncompromised."
                 )
             ) {
                 Picker(L10n.string("Donation method"), selection: $selectedMethod) {
@@ -33,10 +33,15 @@ struct DonateSettingsView: View {
                     }
                 }
                 .pickerStyle(.segmented)
+                .tint(WNColor.switchOnTint)
             }
 
-            SettingsSection {
-                DonationMethodDetail(method: selectedMethod)
+            // The code heads the address group rather than sitting in its card: its own light
+            // plate is the one container it needs, and the card below holds what can be copied.
+            Section {
+                DonationAddressRow(method: selectedMethod)
+            } header: {
+                DonationQRCode(method: selectedMethod)
             }
 
             SettingsSection {
@@ -50,30 +55,37 @@ struct DonateSettingsView: View {
     }
 }
 
-/// One donation method: the code, centred in its own row, then the address beside a Copy button.
+/// The selected method's code, centred above its address.
 ///
 /// The QR takes the identity sheet's recipe — `QRCodeImageView` on an explicit
-/// `backgroundPrimary` card with a hair of quiet zone and no stroke. The explicit ground is
+/// `backgroundPrimary` plate with a hair of quiet zone and no stroke. The explicit ground is
 /// not decoration: the code is rasterized into a bitmap with no appearance of its own, so it
-/// needs a surface it is guaranteed to contrast with rather than whatever shows through.
-///
-/// The address row shows `displayAddress` — the readable form — and copies `address`, the
-/// whole one the code also encodes.
-private struct DonationMethodDetail: View {
+/// needs a surface it is guaranteed to contrast with rather than whatever shows through. Sized so
+/// it scans from a phone held at arm's length without outweighing the rest of the page.
+private struct DonationQRCode: View {
     let method: DonationMethod
 
-    private let codeSize: CGFloat = 256
-    private let codePadding: CGFloat = 10
+    private let codeSize: CGFloat = 200
+    private let codePadding: CGFloat = 8
 
     var body: some View {
         QRCodeImageView(payload: method.address)
             .padding(codePadding)
             .frame(width: codeSize, height: codeSize)
-            .background(WNColor.backgroundPrimary, in: .rect(cornerRadius: 16, style: .continuous))
+            .background(WNColor.backgroundPrimary, in: .rect(cornerRadius: 12, style: .continuous))
             .accessibilityElement()
             .accessibilityLabel(Text(method.qrCodeAccessibilityLabel))
             .frame(maxWidth: .infinity)
+            .padding(.bottom, 8)
+    }
+}
 
+/// The address beside a Copy button. It shows `displayAddress` — the readable form — and copies
+/// `address`, the whole one the code also encodes.
+private struct DonationAddressRow: View {
+    let method: DonationMethod
+
+    var body: some View {
         HStack(spacing: 8) {
             SettingsValueRow(
                 title: method.addressLabel,
@@ -96,4 +108,18 @@ private struct DonationMethodDetail: View {
     DonateSettingsView()
         .environment(WorkspaceState.preview())
         .frame(width: 560, height: 640)
+}
+
+#Preview("Code and address") {
+    Form {
+        Section {
+            DonationAddressRow(method: .bitcoin)
+        } header: {
+            DonationQRCode(method: .bitcoin)
+        }
+    }
+    .formStyle(.grouped)
+    .wnButtonShape(.capsule)
+    .environment(WorkspaceState.preview())
+    .frame(width: 560, height: 420)
 }

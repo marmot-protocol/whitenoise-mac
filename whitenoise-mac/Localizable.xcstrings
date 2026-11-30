@@ -4,6 +4,407 @@
     "" : {
       "extractionState" : "manual"
     },
+    "Click the microphone button in the message field and speak; your words appear in the field for you to check and send. macOS turns your speech into text on this Mac and downloads its speech model from Apple. The audio isn't saved or sent." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Klicke auf die Mikrofontaste im Nachrichtenfeld und sprich; deine Worte erscheinen im Feld, damit du sie prüfen und senden kannst. macOS wandelt deine Sprache auf diesem Mac in Text um und lädt sein Sprachmodell von Apple herunter. Die Aufnahme wird weder gespeichert noch gesendet."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Click the microphone button in the message field and speak; your words appear in the field for you to check and send. macOS turns your speech into text on this Mac and downloads its speech model from Apple. The audio isn't saved or sent."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Haz clic en el botón del micrófono del campo de mensaje y habla; tus palabras aparecen en el campo para que las revises y las envíes. macOS convierte tu voz en texto en este Mac y descarga su modelo de voz de Apple. El audio no se guarda ni se envía."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Napsauta viestikentässä olevaa mikrofonipainiketta ja puhu. Sanasi tulevat kenttään, jossa voit tarkistaa ja lähettää ne. macOS muuntaa puheesi tekstiksi tällä Macilla ja lataa puhemallinsa Applelta. Ääntä ei tallenneta eikä lähetetä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cliquez sur le bouton du micro dans le champ de message et parlez ; vos mots apparaissent dans le champ pour que vous les vérifiiez et les envoyiez. macOS transcrit votre voix sur ce Mac et télécharge son modèle vocal auprès d’Apple. L’audio n’est ni enregistré ni envoyé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fai clic sul pulsante del microfono nel campo del messaggio e parla; le tue parole compaiono nel campo perché tu possa controllarle e inviarle. macOS trasforma la tua voce in testo su questo Mac e scarica il suo modello vocale da Apple. L’audio non viene salvato né inviato."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clique no botão do microfone no campo de mensagem e fale; suas palavras aparecem no campo para você conferir e enviar. O macOS converte sua fala em texto neste Mac e baixa o modelo de fala da Apple. O áudio não é salvo nem enviado."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нажмите кнопку микрофона в поле сообщения и говорите; ваши слова появятся в поле, чтобы вы могли проверить и отправить их. macOS преобразует вашу речь в текст на этом Mac и скачивает свою речевую модель у Apple. Аудио не сохраняется и не отправляется."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesaj alanındaki mikrofon düğmesine tıklayıp konuşun; sözleriniz kontrol edip göndermeniz için alanda görünür. macOS konuşmanızı bu Mac’te metne dönüştürür ve konuşma modelini Apple’dan indirir. Ses kaydedilmez ve gönderilmez."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "点按消息栏中的麦克风按钮并说话，你的话会出现在消息栏中，供你检查后发送。macOS 在这台 Mac 上将你的语音转换为文字，并从 Apple 下载其语音模型。音频不会被保存或发送。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點按訊息欄中的麥克風按鈕並說話，你的話會出現在訊息欄中，供你檢查後傳送。macOS 在這台 Mac 上將你的語音轉換為文字，並從 Apple 下載其語音模型。音訊不會被儲存或傳送。"
+          }
+        }
+      }
+    },
+    "Copy a prompt and paste it into the agent you run." : {
+      "comment" : "Settings > AI Agents: instruction shown first, before the agent prompts.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopiere eine Anweisung und füge sie in den Agenten ein, den du verwendest."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copia una instrucción y pégala en el agente que uses."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopioi kehote ja liitä se käyttämällesi agentille."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copiez une invite et collez-la dans l’agent que vous utilisez."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copia un prompt e incollalo nell’agente che usi."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copie um prompt e cole-o no agente que você usa."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скопируйте запрос и вставьте его в агента, которого вы используете."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir istemi kopyalayın ve çalıştırdığınız ajana yapıştırın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制一条提示，并将其粘贴到你运行的代理中。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "複製一則提示，並將其貼上到你執行的代理中。"
+          }
+        }
+      }
+    },
+    "Each prompt includes your npub, a public key, never your private key. The agent explains the connector and asks for your approval before installing it. Only use an agent you trust." : {
+      "comment" : "Settings > AI Agents: footer explaining what the prompts contain and the approval step.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jede Anweisung enthält deinen npub, einen öffentlichen Schlüssel, niemals deinen privaten Schlüssel. Der Agent erklärt den Connector und bittet dich um Zustimmung, bevor er ihn installiert. Verwende nur einen Agenten, dem du vertraust."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cada instrucción incluye tu npub, una llave pública, nunca tu llave privada. El agente explica el conector y te pide aprobación antes de instalarlo. Usa solo un agente en el que confíes."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jokainen kehote sisältää npub-tunnuksesi, joka on julkinen avain, ei koskaan yksityistä avaintasi. Agentti selittää liittimen ja pyytää hyväksyntääsi ennen sen asentamista. Käytä vain agenttia, johon luotat."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chaque invite contient votre npub, une clé publique, jamais votre clé privée. L’agent explique le connecteur et demande votre accord avant de l’installer. N’utilisez qu’un agent de confiance."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ogni prompt include il tuo npub, una chiave pubblica, mai la tua chiave privata. L’agente spiega il connettore e chiede la tua approvazione prima di installarlo. Usa solo un agente di cui ti fidi."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cada prompt inclui seu npub, uma chave pública, nunca sua chave privada. O agente explica o conector e pede sua aprovação antes de instalá-lo. Use apenas um agente em que você confia."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Каждый запрос содержит ваш npub — открытый ключ, но никогда не ваш закрытый ключ. Агент объясняет коннектор и просит вашего одобрения перед его установкой. Используйте только агента, которому доверяете."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her istem npub’ınızı, yani açık bir anahtarı içerir; özel anahtarınızı asla içermez. Ajan bağlayıcıyı açıklar ve kurmadan önce onayınızı ister. Yalnızca güvendiğiniz bir ajanı kullanın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每条提示都包含你的 npub（公钥），绝不包含你的私钥。代理会先解释连接器，并在安装前请求你的批准。请仅使用你信任的代理。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "每則提示都包含你的 npub（公開金鑰），絕不包含你的私密金鑰。代理會先解釋連接器，並在安裝前請求你的批准。請僅使用你信任的代理。"
+          }
+        }
+      }
+    },
+    "Move Left" : {
+      "comment" : "Settings > Preferences > Quick Reactions: context menu item that moves a reaction one place left.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nach links bewegen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mover a la izquierda"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siirrä vasemmalle"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déplacer vers la gauche"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sposta a sinistra"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mover para a esquerda"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Переместить влево"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sola Taşı"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向左移动"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向左移動"
+          }
+        }
+      }
+    },
+    "Move Right" : {
+      "comment" : "Settings > Preferences > Quick Reactions: context menu item that moves a reaction one place right.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nach rechts bewegen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mover a la derecha"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siirrä oikealle"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Déplacer vers la droite"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sposta a destra"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mover para a direita"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Переместить вправо"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sağa Taşı"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向右移动"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "向右移動"
+          }
+        }
+      }
+    },
+    "Shown in message actions. Click a reaction to replace it, or Control-click it to move it." : {
+      "comment" : "Settings > Preferences > Quick Reactions: section footer under the row of six reaction slots.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erscheinen in den Nachrichtenaktionen. Klicke auf eine Reaktion, um sie zu ersetzen, oder klicke bei gedrückter Ctrl-Taste darauf, um sie zu verschieben."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aparecen en las acciones de mensaje. Haz clic en una reacción para reemplazarla o haz clic con la tecla Control pulsada para moverla."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Näkyvät viestitoiminnoissa. Korvaa reaktio napsauttamalla sitä tai siirrä sitä Ctrl-napsauttamalla."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Affichées dans les actions de message. Cliquez sur une réaction pour la remplacer, ou faites un Contrôle-clic pour la déplacer."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrate nelle azioni dei messaggi. Fai clic su una reazione per sostituirla o Ctrl-clic per spostarla."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exibidas nas ações de mensagem. Clique em uma reação para substituí-la ou clique com a tecla Control pressionada para movê-la."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показываются в действиях с сообщением. Нажмите на реакцию, чтобы заменить её, или нажмите с Control, чтобы переместить."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mesaj işlemlerinde görünür. Değiştirmek için bir tepkiye tıklayın, taşımak için Control tuşuna basılı tutarak tıklayın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示在消息操作中。点按一个回应可替换它，按住 Control 键点按可移动它。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "顯示在訊息操作中。點按一個回應可取代它，按住 Control 鍵點按可移動它。"
+          }
+        }
+      }
+    },
     "… (message truncated)" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17886,6 +18287,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在封存…"
+          }
+        }
+      }
+    },
+    "As a 501(c)(3) non-profit, White Noise exists solely for your privacy and freedom, not for profit. Your support keeps us independent and uncompromised." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Als gemeinnützige 501(c)(3)-Organisation existiert White Noise ausschließlich für deine Privatsphäre und Freiheit, nicht für Profit. Deine Unterstützung hält uns unabhängig und kompromisslos."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Como organización 501(c)(3) sin fines de lucro, White Noise existe únicamente para tu privacidad y libertad, no para obtener ganancias. Tu apoyo nos mantiene independientes y sin concesiones."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "501(c)(3)-voittoa tavoittelemattomana organisaationa White Noise on olemassa vain yksityisyytesi ja vapautesi vuoksi, ei voiton tavoittelua varten. Tukesi pitää sen riippumattomana ja tinkimättömänä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En tant qu'organisation à but non lucratif 501(c)(3), White Noise existe uniquement pour votre vie privée et votre liberté, pas pour le profit. Votre soutien nous maintient indépendants et sans compromis."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Come organizzazione 501(c)(3) senza scopo di lucro, White Noise esiste unicamente per la tua privacy e libertà, non per profitto. Il tuo supporto ci mantiene indipendenti e senza compromessi."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Como uma organização 501(c)(3) sem fins lucrativos, o White Noise existe apenas para sua privacidade e liberdade, não para lucro. Seu apoio nos mantém independentes e sem concessões."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Как некоммерческая организация 501(c)(3), White Noise существует исключительно для вашей конфиденциальности и свободы, а не для прибыли. Ваша поддержка сохраняет нашу независимость и бескомпромиссность."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kar amacı gütmeyen bir 501(c)(3) kuruluşu olarak White Noise, yalnızca gizliliğiniz ve özgürlüğünüz için var, kar için değil. Desteğiniz bizi bağımsız ve taviz vermeden tutar."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "作为一家 501(c)(3) 非营利组织，White Noise 的存在纯粹是为了您的隐私和自由，而非利润。您的支持使我们能够保持独立且不妥协。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "White Noise 是 501(c)(3) 非營利組織，存在的目的純粹是守護您的隱私與自由，而非追求利潤。您的支持讓我們能保持獨立、不受妥協。"
           }
         }
       }
@@ -137591,6 +138057,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你已傳送「%@」。正在等待代理程式…"
+          }
+        }
+      }
+    },
+    "Preview Prompt" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anweisung ansehen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ver instrucción"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esikatsele kehotetta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aperçu de l’invite"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anteprima prompt"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pré-visualizar prompt"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Просмотреть запрос"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İstemi önizle"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "预览提示"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "預覽提示"
           }
         }
       }
