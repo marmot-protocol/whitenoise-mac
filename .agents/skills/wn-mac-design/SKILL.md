@@ -11,6 +11,18 @@ Mac app, not a Catalyst port or an enlarged iPhone screen: keep the iOS family r
 (terminology, feature organization, monochrome) and adapt to windows, menus, keyboard, pointer and
 resizable layouts.
 
+## 0. Setup check
+
+Once per session, before design work:
+
+- If `.agents/skills/swiftui-specialist/` is missing, say that Apple's Xcode skills aren't set up
+  and offer to run `just agent-skills` (it only copies Apple's skills out of Xcode; no build).
+- If the sosumi MCP tools aren't available, say so, point to the
+  [first-time setup](../README.md#first-time-setup), and meanwhile read Apple's pages at
+  `https://sosumi.ai/<developer.apple.com path>`.
+
+Then carry on; neither blocks the work.
+
 ## 1. Read for the task
 
 1. `AGENTS.md`, in full (architecture, MDK boundary, localization, previews).

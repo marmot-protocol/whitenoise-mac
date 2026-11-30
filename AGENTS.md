@@ -54,9 +54,10 @@ task; [the skills overview](.agents/skills/README.md) explains each one and how 
 
 - The design reference is the [macOS UI patterns guide](docs/macos-ui-patterns.md): Apple's
   patterns plus White Noise's design decisions (approved or provisional), one rule per topic.
-- Setup: `just agent-skills` exports Apple's Xcode skills (git-ignored). Apple's docs, the HIG and
-  WWDC transcripts come through the sosumi MCP: Claude Code reads it from `.mcp.json`; other agents
-  add `https://sosumi.ai/mcp` once.
+- Setup on a new machine: [first-time setup](.agents/skills/README.md#first-time-setup). In short,
+  `just agent-skills` exports Apple's Xcode skills (git-ignored), and Apple's docs, the HIG and WWDC
+  transcripts come through the sosumi MCP (Claude Code reads it from `.mcp.json`; other agents add
+  `https://sosumi.ai/mcp` once).
 - Skills and issue acceptance criteria don't authorize builds, running the app, commits, pushes or
   GitHub posts on their own. Follow what the person asked; default to source review and lightweight
   checks.

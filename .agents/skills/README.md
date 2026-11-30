@@ -23,6 +23,19 @@ new decisions arrive.
 | [`wn-mac-issue-audit`](wn-mac-issue-audit/SKILL.md) | Splits an issue into claims and checks each against the code: confirmed, already fixed, misdiagnosed, different approach, out of scope, refuted or unverified. Read-only. | Before building from an issue or a parity claim. |
 | [`swiftui-expert-skill`](swiftui-expert-skill/SKILL.md) | AvdLee's SwiftUI reference: scenes, windows, toolbars, sheets, focus, lists, Liquid Glass, layout. Pinned copy (see `PINNED.txt`), MIT. | Read through `wn-mac-design` when a choice needs it. |
 
+## First-time setup
+
+On a new machine, once per checkout:
+
+1. **sosumi** (Apple's docs, HIG and WWDC transcripts as Markdown). Claude Code: approve the
+   `sosumi` server from `.mcp.json` when asked. Codex or Antigravity: add
+   `https://sosumi.ai/mcp` to your agent's MCP config.
+2. **Apple's Xcode skills**: run `just agent-skills` in the repo. Re-run after each Xcode update.
+3. **Only for code review and the design council**: sign in to the `codex`, `claude` and `agy`
+   CLIs.
+
+Agents check 1 and 2 when design work starts (`wn-mac-design`) and tell you what's missing.
+
 ## Outside knowledge
 
 | Source | How to get it |
