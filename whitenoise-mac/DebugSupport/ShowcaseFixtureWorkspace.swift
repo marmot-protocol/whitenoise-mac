@@ -125,6 +125,9 @@
             if CouncilLaunch.stateId == nil || opensRiverLoop {
                 state.selection = .chat(ShowcaseScript.riverLoopId)
             }
+            if CouncilLaunch.stateId?.hasPrefix("onb") == true {
+                CouncilOnboardingScript.install(on: runtime, workspace: state, account: Person.newcomer.account)
+            }
             return state
         }
 
@@ -210,6 +213,15 @@
             name: "Leena Finch",
             username: "leena",
             about: "Fictional White Noise QA profile. Prints every map twice, just in case."
+        )
+
+        /// The profile onboarding captures create with Sign Up or Sign In. Not one of the people
+        /// above, so it reveals none of their chats, and not in `everyone`: a new key publishes no
+        /// profile, which is why the setup guide asks for one.
+        static let newcomer = Person(
+            name: "Noa Reyes",
+            username: "noa",
+            about: "Fictional White Noise QA profile. New to White Noise."
         )
 
         static let everyone: [Person] = [.mara, .theo, .june, .samir, .ivo, .leena]

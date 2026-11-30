@@ -8,6 +8,7 @@
 #if DEBUG
     import AppKit
     import MarmotKit
+    import Observation
     import SwiftUI
 
     enum CouncilLaunch {
@@ -331,6 +332,155 @@
                         toFile: path + ".layout", atomically: true, encoding: .utf8)
                 }
             }
+        }
+    }
+
+    /// `-councilState onb…`: lets the demo's Sign In and Sign Up get past their own screens on the
+    /// fake runtime, which otherwise has no account to add and never moves a setup step on. Only
+    /// existing fake-runtime knobs are used.
+    ///
+    /// - Sign Up and Sign In add `account`, a new profile with no chats.
+    /// - Sign In accepts a well-formed private key (`nsec1` and 58 bech32 characters, such as
+    ///   `demoKey`) and refuses anything else, as the core would. The first accepted sign-in is
+    ///   held for `signInHold`, so its progress can be captured.
+    /// - Sign In then opens the account setup guide on a checkpoint that asks for the profile; Not
+    ///   Now or Save there moves it to the relays; any relay action (Use Default Relays) makes it
+    ///   ready, with Open Chats. Sign Up enters the chats directly, as it does for real.
+    enum CouncilOnboardingScript {
+        /// A demo key derived from a public phrase; it only ever reaches the fake runtime.
+        static let demoKey = "nsec130hghf03l2m0enlk4wgrrt0krmez57sm2fupxuqj99fd0j4y8plshvz4hp"
+        static let signInHold: Duration = .seconds(6)
+
+        private enum Stage { case profile, relays, ready }
+
+        static func install(on runtime: FakeMarmotRuntime, workspace: WorkspaceState, account: AccountSummaryFfi) {
+            runtime.createdAccount = account
+            // Without its own entry the account would list every installed chat.
+            runtime.windowChatListRowsByAccountRef[AccountItem(summary: account).accountRef] = []
+            runtime.onboardingState = checkpoint(.profile, account: account, revision: 1)
+            runtime.loginGateEnabled = true
+            refuseMalformedKeys(runtime: runtime, workspace: workspace)
+            Task { await holdFirstSignIn(runtime: runtime) }
+            Task { await walkSetupGuide(runtime: runtime, account: account) }
+        }
+
+        static func isWellFormedKey(_ text: String) -> Bool {
+            let key = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            let bech32 = Set("qpzry9x8gf2tvdw0s3jn54khce6mua7l")
+            return key.count == 63 && key.hasPrefix("nsec1") && key.dropFirst(5).allSatisfy(bech32.contains)
+        }
+
+        /// Keeps the fake's sign-in refusal in step with the key field, so "nsec1invalid" still fails.
+        private static func refuseMalformedKeys(runtime: FakeMarmotRuntime, workspace: WorkspaceState) {
+            withObservationTracking {
+                runtime.beginOnboardingError =
+                    isWellFormedKey(workspace.loginIdentity) ? nil : FakeMarmotRuntimeError.unused
+            } onChange: {
+                Task { @MainActor in refuseMalformedKeys(runtime: runtime, workspace: workspace) }
+            }
+        }
+
+        private static func holdFirstSignIn(runtime: FakeMarmotRuntime) async {
+            while !runtime.didReachLoginGate {
+                guard await pause(milliseconds: 100) else { return }
+            }
+            try? await Task.sleep(for: signInHold)
+            runtime.releaseLoginGate()
+        }
+
+        /// The fake answers every setup command with the checkpoint it holds, one revision on. So
+        /// while a stage is on screen it holds the next stage (carrying the proposal a Save checks
+        /// for), and once a command has taken it, the clean next stage is delivered to the guide.
+        private static func walkSetupGuide(runtime: FakeMarmotRuntime, account: AccountSummaryFfi) async {
+            // The new profile's scope restores the checkpoint, then subscribes to it.
+            while runtime.onboardingSubscription == nil {
+                guard await pause(milliseconds: 150) else { return }
+            }
+            guard await pause(milliseconds: 300), var shown = runtime.onboardingState?.revision else { return }
+            var stage = Stage.profile
+            let profilesProposed = runtime.proposedOnboardingProfiles.count
+            runtime.onboardingState = answer(to: stage, account: account, revision: shown)
+            var profileStatus = OnboardingStatusFfi.passed
+            while stage != .ready {
+                guard await pause(milliseconds: 150), let revision = runtime.onboardingState?.revision else { return }
+                guard revision != shown else { continue }
+                // A Save proposes, then approves: let both land first.
+                guard await pause(milliseconds: 400), let settled = runtime.onboardingState?.revision else { return }
+                if stage == .profile {
+                    profileStatus = runtime.proposedOnboardingProfiles.count > profilesProposed ? .passed : .skipped
+                    stage = .relays
+                } else {
+                    stage = .ready
+                }
+                shown = settled + 1
+                let next = checkpoint(stage, profile: profileStatus, account: account, revision: shown)
+                runtime.onboardingState = stage == .ready ? next : answer(to: stage, account: account, revision: shown)
+                runtime.onboardingSubscription?.deliver(next)
+            }
+        }
+
+        /// The checkpoint the guide shows at `stage`.
+        private static func checkpoint(
+            _ stage: Stage, profile: OnboardingStatusFfi = .passed, account: AccountSummaryFfi, revision: UInt64
+        ) -> OnboardingSnapshotFfi {
+            func row(
+                _ step: OnboardingStepFfi, _ status: OnboardingStatusFfi, _ actions: [OnboardingActionFfi] = [],
+                findings: [OnboardingFindingFfi] = []
+            ) -> OnboardingStepStateFfi {
+                OnboardingStepStateFfi(step: step, status: status, findings: findings, actions: actions, checkedAt: nil)
+            }
+            let steps: [OnboardingStepStateFfi] =
+                switch stage {
+                case .profile:
+                    [
+                        row(.profile, .needsInput, [.editProfile, .continueWithout]),
+                        row(.follows, .pending), row(.relays, .pending), row(.inboxRelays, .pending),
+                        row(.singleDevice, .pending), row(.keyPackage, .pending),
+                    ]
+                case .relays:
+                    [
+                        row(.profile, profile), row(.follows, .skipped),
+                        row(
+                            .relays, .needsInput, [.useRecommendedRelays, .editRelays, .editDiscoveryRelays, .retry],
+                            findings: [.preview(issue: .missing, endpoint: nil)]),
+                        row(.inboxRelays, .pending), row(.singleDevice, .pending), row(.keyPackage, .pending),
+                    ]
+                case .ready:
+                    [
+                        row(.profile, profile), row(.follows, .skipped), row(.relays, .passed),
+                        row(.inboxRelays, .passed), row(.singleDevice, .passed), row(.keyPackage, .passed),
+                    ]
+                }
+            return OnboardingSnapshotFfi(
+                accountIdHex: account.accountIdHex, recoveryEpoch: nil, revision: revision, ready: stage == .ready,
+                steps: steps, proposal: nil, singleDeviceNotice: nil, cancellationPending: false
+            )
+        }
+
+        /// What the fake holds while `stage` is on screen: the stage after it, with the step on
+        /// screen offering approval of a proposal at the revision its propose call will return, so
+        /// Save and Use Default Relays pass the coordinator's check and approve it.
+        private static func answer(to stage: Stage, account: AccountSummaryFfi, revision: UInt64)
+            -> OnboardingSnapshotFfi
+        {
+            let finished: OnboardingStepFfi = stage == .profile ? .profile : .relays
+            var next = checkpoint(stage == .profile ? .relays : .ready, account: account, revision: revision)
+            if let index = next.steps.firstIndex(where: { $0.step == finished }) {
+                next.steps[index].actions = [.approveRepair]
+            }
+            next.proposal = OnboardingRepairProposalFfi(
+                step: finished, revision: revision + 1, previousEventId: nil,
+                readRelays: finished == .relays ? MarmotClient.accountRelays : [],
+                writeRelays: finished == .relays ? MarmotClient.accountRelays : [],
+                profile: nil, follows: nil, relayRepair: nil
+            )
+            return next
+        }
+
+        /// Sleeps, then reports whether the task is still wanted.
+        private static func pause(milliseconds: Int) async -> Bool {
+            try? await Task.sleep(for: .milliseconds(milliseconds))
+            return !Task.isCancelled
         }
     }
 #endif
