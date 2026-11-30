@@ -58,7 +58,15 @@ def prepare(args):
     if args.worktree:
         untracked = [os.fsdecode(p) for p in git(repo, "ls-files", "--others", "--exclude-standard", "-z").split(b"\0") if p]
         paths = {os.fsdecode(p) for p in git(repo, "ls-files", "-z").split(b"\0") if p}
-        paths.update(os.fsdecode(p) for p in git(repo, "ls-tree", "-r", "--name-only", "-z", head).split(b"\0") if p)
+        head_paths = {os.fsdecode(p) for p in git(repo, "ls-tree", "-r", "--name-only", "-z", head).split(b"\0") if p}
+        # A path in HEAD that is no longer in the index (deleted, or `git rm --cached`) leaves the
+        # snapshot; its local contents are never copied, since they are no longer tracked.
+        for name in head_paths - paths:
+            destination = bundle / "head" / name
+            if destination.is_file():
+                destination.unlink()
+            if name in omitted_head:
+                omitted_head.remove(name)
         for name in paths:
             source, destination = repo / name, bundle / "head" / name
             if destination.is_file():

@@ -72,6 +72,15 @@ class ReviewTests(unittest.TestCase):
         self.assertFalse((bundle / "head/untracked.txt").exists())
         self.assertEqual(json.loads((bundle / "manifest.json").read_text())["excluded_untracked"], ["untracked.txt"])
 
+    def test_worktree_never_copies_a_file_removed_from_the_index(self):
+        # `git rm --cached` keeps the file on disk but untracks it; its local contents (often
+        # private settings) must not reach the reviewer through the HEAD snapshot.
+        (self.repo / "second.txt").write_text("private local value\n")
+        self.git("rm", "-q", "--cached", "second.txt")
+        bundle = self.prepare(worktree=True)
+        self.assertFalse((bundle / "head/second.txt").exists())
+        self.assertNotIn("private local value", (bundle / "diff.patch").read_text())
+
     def test_advanced_base_uses_common_ancestor_not_endpoint_diff(self):
         ancestor = self.base
         self.base = self.git("commit-tree", self.head + "^{tree}", "-p", ancestor,

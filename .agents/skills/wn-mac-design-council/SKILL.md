@@ -1,6 +1,6 @@
 ---
 name: wn-mac-design-council
-description: Three-model design council for one White Noise Mac surface. Members from three providers review screenshots of every state plus the code, score each state, and the loop repeats until all score it 9/10. Heavy (builds the app, calls three models, many rounds); run only when someone asks for a council on a named surface.
+description: Three-model design council for one White Noise Mac surface. Members from three providers review screenshots of every state plus the code, score each state and the surface overall, and the loop repeats until all three score the surface 9/10 overall. Heavy (builds the app, calls three models, many rounds); run only when someone asks for a council on a named surface.
 ---
 
 # White Noise Mac design council

@@ -12,7 +12,11 @@ set -uo pipefail
 brief="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 output="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
 shift 2
-adds=(); for d in "$@"; do adds+=(--add-dir "$d"); done
+adds=()
+for d in "$@"; do
+  [ -d "$d" ] || { echo "gemini: readable folder not found: $d"; exit 2; }
+  adds+=(--add-dir "$(cd "$d" && pwd)")
+done
 model="${GEMINI_MODEL:-gemini-4-neon-high}"; effort="${GEMINI_EFFORT:-high}"
 rm -f "$output" "$output.json"
 cd "$(dirname "$output")"
