@@ -27,14 +27,14 @@ struct ProfileKeysSettingsView: View {
     let model: ProfileKeysViewModel
 
     var body: some View {
+        // With an account, the purpose paragraph shares the first group's header with its "Public
+        // Key" title rather than going to the scaffold, which would demote that title to a caption.
         SettingsScaffold(
             title: L10n.string("Profile Keys"),
-            purpose: L10n.string(
-                "Your profile is a pair of keys: a public key that identifies you to others, and a private key that proves the profile is yours."
-            )
+            purpose: workspace.activeAccount == nil ? Self.purpose : nil
         ) {
             if let account = workspace.activeAccount {
-                ProfileKeysPublicKeySection(account: account)
+                ProfileKeysPublicKeySection(account: account, purpose: Self.purpose)
                 ProfileKeysPrivateKeySection(model: model, localSigning: account.localSigning)
                 if account.localSigning {
                     ProfileKeysBackupSection(
@@ -57,6 +57,12 @@ struct ProfileKeysSettingsView: View {
         // Settings must put the key back behind its bullets and drop any read still in flight.
         .onDisappear { model.reset() }
     }
+
+    static var purpose: String {
+        L10n.string(
+            "Your profile is a pair of keys: a public key that identifies you to others, and a private key that proves the profile is yours."
+        )
+    }
 }
 
 /// The key you hand to other people: the whole thing, on one line, with the copy control at the
@@ -70,12 +76,10 @@ struct ProfileKeysSettingsView: View {
 private struct ProfileKeysPublicKeySection: View {
     @Environment(WorkspaceState.self) private var workspace
     let account: AccountItem
+    let purpose: String
 
     var body: some View {
-        SettingsSection(
-            title: L10n.string("Public Key"),
-            footer: L10n.string("Share this key so people can find and connect with you.")
-        ) {
+        Section {
             let npub = workspace.npub(forAccountIdHex: account.accountIdHex)
             HStack(spacing: 12) {
                 Text(npub)
@@ -95,6 +99,7 @@ private struct ProfileKeysPublicKeySection: View {
                     // Monochrome (M-22): the checkmark itself is the confirmation.
                     Image(systemName: isConfirming ? "checkmark" : "doc.on.doc")
                         .foregroundStyle(WNColor.backgroundContentPrimary)
+                        .keyRowIconFrame()
                 }
                 .buttonStyle(.borderless)
 
@@ -106,6 +111,10 @@ private struct ProfileKeysPublicKeySection: View {
                     displayName: account.displayName
                 )
             }
+        } header: {
+            SettingsPurposeTitleHeader(purpose: purpose, title: L10n.string("Public Key"))
+        } footer: {
+            SettingsFooterText(L10n.string("Share this key so people can find and connect with you."))
         }
     }
 }
@@ -228,9 +237,10 @@ private struct PrivateKeyValue: View {
     var body: some View {
         Group {
             if let revealedNsec {
+                // Wraps in full once revealed: someone checking a backup by eye has to be able to
+                // compare every character, which a middle-truncated line hides.
                 Text(revealedNsec)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                    .fixedSize(horizontal: false, vertical: true)
                     // Disabled outright, not merely left unset: ContentView turns selection on for
                     // the whole window, and a selectable key could be copied without passing the
                     // "Copy Private Key?" confirmation or getting the concealed pasteboard marker.
@@ -265,6 +275,7 @@ private struct PrivateKeyControlGlyph: View {
             .overlay {
                 if isLoading { ProgressView().controlSize(.small) }
             }
+            .keyRowIconFrame()
     }
 }
 
@@ -317,8 +328,10 @@ struct ProfileKeysBackupSection: View {
     @State private var isConfirmingRawExport = false
 
     var body: some View {
-        // No rows: the group is a task, so the explanation is its footer and the two backups are
-        // the footer's actions (M-33), each with an ellipsis because a sheet or alert follows.
+        // No rows: the group is a task, so the explanation is its footer and the backup is the
+        // footer's action (M-33), with an ellipsis because a sheet or alert follows. The
+        // recommended, password-protected backup is the button; the unprotected one is the only
+        // item in its pull-down, a deliberate second step rather than an equal choice beside it.
         SettingsSection(
             title: L10n.string("Back Up Your Private Key"),
             footer: L10n.string(
@@ -327,15 +340,18 @@ struct ProfileKeysBackupSection: View {
         ) {
             EmptyView()
         } footerActions: {
-            Button(L10n.string("Back Up With a Password…")) {
+            Menu {
+                Button(L10n.string("Back Up Without a Password…")) {
+                    isConfirmingRawExport = true
+                }
+            } label: {
+                Text(L10n.string("Back Up With a Password…"))
+            } primaryAction: {
                 willExportWithPassword()
                 isShowingEncryptedExport = true
             }
-            .disabled(isExporting)
-
-            Button(L10n.string("Back Up Without a Password…")) {
-                isConfirmingRawExport = true
-            }
+            .menuStyle(.button)
+            .fixedSize()
             .disabled(isExporting)
         }
         .sheet(isPresented: $isShowingEncryptedExport) {

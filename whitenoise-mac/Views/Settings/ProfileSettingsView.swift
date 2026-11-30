@@ -43,15 +43,7 @@ struct ProfileSettingsView: View {
 
                 ProfileNostrAddressField()
 
-                TextField(
-                    L10n.string("About"),
-                    text: $workspace.profileDraft.about,
-                    prompt: Text(L10n.string("Introduce yourself")),
-                    axis: .vertical
-                )
-                .lineLimit(OnboardingLayout.aboutFieldLineLimit...6)
-                .disabled(!workspace.isProfileFormEnabled)
-                .accessibilityIdentifier("settings.profile.about")
+                ProfileAboutField()
             } footerActions: {
                 ProfileEditingActions()
             }
@@ -70,6 +62,36 @@ struct ProfileSettingsView: View {
     }
 }
 
+/// About, a paragraph rather than a value: its label above and the text below it, leading-aligned
+/// across the row, so a wrapped biography reads as prose being edited instead of a value pushed to
+/// the row's trailing edge. Same draft and Save as the fields above it.
+struct ProfileAboutField: View {
+    @Environment(WorkspaceState.self) private var workspace
+
+    var body: some View {
+        @Bindable var workspace = workspace
+
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L10n.string("About"))
+                .accessibilityHidden(true)
+
+            TextField(
+                L10n.string("About"),
+                text: $workspace.profileDraft.about,
+                prompt: Text(L10n.string("Introduce yourself")),
+                axis: .vertical
+            )
+            .labelsHidden()
+            .multilineTextAlignment(.leading)
+            // Grows from one line, so a one-line bio reserves no blank lines under it.
+            .lineLimit(1...6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .disabled(!workspace.isProfileFormEnabled)
+            .accessibilityIdentifier("settings.profile.about")
+        }
+    }
+}
+
 /// The address field and its verification seal / inline validation feedback.
 struct ProfileNostrAddressField: View {
     @Environment(WorkspaceState.self) private var workspace
@@ -79,17 +101,26 @@ struct ProfileNostrAddressField: View {
 
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
+                // "Optional" rather than an example address: an example in the value slot reads
+                // as a saved address. The expected format is named by the validation line.
                 TextField(
-                    L10n.string("Verified Nostr Address"),
+                    L10n.string("Nostr Address"),
                     text: $workspace.profileDraft.nip05,
-                    prompt: Text(L10n.string("name@example.com"))
+                    prompt: Text(L10n.string("Optional"))
                 )
                 .autocorrectionDisabled()
                 .disabled(!workspace.isProfileFormEnabled)
                 .accessibilityValue(Text(accessibilityValue))
                 .accessibilityIdentifier("settings.profile.nostr-address")
 
-                VerifiedNostrAddressSeal(verification: workspace.profileNostrAddressSeal)
+                if isSavedAddressUnverified {
+                    Text(L10n.string("Not verified"))
+                        .foregroundStyle(WNColor.backgroundContentSecondary)
+                        .fixedSize()
+                        .accessibilityHidden(true)
+                } else {
+                    VerifiedNostrAddressSeal(verification: workspace.profileNostrAddressSeal)
+                }
             }
 
             if let validationMessage {
@@ -99,6 +130,18 @@ struct ProfileNostrAddressField: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    /// The published address failed its check. A draft that differs from it is also
+    /// `.unverified` (nothing has checked it yet), so the status is shown only while the field
+    /// still holds the saved address.
+    private var isSavedAddressUnverified: Bool {
+        guard workspace.profileNostrAddressSeal == .unverified,
+            let published = workspace.publishedProfile
+        else { return false }
+        let draft = workspace.profileDraft.nip05.trimmingCharacters(in: .whitespacesAndNewlines)
+        let stored = published.nip05.trimmingCharacters(in: .whitespacesAndNewlines)
+        return draft.caseInsensitiveCompare(stored) == .orderedSame
     }
 
     private var validationMessage: String? {
@@ -116,6 +159,7 @@ struct ProfileNostrAddressField: View {
         case .verified:
             return "\(address), \(L10n.string("Verified"))"
         case .unverified:
+            guard isSavedAddressUnverified else { return address }
             return "\(address), \(L10n.string("Not verified"))"
         }
     }
@@ -222,15 +266,15 @@ struct ProfileIdentityHeaderView: View {
 
             ProfileImageSourceMenu(
                 destination: .activeAccount,
-                appearance: .pushButton,
+                appearance: .menu,
                 isEnabled: workspace.isProfileFormEnabled && !workspace.isUploadingProfileImage
             ) {
                 Text(L10n.string(hasPhoto ? "Change Photo" : "Add Photo"))
             }
-            // Inside the style, so this button still reads the scaffold's capsule while the crop
-            // sheet and source popover it presents keep their own shape.
-            .wnButtonShape(.rounded)
+            // A Settings text button (M-4): the regular neutral capsule, visible at rest. The crop
+            // sheet it presents sets its own footer capsules.
             .wnSecondaryButtonStyle()
+            .wnSettingsRowButton()
             .accessibilityIdentifier("settings.profile.photo")
 
             if workspace.isUploadingProfileImage {
@@ -241,6 +285,15 @@ struct ProfileIdentityHeaderView: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 6)
     }
+}
+
+#Preview("About field") {
+    Form {
+        ProfileAboutField()
+    }
+    .formStyle(.grouped)
+    .environment(WorkspaceState.preview())
+    .frame(width: 520)
 }
 
 #Preview("Profile settings") {

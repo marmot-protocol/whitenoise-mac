@@ -5,6 +5,7 @@
 //  Where a profile picture can come from, hung off the avatar that will wear it.
 //
 
+import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -52,6 +53,10 @@ struct ProfileImageSourceMenu<Label: View>: View {
         /// `.onboardingActionTier(.secondary)`. The capsule comes from `wnButtonShape` in the
         /// environment, which the pane sets for all of them at once.
         case pushButton
+        /// A pull-down push button whose label is its own words, opening the system menu of the two
+        /// sources. Settings → Profile's **Add Photo** / **Change Photo** button. Like `pushButton`
+        /// it names no tier and draws through the one the screen hands down.
+        case menu
     }
 
     @Environment(WorkspaceState.self) private var workspace
@@ -69,6 +74,7 @@ struct ProfileImageSourceMenu<Label: View>: View {
     var body: some View {
         control
             .disabled(!isEnabled)
+            // Only the two popover appearances raise this; the menu lists the sources itself.
             .popover(isPresented: $isSourceListPresented, arrowEdge: .bottom) {
                 ProfileImageSourceList(chooseFile: chooseFile, findOnWeb: showWebPicker)
             }
@@ -110,6 +116,8 @@ struct ProfileImageSourceMenu<Label: View>: View {
                 .accessibilityLabel(L10n.string("Change profile image"))
         case .pushButton:
             button
+        case .menu:
+            ProfileImageSourcePullDown(chooseFile: chooseFile, findOnWeb: showWebPicker, label: label)
         }
     }
 
@@ -165,6 +173,118 @@ struct ProfileImageSourceMenu<Label: View>: View {
             workspace.showSignUpImagePicker()
         }
     }
+}
+
+/// The two sources as a native pull-down: a push button that opens the system's menu, with
+/// title-case items that end in an ellipsis because each opens a further window.
+///
+/// A `Button` rather than a SwiftUI `Menu`: inside a grouped form, macOS draws a menu button the
+/// way System Settings draws its pop-ups — the title as plain text beside a small chevron chip,
+/// with the bezel only while it is pressed — whatever button style it is handed. A push button
+/// keeps the neutral capsule at rest like the other Settings buttons, and the menu it opens is
+/// still AppKit's own, with its highlight and keyboard handling.
+private struct ProfileImageSourcePullDown<Label: View>: View {
+    let chooseFile: () -> Void
+    let findOnWeb: () -> Void
+    @ViewBuilder var label: () -> Label
+
+    @State private var anchor = ProfileImageSourceMenuAnchor()
+
+    var body: some View {
+        Button {
+            anchor.popUp(chooseFile: chooseFile, findOnWeb: findOnWeb)
+        } label: {
+            HStack(spacing: 6) {
+                label()
+                // The pull-down indicator, inside the capsule with the title.
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .accessibilityHidden(true)
+            }
+        }
+        .background(ProfileImageSourceMenuAnchorView(anchor: anchor))
+        .fixedSize()
+    }
+}
+
+/// Holds the AppKit view the source menu is positioned from, and builds and runs the menu.
+@MainActor
+private final class ProfileImageSourceMenuAnchor {
+    weak var view: NSView?
+
+    /// The gap between the anchor's bottom edge and the menu. Larger than the visible gap a
+    /// pull-down leaves, because the capsule's bezel draws a few points past the frame the anchor
+    /// measures; at 4 the menu's top edge landed on the capsule's bottom edge.
+    private static let gap: CGFloat = 8
+
+    func popUp(chooseFile: @escaping () -> Void, findOnWeb: @escaping () -> Void) {
+        guard let view else { return }
+        let target = ProfileImageSourceMenuTarget(actions: [chooseFile, findOnWeb])
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        for (index, title) in [L10n.string("Choose File…"), L10n.string("Find Image on Web…")].enumerated() {
+            let item = NSMenuItem(
+                title: title,
+                action: #selector(ProfileImageSourceMenuTarget.choose(_:)),
+                keyEquivalent: ""
+            )
+            item.target = target
+            item.tag = index
+            menu.addItem(item)
+        }
+        // Top-left of the menu, in the anchor view's own coordinates: below the button, at its
+        // leading edge.
+        let location = NSPoint(
+            x: view.bounds.minX,
+            y: view.isFlipped ? view.bounds.maxY + Self.gap : view.bounds.minY - Self.gap
+        )
+        // Tracking is synchronous, so `target` stays alive for the whole menu.
+        withExtendedLifetime(target) {
+            _ = menu.popUp(positioning: nil, at: location, in: view)
+        }
+    }
+}
+
+/// The menu items' target: runs the chosen source's action.
+@MainActor
+private final class ProfileImageSourceMenuTarget: NSObject {
+    let actions: [() -> Void]
+
+    init(actions: [() -> Void]) {
+        self.actions = actions
+    }
+
+    @objc func choose(_ item: NSMenuItem) {
+        guard actions.indices.contains(item.tag) else { return }
+        actions[item.tag]()
+    }
+}
+
+/// A zero-content view behind the button, so the menu can be positioned from its frame.
+private struct ProfileImageSourceMenuAnchorView: NSViewRepresentable {
+    let anchor: ProfileImageSourceMenuAnchor
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        anchor.view = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        anchor.view = view
+    }
+}
+
+#Preview("Pull-down") {
+    Form {
+        ProfileImageSourcePullDown(chooseFile: {}, findOnWeb: {}) {
+            Text(L10n.string("Add Photo"))
+        }
+        .wnSecondaryButtonStyle()
+        .wnSettingsRowButton()
+    }
+    .formStyle(.grouped)
+    .frame(width: 360)
 }
 
 /// The two sources, as the popover draws them.
