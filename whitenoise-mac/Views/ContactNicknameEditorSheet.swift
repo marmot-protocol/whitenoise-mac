@@ -86,6 +86,8 @@ struct ContactNicknameEditorSheet: View {
         }
         .frame(width: 400)
         .fixedSize(horizontal: false, vertical: true)
+        // Opening the sheet does not focus the field (M-31): the person clicks into it.
+        .opensWithoutFieldFocus()
     }
 
     private func save() {
@@ -147,14 +149,19 @@ private struct ContactNicknameEditorFooter: View {
 
             Spacer()
 
-            Button(L10n.string("Cancel"), role: .cancel, action: onCancel)
-                .wnSecondaryButtonStyle()
-                .keyboardShortcut(.cancelAction)
+            // One minimum for both, so the pair reads as matched capsules.
+            Button(role: .cancel, action: onCancel) {
+                Text(L10n.string("Cancel")).frame(minWidth: 72)
+            }
+            .wnSecondaryButtonStyle()
+            .keyboardShortcut(.cancelAction)
 
-            Button(L10n.string("Save"), action: onSave)
-                .wnPrimaryButtonStyle()
-                .keyboardShortcut(.defaultAction)
-                .disabled(!canSave)
+            Button(action: onSave) {
+                Text(L10n.string("Save")).frame(minWidth: 72)
+            }
+            .wnPrimaryButtonStyle()
+            .keyboardShortcut(.defaultAction)
+            .disabled(!canSave)
         }
         .wnSheetFooterButtons()
         .padding(.horizontal, 20)
