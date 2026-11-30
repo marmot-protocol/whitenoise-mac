@@ -29,16 +29,35 @@ struct AddRelaySheet: View {
     @State private var isAdding = false
     /// The last attempt's failure, kept until the next attempt.
     @State private var addError: String?
+    /// The relay this sheet last tried to add, by `RelayURLValidator.identity`.
+    @State private var attemptedKey: String?
 
     /// The URL as it would be stored: trimmed, with any trailing slash dropped.
     private var normalizedURL: String {
         RelayURLValidator.normalized(relayURL)
     }
 
+    /// The uses already published for the relay this sheet last tried to add, when that attempt
+    /// succeeded for only some of them. They stay checked and locked: `addRelay` only adds uses, so
+    /// unchecking one here could not take it back.
+    private var publishedRoles: Set<RelayRole> {
+        let key = RelayURLValidator.identity(normalizedURL)
+        guard !key.isEmpty, key == attemptedKey, let endpoint = model.endpoints.first(where: { $0.id == key })
+        else { return [] }
+        return endpoint.roles
+    }
+
+    /// What Add asks for: the checked uses and the ones already published.
+    private var requestedRoles: Set<RelayRole> {
+        selectedRoles.union(publishedRoles)
+    }
+
     private var isDuplicate: Bool {
         let key = RelayURLValidator.identity(normalizedURL)
-        guard !key.isEmpty else { return false }
-        return model.endpoints.contains { $0.id == key }
+        guard !key.isEmpty, let endpoint = model.endpoints.first(where: { $0.id == key }) else { return false }
+        // A relay this sheet published for only some of its uses, the rest failing, can be added
+        // again for the uses still missing; `addRelay` skips the ones it already has.
+        return key != attemptedKey || requestedRoles.isSubset(of: endpoint.roles)
     }
 
     /// Malformed only once something has been typed, so an untouched field is not scolded.
@@ -50,7 +69,7 @@ struct AddRelaySheet: View {
         !normalizedURL.isEmpty
             && !isMalformed
             && !isDuplicate
-            && !selectedRoles.isEmpty
+            && !requestedRoles.isEmpty
             && !model.isSaving
             && !isAdding
     }
@@ -63,6 +82,7 @@ struct AddRelaySheet: View {
             AddRelaySheetForm(
                 relayURL: $relayURL,
                 selectedRoles: $selectedRoles,
+                publishedRoles: publishedRoles,
                 validationError: validationError,
                 addError: addError,
                 isAdding: isAdding,
@@ -82,6 +102,8 @@ struct AddRelaySheet: View {
         // AppKit would put the caret in the URL field as the sheet opens; M-31 leaves it to the
         // person, and Tab still reaches the field first.
         .opensWithoutFieldFocus()
+        // Stays open until publication finishes, so the outcome is shown here (M-61).
+        .interactiveDismissDisabled(isAdding)
     }
 
     private var validationError: String? {
@@ -99,8 +121,9 @@ struct AddRelaySheet: View {
     private func add() {
         guard canAdd else { return }
         let relay = normalizedURL
-        let roles = selectedRoles
+        let roles = requestedRoles
         addError = nil
+        attemptedKey = RelayURLValidator.identity(relay)
         isAdding = true
         Task {
             let added = await model.addRelay(relay, roles: roles)
@@ -134,6 +157,8 @@ private struct AddRelaySheetHeader: View {
 private struct AddRelaySheetForm: View {
     @Binding var relayURL: String
     @Binding var selectedRoles: Set<RelayRole>
+    /// Uses a partly failed Add already published for this URL: shown checked and locked.
+    let publishedRoles: Set<RelayRole>
     let validationError: String?
     let addError: String?
     let isAdding: Bool
@@ -165,17 +190,19 @@ private struct AddRelaySheetForm: View {
             }
 
             // The same `Use For` section `RelayDetailSettingsView` draws, so the choice made here
-            // and the choice edited later are visibly the same choice: one switch per role, each
-            // explained in its subtitle, no glyphs (M-33).
+            // and the choice edited later are visibly the same choice: one per role, each explained
+            // in its subtitle, no glyphs (M-33). A checkbox here, since it is an option of this
+            // sheet that applies with Add, not a live setting (M-60).
             SettingsSection(
                 title: L10n.string("Use For"),
                 // Add is unavailable with no role chosen; this says why.
-                footer: selectedRoles.isEmpty ? L10n.string("Choose at least one use for this relay.") : nil
+                footer: selectedRoles.union(publishedRoles).isEmpty
+                    ? L10n.string("Choose at least one use for this relay.") : nil
             ) {
                 ForEach(RelayRole.allCases) { role in
                     WNToggle(
                         isOn: Binding(
-                            get: { selectedRoles.contains(role) },
+                            get: { selectedRoles.contains(role) || publishedRoles.contains(role) },
                             set: { isSelected in
                                 if isSelected {
                                     selectedRoles.insert(role)
@@ -183,10 +210,12 @@ private struct AddRelaySheetForm: View {
                                     selectedRoles.remove(role)
                                 }
                             }
-                        )
+                        ),
+                        presentation: .checkbox
                     ) {
                         SettingsToggleLabel(title: role.label, subtitle: role.explanation)
                     }
+                    .disabled(publishedRoles.contains(role))
                 }
             }
 
@@ -220,6 +249,8 @@ private struct AddRelaySheetFooter: View {
             }
             .wnSecondaryButtonStyle()
             .keyboardShortcut(.cancelAction)
+            // Closing mid-publication would leave the change running out of sight.
+            .disabled(isAdding)
 
             Button(action: onAdd) {
                 // The same label width either way, so the button keeps its size while publishing.
