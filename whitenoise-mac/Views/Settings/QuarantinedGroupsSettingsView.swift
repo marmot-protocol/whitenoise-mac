@@ -16,9 +16,23 @@ struct QuarantinedGroupsSettingsView: View {
             // read, never two of them claiming different things about the same list.
             if !model.groups.isEmpty {
                 QuarantinedGroupsListSection(model: model)
+                if let recoveryError = model.recoveryError {
+                    // A failed recovery leaves the group listed; Retry Recovery on its row tries
+                    // again.
+                    SettingsSection {
+                        SettingsErrorView(error: recoveryError.message)
+                    }
+                }
                 if let error = model.error {
+                    // The list may be out of date after a failed read, so a fresh read stays one
+                    // click away.
                     SettingsSection {
                         SettingsErrorView(error: error.message)
+                        Button(L10n.string("Retry Loading")) {
+                            Task { await model.load() }
+                        }
+                        .wnSecondaryButtonStyle()
+                        .disabled(model.isLoading)
                     }
                 }
             } else if let error = model.error, !model.isLoading {
