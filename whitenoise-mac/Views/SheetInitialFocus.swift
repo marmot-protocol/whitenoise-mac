@@ -25,31 +25,47 @@ private struct InitialFieldFocusResigner: NSViewRepresentable {
 
 final class InitialFieldFocusResignerView: NSView {
     private var hasScheduled = false
-    /// When the sheet joined its window, on `NSEvent.timestamp`'s clock (time since startup).
-    private var openedAt: TimeInterval = 0
+    /// Set by the first click or key press in the sheet: from then on the focus is the person's.
+    private var hasUserInteracted = false
+    private var interactionMonitor: Any?
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        guard window != nil, !hasScheduled else { return }
+        guard let window else {
+            stopWatchingInteraction()
+            return
+        }
+        guard !hasScheduled else { return }
         hasScheduled = true
-        openedAt = ProcessInfo.processInfo.systemUptime
+        // Watched for the whole window of passes below rather than read from `NSApp.currentEvent`
+        // at each one, which by then may be the click's mouse-up or a later mouse move.
+        interactionMonitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]
+        ) { [weak self] event in
+            MainActor.assumeIsolated {
+                if let self, event.window === self.window { self.hasUserInteracted = true }
+            }
+            return event
+        }
         // The sheet's window takes key, and with it the automatic first responder, a moment after
         // the content joins it; a few short passes cover that without a timer left running.
-        for delay in [0.0, 0.1, 0.25] {
+        let delays = [0.0, 0.1, 0.25]
+        for delay in delays {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
                 self?.resignAutomaticFieldFocus()
+                if delay == delays.last { self?.stopWatchingInteraction() }
             }
         }
     }
 
+    private func stopWatchingInteraction() {
+        if let interactionMonitor { NSEvent.removeMonitor(interactionMonitor) }
+        interactionMonitor = nil
+    }
+
     private func resignAutomaticFieldFocus() {
-        // Once the person has clicked or typed in the sheet, the focus is theirs.
-        if let event = NSApp.currentEvent, event.timestamp > openedAt,
-            [.leftMouseDown, .rightMouseDown, .keyDown].contains(event.type)
-        {
-            return
-        }
-        guard let window,
+        guard !hasUserInteracted,
+            let window,
             let editor = window.firstResponder as? NSTextView,
             editor.isFieldEditor
         else { return }
