@@ -1,0 +1,56 @@
+# White Noise Mac agent skills
+
+Skills are instruction packs for coding agents (Claude Code, Codex, Antigravity). An agent reads a
+skill's one-line description, and loads the rest when a task matches or someone names the skill. All
+of them are opt-in: use what helps.
+
+## The design reference
+
+[`docs/macos-ui-patterns.md`](../../docs/macos-ui-patterns.md) is the one answer to "what should White
+Noise Mac look like and how should it behave". Each entry (F01, N02, T08…) is the rule for its topic:
+Apple's pattern, or White Noise's design decision where the designer made one. Decisions carry a
+number and a status, **approved** or **provisional**; the guide's introduction explains both and how
+new decisions arrive.
+
+## The skills
+
+| Skill | What it does | When |
+| --- | --- | --- |
+| [`wn-mac-design`](wn-mac-design/SKILL.md) | The working method for Mac UI: screen plan, component lookup ([components.md](wn-mac-design/components.md)), identity and restraint, API check, polish checklist, and which source wins. | Any Mac UI, UX, interaction or copy work. The main design skill. |
+| [`wn-mac-design-review`](wn-mac-design-review/SKILL.md) | One focused review of a screen or diff: native components, Mac fit, identity, restraint, states, APIs, unchanged behavior. Findings only. | On request, and as the first pass of a code review on UI changes. |
+| [`wn-mac-code-review`](wn-mac-code-review/SKILL.md) | A sized review of a change: ready gate, frozen snapshot, design pass, then Codex (correctness), Claude (deep review) and Gemini (integration) in parallel; every finding verified before fixing; targeted re-review. Also triages PR feedback. | Only when someone asks. Costs time and tokens. |
+| [`wn-mac-design-council`](wn-mac-design-council/SKILL.md) | Three models score screenshots of every state of one surface, findings get verified and applied, repeat until all give 9/10 or the round cap. Lasting choices become provisional decisions. | Only when someone asks, for a named surface. |
+| [`wn-mac-issue-audit`](wn-mac-issue-audit/SKILL.md) | Splits an issue into claims and checks each against the code: confirmed, already fixed, misdiagnosed, different approach, out of scope, refuted or unverified. Read-only. | Before building from an issue or a parity claim. |
+| [`swiftui-expert-skill`](swiftui-expert-skill/SKILL.md) | AvdLee's SwiftUI reference: scenes, windows, toolbars, sheets, focus, lists, Liquid Glass, layout. Pinned copy (see `PINNED.txt`), MIT. | Read through `wn-mac-design` when a choice needs it. |
+
+## Outside knowledge
+
+| Source | How to get it |
+| --- | --- |
+| Apple's HIG, API reference, WWDC transcripts | The sosumi MCP. Claude Code reads it from `.mcp.json` (approve once); Codex and Antigravity: add `https://sosumi.ai/mcp` to your agent config. |
+| Apple's Xcode skills (`swiftui-specialist`, `swiftui-whats-new-27`, `app-resizability`) | `just agent-skills` exports them from your Xcode into this folder (git-ignored). Re-run after each Xcode update. |
+| Multi-model reviews | Signed-in CLIs: Codex (`codex`), Claude Code (`claude`), Antigravity (`agy`). |
+
+## Who wins when sources disagree
+
+The order is in [`wn-mac-design`](wn-mac-design/SKILL.md) §2: the request, then `AGENTS.md`'s
+architecture and MDK rules, then the guide and its decisions, then Apple, then AvdLee and Apple's
+Xcode skills.
+
+## How they fit together
+
+1. **Issue audit**: is the issue real, and is the fix UI-only or does it need MDK work?
+2. **Design**: screen plan from the guide, then build with reused components.
+3. **Design review**: does it look and behave right?
+4. **Code review**, on request: does it work and break nothing?
+5. PR, then **feedback triage** of CodeRabbit and colleague comments (part of the code review skill).
+
+Separately, a **design council** lifts one whole surface, and the designer turns its proposals into
+approved decisions in the guide, which every later step builds to.
+
+## Updating
+
+- AvdLee's skill: copy a tagged release of
+  [SwiftUI-Agent-Skill](https://github.com/AvdLee/SwiftUI-Agent-Skill) (`SKILL.md`, `references/`,
+  `LICENSE`) and update `PINNED.txt`.
+- Skills: keep one skill per job; extend an existing skill before adding a new one.

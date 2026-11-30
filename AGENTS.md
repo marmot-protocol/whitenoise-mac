@@ -38,21 +38,28 @@ should start with [CONTRIBUTING.md](CONTRIBUTING.md); everything below applies t
 - The whole flow, GitHub Environments, secrets, and hotfixes:
   [docs/release-flow.md](docs/release-flow.md).
 
-## macOS design skills
+## Agent skills
 
-- For Mac UI, UX, interaction, copy, or component work, read
-  [.agents/skills/wn-mac-design/SKILL.md](.agents/skills/wn-mac-design/SKILL.md).
-  Use the [macOS UI patterns guide](docs/macos-ui-patterns.md) for concrete HIG/API
-  choices, component grouping, interaction, and motion. Keep White Noise's iOS
-  monochrome identity, feature organization, and terminology, with the guide's
-  explicit native Mac adaptations for windows, panes, and desktop input. Colour
-  themes and accent pickers are deferred; light/dark appearance is a separate preference.
-- For a requested Mac design review, also read
-  [.agents/skills/wn-mac-design-review/SKILL.md](.agents/skills/wn-mac-design-review/SKILL.md).
-  This is a focused design review, not the iOS multi-reviewer workflow.
-- Skills and issue acceptance criteria do not authorize builds, app operation,
-  accessibility QA, commits, pushes, or GitHub publication. Follow the current
-  user's permissions; default to source review and lightweight checks.
+Opt-in skills live in `.agents/skills/` (`.claude/skills` links to the same folder). Use what fits the
+task; [the skills overview](.agents/skills/README.md) explains each one and how they fit together.
+
+| Skill | Use it for |
+| --- | --- |
+| `wn-mac-design` | The main skill for any Mac UI, UX, interaction or copy work: screen plans, building, polish. |
+| `wn-mac-design-review` | Reviewing a screen or UI diff against the patterns guide. |
+| `wn-mac-code-review` | A multi-model code review (Codex, Claude, Gemini) of a change. Only on request. |
+| `wn-mac-design-council` | Three models iterating on screenshots of one named surface. Only on request. |
+| `wn-mac-issue-audit` | Checking whether an issue or parity claim is real before building from it. |
+| `swiftui-expert-skill` | AvdLee's SwiftUI reference (pinned, MIT), read through `wn-mac-design`. |
+
+- The design reference is the [macOS UI patterns guide](docs/macos-ui-patterns.md): Apple's
+  patterns plus White Noise's design decisions (approved or provisional), one rule per topic.
+- Setup: `just agent-skills` exports Apple's Xcode skills (git-ignored). Apple's docs, the HIG and
+  WWDC transcripts come through the sosumi MCP: Claude Code reads it from `.mcp.json`; other agents
+  add `https://sosumi.ai/mcp` once.
+- Skills and issue acceptance criteria don't authorize builds, running the app, commits, pushes or
+  GitHub posts on their own. Follow what the person asked; default to source review and lightweight
+  checks.
 
 ## Running the app
 
