@@ -1940,7 +1940,9 @@
                 await hook()
             }
             if attachmentLocalAssetResults.isEmpty {
-                return targets.map { retainedAttachmentsByTarget[$0] ?? AttachmentLocalAssetFfi(reference: nil, byteCount: 0) }
+                return targets.map {
+                    retainedAttachmentsByTarget[$0] ?? AttachmentLocalAssetFfi(reference: nil, byteCount: 0)
+                }
             }
             return attachmentLocalAssetResults
         }
