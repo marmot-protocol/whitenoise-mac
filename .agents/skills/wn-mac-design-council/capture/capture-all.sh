@@ -17,7 +17,12 @@ if [ $# -gt 0 ]; then
 else
   pairs=(fresh:onb onboarding:onb sidebar:list chat:info composer:info chat-info:info settings:set)
 fi
-quit() { if pgrep -x "White Noise Dev" >/dev/null; then osascript -e 'tell application id "dev.ipf.whitenoise.mac.dev" to quit'; while pgrep -x "White Noise Dev" >/dev/null; do sleep 0.5; done; fi; }
+quit() {
+  pgrep -x "White Noise Dev" >/dev/null || return 0
+  osascript -e 'tell application id "dev.ipf.whitenoise.mac.dev" to quit'
+  for _ in {1..60}; do pgrep -x "White Noise Dev" >/dev/null || return 0; sleep 0.5; done
+  echo "FAILED: White Noise Dev didn't quit within 30 s; quit it and run again"; exit 1
+}
 for look in light dark; do
   for pair in $pairs; do
     s=${pair%%:*}; st=${pair#*:}; r=$rnd; [ $look = dark ] && r=$rnd-dark
@@ -31,11 +36,14 @@ for look in light dark; do
     APPEARANCE=$look $K/capture-sol.sh $s $out $wt $st 2>&1 | tee $log
     rc=${pipestatus[1]}
     agent_rc=$(sed -n 's/^capture rc=\([0-9]*\).*/\1/p' $log | tail -1)
-    # One base screenshot per listed state (menu states add an -overlay file on top).
-    shots=$(ls $out/states/*--$look.png 2>/dev/null | wc -l | tr -d ' ')
-    want=$(grep -cE '^\| *[0-9]+[a-z]? *\| *`?[a-z0-9-]+`? *\|' $K/../surfaces/$s.md)
-    if [ $rc -ne 0 ] || [ "${agent_rc:-1}" != 0 ] || [ $shots -lt $want ]; then
-      echo "FAILED: $s $look (script rc=$rc, agent rc=${agent_rc:-none}, $shots of $want states); see $out"
+    # Every listed state needs its own base screenshot (menu states add an -overlay file on top).
+    missing=()
+    for id in $(awk -F'|' '/^\| *[0-9]+[a-z]? *\|/ && $0 !~ /Dropped/ { gsub(/[ `]/, "", $3); print $3 }' \
+      $K/../surfaces/$s.md); do
+      [ -f "$out/states/$id--$look.png" ] || missing+=($id)
+    done
+    if [ $rc -ne 0 ] || [ "${agent_rc:-1}" != 0 ] || [ ${#missing} -gt 0 ]; then
+      echo "FAILED: $s $look (script rc=$rc, agent rc=${agent_rc:-none}); missing: ${missing[*]:-none}; see $out"
       exit 1
     fi
   done

@@ -16,9 +16,11 @@ round="$(cd "$round" && pwd)"
 states_file="$(cd "$(dirname "$states_file")" && pwd)/$(basename "$states_file")"
 STATES=("$@")
 if [ ${#STATES[@]} -eq 0 ]; then
+  [ -r "$states_file" ] || { echo "can't read $states_file"; exit 2; }
   # The surface file's state table: | # | id | State | How |; "Dropped" rows are skipped.
   while IFS= read -r id; do STATES+=("$id"); done < <(
-    awk -F'|' '/^\| *[0-9]+ *\|/ && $0 !~ /Dropped/ { gsub(/ /, "", $3); print $3 }' "$states_file")
+    awk -F'|' '/^\| *[0-9]+[a-z]? *\|/ && $0 !~ /Dropped/ { gsub(/[ `]/, "", $3); print $3 }' "$states_file")
+  [ ${#STATES[@]} -gt 0 ] || { echo "no states found in $states_file"; exit 2; }
 fi
 cd "$worktree"
 xcodebuild build -project whitenoise-mac.xcodeproj -scheme "whitenoise-mac (Production)" -configuration Debug \

@@ -49,7 +49,10 @@ unavailable member; never substitute one silently.
 
 Members are read-only and run in parallel. Don't edit the tree while a member is
 still reviewing; verify returned findings meanwhile. A member that fails: retry
-once, then run the round without it and write `no score`.
+once, then run the round without it and write `no score`. Because the stop rule needs
+every member's score, pause and ask the requester whether to continue with the
+remaining members and a different stopping rule, rather than running to the
+round cap.
 
 ## The packet (same for every member, one folder per round)
 

@@ -28,8 +28,13 @@ xcodebuild build -project whitenoise-mac.xcodeproj -scheme "whitenoise-mac (Prod
   -destination 'platform=macOS,arch=arm64' -derivedDataPath build CODE_SIGNING_ALLOWED=NO -quiet > "$OUT/build.log" 2>&1 \
   || { echo "BUILD FAILED"; grep -E "error:" "$OUT/build.log" | head -20; exit 1; }
 APP="$wt/build/Build/Products/Debug/White Noise Dev.app"
-sed -e "s#{{APP}}#$APP#g" -e "s#{{STATES_FILE}}#$S/surfaces/$surface.md#g" -e "s#{{OUT}}#$OUT#g" -e "s#{{START_STATE}}#$start#g" \
-  "$S/capture-agent.md" > "$OUT/capture-prompt.md"
+# Literal replacement: paths may contain sed metacharacters such as & or #.
+prompt=$(<"$S/capture-agent.md")
+prompt=${prompt//'{{APP}}'/$APP}
+prompt=${prompt//'{{STATES_FILE}}'/$S/surfaces/$surface.md}
+prompt=${prompt//'{{OUT}}'/$OUT}
+prompt=${prompt//'{{START_STATE}}'/$start}
+print -r -- "$prompt" > "$OUT/capture-prompt.md"
 [ -f "$OUT/capture-extra.md" ] && cat "$OUT/capture-extra.md" >> "$OUT/capture-prompt.md"
 if [ "${APPEARANCE:-light}" = dark ]; then
   sed -i '' -e 's/--light/--dark/g' -e 's/councilAppearance light/councilAppearance dark/g' -e 's/Light mode/Dark mode/g' \

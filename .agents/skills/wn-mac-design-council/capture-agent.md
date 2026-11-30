@@ -17,11 +17,11 @@ Hard rules:
   process you launched). Never look it up or launch it by name: that starts a different Debug build.
 - Exactly one White Noise Dev process: before launching, `pkill -x "White Noise Dev"` and wait until
   `pgrep -x "White Noise Dev"` is empty. Never `open -n`.
-- Launch: `open -a "{{APP}}" --args -uiFixture showcase -councilState {{START_STATE}} -councilAppearance light -councilWindowIdFile {{OUT}}/window-id`
+- Launch: `open -a "{{APP}}" --args -uiFixture showcase -councilState {{START_STATE}} -councilAppearance light -councilWindowIdFile "{{OUT}}/window-id"`
   then wait ~6 s. `{{OUT}}/window-id` holds the main window number as its first field. Don't move
   or resize the window (it is set to 1280 × 820).
 - Capture only by window number, never screen rectangles or full screen:
-  `screencapture -x -o -l<windowNumber> {{OUT}}/states/<id>--light.png`.
+  `screencapture -x -o -l<windowNumber> "{{OUT}}/states/<id>--light.png"`.
   A sheet is part of the main window's capture. A menu or popover is its own window: find this
   app's windows with
   `python3 -c 'import Quartz,sys;[print(w["kCGWindowNumber"],w.get("kCGWindowLayer"),w["kCGWindowBounds"]) for w in Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly,0) if w["kCGWindowOwnerName"]=="White Noise Dev"]'`

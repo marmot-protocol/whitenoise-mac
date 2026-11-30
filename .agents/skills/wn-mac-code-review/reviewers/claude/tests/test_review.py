@@ -93,6 +93,14 @@ class ReviewTests(unittest.TestCase):
         bundle = self.prepare(worktree=True)
         self.assertEqual((bundle / "head/config").read_text(), "now a file\n")
 
+    def test_worktree_handles_a_file_replaced_by_a_directory(self):
+        self.git("rm", "-q", "second.txt")
+        (self.repo / "second.txt").mkdir()
+        (self.repo / "second.txt/inner.txt").write_text("nested now\n")
+        self.git("add", "second.txt/inner.txt")
+        bundle = self.prepare(worktree=True)
+        self.assertEqual((bundle / "head/second.txt/inner.txt").read_text(), "nested now\n")
+
     def test_advanced_base_uses_common_ancestor_not_endpoint_diff(self):
         ancestor = self.base
         self.base = self.git("commit-tree", self.head + "^{tree}", "-p", ancestor,

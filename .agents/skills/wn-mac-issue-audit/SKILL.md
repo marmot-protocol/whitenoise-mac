@@ -48,7 +48,8 @@ missing clone makes a claim unverified, not invented.
 
 ## Return an actionable assessment
 
-Classify each proposed next step as **UI work** (presentation, interaction, copy) or a
+Classify each proposed next step as **UI work** (presentation, interaction, copy), **app-side
+runtime work** (Swift lifecycle, state ownership, observers, concurrency in this app), or a
 **backend/MDK dependency**. A confirmed issue doesn't authorize changing durable state, protocol,
 notification policy or runtime behavior. For a dependency, name the required contract and an
 acceptance check, so a UI PR can state it as a merge blocker instead of working around it.

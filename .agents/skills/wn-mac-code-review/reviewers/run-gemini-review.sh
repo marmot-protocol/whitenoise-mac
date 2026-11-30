@@ -33,13 +33,20 @@ conv="$(field "$output.json" conversation_id)"
 [ "$code" -eq 0 ] || fail "failed (exit $code)"
 field "$output.json" response > "$output"
 
-if [ "$(wc -c < "$output")" -lt 2000 ] && [ -n "$conv" ]; then
+# A short answer that names no findings or verdict is a progress note ("I'll start by reading…"):
+# ask the same conversation to finish. A short complete review ("No findings") is kept as is, and
+# if finishing fails the first answer is kept rather than lost.
+if [ "$(wc -c < "$output")" -lt 2000 ] && [ -n "$conv" ] \
+  && ! grep -qiE 'finding|verdict|no issues|score' "$output"; then
+  cp "$output" "$output.first"
   agy --conversation "$conv" "${common[@]}" ${adds[@]+"${adds[@]}"} --print \
     "Finish the review now. Reply with the complete final review in the requested format, not a progress update. Stay read-only." \
     > "$output.json" 2>> "$output.log"
   code=$?
-  [ "$code" -eq 0 ] || fail "resume failed (exit $code)"
-  field "$output.json" response > "$output"
+  if [ "$code" -eq 0 ]; then field "$output.json" response > "$output"; fi
+  nonempty "$output" || cp "$output.first" "$output"
+  [ "$code" -eq 0 ] || echo "gemini: finishing request failed (exit $code); kept the first answer" >&2
+  rm -f "$output.first"
 fi
 nonempty "$output" || fail "empty review"
 echo "gemini model=$model conversation=$conv review=$output"

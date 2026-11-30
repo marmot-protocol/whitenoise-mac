@@ -76,6 +76,10 @@ def prepare(args):
             if source.is_symlink() or not source.resolve().is_relative_to(repo):
                 omitted_head.append(name)
             elif source.is_file():
+                head_root = bundle / "head"
+                for parent in reversed(destination.relative_to(head_root).parents):
+                    if (head_root / parent).is_file():  # a tracked file replaced by a directory
+                        (head_root / parent).unlink()
                 destination.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(source, destination)
                 if name in omitted_head:

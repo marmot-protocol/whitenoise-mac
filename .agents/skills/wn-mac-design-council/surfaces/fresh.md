@@ -21,7 +21,7 @@ Do not use any showcase person (Mara, Theo, June). Relaunch the same way when a 
 | 9 | fresh-settings-profile | Settings › Profile for the new profile | ⌘, then Profile |
 | 10 | fresh-settings-privacy | Settings › Privacy & Security | sidebar |
 | 11 | fresh-settings-notifications | Settings › Notifications | sidebar |
-| 12 | fresh-settings-storage | Settings › Storage | sidebar |
+| 12 | fresh-settings-storage | Settings › Data Usage | sidebar |
 | 13 | fresh-settings-relays | Settings › Relays | sidebar |
 | 14 | fresh-settings-devices | Settings › Devices | sidebar |
 | 15 | fresh-settings-blocked | Settings › Blocked Users (empty) | Privacy & Security › Blocked Users |

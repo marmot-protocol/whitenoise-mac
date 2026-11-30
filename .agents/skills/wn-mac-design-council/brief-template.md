@@ -21,7 +21,7 @@ landed, and flag regressions.
 
 ## Screenshots (<Light|Dark> mode, macOS <version>, window <W> × <H> pt, @2x)
 
-`<run>/rounds/<n>/states/<id>--light.png`. State ids and what each shows are in
+`<run>/rounds/<n>/states/<id>--<light|dark>.png` (the round's appearance). State ids and what each shows are in
 `.agents/skills/wn-mac-design-council/surfaces/<surface>.md`. Look at **every** state.
 
 ## Read
