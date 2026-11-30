@@ -84,6 +84,10 @@ private struct NoDefaultConfirmationHost<Item: Equatable>: NSViewRepresentable {
         /// answer does not show the same item again.
         private var presentedItem: Item?
         private var alert: NSAlert?
+        /// The open alert's actions as of the latest update. The item stays the same while what an
+        /// action should act on can move on (a message's reactions changing under the alert), so
+        /// an answer runs the newest closures for the buttons on screen.
+        private var currentChoices: [NoDefaultConfirmationChoice] = []
 
         func update(
             item: Item,
@@ -92,7 +96,14 @@ private struct NoDefaultConfirmationHost<Item: Equatable>: NSViewRepresentable {
             window: NSWindow?
         ) {
             if let window { self.window = window }
-            guard presentedItem != item else { return }
+            guard presentedItem != item else {
+                // Same buttons, fresher actions; a change to the buttons themselves is ignored, so
+                // an answer never runs an action other than the one its button names.
+                if alert != nil, content.choices.map(\.title) == currentChoices.map(\.title) {
+                    currentChoices = content.choices
+                }
+                return
+            }
             request = Request(item: item, content: content, onEnd: onEnd)
             presentIfPossible()
         }
@@ -120,9 +131,13 @@ private struct NoDefaultConfirmationHost<Item: Equatable>: NSViewRepresentable {
             let cancel = alert.addButton(withTitle: content.cancelTitle)
             cancel.keyEquivalent = "\u{1b}"
             self.alert = alert
-            let choices = content.choices
+            currentChoices = content.choices
             alert.beginSheetModal(for: window) { [weak self] response in
-                if self?.alert === alert { self?.alert = nil }
+                var choices = content.choices
+                if let self, self.alert === alert {
+                    choices = self.currentChoices
+                    self.alert = nil
+                }
                 let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
                 if choices.indices.contains(index) { choices[index].action() }
                 request.onEnd(request.item)
