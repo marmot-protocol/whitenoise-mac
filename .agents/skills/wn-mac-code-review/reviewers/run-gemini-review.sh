@@ -15,7 +15,8 @@ shift 2
 adds=()
 for d in "$@"; do
   [ -d "$d" ] || { echo "gemini: readable folder not found: $d"; exit 2; }
-  adds+=(--add-dir "$(cd "$d" && pwd)")
+  abs="$(cd -- "$d" && pwd -P)" && [ -n "$abs" ] || { echo "gemini: can't resolve folder: $d"; exit 2; }
+  adds+=(--add-dir "$abs")
 done
 model="${GEMINI_MODEL:-gemini-4-neon-high}"; effort="${GEMINI_EFFORT:-high}"
 rm -f "$output" "$output.json"
