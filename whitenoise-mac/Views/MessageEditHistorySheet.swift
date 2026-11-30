@@ -83,22 +83,19 @@ struct MessageEditHistoryContentView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(L10n.string("Edit history"))
-                    .font(.headline)
-                    .foregroundStyle(WNColor.textPrimary)
-                Spacer()
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 16)
-            .padding(.bottom, 12)
-
-            Divider()
+            Text(L10n.string("Edit History"))
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(WNColor.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, 20)
+                .padding(.top, 20)
 
             FittedSheetScrollView(maximumHeight: FittedSheetSize.editHistoryMaximumScrollHeight) {
                 VStack(alignment: .leading, spacing: 14) {
                     if versions.isEmpty, !isLoading, errorMessage == nil {
-                        Text(L10n.string("No earlier versions."))
+                        // The row is marked Edited, so "no earlier versions" would contradict it: the
+                        // versions exist, this Mac just holds none of them.
+                        Text(L10n.string("Earlier versions aren’t available on this Mac."))
                             .font(.subheadline)
                             .foregroundStyle(WNColor.messageReceivedSecondaryContent)
                             .padding(.top, 8)
@@ -119,7 +116,7 @@ struct MessageEditHistoryContentView: View {
                     }
                     if errorMessage != nil || hasMore {
                         Button(
-                            errorMessage != nil ? L10n.string("Retry") : L10n.string("Load more"), action: onLoadMore
+                            errorMessage != nil ? L10n.string("Retry") : L10n.string("Load More"), action: onLoadMore
                         )
                         .wnSecondaryButtonStyle()
                         .disabled(isLoading)
@@ -129,19 +126,11 @@ struct MessageEditHistoryContentView: View {
                 .padding(20)
             }
 
-            Divider()
-
-            HStack {
-                Spacer()
-                Button(L10n.string("Done"), action: onClose)
-                    .wnSecondaryButtonStyle()
-                    .keyboardShortcut(.cancelAction)
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
+            ReadOnlySheetFooter(onDone: onClose)
         }
         .frame(width: FittedSheetSize.editHistoryWidth)
         .presentationSizing(.fitted)
+        .onExitCommand(perform: onClose)
     }
 }
 
@@ -175,6 +164,31 @@ private struct MessageEditHistoryVersionRow: View {
     }
 }
 
+/// A read-only sheet's footer (M-9, M-31): one Done, the large primary capsule and the default
+/// action. The sheet adds `.onExitCommand` so Escape still closes it.
+struct ReadOnlySheetFooter: View {
+    let onDone: () -> Void
+
+    var body: some View {
+        HStack {
+            Spacer()
+            Button(L10n.string("Done"), action: onDone)
+                .wnPrimaryButtonStyle()
+                .keyboardShortcut(.defaultAction)
+        }
+        .wnSheetFooterButtons()
+        // The content above ends in its own 20 pt padding, so the button sits 20 pt from it and
+        // from the sheet's bottom edge, as it does from the sides.
+        .padding(.horizontal, 20)
+        .padding(.bottom, 20)
+    }
+}
+
+#Preview("Read-only sheet footer") {
+    ReadOnlySheetFooter(onDone: {})
+        .frame(width: 420)
+}
+
 #if DEBUG
     #Preview("Edit history") {
         MessageEditHistoryContentView(
@@ -190,6 +204,17 @@ private struct MessageEditHistoryVersionRow: View {
                     plaintext: "Meeting moved to 2pm."
                 ),
             ],
+            isLoading: false,
+            errorMessage: nil,
+            hasMore: false,
+            onLoadMore: {},
+            onClose: {}
+        )
+    }
+
+    #Preview("Edit history – none on this Mac") {
+        MessageEditHistoryContentView(
+            versions: [],
             isLoading: false,
             errorMessage: nil,
             hasMore: false,

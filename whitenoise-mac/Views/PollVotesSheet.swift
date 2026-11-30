@@ -2,7 +2,7 @@
 //  PollVotesSheet.swift
 //  whitenoise-mac
 //
-//  The "View votes" sheet: every voter's effective selection in one poll, grouped by option, paged
+//  The "View Votes" sheet: every voter's effective selection in one poll, grouped by option, paged
 //  from MarmotKit's `pollVotes`. Polls are not anonymous — every member can already read each
 //  response and who sent it — and the sheet says so.
 //
@@ -61,17 +61,17 @@ struct PollVotesSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 8) {
-                Text(L10n.string("Votes")).font(.headline)
+                Text(L10n.string("Votes"))
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(WNColor.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
                 Label(L10n.string("Votes in this poll are visible to everyone in the chat."), systemImage: "eye")
                     .font(.caption)
                     .foregroundStyle(WNColor.messageReceivedSecondaryContent)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.horizontal, 20)
-            .padding(.top, 16)
-            .padding(.bottom, 12)
-
-            Divider()
+            .padding(.top, 20)
 
             FittedSheetScrollView(maximumHeight: FittedSheetSize.pollVotesMaximumScrollHeight) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -82,19 +82,11 @@ struct PollVotesSheet: View {
                 }
             }
 
-            Divider()
-
-            HStack {
-                Spacer()
-                Button(L10n.string("Done"), action: onClose)
-                    .wnSecondaryButtonStyle()
-                    .keyboardShortcut(.cancelAction)
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
+            ReadOnlySheetFooter(onDone: onClose)
         }
         .frame(width: FittedSheetSize.pollVotesWidth)
         .presentationSizing(.fitted)
+        .onExitCommand(perform: onClose)
         .onDisappear { model.cancel() }
     }
 }
@@ -232,7 +224,7 @@ private struct PollVotesPagingFooter: View {
                 .foregroundStyle(WNColor.intentionErrorContent)
         }
         if model.failed || model.hasMoreAfter {
-            Button(model.failed ? L10n.string("Retry") : L10n.string("Load more")) {
+            Button(model.failed ? L10n.string("Retry") : L10n.string("Load More")) {
                 if model.failed {
                     model.retry()
                 } else {
