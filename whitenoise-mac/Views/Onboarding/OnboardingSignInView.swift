@@ -12,8 +12,8 @@ import SwiftUI
 /// `wn-ios-prototype` pushes this onto a `NavigationStack` — a titled screen with a `Private Key`
 /// section, the key field, a line of hint-or-error under it, and the CTA pinned to the bottom
 /// edge. Everything but the push survives the port: this is the same column in the same order,
-/// inside `OnboardingScaffold`, which keeps the mark above it and puts a back control where the
-/// nav bar's would have been.
+/// inside `OnboardingScaffold`, under a small mark and a `Sign In` heading, with Back in the
+/// window toolbar where the nav bar's would have been.
 ///
 /// Like the prototype, the field takes a private key only — `LoginIdentityDraft` decides that,
 /// and an `npub1…` is refused there rather than handed to the core. The QR scanner the prototype
@@ -41,7 +41,7 @@ struct OnboardingSignInView: View {
     /// is no longer about what is in the field.
     private var message: String? {
         if draft == .invalid {
-            return L10n.string("That private key isn't valid. Check it and try again.")
+            return L10n.string("That private key isn’t valid. Check it and try again.")
         }
         return draft.showsLastAttemptError ? workspace.lastError : nil
     }
@@ -49,18 +49,31 @@ struct OnboardingSignInView: View {
     var body: some View {
         @Bindable var workspace = workspace
 
-        OnboardingScaffold(exit: .back { workspace.cancelLogin() }) {
-            VStack(alignment: .leading, spacing: 8) {
-                // Primary, and inset to the key's first character, as `whitenoise-ios` draws its
-                // section label. The hint-or-error line below takes the same inset.
+        OnboardingScaffold(
+            exit: .back { workspace.cancelLogin() },
+            // Back would pull the pane away from an attempt that is still running.
+            isExitEnabled: !workspace.isAuthenticating,
+            maximumHeroToContentSpacing: OnboardingLayout.titledHeroToContentSpacing
+        ) {
+            OnboardingMarkHero(
+                markWidth: OnboardingLayout.smallMarkWidth,
+                title: L10n.string("Sign In"),
+                titleFont: OnboardingLayout.paneHeadingFont,
+                subtitle: L10n.string("Use the private key of a profile you already have.")
+            )
+        } content: {
+            // Laid out as `WNInput` lays out a field: a flush label, the box, and the hint-or-error
+            // line under it, so the key field and the sign-up fields are one family.
+            VStack(alignment: .leading, spacing: WNInputMetrics.labelSpacing) {
                 Text(L10n.string("Private Key"))
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color(nsColor: .labelColor))
-                    .padding(.leading, OnboardingKeyField.textInset)
+                    .foregroundStyle(WNColor.textPrimary)
 
                 OnboardingKeyField(
                     text: $workspace.loginIdentity,
                     isEnabled: !workspace.isAuthenticating,
+                    // The pane is opened to paste a key, so typing starts without a click.
+                    focusOnAppear: true,
                     onSubmit: submit
                 )
 
@@ -69,11 +82,10 @@ struct OnboardingSignInView: View {
                     hint: L10n.string("It starts with nsec."),
                     minimumHeight: OnboardingMessageLine.singleLineReservedHeight
                 )
-                .padding(.leading, OnboardingKeyField.textInset)
             }
         } actions: {
             OnboardingActionButton(
-                title: L10n.string(isLoggingIn ? "Logging in..." : "Sign In"),
+                title: L10n.string(isLoggingIn ? "Signing In…" : "Sign In"),
                 tier: .primary,
                 isLoading: isLoggingIn,
                 action: submit
@@ -82,8 +94,6 @@ struct OnboardingSignInView: View {
             .disabled(!draft.isSubmittable || workspace.isAuthenticating)
             .accessibilityIdentifier("onboarding.submit-key")
         }
-        .controlSize(.large)
-        .wnButtonShape(.capsule)
         .onExitCommand {
             guard !workspace.isAuthenticating else { return }
             workspace.cancelLogin()

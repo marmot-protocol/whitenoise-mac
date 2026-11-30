@@ -365,7 +365,7 @@ struct AccountTests: WorkspaceTestSupport {
         state.loginIdentity = "nsec1notakey"
         await state.login()
 
-        #expect(state.lastError == L10n.string("Couldn't sign in"))
+        #expect(state.lastError == SignInFailure.message)
         #expect(state.lastError?.contains("MarmotKit") == false)
     }
 
@@ -1240,7 +1240,7 @@ struct AccountTests: WorkspaceTestSupport {
         let back = OnboardingExitControl.back {}
         let cancel = OnboardingExitControl.cancel {}
 
-        #expect(back.symbol == "chevron.left")
+        #expect(back.symbol == "chevron.backward")
         #expect(cancel.symbol == "xmark")
         #expect(back.helpKey != cancel.helpKey)
         #expect(back.accessibilityIdentifier != cancel.accessibilityIdentifier)

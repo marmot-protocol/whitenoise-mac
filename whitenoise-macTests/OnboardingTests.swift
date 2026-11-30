@@ -21,26 +21,7 @@ import Testing
 /// the failure lands on whichever suite happened to be running.
 @Suite(.serialized) @MainActor struct OnboardingTests {
 
-    // MARK: - The mark is sized proportionally, then clamped
-
-    /// The prototype's `count: 2, span: 1` — half the container — held exactly through the phone
-    /// widths it was designed at, and clamped past them. A regression here does not look broken at
-    /// any one size; it looks broken only on somebody's 27" display.
-    @Test func theMarkTakesHalfThePaneUntilItWouldGetSilly() {
-        // Phone-ish widths: the prototype's proportion, untouched.
-        #expect(OnboardingLayout.markWidth(forContainerWidth: 400) == 200)
-        #expect(OnboardingLayout.markWidth(forContainerWidth: 440) == 220)
-
-        // The window's own minimum and up: clamped, not proportional. Half of 940 is 470.
-        #expect(OnboardingLayout.markWidth(forContainerWidth: 940) == OnboardingLayout.maximumMarkWidth)
-        #expect(OnboardingLayout.markWidth(forContainerWidth: 1600) == OnboardingLayout.maximumMarkWidth)
-        #expect(OnboardingLayout.markWidth(forContainerWidth: 2560) == OnboardingLayout.maximumMarkWidth)
-
-        // A pane squeezed by the account rail and the chat drawer, and the first frame before
-        // `onGeometryChange` has reported anything at all.
-        #expect(OnboardingLayout.markWidth(forContainerWidth: 300) == OnboardingLayout.minimumMarkWidth)
-        #expect(OnboardingLayout.markWidth(forContainerWidth: 0) == OnboardingLayout.minimumMarkWidth)
-    }
+    // MARK: - The mark keeps its proportions
 
     /// 171 × 132 is the source SVG's `viewBox`. Spelled out here rather than read from the view, so
     /// a mark squashed into a square frame fails against the artwork instead of agreeing with
@@ -96,21 +77,16 @@ import Testing
 
     // MARK: - The two action tiers are the same height
 
-    /// `.frame(height:)` on a `Button` is silently ignored by native button styles, so the label
-    /// claims `OnboardingLayout.actionLabelHeight` and this test re-measures both native
-    /// `.borderedProminent` and `.bordered` tiers to catch any shift in macOS interior padding.
+    /// The native `.large` control owns the height, so a stacked `.borderedProminent` and
+    /// `.bordered` pair has to come out level on its own.
     @Test func bothActionTiersDrawTheSameHeight() throws {
-        for tier in [OnboardingActionTier.primary, .secondary] {
+        let heights = try [OnboardingActionTier.primary, .secondary].map { tier in
             let button = OnboardingActionButton(title: "Sign Up", tier: tier) {}
                 .controlSize(.large)
                 .frame(width: OnboardingLayout.contentWidth)
-
-            let height = try #require(ImageRenderer(content: button).nsImage?.size.height)
-            #expect(
-                height == OnboardingLayout.actionHeight,
-                "\(tier) drew \(height)pt, not \(OnboardingLayout.actionHeight)pt"
-            )
+            return try #require(ImageRenderer(content: button).nsImage?.size.height)
         }
+        #expect(heights[0] == heights[1], "the tiers drew \(heights)")
     }
 
     // MARK: - The onboarding buttons are pills
@@ -968,7 +944,6 @@ import Testing
         let pane = Button {
         } label: {
             OnboardingActionLabel(title: "Sign In", isLoading: false)
-                .frame(minHeight: OnboardingLayout.actionLabelHeight)
         }
         .wnSecondaryButtonStyle()
         .overlay {

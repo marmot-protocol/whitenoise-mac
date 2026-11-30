@@ -18,17 +18,18 @@ import SwiftUI
 ///    outside the button style and inherits nothing. Here the label is the button's own, and the
 ///    styles it goes into — `.borderedProminent` for the primary tier, `.bordered` for
 ///    the raised one — already own their ink and adapt it to the appearance, the accent and the
-///    contrast settings. Naming a color here would override all three.
+///    contrast settings. Naming a color here would override all three, so it names one only while
+///    working or disabled (see `inkStyle`).
 /// 2. **The title stays visible while working**, with the spinner beside it rather than crossed
-///    over it. The onboarding actions already have in-flight titles in the catalog
-///    (`Creating...`, `Logging in...`), and a button that says what it is doing beats a button
-///    that goes blank. It is also the shape the rest of the app's in-flight buttons take — see
+///    over it. The onboarding actions have in-flight titles (`Creating…`, `Signing In…`), and a
+///    button that says what it is doing beats a button that goes blank. It is also the shape the rest of the app's in-flight buttons take — see
 ///    `PendingInviteActionButtons`.
 ///
 /// The width is `.infinity` so a stack of these fills the action column
 /// (`OnboardingLayout.contentWidth`) and every button in it comes out the same width.
 struct OnboardingActionLabel: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isEnabled) private var isEnabled
     /// Already resolved by the caller, in-flight wording included.
     let title: String
     let isLoading: Bool
@@ -45,7 +46,50 @@ struct OnboardingActionLabel: View {
 
             Text(title)
         }
+        .foregroundStyle(inkStyle)
         .frame(maxWidth: fillsWidth ? .infinity : nil)
         .animation(reduceMotion ? nil : .smooth(duration: 0.15), value: isLoading)
     }
+
+    /// A working button is disabled so it cannot be pressed twice, yet its title is then the only
+    /// text reporting progress, so a named secondary label color keeps it readable on the neutral
+    /// bezel. Disabled at rest, the title dims to the system's disabled control text: a disabled
+    /// primary draws on the secondary bezel (see `OnboardingActionButton`), and a full-ink title
+    /// there would make it look like an enabled secondary. Otherwise the style owns the ink, as
+    /// above.
+    private var inkStyle: AnyShapeStyle {
+        if isLoading {
+            AnyShapeStyle(Color(nsColor: .secondaryLabelColor))
+        } else if !isEnabled {
+            AnyShapeStyle(Color(nsColor: .disabledControlTextColor))
+        } else {
+            AnyShapeStyle(.foreground)
+        }
+    }
+}
+
+#Preview("Enabled, disabled and working") {
+    VStack(spacing: OnboardingLayout.actionSpacing) {
+        Button {
+        } label: {
+            OnboardingActionLabel(title: "Sign In", isLoading: false)
+        }
+        .wnSecondaryButtonStyle()
+        Button {
+        } label: {
+            OnboardingActionLabel(title: "Sign In", isLoading: false)
+        }
+        .wnSecondaryButtonStyle()
+        .disabled(true)
+        Button {
+        } label: {
+            OnboardingActionLabel(title: "Signing In…", isLoading: true)
+        }
+        .wnSecondaryButtonStyle()
+        .disabled(true)
+    }
+    .controlSize(.large)
+    .wnButtonShape(.capsule)
+    .frame(width: OnboardingLayout.contentWidth)
+    .padding()
 }

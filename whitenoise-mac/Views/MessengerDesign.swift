@@ -398,6 +398,11 @@ enum MessagesLayout {
     /// again on the far side. Centred notice content is held out of it so a narrow window
     /// slides the text right rather than under the buttons.
     static let windowTrafficLightZoneWidth: CGFloat = 78
+    /// The capsule search fields' focus halo, drawn outside the capsule (`capsuleFocusHalo`).
+    static let focusHaloWidth: CGFloat = 2.5
+    /// How strongly the focus halo shows: light enough to read as a glow beside the system's own
+    /// rings rather than a dark border.
+    static let focusHaloOpacity: Double = 0.18
     static let chatRowAvatarSize: CGFloat = 38
     /// The active profile's avatar in Settings' sidebar.
     ///
@@ -522,6 +527,184 @@ struct MessagesCircleControlBackground: View {
                 Circle()
                     .stroke(WNColor.borderTertiary, lineWidth: 1)
             }
+    }
+}
+
+extension View {
+    /// The keyboard-focus cue for the app's capsule search fields: a soft monochrome halo just
+    /// outside the capsule, like the system focus ring but in the app's ink instead of the accent
+    /// color (M-22). One modifier for the sidebar search and `MessagesSearchField`; an inner stroke
+    /// would read as a heavy black border.
+    func capsuleFocusHalo(_ isFocused: Bool) -> some View {
+        overlay {
+            if isFocused {
+                Capsule(style: .continuous)
+                    .stroke(
+                        Color.primary.opacity(MessagesLayout.focusHaloOpacity), lineWidth: MessagesLayout.focusHaloWidth
+                    )
+                    // Centred on a path half its width outside the capsule: the halo runs from the
+                    // capsule's edge outward, leaving the field's own fill and glass untouched.
+                    .padding(-MessagesLayout.focusHaloWidth / 2)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+/// Finds the nearest editable text field around it once it is in a window, makes it AppKit's first
+/// responder when asked, and reports whether it is really being edited by watching the window's
+/// first responder (KVO-compliant), so a focus cue follows AppKit's real focus whether it came from
+/// here, a click or the keyboard. A few short retries cover the field attaching after SwiftUI's
+/// update (a toolbar item reaches its window late, an onboarding pane crossfades in). Shared by
+/// `MessagesSearchField`, the sidebar search field in the toolbar pill, `WNInput` and
+/// `OnboardingKeyField`.
+struct SearchFieldFirstResponderBridge: NSViewRepresentable {
+    /// Make the field first responder once it is in the window, once per appearance (autofocus).
+    /// Turning this off and on again asks once more.
+    let wantsInitialFocus: Bool
+    /// A pending request to put focus in the field, honoured whether or not it holds text: each new
+    /// non-nil value makes the field first responder once more. `nil` asks for nothing.
+    var focusRequest: UUID?
+    /// Called once a `focusRequest` has been honoured, so its owner can clear it; a request left
+    /// set would otherwise focus the field again whenever it next appears.
+    var onFocusRequestHandled: (UUID) -> Void = { _ in }
+    /// How many superviews up to look for the field. The toolbar pill sits deeper in its item's
+    /// hosting views than an inline field does.
+    var ancestorSearchDepth = 6
+    /// Called with the field's real editing state whenever it changes.
+    let onEditingChanged: (Bool) -> Void
+
+    func makeNSView(context: Context) -> NSView { NSView(frame: .zero) }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.onEditingChanged = onEditingChanged
+        coordinator.onFocusRequestHandled = onFocusRequestHandled
+        coordinator.ancestorSearchDepth = ancestorSearchDepth
+        if !wantsInitialFocus { coordinator.didFocus = false }
+        coordinator.wantsInitialFocus = wantsInitialFocus
+        if let focusRequest, focusRequest != coordinator.handledFocusRequest {
+            coordinator.pendingFocusRequest = focusRequest
+        }
+        coordinator.attach(from: view, remaining: 8)
+    }
+
+    static func dismantleNSView(_ view: NSView, coordinator: Coordinator) {
+        coordinator.stopObserving()
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    @MainActor
+    final class Coordinator {
+        var didFocus = false
+        var wantsInitialFocus = false
+        var pendingFocusRequest: UUID?
+        private(set) var handledFocusRequest: UUID?
+        var ancestorSearchDepth = 6
+        var onEditingChanged: (Bool) -> Void = { _ in }
+        var onFocusRequestHandled: (UUID) -> Void = { _ in }
+        private weak var field: NSTextField?
+        private var observation: NSKeyValueObservation?
+        private var lastReported: Bool?
+        private var isAttaching = false
+
+        func attach(from view: NSView, remaining: Int) {
+            if let field, field.window != nil {
+                // Out of the SwiftUI update that called us: focusing reports editing, and that
+                // writes the field's state.
+                DispatchQueue.main.async { [weak self] in self?.focusIfWanted() }
+                return
+            }
+            guard !isAttaching else { return }
+            isAttaching = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self, weak view] in
+                guard let self else { return }
+                self.isAttaching = false
+                guard let view else { return }
+                if let window = view.window, let field = self.nearestTextField(to: view) {
+                    self.field = field
+                    self.observe(window)
+                    self.focusIfWanted()
+                } else if remaining > 0 {
+                    self.attach(from: view, remaining: remaining - 1)
+                }
+            }
+        }
+
+        func stopObserving() {
+            observation?.invalidate()
+            observation = nil
+        }
+
+        private func focusIfWanted() {
+            let wantsFocus = (wantsInitialFocus && !didFocus) || pendingFocusRequest != nil
+            if wantsFocus, let field, let window = field.window,
+                field.currentEditor() != nil || window.makeFirstResponder(field)
+            {
+                didFocus = true
+                if let request = pendingFocusRequest {
+                    pendingFocusRequest = nil
+                    handledFocusRequest = request
+                    // Out of the view update this may run in: the owner clears SwiftUI state.
+                    DispatchQueue.main.async { [weak self] in self?.onFocusRequestHandled(request) }
+                }
+            }
+            report()
+        }
+
+        private func observe(_ window: NSWindow) {
+            observation?.invalidate()
+            observation = window.observe(\.firstResponder, options: [.new]) { [weak self] _, _ in
+                DispatchQueue.main.async { self?.report() }
+            }
+        }
+
+        private func report() {
+            let editing = isEditing
+            guard editing != lastReported else { return }
+            lastReported = editing
+            onEditingChanged(editing)
+        }
+
+        /// The field is being edited when it, or the field editor working for it, is first responder.
+        private var isEditing: Bool {
+            guard let field, let responder = field.window?.firstResponder else { return false }
+            if responder === field { return true }
+            if let editor = responder as? NSTextView, editor.delegate === field { return true }
+            return false
+        }
+
+        /// The editable field under the bridge, or failing that the first one around it. A form
+        /// with several fields hosts them all under one view, so the first found could be another
+        /// field's; the bridge sits behind its own field, so the one it overlaps is that field.
+        private func nearestTextField(to view: NSView) -> NSTextField? {
+            let bridgeFrame = view.convert(view.bounds, to: nil)
+            var ancestor = view.superview
+            var depth = 0
+            while let current = ancestor, depth < ancestorSearchDepth {
+                var fields: [NSTextField] = []
+                Self.collectEditableTextFields(in: current, into: &fields)
+                if let field = fields.first(where: { $0.convert($0.bounds, to: nil).intersects(bridgeFrame) })
+                    ?? fields.first
+                {
+                    return field
+                }
+                ancestor = current.superview
+                depth += 1
+            }
+            return nil
+        }
+
+        private static func collectEditableTextFields(in view: NSView, into fields: inout [NSTextField]) {
+            if let field = view as? NSTextField, field.isEditable {
+                fields.append(field)
+                return
+            }
+            for child in view.subviews {
+                collectEditableTextFields(in: child, into: &fields)
+            }
+        }
     }
 }
 

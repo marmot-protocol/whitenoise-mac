@@ -2,7 +2,7 @@
 //  OnboardingWelcomeView.swift
 //  whitenoise-mac
 //
-//  The first thing a new install shows: the mark, and the two ways in.
+//  The first thing a new install shows: the mark, what the app is, and the two ways in.
 //
 
 import SwiftUI
@@ -35,7 +35,7 @@ import SwiftUI
 /// The copy is the prototype's, two words each. `Log in with Key` and `Create New Identity` were
 /// more precise and were also the two longest strings on the pane — and neither precision was
 /// load-bearing, because the pane behind each button says the same thing at more length: the
-/// sign-in pane is titled `Private Key` and the field under it takes nothing else. In German
+/// sign-in pane asks for a private key and its field takes nothing else. In German
 /// `Neue Identität erstellen` is 24 characters inside a 360pt column, which is a button that reads
 /// as a sentence. `Sign Up` is the string the other clients use for the same action —
 /// Flutter's `WnAuthButtonsContainer` calls `l10n.signUp` — so all nine translations came from
@@ -55,9 +55,20 @@ struct OnboardingWelcomeView: View {
     }
 
     var body: some View {
-        OnboardingScaffold(exit: exit) {
+        OnboardingScaffold(
+            exit: exit,
+            isExitEnabled: !workspace.isAuthenticating,
+            maximumHeroToContentSpacing: OnboardingLayout.titledHeroToContentSpacing
+        ) {
+            // The mark, the app's name and one line on what it is, centred with the actions as one
+            // stack. The sheet drops this hero; its own title stands in for it.
+            OnboardingMarkHero(
+                title: L10n.string("White Noise"),
+                subtitle: L10n.string("End-to-end encrypted group messaging.")
+            )
+        } content: {
             // The sheet has no mark or welcome copy to set the two buttons in context, so one line
-            // under its title says which is which. The window's pane keeps its mark alone.
+            // under its title says which is which.
             if presentation == .sheet {
                 Text(L10n.string("Sign in with a private key you already have, or sign up to create a new profile."))
                     .font(.callout)
@@ -65,13 +76,10 @@ struct OnboardingWelcomeView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
 
-            // The window reserves the line so the mark does not move when an error lands; the
-            // fitted sheet has nothing to hold still and keeps no empty gap (M-31).
-            if presentation == .window || workspace.lastError != nil {
-                OnboardingMessageLine(
-                    message: workspace.lastError,
-                    minimumHeight: presentation == .window ? OnboardingMessageLine.reservedHeight : 0
-                )
+            // Only while there is something to say: an empty reserved line was a gap between the
+            // hero and the actions on a pane that is almost never in error.
+            if workspace.lastError != nil {
+                OnboardingMessageLine(message: workspace.lastError, minimumHeight: 0)
             }
         } actions: {
             OnboardingActionButton(
@@ -94,11 +102,6 @@ struct OnboardingWelcomeView: View {
             .disabled(workspace.isAuthenticating)
             .accessibilityIdentifier("onboarding.create-identity")
         }
-        // Both set on the pane, not on either button: the shape and the padding the two tiers draw
-        // come out of the environment, so a pair that read either separately could disagree. See
-        // `WNButtonMetrics`.
-        .controlSize(.large)
-        .wnButtonShape(.capsule)
         .onExitCommand {
             guard let exit, !workspace.isAuthenticating else { return }
             exit.action()

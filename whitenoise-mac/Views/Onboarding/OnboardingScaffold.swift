@@ -24,21 +24,23 @@ import SwiftUI
 /// keep it, and what changes between them is the column underneath — which is also what makes the
 /// transition between them a small local one rather than a whole-pane replacement.
 ///
-/// The mark's width is measured rather than proportional; see `OnboardingLayout.markWidth`.
+/// **The hero is the one part of the scaffold a pane may replace.** Welcome and Sign In stand the
+/// mark over their title (`OnboardingMarkHero`); the sign-up pane puts the avatar being created in
+/// its place, as the prototype's sign-up screen and Flutter's `SignupScreen` do — the subject of
+/// that screen is the identity, not the app. Same two `Spacer`s, same action column; only the
+/// thing they are arranged around changes.
 ///
-/// **The hero is the one part of the scaffold a pane may replace.** Both the prototype's sign-up
-/// screen and Flutter's `SignupScreen` drop the logo there and put the avatar being created in its
-/// place — the subject of that screen is the identity, not the app — and they can, because on a
-/// phone it is a pushed screen with a nav bar to carry the way back. A window has neither, so the
-/// swap happens inside the same scaffold: same header row, same two `Spacer`s, same action column,
-/// and only the thing they are arranged around changes. `OnboardingMarkHero` is the default, so a
-/// pane that says nothing gets the mark.
+/// **The way out is a window toolbar item**, at the leading navigation placement where a Mac
+/// window's Back sits, rather than a control floating over the pane. The Add Profile sheet keeps
+/// it as a footer button instead (`OnboardingSheetColumn`).
 struct OnboardingScaffold<Hero: View, Content: View, Actions: View>: View {
     /// Supplied only by a pane that has somewhere to go. The inner panes pass `.back`; the welcome
     /// pane passes `.cancel` when the flow was opened from a running app and `nil` when it was
-    /// not, which removes the control while keeping the row it stood in. See
-    /// `OnboardingExitControl`.
+    /// not, which removes the control. See `OnboardingExitControl`.
     var exit: OnboardingExitControl?
+    /// Off while the pane's own work is running (a sign-in attempt), so the way out cannot pull
+    /// the pane away from under it. The control stays visible, dimmed.
+    var isExitEnabled = true
     /// The floor under each of the pane's three margins — above the hero, below it, and under the
     /// actions. Defaults to `OnboardingLayout.edgePadding`; the sign-up pane passes its own, which
     /// is what lets the tallest pane keep its button on screen in the shortest window. See
@@ -52,9 +54,9 @@ struct OnboardingScaffold<Hero: View, Content: View, Actions: View>: View {
     /// below it describes, and the two read as one thing only while they are close enough to be
     /// one thing. See `OnboardingLayout.signUpHeroToContentSpacing`.
     var maximumHeroToContentSpacing: CGFloat = OnboardingLayout.markToActionsMaximumSpacing
-    /// Whether everything under the header row scrolls once it outgrows the window. Off by
-    /// default; the sign-up pane turns it on because its privacy card opens in place, and opened
-    /// it is taller than the shortest window. See `OnboardingShortWindowScroll`.
+    /// Whether the pane scrolls once it outgrows the window. Off by default; the sign-up pane turns
+    /// it on because its privacy card opens in place, and opened it is taller than the shortest
+    /// window. See `OnboardingShortWindowScroll`.
     var scrollsWhenShort = false
     /// What the pane is arranged around. Defaults to the mark.
     @ViewBuilder var hero: Hero
@@ -70,6 +72,7 @@ struct OnboardingScaffold<Hero: View, Content: View, Actions: View>: View {
         if presentation == .sheet {
             OnboardingSheetColumn(
                 exit: exit,
+                isExitEnabled: isExitEnabled,
                 // The mark is the window's centrepiece, not part of the form; a sheet drops it. A
                 // pane's own hero (the sign-up avatar) is content and stays.
                 showsHero: Hero.self != OnboardingMarkHero.self,
@@ -77,43 +80,40 @@ struct OnboardingScaffold<Hero: View, Content: View, Actions: View>: View {
                 content: content,
                 actions: actions
             )
+            .onboardingPaneControls()
         } else {
-            VStack(spacing: 0) {
-                OnboardingHeaderRow(exit: exit)
+            OnboardingShortWindowScroll(isEnabled: scrollsWhenShort) {
+                VStack(spacing: 0) {
+                    Spacer(minLength: minimumEdgeSpacing)
 
-                OnboardingShortWindowScroll(isEnabled: scrollsWhenShort) {
-                    VStack(spacing: 0) {
-                        Spacer(minLength: minimumEdgeSpacing)
+                    hero
 
-                        hero
+                    // Capped, unlike the `Spacer` above the hero, so the pane's spare height collects at
+                    // the top instead of being split evenly across the hero. See
+                    // `maximumHeroToContentSpacing`.
+                    //
+                    // The floor yields to the ceiling rather than fighting it: a pane that wants this gap
+                    // held tighter than its own margins — the sign-up pane does — would otherwise clamp a
+                    // `minLength` above `maxHeight`, and the two would disagree about a gap neither is
+                    // wrong about.
+                    Spacer(minLength: min(minimumEdgeSpacing, maximumHeroToContentSpacing))
+                        .frame(maxHeight: maximumHeroToContentSpacing)
 
-                        // Capped, unlike the `Spacer` above the hero, so the pane's spare height collects at
-                        // the top instead of being split evenly across the hero. See
-                        // `maximumHeroToContentSpacing`.
-                        //
-                        // The floor yields to the ceiling rather than fighting it: a pane that wants this gap
-                        // held tighter than its own margins — the sign-up pane does — would otherwise clamp a
-                        // `minLength` above `maxHeight`, and the two would disagree about a gap neither is
-                        // wrong about.
-                        Spacer(minLength: min(minimumEdgeSpacing, maximumHeroToContentSpacing))
-                            .frame(maxHeight: maximumHeroToContentSpacing)
+                    VStack(spacing: OnboardingLayout.contentToActionsSpacing) {
+                        content
 
-                        VStack(spacing: OnboardingLayout.contentToActionsSpacing) {
-                            content
-
-                            VStack(spacing: OnboardingLayout.actionSpacing) {
-                                actions
-                            }
+                        VStack(spacing: OnboardingLayout.actionSpacing) {
+                            actions
                         }
-                        .frame(width: OnboardingLayout.contentWidth)
-
-                        // Flexible, and the twin of the `Spacer` above the hero rather than a fixed inset.
-                        // A fixed one made every point of spare height land *above* the hero, so a tall
-                        // window pushed the whole group onto the bottom edge; two flexible ends split it and
-                        // the group sits centred with real air under the buttons. `minimumEdgeSpacing`
-                        // is the floor, for the short window where there is nothing to split.
-                        Spacer(minLength: minimumEdgeSpacing)
                     }
+                    .frame(width: OnboardingLayout.contentWidth)
+
+                    // Flexible, and the twin of the `Spacer` above the hero rather than a fixed inset.
+                    // A fixed one made every point of spare height land *above* the hero, so a tall
+                    // window pushed the whole group onto the bottom edge; two flexible ends split it and
+                    // the group sits centred with real air under the buttons. `minimumEdgeSpacing`
+                    // is the floor, for the short window where there is nothing to split.
+                    Spacer(minLength: minimumEdgeSpacing)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -122,27 +122,69 @@ struct OnboardingScaffold<Hero: View, Content: View, Actions: View>: View {
                 Color(nsColor: .windowBackgroundColor)
                     .ignoresSafeArea()
             }
+            // Inside the toolbar, not around it: the window's toolbar item inherits whatever wraps
+            // `.toolbar`, and a large size there draws its Back as a tall lozenge instead of the
+            // native round toolbar button.
+            .onboardingPaneControls()
+            .toolbar {
+                if let exit {
+                    ToolbarItem(placement: .navigation) {
+                        // Identified by its enabled state: the window's toolbar does not always
+                        // redraw an item whose `disabled` alone changed, so Back stayed drawn
+                        // disabled after a failed sign-in while ⌘[ already worked again.
+                        OnboardingToolbarExitButton(exit: exit, isEnabled: isExitEnabled)
+                            .id(isExitEnabled)
+                    }
+                }
+            }
         }
     }
 }
 
-extension OnboardingScaffold where Hero == OnboardingMarkHero {
-    /// The scaffold as both existing panes use it: the mark as the hero.
-    init(
-        exit: OnboardingExitControl? = nil,
-        @ViewBuilder content: () -> Content,
-        @ViewBuilder actions: () -> Actions
-    ) {
-        self.init(
-            exit: exit,
-            hero: { OnboardingMarkHero() },
-            content: content,
-            actions: actions
-        )
+/// The full-window pane's way out, as the window's leading navigation toolbar item: a Back chevron
+/// (⌘[ as well as the pane's Escape) or, on Welcome opened from a running app, Cancel.
+struct OnboardingToolbarExitButton: View {
+    let exit: OnboardingExitControl
+    var isEnabled = true
+
+    var body: some View {
+        Button(action: exit.action) {
+            Label(L10n.string(exit.helpKey), systemImage: exit.symbol)
+        }
+        .help(L10n.string(exit.helpKey))
+        .keyboardShortcut(exit.isCancel ? nil : KeyboardShortcut("[", modifiers: .command))
+        .accessibilityIdentifier(exit.accessibilityIdentifier)
+        .disabled(!isEnabled)
     }
 }
 
-/// The scaffold's top row, present on **every** pane whether or not it has a control in it.
+extension View {
+    /// The size and shape every onboarding pane's controls take: large capsules. Set once on the
+    /// pane rather than per button, because the tiers and the fields all read them from the
+    /// environment, so a button pair or a field over its button cannot disagree.
+    ///
+    /// Applied to the pane's content, beneath any `.toolbar` the pane declares, never around it:
+    /// a toolbar item inherits the environment of the view its `.toolbar` is attached to, so a pane
+    /// that set these outside would hand them to the window's navigation item too.
+    func onboardingPaneControls() -> some View {
+        controlSize(.large)
+            .wnButtonShape(.capsule)
+    }
+}
+
+#Preview("Toolbar exit") {
+    Color.clear
+        .frame(width: 400, height: 200)
+        .toolbar {
+            ToolbarItem(placement: .navigation) {
+                OnboardingToolbarExitButton(exit: .back {})
+            }
+        }
+}
+
+/// The account-setup step screen's top row: its way back to the setup checklist and the step's
+/// position. The full-window onboarding panes put their way out in the window toolbar instead (see
+/// `OnboardingToolbarExitButton`).
 ///
 /// Reserving the height unconditionally is what keeps the hero from jumping when the pane swaps:
 /// the scaffold's two `Spacer`s centre the hero in whatever is left below this row, so a row that
@@ -225,6 +267,7 @@ extension EnvironmentValues {
 /// controls, their order, enabled states and actions are the same as in the window.
 struct OnboardingSheetColumn<Hero: View, Content: View, Actions: View>: View {
     let exit: OnboardingExitControl?
+    var isExitEnabled = true
     let showsHero: Bool
     let hero: Hero
     let content: Content
@@ -252,6 +295,10 @@ struct OnboardingSheetColumn<Hero: View, Content: View, Actions: View>: View {
                 .frame(width: OnboardingLayout.contentWidth, alignment: .leading)
                 .padding(.horizontal, 20)
                 .padding(.top, 16)
+                // Room inside the scroll view for the focus halo of the last field (About on the
+                // sign-up pane), which the scroll view would otherwise cut flat. The footer gives
+                // the same points back, so the sheet keeps its height and spacing.
+                .padding(.bottom, Self.bottomFocusInset)
             }
 
             HStack {
@@ -259,6 +306,7 @@ struct OnboardingSheetColumn<Hero: View, Content: View, Actions: View>: View {
 
                 if let exit {
                     OnboardingSheetExitButton(exit: exit)
+                        .disabled(!isExitEnabled)
                 }
 
                 actions
@@ -266,9 +314,14 @@ struct OnboardingSheetColumn<Hero: View, Content: View, Actions: View>: View {
             .controlSize(.large)
             .wnButtonShape(.capsule)
             .padding(.horizontal, 20)
-            .padding(.vertical, 12)
+            .padding(.top, 12 - Self.bottomFocusInset)
+            .padding(.bottom, 12)
         }
     }
+
+    /// Wider than the focus halo drawn outside a field's edge. Computed: a generic type cannot
+    /// hold a static stored property.
+    private static var bottomFocusInset: CGFloat { 6 }
 }
 
 /// A scroll view as tall as its content, and no taller than the sheet can be: a fitted sheet gets

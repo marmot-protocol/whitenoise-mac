@@ -7,7 +7,7 @@
 
 import Foundation
 
-/// The control in `OnboardingScaffold`'s header row: what it does, and therefore how it draws.
+/// An onboarding pane's way out: what it does, and therefore how it draws.
 ///
 /// The two are not the same gesture, and `wn-ios-prototype` draws them differently for that
 /// reason. `AddProfileFlow` pushes `LoginView` and `SignUpView` onto a `NavigationStack`, so those
@@ -27,11 +27,14 @@ enum OnboardingExitControl {
     /// back like `.back`, named for where it goes, because the step screen has a checklist behind
     /// it the user may not remember is there.
     case backToSetup(() -> Void)
+    /// Leave an account setup that has not finished, signing the profile out: a cancel, named for
+    /// what it cancels, since the pane it leaves is not the one the flow started on.
+    case cancelSignIn(() -> Void)
 
     var symbol: String {
         switch self {
-        case .back, .backToSetup: "chevron.left"
-        case .cancel: "xmark"
+        case .back, .backToSetup: "chevron.backward"
+        case .cancel, .cancelSignIn: "xmark"
         }
     }
 
@@ -40,7 +43,8 @@ enum OnboardingExitControl {
         switch self {
         case .back: "Back"
         case .cancel: "Cancel"
-        case .backToSetup: "Back to setup"
+        case .backToSetup: "Back to Setup"
+        case .cancelSignIn: "Cancel Sign-In"
         }
     }
 
@@ -49,18 +53,21 @@ enum OnboardingExitControl {
         case .back: "onboarding.back"
         case .cancel: "onboarding.cancel"
         case .backToSetup: "onboarding.account-setup.back"
+        case .cancelSignIn: "onboarding.account-setup.cancel"
         }
     }
 
     /// Whether this leaves the flow altogether, which a sheet's Escape does too.
     var isCancel: Bool {
-        if case .cancel = self { return true }
-        return false
+        switch self {
+        case .cancel, .cancelSignIn: true
+        case .back, .backToSetup: false
+        }
     }
 
     var action: () -> Void {
         switch self {
-        case .back(let action), .cancel(let action), .backToSetup(let action): action
+        case .back(let action), .cancel(let action), .backToSetup(let action), .cancelSignIn(let action): action
         }
     }
 }

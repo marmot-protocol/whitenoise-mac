@@ -14,8 +14,8 @@ import SwiftUI
 /// were on screen at once and the pane's height changed under the pointer. They are two panes
 /// now, and this is the only thing that knows there are two.
 ///
-/// The crossfade rather than a slide: nothing has navigated: the header row and the two `Spacer`s
-/// stay put and the column between them is replaced, which is what actually happened. The sign-up
+/// The crossfade rather than a slide: nothing has navigated: the two `Spacer`s stay put and the
+/// column between them is replaced, which is what actually happened. The sign-up
 /// pane swaps the hero out too — the avatar being created stands where the mark stands — which is
 /// the only thing any pane is allowed to change about the scaffold. See `OnboardingScaffold`.
 struct OnboardingView: View {
@@ -39,6 +39,10 @@ struct OnboardingView: View {
             }
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: workspace.authenticationMode)
+        // Every field on every onboarding and account-setup pane, window and sheet alike, shows
+        // focus as the soft halo rather than the dark outline.
+        .wnInputFocusStyle(.halo)
+        .modifier(OnboardingWindowChrome())
     }
 
     /// Whether the account-setup pane stands in for the sign-in panes: only for a checkpoint the
@@ -54,6 +58,24 @@ struct OnboardingView: View {
     static func showsAccountSetup(_ model: OnboardingCoordinator?) -> Bool {
         guard let model, model.snapshot != nil, !model.hasEnteredChats else { return false }
         return !(model.isDurablyReady && !model.hasShownIncompleteSetup)
+    }
+}
+
+/// The full-window onboarding runs under a clean titlebar: no window title and no toolbar hairline,
+/// only the traffic lights and the pane's own way out. The Add Profile sheet has no titlebar to
+/// clear.
+private struct OnboardingWindowChrome: ViewModifier {
+    @Environment(\.onboardingPresentation) private var presentation
+
+    func body(content: Content) -> some View {
+        if presentation == .window {
+            content
+                .navigationTitle("")
+                .toolbar(removing: .title)
+                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        } else {
+            content
+        }
     }
 }
 

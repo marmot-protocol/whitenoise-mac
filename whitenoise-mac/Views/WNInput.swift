@@ -54,6 +54,9 @@ struct WNInput<Accessory: View>: View {
 
     @Environment(\.wnButtonShape) private var buttonShape
     @FocusState private var isFocused: Bool
+    /// Whether AppKit has reported the field being edited yet. Until it has, a "not editing" report
+    /// is the bridge's first look, not focus leaving, and must not undo the arrival focus.
+    @State private var hasAppKitEdited = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: WNInputMetrics.labelSpacing) {
@@ -73,7 +76,7 @@ struct WNInput<Accessory: View>: View {
             // focused field editor. See the long note on `OnboardingKeyField`, which is the case
             // that proved it.
             .clipShape(shape)
-            .wnInputOutline(shape, isFocused: isFocused)
+            .wnInputFocusIndicator(shape, isFocused: isFocused)
 
             if let validationMessage {
                 Text(validationMessage)
@@ -89,8 +92,26 @@ struct WNInput<Accessory: View>: View {
             .textFieldStyle(.plain)
             .font(.body)
             .focused($isFocused)
-            .onAppear {
-                if focusOnAppear { isFocused = true }
+            // Setting focus as the field appears is too early on a pane that crossfades in: the
+            // AppKit field is not in the window yet, and the request is dropped. The bridge makes
+            // it first responder once it is attached, and the focus cue follows AppKit's focus.
+            .background {
+                if focusOnAppear {
+                    SearchFieldFirstResponderBridge(
+                        wantsInitialFocus: true,
+                        onEditingChanged: { editing in
+                            if editing {
+                                isFocused = true
+                                hasAppKitEdited = true
+                            } else if hasAppKitEdited {
+                                // AppKit moved first responder elsewhere (the toolbar, a sheet,
+                                // the window itself): drop SwiftUI's focus too, so the halo cannot
+                                // stay lit on a field nobody is typing in.
+                                isFocused = false
+                            }
+                        }
+                    )
+                }
             }
             .autocorrectionDisabled(disablesAutocorrection)
             .accessibilityValue(Text(accessibilityValue ?? text))
@@ -178,6 +199,63 @@ extension View {
     }
 }
 
+/// How a typed-into box shows keyboard focus.
+enum WNInputFocusStyle {
+    /// The outline steps from `borderTertiary` to `borderPrimary`. The app's default.
+    case outline
+    /// The outline stays at rest and a soft halo is drawn just outside the box — the capsule
+    /// search fields' focus cue (`capsuleFocusHalo`), following the box's own shape so a
+    /// multi-line field gets it too.
+    case halo
+}
+
+extension EnvironmentValues {
+    /// How the `WNInput`s and key fields in this subtree show focus. Set once on a surface, the way
+    /// `wnButtonShape` is.
+    @Entry var wnInputFocusStyle = WNInputFocusStyle.outline
+}
+
+extension View {
+    /// Sets how every typed-into box in this subtree shows keyboard focus.
+    func wnInputFocusStyle(_ style: WNInputFocusStyle) -> some View {
+        environment(\.wnInputFocusStyle, style)
+    }
+
+    /// The box's edge and focus cue, in the style the environment asks for.
+    func wnInputFocusIndicator(_ shape: AnyShape, isFocused: Bool) -> some View {
+        modifier(WNInputFocusIndicator(shape: shape, isFocused: isFocused))
+    }
+}
+
+private struct WNInputFocusIndicator: ViewModifier {
+    @Environment(\.wnInputFocusStyle) private var style
+    let shape: AnyShape
+    let isFocused: Bool
+
+    func body(content: Content) -> some View {
+        switch style {
+        case .outline:
+            content.wnInputOutline(shape, isFocused: isFocused)
+        case .halo:
+            content
+                .wnInputOutline(shape, isFocused: false)
+                .overlay {
+                    if isFocused {
+                        shape
+                            .stroke(
+                                Color.primary.opacity(MessagesLayout.focusHaloOpacity),
+                                lineWidth: MessagesLayout.focusHaloWidth
+                            )
+                            // Centred on a path half its width outside the box, as
+                            // `capsuleFocusHalo` draws it: the halo runs from the edge outward.
+                            .padding(-MessagesLayout.focusHaloWidth / 2)
+                            .allowsHitTesting(false)
+                    }
+                }
+        }
+    }
+}
+
 /// The numbers `WNInput` draws itself with.
 ///
 /// Split out of the view so they can be asserted without standing one up, and so
@@ -200,8 +278,7 @@ enum WNInputMetrics {
     /// Between the field and whatever sits in its trailing edge.
     static let accessorySpacing: CGFloat = 6
 
-    /// A single-line field's height — `OnboardingKeyField.Metrics.height`, restated here because
-    /// that one is `private` to a view that owns an accessory this field does not have.
+    /// A single-line field's height, and `OnboardingKeyField`'s too.
     ///
     /// Pinned rather than computed: a field that submits the same form as the key field beside it
     /// has to be exactly as tall as that field, not approximately.

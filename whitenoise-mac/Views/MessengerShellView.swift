@@ -1954,7 +1954,7 @@ private struct StartupView: View {
             // mark was on disk as a baked dark tile that could not be drawn on a light surface,
             // so the first thing a launch showed was nothing in particular. `WhiteNoiseMarkView`
             // is ink rather than a tile, so it can stand here.
-            WhiteNoiseMarkView(width: OnboardingLayout.minimumMarkWidth)
+            WhiteNoiseMarkView(width: OnboardingLayout.markWidth)
 
             VStack(spacing: 12) {
                 ProgressView()
