@@ -23,10 +23,11 @@ Liquid Glass is Apple's new design language introduced in iOS 26. It provides tr
 
 ## Availability
 
-All Liquid Glass APIs require iOS 26 or later. Always provide fallbacks:
+All Liquid Glass APIs require iOS 26, macOS 26 or later. Name every platform you ship in the check
+(`*` matches any other platform, including an older macOS). Always provide fallbacks:
 
 ```swift
-if #available(iOS 26, *) {
+if #available(iOS 26, macOS 26, *) {
     // Liquid Glass implementation
 } else {
     // Fallback using materials

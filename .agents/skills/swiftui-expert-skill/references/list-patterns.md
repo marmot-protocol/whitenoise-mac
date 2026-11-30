@@ -79,7 +79,7 @@ var body: some View {
     ForEach(enabledItems) { item in
         ItemRow(item: item)
     }
-    .onChange(of: items) { _, newItems in
+    .onChange(of: items, initial: true) { _, newItems in
         enabledItems = newItems.filter { $0.isEnabled }
     }
 }

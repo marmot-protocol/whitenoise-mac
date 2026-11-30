@@ -21,7 +21,7 @@ new decisions arrive.
 | [`wn-mac-code-review`](wn-mac-code-review/SKILL.md) | A sized review of a change: ready gate, frozen snapshot, design pass, then Codex (correctness), Claude (deep review) and Gemini (integration) in parallel; every finding verified before fixing; targeted re-review. Also triages PR feedback. | Only when someone asks. Costs time and tokens. |
 | [`wn-mac-design-council`](wn-mac-design-council/SKILL.md) | Three models score screenshots of every state of one surface, findings get verified and applied, repeat until all give 9/10 or the round cap. Lasting choices become provisional decisions. | Only when someone asks, for a named surface. |
 | [`wn-mac-issue-audit`](wn-mac-issue-audit/SKILL.md) | Splits an issue into claims and checks each against the code: confirmed, already fixed, misdiagnosed, different approach, out of scope, refuted or unverified. Read-only. | Before building from an issue or a parity claim. |
-| [`swiftui-expert-skill`](swiftui-expert-skill/SKILL.md) | AvdLee's SwiftUI reference: scenes, windows, toolbars, sheets, focus, lists, Liquid Glass, layout. Pinned copy (see `PINNED.txt`), MIT. | Read through `wn-mac-design` when a choice needs it. |
+| [`swiftui-expert-skill`](swiftui-expert-skill/SKILL.md) | AvdLee's SwiftUI reference: scenes, windows, toolbars, sheets, focus, lists, Liquid Glass, layout. Pinned copy (MIT) with a few small Mac fixes listed in `PINNED.txt`. Its Instruments trace scripts are not included (use `xctrace` directly); where it disagrees with `AGENTS.md` or the guide, they win. | Read through `wn-mac-design` when a choice needs it. |
 
 ## First-time setup
 
@@ -86,5 +86,5 @@ repo is for the ones that help the team.
 
 - AvdLee's skill: copy a tagged release of
   [SwiftUI-Agent-Skill](https://github.com/AvdLee/SwiftUI-Agent-Skill) (`SKILL.md`, `references/`,
-  `LICENSE`) and update `PINNED.txt`.
+  `LICENSE`), update `PINNED.txt`, and re-apply its local changes unless upstream now has them.
 - A skill here: change it by PR like any other file; keep it to one job.

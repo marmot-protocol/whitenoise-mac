@@ -570,7 +570,7 @@ private struct CardStyle: ViewModifier {
     func body(content: Content) -> some View {
         content
             .padding()
-            .background(Color(.secondarySystemBackground))
+            .background(.background.secondary)
             .clipShape(.rect(cornerRadius: 12))
     }
 }

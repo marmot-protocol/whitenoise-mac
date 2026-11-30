@@ -364,7 +364,7 @@ var body: some View {
 
 var body: some View {
     List(sortedItems) { item in Text(item.name) }
-        .onChange(of: items) { _, newItems in
+        .onChange(of: items, initial: true) { _, newItems in
             sortedItems = newItems.sorted { $0.name < $1.name }
         }
 }

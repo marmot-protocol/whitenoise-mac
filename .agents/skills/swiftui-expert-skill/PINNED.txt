@@ -1,3 +1,8 @@
 Source: https://github.com/AvdLee/SwiftUI-Agent-Skill
 Commit: 62bd760f005093d1e2e4de5db156e456a5f96400 (v5.3.0, 2026-11-06)
 Copied: SKILL.md, references/, LICENSE (MIT). Scripts and plugin files omitted.
+Local changes (kept small; re-apply after an update, or drop once upstream has them):
+- references/liquid-glass.md: availability check names macOS 26 too.
+- references/list-patterns.md, references/performance-patterns.md: onChange(of:initial: true) so the cached list fills on first appearance.
+- references/view-structure.md: .background(.background.secondary) instead of the UIKit-only secondarySystemBackground.
+- references/toolbar-patterns.md: iOS-only toolbar placements guarded with #if os(iOS).

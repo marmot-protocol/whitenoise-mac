@@ -157,10 +157,11 @@ content
 
 `.topBarPinnedTrailing` keeps a `ToolbarItem` at the trailing edge and prevents it from moving into overflow. It is available on iOS 27+ and visionOS 27+ only.
 
-For deployment targets below SDK 27, prefer one availability check around the toolbar content when using these APIs:
+For deployment targets below SDK 27, prefer one availability check around the toolbar content when using these APIs. These placements don't exist on macOS, so guard them by platform at compile time too (`*` would also match macOS):
 
 ```swift
 .toolbar {
+    #if os(iOS)
     if #available(iOS 27, *) {
         ToolbarItem(placement: .topBarPinnedTrailing) {
             ShareButton()
@@ -173,6 +174,11 @@ For deployment targets below SDK 27, prefer one availability check around the to
             ShareButton()
         }
     }
+    #else
+    ToolbarItem {
+        ShareButton()
+    }
+    #endif
 }
 ```
 
