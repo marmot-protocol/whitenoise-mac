@@ -159,9 +159,6 @@ enum OnboardingLayout {
     /// where `whitenoise-ios`'s photo button is a full pill.
     static let signUpPhotoPillControlSize: ControlSize = .large
 
-    /// The pill's label type: one rung above the `medium12` it started at.
-    static let signUpPhotoPillTextStyle: WNTextStyle = .medium14
-
     /// Between a field's label and the field itself. `WNInput`'s, restated under the name the
     /// pane's own spacing reads it by — the error slot below the fields sits at this gap too.
     static let fieldLabelSpacing: CGFloat = WNInputMetrics.labelSpacing
