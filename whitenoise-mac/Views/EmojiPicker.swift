@@ -205,6 +205,9 @@ struct ChatEmojiPicker: View {
     /// Custom emoji and emoji sets, offered where a pick can send one: a conversation's composer and
     /// reactions. A custom pick reaches `onPick` as its `:shortcode:` token.
     let custom: CustomEmojiPickerContent?
+    /// Emoji Recently Used leaves out. A reaction picker opened from the quick reactions passes
+    /// them, so the section never repeats the row the user just came from.
+    let recentExclusions: Set<String>
     let onPick: (String) -> Void
 
     @StateObject private var model = ChatEmojiPickerModel()
@@ -217,10 +220,12 @@ struct ChatEmojiPicker: View {
     init(
         disabledEmoji: Set<String> = [],
         custom: CustomEmojiPickerContent? = nil,
+        recentExclusions: Set<String> = [],
         onPick: @escaping (String) -> Void
     ) {
         self.disabledEmoji = disabledEmoji
         self.custom = custom
+        self.recentExclusions = recentExclusions
         self.onPick = onPick
     }
 
@@ -242,7 +247,7 @@ struct ChatEmojiPicker: View {
                         ChatEmojiGridContent(
                             model: model,
                             query: query,
-                            recentEmoji: recentEmoji,
+                            recentEmoji: shownRecentEmoji,
                             disabledEmoji: disabledEmoji,
                             custom: custom,
                             onPickStandard: { emoji in
@@ -280,6 +285,12 @@ struct ChatEmojiPicker: View {
             await model.load()
             await model.search(query: query)
         }
+    }
+
+    /// Recently Used as this picker shows it: the stored history less `recentExclusions`. Picks
+    /// are still recorded against the whole history.
+    private var shownRecentEmoji: [String] {
+        recentExclusions.isEmpty ? recentEmoji : recentEmoji.filter { !recentExclusions.contains($0) }
     }
 }
 
@@ -407,8 +418,11 @@ private struct ChatEmojiGridCell: View {
 
     var body: some View {
         Button(action: onPick) {
+            // Drawn at its natural size and centred: a glyph wider than its advance (🫡) would
+            // otherwise be clipped to the proposed width.
             Text(entry.emoji)
                 .font(.system(size: 24))
+                .fixedSize()
                 .frame(maxWidth: .infinity, minHeight: 36)
                 .background(
                     isHovering && !isDisabled ? WNColor.fillSecondaryHover : .clear,

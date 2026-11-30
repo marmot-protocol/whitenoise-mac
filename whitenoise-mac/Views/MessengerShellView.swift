@@ -638,18 +638,22 @@ private struct TranscriptRowCell: View {
                     )
                     .environment(\.messageSearchHighlight, searchHighlight)
                 }
+            // While selecting, a pending or failed send's Retry and recovery menu stay visible but
+            // take no clicks, like every other row's actions.
             case .pending(.text(let message), _):
                 PendingOutgoingTextBubble(
                     message: message,
                     timestampReferenceDate: timestampReferenceDate,
                     timestampLocale: locale
                 )
+                .allowsHitTesting(!workspace.isTimelineSelectionMode)
             case .pending(.media(let message), _):
                 PendingOutgoingMessageBubble(
                     message: message,
                     timestampReferenceDate: timestampReferenceDate,
                     timestampLocale: locale
                 )
+                .allowsHitTesting(!workspace.isTimelineSelectionMode)
             case .footer(let height):
                 Color.clear.frame(height: height)
             }
@@ -666,6 +670,34 @@ private struct TranscriptRowCell: View {
         .environment(\.openURL, openURL)
         .environment(\.conversationHoverSelectionCoordinator, hoverSelectionCoordinator)
         .environment(\.composerFocusRequester, composerFocusRequester)
+    }
+}
+
+/// Where the jump-to-latest button floats over the transcript's trailing corner.
+private enum JumpToLatestLayout {
+    static let size: CGFloat = 36
+    static let trailing: CGFloat = 18
+    /// Above the composer's top edge.
+    static let composerGap: CGFloat = 12
+    /// Above the window's bottom edge while selecting, when the composer is hidden.
+    static let selectingBottomInset: CGFloat = 18
+
+    /// While selecting, the button also clears the column the selection marks are drawn in.
+    static func trailingInset(isSelecting: Bool) -> CGFloat {
+        trailing + (isSelecting ? MessageSelectionMark.columnWidth : 0)
+    }
+
+    /// Above the composer's top edge or, while selecting, the window's bottom edge.
+    static func bottomInset(isSelecting: Bool, composerHeight: CGFloat) -> CGFloat {
+        isSelecting ? selectingBottomInset : composerHeight + composerGap
+    }
+
+    /// The button's place over the transcript, for the hover actions it covers.
+    static func floatingControl(isSelecting: Bool, composerHeight: CGFloat) -> TranscriptFloatingControl {
+        TranscriptFloatingControl(
+            size: CGSize(width: size, height: size),
+            trailingInset: trailingInset(isSelecting: isSelecting),
+            bottomInset: bottomInset(isSelecting: isSelecting, composerHeight: composerHeight))
     }
 }
 
@@ -835,7 +867,8 @@ private struct ConversationView: View {
             searchMatchMessageId: searchMatchMessageId,
             searchHighlight: searchHighlight,
             context: rowContext,
-            footerHeight: workspace.isTimelineSelectionMode ? 28 : max(28, floatingComposerHeight + 10)
+            footerHeight: workspace.isTimelineSelectionMode
+                ? 28 : max(28, floatingComposerHeight + TranscriptEdgeFadeContainer.composerClearance)
         )
         let threadRows = openThreadId.map { id in
             TranscriptRow.threadRows(
@@ -843,10 +876,13 @@ private struct ConversationView: View {
                 searchMatchMessageId: searchMatchMessageId,
                 searchHighlight: searchHighlight,
                 context: rowContext,
-                footerHeight: workspace.isTimelineSelectionMode ? 28 : max(28, floatingComposerHeight + 10)
+                footerHeight: workspace.isTimelineSelectionMode
+                    ? 28 : max(28, floatingComposerHeight + TranscriptEdgeFadeContainer.composerClearance)
             )
         }
 
+        let showsJumpToLatest = hasLanded && !isPinnedToBottom && !isShowingThread
+        let isSelecting = workspace.isTimelineSelectionMode
         ZStack {
             VStack(spacing: 0) {
                 if model.search.isActive {
@@ -887,9 +923,33 @@ private struct ConversationView: View {
                             onViewportChanged: viewportChanged,
                             onLiveScrollChanged: { isScrolling in
                                 isActivelyScrolling = isScrolling
+                                pinnedDate.liveScrollChanged(isScrolling)
                                 if !isScrolling { markVisibleMessagesRead() }
                             },
+                            onReaderScrolled: { pinnedDate.readerScrolled() },
                             onScrollRequestApplied: scrollRequestApplied,
+                            // Read by the table under its own observation, so the date showing
+                            // and hiding does not rebuild this body.
+                            topStripHeight: { [pinnedDate] in
+                                pinnedDate.isShown && pinnedDate.label != nil
+                                    ? TranscriptPinnedDateView.bandHeight : 0
+                            },
+                            // Rows fade out before the composer's top edge, so none shows through
+                            // its glass; selection hides the composer.
+                            bottomObscuredHeight: isSelecting ? 0 : floatingComposerHeight,
+                            // The jump button floats over the rows like the composer's glass;
+                            // only hover actions beneath it are withheld.
+                            floatingControl: showsJumpToLatest
+                                ? JumpToLatestLayout.floatingControl(
+                                    isSelecting: isSelecting, composerHeight: floatingComposerHeight)
+                                : nil,
+                            // ⌘F with the transcript focused opens the same Find as the header's
+                            // button; not while selecting, which has its own Done and Escape.
+                            onFind: {
+                                guard !isSelecting else { return false }
+                                openSearch()
+                                return true
+                            },
                             anchorsPosition: \.anchorsPosition,
                             onTopRowChanged: { row, startsAbove in
                                 pinnedDate.label = row?.pinnedDayLabel(
@@ -1017,25 +1077,31 @@ private struct ConversationView: View {
                     if let exclusions { model.search.exclusions = exclusions }
                 }
                 .overlay(alignment: .top) {
+                    // Centred in the strip the transcript fades out while the date shows, so it
+                    // never covers a row at full contrast.
                     TranscriptPinnedDateView(model: pinnedDate)
-                        .padding(.top, 8)
+                        .frame(height: TranscriptPinnedDateView.bandHeight)
                 }
                 .overlay(alignment: .bottomTrailing) {
-                    if hasLanded && !isPinnedToBottom && !isShowingThread {
+                    if showsJumpToLatest {
                         Button {
                             Task { await jumpToNewest() }
                         } label: {
                             Image(systemName: "arrow.down")
                                 .font(.callout.weight(.semibold))
                                 .foregroundStyle(.primary)
-                                .frame(width: 36, height: 36)
+                                .frame(width: JumpToLatestLayout.size, height: JumpToLatestLayout.size)
                                 .contentShape(Circle())
                                 .wnFloatingGlass(in: Circle(), interactive: true)
                         }
                         .buttonStyle(.plain)
                         .help(L10n.string("Jump to latest message"))
-                        .padding(.trailing, 18)
-                        .padding(.bottom, workspace.isTimelineSelectionMode ? 18 : floatingComposerHeight + 12)
+                        .padding(.trailing, JumpToLatestLayout.trailingInset(isSelecting: isSelecting))
+                        .padding(
+                            .bottom,
+                            JumpToLatestLayout.bottomInset(
+                                isSelecting: isSelecting, composerHeight: floatingComposerHeight)
+                        )
                         .transition(.opacity.combined(with: .scale(scale: 0.9)))
                     }
                 }
@@ -1817,7 +1883,7 @@ private struct ConversationView: View {
     }
 
     private func resetForNewChat() {
-        pinnedDate.label = nil
+        pinnedDate.reset()
         searchRevealTask?.cancel()
         searchRevealTask = nil
         if let openedSearch, openedSearch !== model.search { openedSearch.end() }

@@ -28,13 +28,27 @@ private let mediaThumbnailOversample: CGFloat = 1.5
 /// the non-lazy transcript `ForEach` parent (whitenoise-mac#397). SwiftUI calls this from
 /// main-thread view lifecycle / hover callbacks; it intentionally publishes no observable
 /// state back to `ConversationView`.
+///
+/// It also owns the transcript's secondary click. The hovered bubble's text is backed by an
+/// AppKit selection view, and AppKit hands a right-click to the deepest view under the pointer,
+/// so on that bubble's words the text view's own Copy / Look Up menu used to open instead of the
+/// message menu. While any bubble registers a menu target, a local monitor sends a secondary click
+/// on a bubble row to the row's hosting view instead, which resolves the bubble's own
+/// `.contextMenu`, adds Copy Selection for the current text selection beside the message's own
+/// Copy Text, and marks the bubble as the menu's target for as long as the menu is open.
 final class ConversationHoverSelectionCoordinator {
     private var activeMessageID: String?
     private var registrations: [String: Binding<Bool>] = [:]
+    private var menuTargets: [String: Binding<Bool>] = [:]
+    private var secondaryClickMonitor: Any?
 
-    func register(messageID: String, isSelectable: Binding<Bool>) {
+    func register(messageID: String, isSelectable: Binding<Bool>, isMenuTarget: Binding<Bool>? = nil) {
         registrations[messageID] = isSelectable
         isSelectable.wrappedValue = activeMessageID == messageID
+        if let isMenuTarget {
+            menuTargets[messageID] = isMenuTarget
+            installSecondaryClickMonitorIfNeeded()
+        }
     }
 
     func unregister(messageID: String) {
@@ -42,6 +56,11 @@ final class ConversationHoverSelectionCoordinator {
             activeMessageID = nil
         }
         registrations.removeValue(forKey: messageID)
+        menuTargets.removeValue(forKey: messageID)
+        if menuTargets.isEmpty, let secondaryClickMonitor {
+            NSEvent.removeMonitor(secondaryClickMonitor)
+            self.secondaryClickMonitor = nil
+        }
     }
 
     func activate(messageID: String) {
@@ -59,6 +78,87 @@ final class ConversationHoverSelectionCoordinator {
         }
         activeMessageID = nil
     }
+
+    private func installSecondaryClickMonitorIfNeeded() {
+        guard secondaryClickMonitor == nil else { return }
+        secondaryClickMonitor = NSEvent.addLocalMonitorForEvents(matching: [.rightMouseDown, .leftMouseDown]) {
+            [weak self] event in
+            let handled = MainActor.assumeIsolated { self?.presentMessageMenu(for: event) ?? false }
+            return handled ? nil : event
+        }
+    }
+
+    /// Opens the message menu for a secondary click on a registered bubble's row, wherever on the
+    /// row it lands. Returns false, leaving the event to AppKit, for anything else: another row,
+    /// another window's content, or a row whose menu is empty (selection mode).
+    private func presentMessageMenu(for event: NSEvent) -> Bool {
+        let isSecondaryClick =
+            event.type == .rightMouseDown
+            || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
+        guard isSecondaryClick, let window = event.window, let contentView = window.contentView else { return false }
+        let point = contentView.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow
+        guard let hit = contentView.hitTest(point) else { return false }
+        var ancestor: NSView? = hit
+        while let view = ancestor, !(view is TranscriptHostingCell) {
+            ancestor = view.superview
+        }
+        guard let cell = ancestor as? TranscriptHostingCell,
+            let messageID = cell.rowId,
+            let isMenuTarget = menuTargets[messageID],
+            hit === cell.host || hit.isDescendant(of: cell.host),
+            let menu = cell.host.menu(for: event),
+            !menu.items.isEmpty
+        else { return false }
+        if let copySelection = Self.copySelectionItem(in: cell.host, window: window) {
+            // Just above Copy Text, so the reaction palette stays the menu's first row and the
+            // two copy scopes sit together.
+            let copyTextTitle = L10n.string("Copy Text")
+            if let copyTextIndex = menu.items.firstIndex(where: { $0.title == copyTextTitle }) {
+                menu.insertItem(copySelection, at: copyTextIndex)
+            } else {
+                menu.insertItem(.separator(), at: 0)
+                menu.insertItem(copySelection, at: 0)
+            }
+        }
+        isMenuTarget.wrappedValue = true
+        // The menu opens a frame later, not from inside this event: SwiftUI commits the target's
+        // fill on a later pass of the run loop, and the menu's modal tracking loop would start
+        // before that pass ran, leaving the row unmarked for as long as the menu is open.
+        let host = cell.host
+        Task { @MainActor [weak cell] in
+            defer { isMenuTarget.wrappedValue = false }
+            try? await Task.sleep(for: Self.menuTargetCommitDelay)
+            // The row was recycled for another message in between: no menu for a row that moved.
+            guard let cell, cell.rowId == messageID else { return }
+            host.layoutSubtreeIfNeeded()
+            host.displayIfNeeded()
+            NSMenu.popUpContextMenu(menu, with: event, for: host)
+        }
+        return true
+    }
+
+    /// About one display frame: long enough for the run loop to commit the target's fill, short
+    /// enough that the menu still opens under the click.
+    private static let menuTargetCommitDelay: Duration = .milliseconds(16)
+
+    /// Copy for text selected inside the clicked row, offered beside the message's own Copy Text
+    /// (which copies the whole message). Nil when nothing in that row is selected.
+    private static func copySelectionItem(in host: NSView, window: NSWindow) -> NSMenuItem? {
+        guard let responder = window.firstResponder as? NSView,
+            responder.isDescendant(of: host),
+            responder.responds(to: #selector(NSText.copy(_:)))
+        else { return nil }
+        let item = NSMenuItem(
+            title: L10n.string("Copy Selection"), action: #selector(NSText.copy(_:)), keyEquivalent: "")
+        item.target = responder
+        if let textView = responder as? NSTextView {
+            return textView.selectedRange().length > 0 ? item : nil
+        }
+        if let validator = responder as? NSMenuItemValidation {
+            return validator.validateMenuItem(item) ? item : nil
+        }
+        return nil
+    }
 }
 
 private struct ConversationHoverSelectionCoordinatorKey: EnvironmentKey {
@@ -66,6 +166,9 @@ private struct ConversationHoverSelectionCoordinatorKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
+    /// The footer a caption-less file message draws inside its card (`MessageAttachmentStatusRow`).
+    @Entry var attachmentRowFooter: AnyView?
+
     var conversationHoverSelectionCoordinator: ConversationHoverSelectionCoordinator {
         get { self[ConversationHoverSelectionCoordinatorKey.self] }
         set { self[ConversationHoverSelectionCoordinatorKey.self] = newValue }
@@ -74,6 +177,8 @@ extension EnvironmentValues {
 
 struct ConversationMessageRow: View {
     @Environment(WorkspaceState.self) private var workspace
+    /// The pointer is over this row while messages are being selected.
+    @State private var isSelectionHovering = false
     let message: MessageItem
     let safetyModel: GroupSafetyViewModel
     let conversationModel: ConversationViewModel
@@ -95,31 +200,51 @@ struct ConversationMessageRow: View {
         // narrow token is the explicit invalidation path when Storage clears every attachment.
         let _ = workspace.mediaCacheGeneration
         // Only chat bubbles are selectable; `toggleMessageSelection` ignores system/notice rows,
-        // so they must not show a checkbox or carry button semantics in selection mode.
-        if workspace.isTimelineSelectionMode, message.presentation.isChatBubble {
+        // so they must not show a checkbox or carry button semantics in selection mode. A deleted
+        // message has nothing left to forward, copy or delete, so it is skipped too.
+        if workspace.isTimelineSelectionMode, Self.isSelectable(message) {
             let isSelected = workspace.selectedTimelineMessageIds.contains(message.id)
-            HStack(alignment: .center, spacing: 8) {
-                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                    .font(.title3)
-                    .foregroundStyle(
-                        isSelected ? WNColor.textPrimary : WNColor.backgroundContentTertiary
-                    )
-                    .frame(width: 24)
-                    .padding(.leading, 14)
-                content
-            }
-            .padding(.vertical, 1)
-            .background(isSelected ? WNColor.fillTertiaryHover : WNColor.fillTertiary)
-            .contentShape(Rectangle())
-            .onTapGesture { workspace.toggleMessageSelection(message) }
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-            .accessibilityLabel(
-                isSelected ? L10n.string("Deselect message") : L10n.string("Select message")
-            )
+            // The bubble draws its mark inside the band's trailing end
+            // (`MessageSelectionMark`); the row only adds the quiet selection fill. While
+            // selecting, the row is the only click target: a click on a reaction, a quote, a link
+            // or an attachment selects the message instead of acting on it. The target reaches as
+            // far as the fill does, so the mark out in the margin selects its row too, and the
+            // pointer's row takes a quieter band, which ties a mark far from a short bubble to it.
+            // The hit shape, tap and hover belong to the widened clear layer itself, before the
+            // negative padding: applied after it, they would take the padding's frame, which is
+            // the row's own width, and a click on the mark would land outside it.
+            content
+                .allowsHitTesting(false)
+                .background {
+                    TranscriptRowHighlight(isVisible: isSelected, isHovered: isSelectionHovering)
+                }
+                .overlay {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture { workspace.toggleMessageSelection(message) }
+                        .onHover { isSelectionHovering = $0 }
+                        .onDisappear { isSelectionHovering = false }
+                        .padding(.horizontal, -TranscriptRowHighlight.horizontalReach)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
+                .accessibilityLabel(
+                    isSelected ? L10n.string("Deselect message") : L10n.string("Select message")
+                )
+                .accessibilityAction { workspace.toggleMessageSelection(message) }
+        } else if workspace.isTimelineSelectionMode {
+            // Rows selection mode skips (polls, notices, deleted messages) take no clicks until
+            // Done, so a click meant to select cannot vote or open anything.
+            content
+                .allowsHitTesting(false)
         } else {
             content
         }
+    }
+
+    /// Whether selection mode offers this row: a chat bubble that still has its message.
+    static func isSelectable(_ message: MessageItem) -> Bool {
+        message.presentation.isChatBubble && !message.isDeleted
     }
 
     @ViewBuilder
@@ -135,6 +260,11 @@ struct ConversationMessageRow: View {
                     copyText: { workspace.copyText($0) }
                 )
             )
+        } else if message.presentation.isChatBubble, message.isDeleted, message.deletionSource == .admin {
+            // An admin's removal reads as an event in the chat, like a system message, rather
+            // than as something the author still says: no bubble, no menu, nothing to select.
+            AdminDeletedMessageRow(
+                message: message, showsDebugMetadata: showsDebugMetadata, timestampLocale: timestampLocale)
         } else if message.presentation.isChatBubble {
             MessageBubble(
                 message: message,
@@ -161,7 +291,14 @@ struct ConversationMessageRow: View {
                 timeLabel: message.timeLabel(at: timestampReferenceDate, locale: timestampLocale),
                 pendingSelection: conversationModel.pendingPollSelections[message.id],
                 onVote: canVoteInPolls && message.invalidationStatus == nil ? vote(for: poll) : nil,
-                onViewVotes: poll.participants > 0 ? viewVotes(for: poll) : nil
+                onViewVotes: poll.participants > 0 ? viewVotes(for: poll) : nil,
+                deliveryIndicator: message.pollDeliveryIndicator,
+                timeHelp: message.timestampHelp(locale: timestampLocale),
+                senderAvatar: pollSenderAvatar,
+                retention: MessageRetentionCountdown(message: message).map {
+                    PollFooterRetention(
+                        countdown: $0, help: message.retentionExpirationLabel(locale: timestampLocale))
+                }
             )
         } else if let event = message.unsupportedEvent {
             VStack(alignment: message.isOutgoing ? .trailing : .leading, spacing: 4) {
@@ -176,6 +313,8 @@ struct ConversationMessageRow: View {
                     MessageDebugMetadataView(message: message, isOutgoing: message.isOutgoing)
                 }
             }
+            // An own event keeps the same trailing edge as a sent bubble.
+            .padding(.trailing, message.isOutgoing ? MessageSelectionMark.contentClearance : 0)
         } else {
             TimelineNoticeRow(message: message, showsDebugMetadata: showsDebugMetadata)
         }
@@ -186,6 +325,26 @@ extension ConversationMessageRow {
     /// A poll or unsupported-event card names its sender only at the start of a run, like a bubble.
     fileprivate var showsSenderName: Bool {
         cluster.startsCluster && MessageBubble.showsSenderIdentity(for: message, in: workspace.selectedChat)
+    }
+
+    /// An incoming group poll's avatar gutter, matching a bubble's: every row of a run keeps it,
+    /// only the run's last row shows the avatar.
+    fileprivate var pollSenderAvatar: PollSenderAvatar? {
+        guard MessageBubble.showsSenderIdentity(for: message, in: workspace.selectedChat) else { return nil }
+        var showContact: (() -> Void)?
+        if !workspace.isTimelineSelectionMode {
+            showContact = { [workspace, message] in
+                Task { await workspace.showContactDetails(for: message) }
+            }
+        }
+        return PollSenderAvatar(
+            seed: message.senderAccountIdHex,
+            name: message.senderName,
+            sanitizedPictureURL: message.senderSanitizedPictureURL,
+            imagePayload: message.senderImagePayload,
+            isVisible: cluster.endsCluster,
+            onShowContact: showContact
+        )
     }
 
     /// `poll` is MDK's tally, not the in-flight overlay: the sheet lists what MDK projected.
@@ -222,7 +381,7 @@ struct TimelineNoticeRow: View {
 
             VStack(spacing: 4) {
                 Text(message.body)
-                    .font(.caption.weight(.medium))
+                    .font(.caption)
                     .lineLimit(3)
                     .multilineTextAlignment(.center)
 
@@ -243,6 +402,100 @@ struct TimelineNoticeRow: View {
 
             Spacer(minLength: 24)
         }
+    }
+}
+
+/// A message an admin deleted: the mapped "deleted by an admin" line as plain centered secondary
+/// caption text, the way a system message is drawn (M-40). Not selectable and without a menu.
+struct AdminDeletedMessageRow: View {
+    let message: MessageItem
+    var showsDebugMetadata = false
+    var timestampLocale = AppLanguage.currentLocale
+
+    var body: some View {
+        VStack(spacing: 4) {
+            Text(message.body)
+                .font(.caption)
+                .lineLimit(3)
+                .multilineTextAlignment(.center)
+                // The caption carries no time of its own; the full date is on hover, as on a bubble's.
+                .help(message.timestampHelp(locale: timestampLocale))
+
+            if showsDebugMetadata {
+                MessageDebugMetadataView(message: message, isOutgoing: false)
+            }
+        }
+        .foregroundStyle(.secondary)
+        .padding(.vertical, 4)
+        .frame(maxWidth: 520)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, 24)
+    }
+}
+
+/// The quiet rounded fill behind a row selected in selection mode: the lighter secondary fill
+/// step, so a gray received bubble keeps a visible edge against it. Like the sidebar's selected
+/// row, it is inset from the transcript's edges with continuous corners, and it holds the
+/// selection mark drawn in its trailing end. A message whose menu or reaction picker is open marks
+/// its bubble instead (`BubbleBackground`).
+struct TranscriptRowHighlight: View {
+    let isVisible: Bool
+    /// The pointer is over an unselected row while selecting: the quieter tertiary step, so the
+    /// row under the pointer reads as the one a click selects without looking selected already.
+    var isHovered = false
+
+    /// The transcript rows' side margin (`TranscriptRowCell`'s horizontal padding), which the band
+    /// reaches into.
+    static let transcriptSideMargin: CGFloat = 28
+    /// How far the band stays in from the transcript's edges: off the sidebar divider and the
+    /// window edge, as the sidebar's selected row stays off its own.
+    static let edgeInset: CGFloat = 9
+    /// How far the fill reaches past the row's content on each side.
+    static let horizontalReach: CGFloat = transcriptSideMargin - edgeInset
+    /// The rounded rectangle the system sidebar draws for its selected row (M-22).
+    static let cornerRadius: CGFloat = 10
+
+    private var fillColor: Color {
+        if isVisible { return WNColor.fillSecondaryHover }
+        return isHovered ? WNColor.fillTertiary : .clear
+    }
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+            .fill(fillColor)
+            .padding(.horizontal, -Self.horizontalReach)
+            .padding(.vertical, -2)
+            .allowsHitTesting(false)
+    }
+}
+
+/// Selection mode's mark, drawn in one fixed column inside the selection band's trailing end, so
+/// every row's mark lines up, and clear of the overlay scroller at the window's edge. Sent bubbles
+/// always stand `contentClearance` in from the row's edge, selecting or not, so the column is free
+/// without the bubbles moving; received ones already end far from it.
+struct MessageSelectionMark: View {
+    let isSelected: Bool
+
+    static let size: CGFloat = 18
+    /// Breathing room between a sent bubble's edge and the mark.
+    static let gap: CGFloat = 8
+    /// The mark and its gap: the room the column takes beside its neighbours.
+    static let columnWidth: CGFloat = size + gap
+    /// The mark's inset from the band's trailing end, matching the band's own inset from the
+    /// window edge.
+    static let bandInset: CGFloat = TranscriptRowHighlight.edgeInset
+    /// How far past the row's trailing edge the mark's own trailing edge sits.
+    static let trailingOffset: CGFloat = TranscriptRowHighlight.horizontalReach - bandInset
+    /// How far a sent bubble stands in from the row's trailing edge, so it keeps `gap` from the
+    /// mark while selecting.
+    static let contentClearance: CGFloat = size - trailingOffset + gap
+
+    var body: some View {
+        Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+            .font(.body)
+            .foregroundStyle(isSelected ? WNColor.textPrimary : WNColor.backgroundContentTertiary)
+            .frame(width: Self.size, height: Self.size)
+            .accessibilityHidden(true)
     }
 }
 
@@ -270,20 +523,32 @@ private struct MessageReactionDetailsPopoverContent: View {
 /// A reaction removal held for confirmation, with the details model whose complete list it was
 /// resolved against (nil for a hover-strip or context-menu pick), so confirming re-validates it
 /// against the same reactions.
-private struct PendingReactionRemoval {
+private struct PendingReactionRemoval: Equatable {
+    /// Each request is its own confirmation, even for the same pick.
+    let id = UUID()
     let pick: MessageReactionPick
     let completeRead: MessageReactionsViewModel?
+
+    static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
 }
 
 struct MessageBubble: View {
     @Environment(WorkspaceState.self) private var workspace
+    /// Whether this row sits in a faded band (under the toolbar or above the composer).
+    @Environment(\.transcriptCellVisibility) private var cellVisibility
     @Environment(\.conversationHoverSelectionCoordinator) private var hoverSelectionCoordinator
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Hover and the hover strip's open popover. See `MessageInlineActionPresentation`.
     @State private var inlineActionPresentation = MessageInlineActionPresentation()
     /// The hover strip's own width, measured. See `inlineActions`.
     @State private var inlineActionWidth: CGFloat = 0
+    /// The row's whole width and its content's, measured only for a row with media, whose strip
+    /// may carry Download. See `foldsDownloadIntoMenu`.
+    @State private var rowWidth: CGFloat = 0
+    @State private var contentWidth: CGFloat = 0
     @State private var isSelectable = false
+    /// The message menu is open on this row; see `ConversationHoverSelectionCoordinator`.
+    @State private var isMenuTarget = false
     /// Owned here, above the selection gate, so the link geometry the body text recorded
     /// survives the gate's branch flip on hover. See `MessageLinkRegions`.
     @State private var linkRegions = MessageLinkRegions()
@@ -338,6 +603,7 @@ struct MessageBubble: View {
                             .padding(.horizontal, 4)
                     }
                     .buttonStyle(.plain)
+                    .pointerStyle(.link)
                     .accessibilityLabel(
                         String(format: L10n.string("View contact %@"), message.senderName)
                     )
@@ -356,6 +622,16 @@ struct MessageBubble: View {
                     isOutgoing: message.isOutgoing,
                     onOpenImageGallery: onOpenImageGallery
                 )
+                // A caption-less album carries its time and delivery mark on its own corner, as
+                // Messages does, rather than on a line of their own under the reactions.
+                .overlay(alignment: .bottomTrailing) {
+                    if pinsMetadataToMedia {
+                        MessageMetadataCapsule(isOverMedia: true) {
+                            compactMetadata(onBubble: false, isOverMedia: true)
+                        }
+                    }
+                }
+                .layoutValue(key: MessageRowBodyKey.self, value: true)
             }
 
             ForEach(message.nonvisualMediaAttachments) { attachment in
@@ -365,6 +641,18 @@ struct MessageBubble: View {
                     attachment: attachment,
                     isOutgoing: message.isOutgoing
                 )
+                // A caption-less file carries its time and delivery mark inside its last card,
+                // beside the kind and size, rather than on a line of their own under it.
+                .environment(
+                    \.attachmentRowFooter,
+                    pinsMetadataToFile && attachment.id == message.nonvisualMediaAttachments.last?.id
+                        ? AnyView(
+                            compactMetadata(
+                                onBubble: true,
+                                tint: AttachmentRowPalette.detailContent(isOutgoing: message.isOutgoing)))
+                        : nil
+                )
+                .layoutValue(key: MessageRowBodyKey.self, value: true)
             }
 
             // A sticker stands alone, above any caption or quote that came with it.
@@ -373,11 +661,22 @@ struct MessageBubble: View {
                     library: stickers, loadingPreference: .shared, sticker: sticker,
                     isOutgoing: message.isOutgoing
                 )
+                // Like a caption-less album, a lone sticker carries its time on its own corner.
+                .overlay(alignment: .bottomTrailing) {
+                    if pinsMetadataToSticker {
+                        MessageMetadataCapsule { compactMetadata(onBubble: false) }
+                    }
+                }
                 .padding(.horizontal, 4)
+                .layoutValue(key: MessageRowBodyKey.self, value: true)
             }
 
             if showsDebugMetadata || message.hasBubbleContent {
+                // The stack caps the bubble's width itself, so the bubble reports the width it
+                // draws and reactions hang from its real edge.
                 bubbleContent
+                    .layoutValue(key: MessageRowMaxWidthKey.self, value: Self.maxBubbleWidth)
+                    .layoutValue(key: MessageRowBodyKey.self, value: true)
             }
 
             if message.supportsChatActions && !displayedReactions.isEmpty {
@@ -398,7 +697,11 @@ struct MessageBubble: View {
                 // Their own row under the bubble, toward the middle of the transcript, as on iOS
                 // (`MessageRowContentStack`).
                 .padding(.horizontal, 10)
-                .popover(isPresented: $isReactionViewerPresented, arrowEdge: .bottom) {
+                // Sideways into the open transcript, as every other reaction popover opens, so it
+                // covers neither the message nor the ones around it.
+                .popover(
+                    isPresented: $isReactionViewerPresented, arrowEdge: message.isOutgoing ? .leading : .trailing
+                ) {
                     MessageReactionDetailsPopoverContent(
                         conversationModel: conversationModel,
                         message: message,
@@ -420,13 +723,21 @@ struct MessageBubble: View {
                 .layoutValue(key: MessageRowReactionsKey.self, value: true)
             }
 
-            // A caption-less row's time comes after its reactions, closing the row.
-            if !message.hasBubbleContent, showsBubbleMetadata {
+            // A caption-less row's time comes after its reactions, closing the row, unless an
+            // album, a sticker or a file card already carries it.
+            if !message.hasBubbleContent, showsBubbleMetadata, !pinsMetadataToMedia, !pinsMetadataToSticker,
+                !pinsMetadataToFile
+            {
                 compactMetadata(onBubble: false)
                     .padding(.horizontal, 5)
             }
 
             sendFailureActions
+        }
+        .onGeometryChange(for: CGFloat.self) { [measuresGutter = self.measuresGutter] proxy in
+            measuresGutter ? proxy.size.width : 0
+        } action: { width in
+            contentWidth = width
         }
         .overlay(alignment: message.isOutgoing ? .leading : .trailing) {
             if !usesBubbleSurface {
@@ -434,13 +745,61 @@ struct MessageBubble: View {
             }
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.12), value: showsInlineActions)
+        // The full emoji picker the message menu's last palette slot opens. Anchored here, on the
+        // row's own content, rather than on the hover strip: the strip is only mounted while the
+        // pointer is on the row, and a menu that has just closed leaves it unmounted, so a popover
+        // aimed at it had nothing to open from. It opens sideways into the open transcript beside
+        // the message — past a received bubble's trailing edge, a sent one's leading edge — because
+        // the picker is taller than most rows: above or below, it covers the neighbouring messages,
+        // and from a received bubble it reaches back across the sidebar.
+        .popover(
+            isPresented: isFullEmojiPickerPresented,
+            arrowEdge: message.isOutgoing ? .leading : .trailing
+        ) {
+            // Opened from the menu's quick reactions, so Recently Used leaves those out.
+            ChatEmojiPicker(
+                custom: .conversation(conversationModel), recentExclusions: Set(workspace.quickReactions)
+            ) { [message] emoji in
+                guard inlineActionPresentation.acceptsReactionPick(for: message.id) else { return }
+                inlineActionPresentation.setPresented(false, .fullEmojiPicker, for: message.id)
+                pickReaction(emoji)
+            }
+        }
+        // A message a menu or a reaction picker is acting on stays marked on
+        // its own surface: a bubble takes its fill's next step (`BubbleBackground`); a row with no
+        // bubble (a sticker, an album, a file) takes a quiet rounded fill around its content.
+        .background {
+            if !drawsBubbleFill, isActionTarget {
+                RoundedRectangle(cornerRadius: MessageBubbleShape.cornerRadius, style: .continuous)
+                    .fill(WNColor.fillSecondaryHover)
+                    .padding(-4)
+                    .allowsHitTesting(false)
+            }
+        }
         .frame(maxWidth: 660, alignment: message.isOutgoing ? .trailing : .leading)
         .frame(maxWidth: .infinity, alignment: message.isOutgoing ? .trailing : .leading)
         .padding(message.isOutgoing ? .leading : .trailing, 72)
+        // A sent bubble always keeps clear of selection mode's mark column, at rest too, so entering
+        // or leaving selection moves nothing.
+        .padding(.trailing, message.isOutgoing ? MessageSelectionMark.contentClearance : 0)
         // Sender avatar in a leading gutter for incoming group messages (never DMs or own). Every
         // row of a run keeps the gutter so its bubbles line up; only the run's last row fills it.
         .padding(.leading, showsSenderIdentity ? 36 : 0)
-        .overlay(alignment: .bottomLeading) {
+        .onGeometryChange(for: CGFloat.self) { [measuresGutter = self.measuresGutter] proxy in
+            measuresGutter ? proxy.size.width : 0
+        } action: { width in
+            rowWidth = width
+        }
+        // Selection mode's marks share one column inside the selection band's trailing end, level
+        // with the middle of the message itself rather than of its name and reactions.
+        .overlay(alignment: Alignment(horizontal: .trailing, vertical: .messageRowBodyCenter)) {
+            if showsSelectionMark {
+                MessageSelectionMark(isSelected: workspace.selectedTimelineMessageIds.contains(message.id))
+                    .offset(x: MessageSelectionMark.trailingOffset)
+            }
+        }
+        // Level with the bottom of the message itself, not of the reactions hanging under it.
+        .overlay(alignment: Alignment(horizontal: .leading, vertical: .messageRowContentBottom)) {
             if showsSenderIdentity, cluster.endsCluster {
                 Button {
                     Task { await workspace.showContactDetails(for: message) }
@@ -455,6 +814,7 @@ struct MessageBubble: View {
                     )
                 }
                 .buttonStyle(.plain)
+                .pointerStyle(.link)
                 .accessibilityLabel(
                     String(format: L10n.string("View contact %@"), message.senderName)
                 )
@@ -468,6 +828,7 @@ struct MessageBubble: View {
                 MessageContextMenuItems(
                     message: message,
                     onReactionPick: pickReaction,
+                    onShowReactionPicker: showReactionPicker,
                     moderation: moderationActions,
                     discardFailedSend: discardFailedSend
                 )
@@ -478,28 +839,24 @@ struct MessageBubble: View {
             blockTarget: $blockTarget,
             reporter: safetyModel.moderation
         )
-        .confirmationDialog(
-            L10n.string("Remove all your reactions?"),
-            isPresented: Binding(
-                get: { reactionPendingRemoval != nil },
-                set: { presented in
-                    if !presented { reactionPendingRemoval = nil }
-                }
-            ),
-            titleVisibility: .visible,
-            presenting: reactionPendingRemoval
-        ) { pending in
-            Button(L10n.string("Remove all"), role: .destructive) {
-                // The reactions may have changed while the dialog was open.
-                guard let removal = confirmedRemoval(of: pending) else { return }
-                Task { await removal.perform(on: message, in: workspace) }
-            }
-            Button(L10n.string("Cancel"), role: .cancel) {}
-        } message: { _ in
-            Text(L10n.string("Removing a reaction removes every reaction you added to this message."))
+        // Remove All answers no Return; Escape cancels (M-31).
+        .noDefaultConfirmation(item: $reactionPendingRemoval) { pending in
+            NoDefaultConfirmationContent(
+                title: L10n.string("Remove All Your Reactions?"),
+                message: L10n.string("Removing a reaction removes every reaction you added to this message."),
+                choices: [
+                    .init(title: L10n.string("Remove All")) {
+                        // The reactions may have changed while the alert was open.
+                        guard let removal = confirmedRemoval(of: pending) else { return }
+                        Task { await removal.perform(on: message, in: workspace) }
+                    }
+                ],
+                cancelTitle: L10n.string("Cancel")
+            )
         }
         .onAppear {
-            hoverSelectionCoordinator.register(messageID: message.id, isSelectable: $isSelectable)
+            hoverSelectionCoordinator.register(
+                messageID: message.id, isSelectable: $isSelectable, isMenuTarget: $isMenuTarget)
         }
         .onDisappear {
             hoverSelectionCoordinator.unregister(messageID: message.id)
@@ -529,7 +886,12 @@ struct MessageBubble: View {
     }
 
     private var showsInlineActions: Bool {
-        inlineActionPresentation.showsStrip(
+        // Not offered on a row faded out under the toolbar or above the composer, unless one of
+        // its popovers is already open there.
+        if cellVisibility?.isObscured == true, !inlineActionPresentation.isPresentingAny(for: message.id) {
+            return false
+        }
+        return inlineActionPresentation.showsStrip(
             supportsChatActions: message.supportsChatActions,
             isSelectionMode: workspace.isTimelineSelectionMode
         )
@@ -582,6 +944,16 @@ struct MessageBubble: View {
         )
     }
 
+    /// Opens the full emoji picker from the message menu, anchored on the row's content: the
+    /// menu's palette already offered the quick reactions. On the next turn, so the menu has
+    /// closed before the popover opens.
+    private func showReactionPicker() {
+        let messageID = message.id
+        Task { @MainActor in
+            inlineActionPresentation.setPresented(true, .fullEmojiPicker, for: messageID)
+        }
+    }
+
     /// Sends a hover-strip or context-menu pick. Those menus only have the window preview, so the
     /// pick is resolved against it.
     private func pickReaction(_ emoji: String) {
@@ -618,7 +990,7 @@ struct MessageBubble: View {
         Task { @MainActor in reactionPendingRemoval = pending }
     }
 
-    /// The removal "Remove all" still sends, re-resolved against the same source the pick came
+    /// The removal "Remove All" still sends, re-resolved against the same source the pick came
     /// from: a pick from the complete read may name an emoji the preview left out, and checking it
     /// against the preview would quietly send nothing.
     private func confirmedRemoval(of pending: PendingReactionRemoval) -> MessageReactionPick? {
@@ -633,8 +1005,58 @@ struct MessageBubble: View {
         conversationModel.reactionDetails.flatMap { $0.messageIdHex == message.id ? $0 : nil }
     }
 
+    /// Whether a quote is of the viewer's own message, which it then attributes to "You".
+    private func quotesViewer(_ context: MessageReplyContext) -> Bool {
+        guard let author = context.senderAccountIdHex?.lowercased(), !author.isEmpty,
+            let viewer = workspace.activeAccount?.accountIdHex.lowercased()
+        else { return false }
+        return author == viewer
+    }
+
+    /// The full emoji picker's `isPresented`, read from and written to this row's presentation.
+    private var isFullEmojiPickerPresented: Binding<Bool> {
+        let presentation = $inlineActionPresentation
+        let messageID = message.id
+        return Binding(
+            get: { presentation.wrappedValue.isPresented(.fullEmojiPicker, for: messageID) },
+            set: { presentation.wrappedValue.setPresented($0, .fullEmojiPicker, for: messageID) }
+        )
+    }
+
+    /// The message a menu or a reaction picker is acting on.
+    private var isActionTarget: Bool {
+        isMenuTarget || inlineActionPresentation.isPresentingAny(for: message.id)
+    }
+
+    /// A caption-less sticker with nothing else in the message pins its footer to its corner.
+    private var pinsMetadataToSticker: Bool {
+        !message.hasBubbleContent && showsBubbleMetadata && message.sticker != nil
+            && conversationModel.stickers != nil && message.visualMediaAttachments.isEmpty
+            && message.nonvisualMediaAttachments.isEmpty
+    }
+
+    /// A caption-less album with nothing else under it pins its footer to the album's corner.
+    private var pinsMetadataToMedia: Bool {
+        !message.hasBubbleContent && showsBubbleMetadata && !message.visualMediaAttachments.isEmpty
+            && !embedsVisualMediaInBubble && message.nonvisualMediaAttachments.isEmpty && message.sticker == nil
+    }
+
+    /// A caption-less message whose last card is a file (not a voice message) draws its footer in
+    /// that card, beside the kind and size. Nothing else follows the card but its reactions.
+    private var pinsMetadataToFile: Bool {
+        guard !message.hasBubbleContent, showsBubbleMetadata, message.sticker == nil,
+            let last = message.nonvisualMediaAttachments.last
+        else { return false }
+        return last.rejectionMessage != nil || last.kind == .file
+    }
+
     private var usesBubbleSurface: Bool {
         showsDebugMetadata || message.hasBubbleContent
+    }
+
+    /// Whether the message draws a bubble fill: a lone emoji is drawn large with none.
+    private var drawsBubbleFill: Bool {
+        usesBubbleSurface && stickerEmoji == nil && customStickerEmoji == nil
     }
 
     /// A reply that carries images or videos draws them inside its own bubble, under the quote,
@@ -749,6 +1171,34 @@ struct MessageBubble: View {
         showsSenderIdentity && !workspace.isTimelineSelectionMode
     }
 
+    /// The widest a bubble draws; `MessageRowContentStack` proposes no more than this to it.
+    static let maxBubbleWidth: CGFloat = 540
+
+    private var showsSelectionMark: Bool {
+        workspace.isTimelineSelectionMode && ConversationMessageRow.isSelectable(message)
+    }
+
+    /// Only a row with an attachment can offer Download, so only its widths are measured.
+    private var measuresGutter: Bool {
+        !message.visualMediaAttachments.isEmpty || !message.nonvisualMediaAttachments.isEmpty
+    }
+
+    /// Whether Download moves from the hover strip into its More menu: when the strip with all its
+    /// controls would not fit the room beside the message, as on a full-width photo in a narrow
+    /// pane. React, Reply and More stay.
+    private var foldsDownloadIntoMenu: Bool {
+        guard measuresGutter, rowWidth > 0, contentWidth > 0 else { return false }
+        let avatarGutter: CGFloat = !message.isOutgoing && showsSenderIdentity ? 36 : 0
+        let gutter = rowWidth - avatarGutter - contentWidth + Self.inlineActionMarginReach
+        let controlCount =
+            [message.canReact, message.canReply, true, message.supportsChatActions].filter { $0 }.count
+        return gutter < MessageInlineActions.width(controlCount: controlCount) + Self.inlineActionBubbleGap
+    }
+
+    /// How far into the transcript's side margin the hover strip may reach, keeping clear of the
+    /// window edge and the overlay scroller.
+    private static let inlineActionMarginReach: CGFloat = 20
+
     @ViewBuilder
     private var inlineActions: some View {
         if showsInlineActions {
@@ -758,7 +1208,8 @@ struct MessageBubble: View {
                 onReactionPick: pickReaction,
                 moderation: moderationActions,
                 discardFailedSend: discardFailedSend,
-                customEmoji: .conversation(conversationModel)
+                customEmoji: .conversation(conversationModel),
+                foldsDownloadIntoMenu: foldsDownloadIntoMenu
             )
             // The strip is an overlay on the bubble's edge, pushed clear of it by the width
             // SwiftUI measured — not by a count of the controls kept in step with the row's `if`
@@ -773,6 +1224,8 @@ struct MessageBubble: View {
             } action: { width in
                 inlineActionWidth = width
             }
+            // Inside the offset, so the strip's drawn position is what meets the jump button.
+            .transcriptFloatingControlClearance(isExempt: inlineActionPresentation.isPresentingAny(for: message.id))
             .offset(x: message.isOutgoing ? -inlineActionOffset : inlineActionOffset)
             // Hidden for the frame between first layout and the width arriving, so the strip is
             // never seen at a position derived from a width of zero.
@@ -823,7 +1276,7 @@ struct MessageBubble: View {
             if let stickerEmoji {
                 stickerContent(
                     Text(verbatim: stickerEmoji)
-                        .wnFont(.medium60)
+                        .font(MessageTypography.loneEmoji)
                         .lineLimit(1)
                 )
             } else if let customStickerEmoji {
@@ -848,23 +1301,22 @@ struct MessageBubble: View {
     }
 
     private func stickerContent(_ glyph: some View) -> some View {
-        VStack(alignment: .trailing, spacing: 2) {
-            glyph
-                .padding(.horizontal, 4)
-
-            if showsBubbleMetadata {
-                compactMetadata(onBubble: false)
-                    .padding(.horizontal, 4)
+        // Like a sticker, the large emoji carries its time on its own corner rather than on a line
+        // of its own under it.
+        glyph
+            .padding(.horizontal, 4)
+            .overlay(alignment: .bottomTrailing) {
+                if showsBubbleMetadata {
+                    MessageMetadataCapsule { compactMetadata(onBubble: false) }
+                }
             }
-        }
-        .textSelectable(isSelectable)
-        .overlay(alignment: message.isOutgoing ? .leading : .trailing) {
-            inlineActions
-        }
-        .frame(maxWidth: 540, alignment: message.isOutgoing ? .trailing : .leading)
+            .textSelectable(isSelectable)
+            .overlay(alignment: message.isOutgoing ? .leading : .trailing) {
+                inlineActions
+            }
     }
 
-    /// Press and hold on the bubble's background for the quick-reaction bar. Applied to the
+    /// Press and hold on the bubble's background or text for the quick-reaction bar. Applied to the
     /// bubble's own surface, inside its positioning frame, so the bar points at the bubble and not
     /// at the width the row could have taken.
     private var reactionHold: MessageReactionHoldModifier {
@@ -878,20 +1330,23 @@ struct MessageBubble: View {
     }
 
     private var standardBubbleContent: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        MessageBubbleColumn(spacing: 8) {
             if showsDebugMetadata {
                 MessageDebugMetadataView(message: message, isOutgoing: message.isOutgoing)
             }
 
             if let replyContext = message.replyContext {
                 // Over media the quote sits at the media's inset, not the text's, on purpose: it
-                // lines up with the grid under it, as the iOS rich-media bubble does.
+                // lines up with the grid under it, as the iOS rich-media bubble does. It spans the
+                // bubble, whichever of the quote and the message under it is wider.
                 MessageReplyContextView(
                     context: replyContext,
                     isOutgoing: message.isOutgoing,
-                    fillsWidth: embedsVisualMediaInBubble,
+                    quotesViewer: quotesViewer(replyContext),
+                    fillsWidth: true,
                     onOpen: { onNavigateToMessage(replyContext.targetMessageId) }
                 )
+                .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
             }
 
             if embedsVisualMediaInBubble {
@@ -936,6 +1391,14 @@ struct MessageBubble: View {
                     // (`MessageLinkStyle`).
                     .tint(bodyColor)
                     .multilineTextAlignment(.leading)
+                    // The text is most of what a bubble shows, so a hold on it opens the bar too.
+                    .modifier(
+                        MessageReactionHoldGesture(
+                            presentation: $inlineActionPresentation,
+                            messageID: message.id,
+                            isEnabled: reactionHold.isEnabled
+                        )
+                    )
                 }
 
                 if showsReservedMetadataRow {
@@ -967,16 +1430,18 @@ struct MessageBubble: View {
         .padding(.horizontal, bubbleHorizontalInset)
         .padding(.vertical, bubbleVerticalInset)
         // Between the padding and the fill: the hold layer covers the whole bubble, in front of
-        // the fill and behind the content (see `MessageReactionHoldModifier`).
+        // the fill and behind the content; the text carries its own hold (see
+        // `MessageReactionHoldModifier`).
         .modifier(reactionHold)
-        .background { BubbleBackground(polarity: bubblePolarity) }
-        .modifier(HiddenMessageMetadata(isHidden: !showsClusterFooter, label: hiddenMetadataLabel))
-        // Attach controls before the positioning frame so short messages use the visible
-        // bubble edge instead of the frame's maximum width.
+        .background { BubbleBackground(polarity: bubblePolarity, isHighlighted: isActionTarget) }
+        .modifier(
+            HiddenMessageMetadata(isHidden: !showsClusterFooter, label: hiddenMetadataLabel, help: hiddenMetadataHelp)
+        )
+        // The width cap is the row stack's (`MessageRowMaxWidthKey`), so these controls sit on
+        // the visible bubble edge.
         .overlay(alignment: message.isOutgoing ? .leading : .trailing) {
             inlineActions
         }
-        .frame(maxWidth: 540, alignment: message.isOutgoing ? .trailing : .leading)
     }
 
     /// Whether the row draws its routine timestamp/delivery footer: a run of messages shows the
@@ -1055,9 +1520,25 @@ struct MessageBubble: View {
         MessageRetentionCountdown(message: message)
     }
 
-    /// What a hidden footer would have said, kept for VoiceOver and the bubble's hover tooltip.
+    /// What a hidden footer would have said, kept for VoiceOver.
     private var hiddenMetadataLabel: String {
         message.metadataLabel(at: timestampReferenceDate, indicator: footerIndicator, locale: timestampLocale)
+    }
+
+    /// The hidden footer's hover tooltip: the same full date (and expiry) a visible footer time
+    /// gives on hover, then the footer's status, one per line.
+    private var hiddenMetadataHelp: String {
+        var lines = [message.timestampHelp(locale: timestampLocale)]
+        if message.isEdited, !message.isDeleted {
+            lines.append(L10n.string("Edited"))
+        }
+        if message.hasReports {
+            lines.append(L10n.string("Report submitted"))
+        }
+        if let status = message.statusLabel(for: footerIndicator) {
+            lines.append(status)
+        }
+        return lines.joined(separator: "\n")
     }
 
     /// The first fetchable link in the message, while "Show Link Previews" is on.
@@ -1095,22 +1576,24 @@ struct MessageBubble: View {
         if showsFailureNotice {
             parts.append(Text(L10n.string("Not delivered")).font(font))
         }
-        if retentionCountdown != nil {
-            // The countdown's frame is this same symbol; see `MessageRetentionPie`.
-            parts.append(Text(Image(systemName: "circle")).font(font))
-        }
         if showsFooterTime {
             parts.append(
                 Text(message.timeLabel(at: timestampReferenceDate, locale: timestampLocale))
                     .font(font)
                     .monospacedDigit())
         }
+        if retentionCountdown != nil {
+            // The countdown's frame is this same symbol; see `MessageRetentionPie`.
+            parts.append(Text(Image(systemName: "circle")).font(font))
+        }
         if showsEditedLabel {
             parts.append(Text(L10n.string("Edited")).font(font))
         }
-        var result = Text(verbatim: "  ")
+        // No-break spaces throughout, so the reserved width wraps as one unit with the last word
+        // instead of breaking onto a line of its own.
+        var result = Text(verbatim: "\u{00A0}\u{00A0}")
         for (index, part) in parts.enumerated() {
-            if index > 0 { result = result + Text(verbatim: " ") }
+            if index > 0 { result = result + Text(verbatim: "\u{00A0}") }
             result = result + part
         }
         return result.foregroundColor(.clear)
@@ -1154,11 +1637,13 @@ struct MessageBubble: View {
     }
 
     /// The footer, in iOS's order: delivery marker, then the time (or the failure notice), then
-    /// Edited. A message with its own finite expiry shows its twelve-step countdown just before the
-    /// time. The chat's timer setting stays in the conversation header, and the exact expiry stays
+    /// Edited. A message with its own finite expiry shows its twelve-step countdown just after the
+    /// time, on every bubble, so it never takes the delivery marker's place on an incoming one. The chat's timer setting stays in the conversation header, and the exact expiry stays
     /// in the tooltip and the spoken label.
-    private func compactMetadata(onBubble: Bool, isPlaceholder: Bool = false) -> some View {
-        let tint = metadataColor(onBubble: onBubble)
+    private func compactMetadata(
+        onBubble: Bool, isOverMedia: Bool = false, isPlaceholder: Bool = false, tint: Color? = nil
+    ) -> some View {
+        let tint = tint ?? (isOverMedia ? MessageMediaMetadataPalette.content : metadataColor(onBubble: onBubble))
         return HStack(spacing: 4) {
             if showsClusterFooter, MessageDeliveryMarker.systemImage(for: footerIndicator) != nil {
                 MessageDeliveryMarker(indicator: footerIndicator)
@@ -1179,6 +1664,11 @@ struct MessageBubble: View {
                         Self.deliveryMarkerColor(for: .failed, isOutgoing: message.isOutgoing, otherwise: tint)
                     )
             }
+            if showsFooterTime {
+                Text(message.timeLabel(at: timestampReferenceDate, locale: timestampLocale))
+                    .monospacedDigit()
+                    .help(message.timestampHelp(locale: timestampLocale))
+            }
             if let retentionCountdown {
                 if isPlaceholder {
                     // Reserves the indicator's exact symbol frame without scheduling a second timeline.
@@ -1188,15 +1678,17 @@ struct MessageBubble: View {
                         .help(message.retentionExpirationLabel(locale: timestampLocale) ?? "")
                 }
             }
-            if showsFooterTime {
-                Text(message.timeLabel(at: timestampReferenceDate, locale: timestampLocale))
-                    .monospacedDigit()
-                    .help(message.retentionExpirationLabel(locale: timestampLocale) ?? "")
-            }
             if showsEditedLabel {
-                Button(L10n.string("Edited")) { workspace.messagePendingEditHistory = message }
-                    .buttonStyle(.plain)
-                    .help(L10n.string("View edit history"))
+                MessageEditedLabel(
+                    message: message,
+                    isInteractive: !isPlaceholder,
+                    hasEarlierVersions: { [conversationModel, message] in
+                        try await !conversationModel.editHistory(messageIdHex: message.id, before: nil, limit: 1)
+                            .versions.isEmpty
+                    },
+                    onShowHistory: { [workspace, message] in workspace.messagePendingEditHistory = message }
+                )
+                .id(message.id)
             }
         }
         .font(MessageTypography.footer)
@@ -1211,17 +1703,90 @@ struct MessageBubble: View {
     }
 }
 
+/// A footer's "Edited". It opens the edit history only when this Mac holds earlier versions: the
+/// first click reads the history's first page, and a message with none stays plain text that says
+/// why, instead of opening a sheet with nothing in it. A failed read still opens the sheet, which
+/// shows the error and offers Retry.
+private struct MessageEditedLabel: View {
+    let message: MessageItem
+    /// False for the hidden copy that only reserves the footer's room.
+    let isInteractive: Bool
+    let hasEarlierVersions: @MainActor () async throws -> Bool
+    let onShowHistory: @MainActor () -> Void
+    /// The text the message had when its history turned out empty. A later edit changes the text,
+    /// and the history is read again on the next click.
+    @State private var emptyHistoryBody: String?
+    @State private var isChecking = false
+    @State private var isHovering = false
+
+    private var isKnownEmpty: Bool {
+        emptyHistoryBody == message.body
+    }
+
+    var body: some View {
+        if isKnownEmpty || !isInteractive {
+            Text(L10n.string("Edited"))
+                .help(isKnownEmpty ? L10n.string("Earlier versions aren’t available on this Mac.") : "")
+        } else {
+            Button(L10n.string("Edited"), action: check)
+                .buttonStyle(.plain)
+                // A link in the footer: the pointing hand, and an underline while pointed at.
+                .underline(isHovering)
+                .pointerStyle(.link)
+                .onHover { isHovering = $0 }
+                .help(L10n.string("View edit history"))
+        }
+    }
+
+    private func check() {
+        guard !isChecking else { return }
+        isChecking = true
+        let checkedText = message.body
+        Task { @MainActor in
+            defer { isChecking = false }
+            do {
+                if try await hasEarlierVersions() {
+                    onShowHistory()
+                } else {
+                    emptyHistoryBody = checkedText
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                onShowHistory()
+            }
+        }
+    }
+}
+
+#Preview("Edited label") {
+    VStack(alignment: .trailing, spacing: 8) {
+        MessageEditedLabel(
+            message: MessageItem(
+                id: "edited", senderName: "Avery", body: "Moved to 3pm.", sentAt: Date(), isOutgoing: false),
+            isInteractive: true,
+            hasEarlierVersions: { false },
+            onShowHistory: {}
+        )
+    }
+    .font(MessageTypography.footer)
+    .padding()
+}
+
 /// Keeps a run's hidden timestamp reachable: VoiceOver still reads it, and hovering the bubble
 /// shows it as a tooltip — the pointer's answer to a footer only the run's last row draws.
 private struct HiddenMessageMetadata: ViewModifier {
     let isHidden: Bool
+    /// Spoken by VoiceOver.
     let label: String
+    /// Shown on hover.
+    let help: String
 
     // No `if` around `content`: a run gaining a row flips the row above it, and a branch would
     // rebuild that bubble's whole subtree instead of updating it.
     func body(content: Content) -> some View {
         content
-            .help(isHidden ? label : "")
+            .help(isHidden ? help : "")
             .overlay(alignment: .bottomTrailing) {
                 if isHidden {
                     Color.clear
@@ -1231,6 +1796,18 @@ private struct HiddenMessageMetadata: ViewModifier {
                 }
             }
     }
+}
+
+nonisolated extension MessageTypography {
+    /// A message that is a single emoji, drawn large on the transcript as Messages does: the
+    /// system font at a fixed size, since no text style reaches it.
+    static let loneEmoji: Font = .system(size: 60)
+}
+
+/// The non-visual attachment card's shape: in the bubble's radius family, a step under its 18 pt so
+/// a short single-line card does not round into a capsule.
+enum AttachmentRowMetrics {
+    static let cornerRadius: CGFloat = 14
 }
 
 private extension View {
@@ -1257,7 +1834,9 @@ private extension View {
             .padding(.vertical, 8)
             .frame(width: 260, alignment: .leading)
             .background {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                // The bubble's radius family, so a file or voice card beside a bubble reads as
+                // the same kind of surface.
+                RoundedRectangle(cornerRadius: AttachmentRowMetrics.cornerRadius, style: .continuous)
                     .fill(AttachmentRowPalette.fill(isOutgoing: isOutgoing))
             }
     }
@@ -1372,13 +1951,137 @@ private struct AutomaticMediaDownloadModifier: ViewModifier {
 /// The sent fill is the opaque inverted `fillPrimary`. The received fill is the native
 /// `secondarySystemFill`, which always composites over the transcript's own opaque surface, so it
 /// reads the same on every row. Neither carries a stroke. See `MessageBubblePolarity`.
+///
+/// The message a menu or reaction picker is acting on takes a clearly darker step of its fill, on
+/// the bubble's own shape, so the target reads without a band across the transcript.
 private struct BubbleBackground: View {
     let polarity: MessageBubblePolarity
+    var isHighlighted = false
 
     var body: some View {
-        MessageBubbleShape()
-            .fill(polarity.fill)
+        switch (polarity, isHighlighted) {
+        case (.sent, true):
+            MessageBubbleShape().fill(WNColor.fillPrimaryHover)
+        case (.received, true):
+            // The system fill ladder's next step is too close to the resting gray to read as the
+            // target, so the received bubble takes a wash of the label color over its own fill:
+            // darker in light appearance, lighter in dark, on the bubble only.
+            MessageBubbleShape()
+                .fill(polarity.fill)
+                .overlay {
+                    MessageBubbleShape().fill(Self.receivedHighlightWash)
+                }
+        case (_, false):
+            MessageBubbleShape().fill(polarity.fill)
+        }
     }
+
+    static let receivedHighlightWash = Color(nsColor: .labelColor).opacity(0.08)
+}
+
+/// The time and delivery mark on the corner of a caption-less album or sticker, on a material
+/// capsule so it reads over any image.
+struct MessageMetadataCapsule<Content: View>: View {
+    /// On a photo or a video rather than the transcript: a dark translucent capsule with light
+    /// text, which stays legible over any image, as in Photos and Messages. A sticker or a large
+    /// emoji sits on the transcript and keeps the material capsule.
+    var isOverMedia = false
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        content()
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background {
+                if isOverMedia {
+                    Capsule().fill(MessageMediaMetadataPalette.capsule)
+                } else {
+                    Capsule().fill(.regularMaterial)
+                }
+            }
+            .padding(6)
+    }
+}
+
+/// The colors of the time and delivery mark drawn on a photo's corner (`MessageMetadataCapsule`).
+/// Fixed rather than adaptive: the capsule sits on the image, not on the window, so light or dark
+/// appearance says nothing about what is under it.
+enum MessageMediaMetadataPalette {
+    static let content = Color.white
+    static let capsule = Color.black.opacity(0.5)
+}
+
+#Preview("Metadata capsule") {
+    HStack(spacing: 16) {
+        Color.gray
+            .frame(width: 200, height: 140)
+            .overlay(alignment: .bottomTrailing) {
+                MessageMetadataCapsule(isOverMedia: true) {
+                    Text(verbatim: "19:22").font(MessageTypography.footer)
+                        .foregroundStyle(MessageMediaMetadataPalette.content)
+                }
+            }
+        Color.clear
+            .frame(width: 120, height: 140)
+            .overlay(alignment: .bottomTrailing) {
+                MessageMetadataCapsule {
+                    Text(verbatim: "19:22").font(MessageTypography.footer).foregroundStyle(.secondary)
+                }
+            }
+    }
+    .padding()
+}
+
+/// A bubble's parts stacked at its leading edge, as a leading `VStack` would, except that a part
+/// marked `MessageBubbleFillsWidthKey` (the reply quote) is stretched to the widest part. The quote
+/// then spans the bubble whether the message under it is longer or shorter, without a short message
+/// being pushed out to the bubble's maximum width. One deterministic pass with no measured state,
+/// like `MessageRowContentStack` (whitenoise-mac#205).
+struct MessageBubbleColumn: Layout {
+    let spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = Self.columnWidth(of: subviews, offeredWidth: proposal.width)
+        let height = subviews.map {
+            $0.sizeThatFits(Self.proposal(for: $0, columnWidth: width, offeredWidth: proposal.width)).height
+        }
+        .reduce(0, +)
+        return CGSize(width: width, height: height + spacing * CGFloat(max(0, subviews.count - 1)))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for subview in subviews {
+            let offer = Self.proposal(for: subview, columnWidth: bounds.width, offeredWidth: proposal.width)
+            subview.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading, proposal: offer)
+            y += subview.sizeThatFits(offer).height + spacing
+        }
+    }
+
+    /// A stretched part is offered the column's width; every other part the width the column was.
+    private static func proposal(
+        for subview: LayoutSubview, columnWidth: CGFloat, offeredWidth: CGFloat?
+    ) -> ProposedViewSize {
+        ProposedViewSize(width: subview[MessageBubbleFillsWidthKey.self] ? columnWidth : offeredWidth, height: nil)
+    }
+
+    /// The widest part. A stretched part counts at its natural width, capped by the offer, since
+    /// it reports any width it is offered.
+    private static func columnWidth(of subviews: Subviews, offeredWidth: CGFloat?) -> CGFloat {
+        subviews.map { subview in
+            guard subview[MessageBubbleFillsWidthKey.self] else {
+                return subview.sizeThatFits(ProposedViewSize(width: offeredWidth, height: nil)).width
+            }
+            let natural = subview.sizeThatFits(.unspecified).width
+            return offeredWidth.map { min(natural, $0) } ?? natural
+        }
+        .max() ?? 0
+    }
+}
+
+/// Marks a part a `MessageBubbleColumn` stretches to the column's width.
+struct MessageBubbleFillsWidthKey: LayoutValueKey {
+    static let defaultValue = false
 }
 
 /// How a reply that carries images or videos is laid out: one bubble, quote on top, then the
@@ -1459,7 +2162,7 @@ struct MessageVisualMediaGrid: View {
     let isOutgoing: Bool
     let onOpenImageGallery: (MessageImageGalleryPresentation) -> Void
     /// A standalone grid's own rounding; a bubble wrapping the grid passes its concentric radius.
-    var cornerRadius: CGFloat = 10
+    var cornerRadius: CGFloat = AttachmentRowMetrics.cornerRadius
 
     /// The grid's fixed width; a reply bubble that embeds the grid takes it as its content width.
     static let width: CGFloat = 360
@@ -1562,6 +2265,7 @@ struct MessageVisualMediaTile: View {
                     tileBody
                 }
                 .buttonStyle(.plain)
+                .pointerStyle(.link)
                 .accessibilityLabel(
                     MessageVisualMediaTileInteraction.accessibilityLabel(for: tapAction) ?? ""
                 )
@@ -1704,7 +2408,8 @@ struct MessageMediaAttachmentView: View {
                         MessageAttachmentStatusRow(
                             systemImage: "arrow.down.circle",
                             title: attachment.fileName,
-                            detail: attachment.mediaType,
+                            detail: AttachmentFileTypeIcon.detail(
+                                mediaType: attachment.mediaType, fileName: attachment.fileName),
                             isOutgoing: isOutgoing,
                             isLoading: true
                         )
@@ -1812,7 +2517,7 @@ struct MessageMediaAttachmentView: View {
     }
 
     private func mediaDetail(_ download: MessageMediaDownload) -> String {
-        download.detailText(fallbackMediaType: attachment.mediaType)
+        AttachmentFileTypeIcon.detail(for: download, attachment: attachment)
     }
 }
 
@@ -1836,6 +2541,23 @@ nonisolated enum AttachmentFileTypeIcon {
 
     static func icon(mediaType: String, fileName: String) -> NSImage {
         NSWorkspace.shared.icon(for: contentType(mediaType: mediaType, fileName: fileName))
+    }
+
+    /// The line under an attachment's name: the system's own name for its kind ("PDF document"),
+    /// then its size when known. The raw media type only when the system cannot name the kind.
+    static func detail(mediaType: String, fileName: String, sizeLabel: String? = nil) -> String {
+        let type = contentType(mediaType: mediaType, fileName: fileName)
+        let kind = type == .data ? nil : type.localizedDescription
+        let parts = [kind ?? mediaType.nilIfBlank, sizeLabel].compactMap { $0?.nilIfBlank }
+        return parts.joined(separator: " · ")
+    }
+
+    static func detail(for download: MessageMediaDownload, attachment: MessageMediaAttachment) -> String {
+        detail(
+            mediaType: download.mediaType.nilIfBlank ?? attachment.mediaType,
+            fileName: download.fileName.nilIfBlank ?? attachment.fileName,
+            sizeLabel: download.sizeLabel
+        )
     }
 }
 
@@ -1869,6 +2591,7 @@ struct MessageDocumentAttachmentRow: View {
             )
         }
         .buttonStyle(.plain)
+        .pointerStyle(.link)
         .help(L10n.string("Open"))
         // A copy still being written for a row that scrolled away is cancelled through its control,
         // never by cancelling the task awaiting it — that could drop a finished lease.
@@ -1876,7 +2599,7 @@ struct MessageDocumentAttachmentRow: View {
     }
 
     private var mediaDetail: String {
-        download.detailText(fallbackMediaType: attachment.mediaType)
+        AttachmentFileTypeIcon.detail(for: download, attachment: attachment)
     }
 
     @MainActor
@@ -1949,6 +2672,8 @@ struct MessageAttachmentStatusRow: View {
     let isOutgoing: Bool
     var isLoading = false
     var retryAction: (() -> Void)?
+    /// A caption-less message's time and delivery mark, drawn at the card's bottom-trailing corner.
+    @Environment(\.attachmentRowFooter) private var footer
 
     var body: some View {
         HStack(spacing: 10) {
@@ -1979,10 +2704,16 @@ struct MessageAttachmentStatusRow: View {
                     .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text(detail)
-                    .font(.caption)
-                    .foregroundStyle(AttachmentRowPalette.detailContent(isOutgoing: isOutgoing))
-                    .lineLimit(1)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(AttachmentRowPalette.detailContent(isOutgoing: isOutgoing))
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let footer {
+                        footer.fixedSize()
+                    }
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -2120,6 +2851,7 @@ struct MessageAudioAttachmentPlaceholder: View {
                             .audioRowControlChrome(isOutgoing: isOutgoing)
                     }
                     .buttonStyle(.plain)
+                    .pointerStyle(.link)
                     .help(retryHelp)
                 } else {
                     ProgressView()
@@ -2189,6 +2921,7 @@ struct MessageAudioAttachmentPlayer: View {
                         .audioRowControlChrome(isOutgoing: isOutgoing)
                 }
                 .buttonStyle(.plain)
+                .pointerStyle(.link)
                 .help(isPlaying || isPreparingPlayback ? L10n.string("Stop") : L10n.string("Play"))
             },
             speedControl: {
@@ -2196,6 +2929,7 @@ struct MessageAudioAttachmentPlayer: View {
                     MessageAudioSpeedBadge(speed: speed, isOutgoing: isOutgoing)
                 }
                 .buttonStyle(.plain)
+                .pointerStyle(.link)
                 .help(L10n.string("Playback speed"))
                 .accessibilityLabel(L10n.string("Playback speed"))
                 .accessibilityValue(speed.label(locale: locale))
@@ -2385,6 +3119,7 @@ struct MessageVideoAttachmentPlayer: View {
                     playbackPlaceholder
                 }
                 .buttonStyle(.plain)
+                .pointerStyle(.link)
                 .accessibilityLabel(
                     MessageVideoAttachmentPlayerAccessibility.label(
                         isPreparingPlayback: isPreparingPlayback,
@@ -2876,9 +3611,19 @@ struct MessageInlineActions: View {
     let moderation: MessageModerationActions
     var discardFailedSend: (() -> Void)?
     var customEmoji: CustomEmojiPickerContent?
+    /// The room beside the message is too narrow for every control: Download moves into More.
+    var foldsDownloadIntoMenu = false
+
+    static let spacing: CGFloat = 4
+
+    /// The strip's width with `controlCount` controls.
+    static func width(controlCount: Int) -> CGFloat {
+        CGFloat(controlCount) * MessageInlineActionIcon.size + CGFloat(max(0, controlCount - 1)) * spacing
+    }
 
     var body: some View {
-        HStack(spacing: 4) {
+        let download = MessageMediaDownloadAction(message: message, workspace: workspace)
+        HStack(spacing: Self.spacing) {
             if message.canReact {
                 Button {
                     presentation.setPresented(true, .reactionPicker, for: message.id)
@@ -2886,10 +3631,20 @@ struct MessageInlineActions: View {
                     MessageInlineActionIcon(systemName: "face.smiling", label: L10n.string("React"))
                 }
                 .buttonStyle(.plain)
-                .popover(isPresented: isPresented(.reactionPicker), arrowEdge: .bottom) {
+                // Sideways into the open transcript, as the full picker opens: past a received
+                // message's trailing edge, a sent one's leading edge. Above, it would cover the
+                // previous message and this one's sender name. AppKit moves it to another edge
+                // only when that side lacks the room.
+                .popover(
+                    isPresented: isPresented(.reactionPicker),
+                    arrowEdge: message.isOutgoing ? .leading : .trailing
+                ) {
                     MessageEmojiPickerPopover(
                         selectedEmojis: MessageReactionPick.selectedEmojis(in: message.reactions),
-                        customEmoji: customEmoji
+                        customEmoji: customEmoji,
+                        onMoreEmoji: {
+                            $presentation.handOffToFullEmojiPicker(from: .reactionPicker, for: message.id)
+                        }
                     ) { [message] emoji in
                         // Only the message that opened the picker takes its pick.
                         guard presentation.acceptsReactionPick(for: message.id) else { return }
@@ -2914,7 +3669,7 @@ struct MessageInlineActions: View {
             // Sits beside the overflow control rather than inside it: with media on the message
             // this is the action people reach for, and burying it one popover deep is the same
             // mistake the retry affordance made.
-            if let download = MessageMediaDownloadAction(message: message, workspace: workspace) {
+            if let download, !foldsDownloadIntoMenu {
                 Button(action: download.perform) {
                     MessageInlineActionIcon(systemName: "square.and.arrow.down", label: download.title)
                 }
@@ -2924,20 +3679,22 @@ struct MessageInlineActions: View {
             }
 
             if message.supportsChatActions {
-                Button {
-                    presentation.setPresented(true, .overflow, for: message.id)
-                } label: {
-                    MessageInlineActionIcon(systemName: "ellipsis", label: L10n.string("More"))
-                }
-                .buttonStyle(.plain)
-                .popover(isPresented: isPresented(.overflow), arrowEdge: .bottom) {
-                    MessageOverflowPopover(
+                // A native menu, so the actions read, group and take the keyboard as the
+                // right-click menu does (M-30).
+                Menu {
+                    MessageOverflowMenuItems(
                         message: message,
                         moderation: moderation,
                         discardFailedSend: discardFailedSend,
-                        dismiss: { [message] in presentation.setPresented(false, .overflow, for: message.id) }
+                        download: foldsDownloadIntoMenu ? download : nil
                     )
+                } label: {
+                    MessageInlineActionIcon(systemName: "ellipsis", label: L10n.string("More"))
                 }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
                 .help(L10n.string("More"))
             }
         }
@@ -2966,6 +3723,8 @@ struct MessageInlineActionIcon: View {
     let systemName: String
     let label: String
 
+    static let size: CGFloat = 28
+
     var body: some View {
         Image(systemName: systemName)
             .font(.body)
@@ -2973,13 +3732,14 @@ struct MessageInlineActionIcon: View {
             .foregroundStyle(
                 isHovering ? WNColor.textPrimary : WNColor.messageReceivedSecondaryContent
             )
-            .frame(width: 40, height: 40)
+            // The disc is the whole target, so the strip sits tight against the bubble and centres
+            // on a single-line one.
+            .frame(width: Self.size, height: Self.size)
             .background {
                 Circle()
                     .fill(isHovering ? WNColor.fillTertiaryHover : WNColor.fillTertiary)
-                    .frame(width: 28, height: 28)
             }
-            .contentShape(Rectangle())
+            .contentShape(Circle())
             .accessibilityLabel(label)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.08), value: isHovering)
             .onHover { isHovering = $0 }
@@ -3066,23 +3826,40 @@ struct MessageEmojiPickerPopover: View {
     /// The emoji the viewing account already reacted with, drawn selected.
     let selectedEmojis: Set<String>
     var customEmoji: CustomEmojiPickerContent?
+    /// Hands More Emoji to the message's own full picker (`QuickReactionPicker.onMoreEmoji`).
+    var onMoreEmoji: (() -> Void)?
     let onPick: (String) -> Void
 
     var body: some View {
         QuickReactionPicker(
             emojis: workspace.quickReactions, selectedEmojis: selectedEmojis,
-            customEmoji: customEmoji, onPick: onPick)
+            customEmoji: customEmoji, onMoreEmoji: onMoreEmoji, onPick: onPick)
+    }
+}
+
+extension Binding where Value == MessageInlineActionPresentation {
+    /// More Emoji in a message's quick reactions: closes `popover` and, on the next turn so it has
+    /// gone, opens the full picker the message itself anchors, which opens sideways from the
+    /// message rather than stacked on the quick reactions.
+    @MainActor
+    func handOffToFullEmojiPicker(from popover: MessageInlineActionPresentation.Popover, for messageID: String) {
+        wrappedValue.setPresented(false, popover, for: messageID)
+        let presentation = self
+        Task { @MainActor in
+            presentation.wrappedValue.setPresented(true, .fullEmojiPicker, for: messageID)
+        }
     }
 }
 
 /// Press and hold on a bubble shows the quick-reaction bar above it, as in Messages (M-29, T06).
 ///
-/// The hold starts only on the bubble's own background and padding, never on its content: the
-/// gesture sits on a clear layer behind the content, so text (selectable or not), links, the reply
-/// quote, preview cards and media tiles keep their mouse-downs to themselves. A hold that moves
-/// is not a hold, and a right-click still opens the menu. A message whose visible content is only
-/// a media tile or a sticker has no background to hold, so it gets no bar; it keeps the hover
-/// React control and the right-click palette.
+/// The hold starts on the bubble's own background and padding, from a clear layer behind the
+/// content, and on its text, which carries `MessageReactionHoldGesture` alongside its own
+/// gestures. A hold that moves is not a hold, so dragging across the text still selects it, and a
+/// right-click still opens the menu. The reply quote, preview cards and media tiles act on a click
+/// of their own, which a hold would also fire on release, so they keep their mouse-downs. A message
+/// whose visible content is only a media tile or a sticker has no background to hold, so it gets
+/// no bar; it keeps the hover React control and the right-click palette.
 ///
 /// Apply it after the bubble's padding and before its fill, so the layer covers the whole bubble
 /// and sits in front of the fill. The bar is the hover strip's picker in a popover anchored on the
@@ -3103,16 +3880,19 @@ struct MessageReactionHoldModifier: ViewModifier {
                 Color.clear
                     .contentShape(MessageBubbleShape())
                     .gesture(
-                        LongPressGesture().onEnded { [message] _ in
-                            presentation.setPresented(true, .reactionBar, for: message.id)
-                        },
+                        MessageReactionHoldGesture.gesture(presentation: $presentation, messageID: message.id),
                         including: isEnabled ? .all : []
                     )
             }
-            .popover(isPresented: isBarPresented, arrowEdge: .top) {
+            // Sideways from the bubble, as the hover strip's picker and the full picker open, so
+            // the bar covers neither the previous message nor this one's sender name.
+            .popover(isPresented: isBarPresented, arrowEdge: message.isOutgoing ? .leading : .trailing) {
                 MessageEmojiPickerPopover(
                     selectedEmojis: MessageReactionPick.selectedEmojis(in: message.reactions),
-                    customEmoji: customEmoji
+                    customEmoji: customEmoji,
+                    onMoreEmoji: {
+                        $presentation.handOffToFullEmojiPicker(from: .reactionBar, for: message.id)
+                    }
                 ) { [message] emoji in
                     // Only the message that opened the bar takes its pick.
                     guard presentation.isPresented(.reactionBar, for: message.id) else { return }
@@ -3132,10 +3912,38 @@ struct MessageReactionHoldModifier: ViewModifier {
     }
 }
 
-/// The quick-reaction strip with its "more emoji" control, taking the configured reactions as a
+/// The press-and-hold that opens the quick-reaction bar, recognised beside the gestures of the
+/// content it is attached to (text selection, links) rather than instead of them. It fails as soon
+/// as the pointer moves a few points, so a drag stays a text selection.
+struct MessageReactionHoldGesture: ViewModifier {
+    @Binding var presentation: MessageInlineActionPresentation
+    let messageID: String
+    let isEnabled: Bool
+
+    /// Further than a hand resting on a trackpad drifts, nearer than any deliberate drag.
+    static let maximumDistance: CGFloat = 3
+
+    static func gesture(
+        presentation: Binding<MessageInlineActionPresentation>, messageID: String
+    ) -> some Gesture {
+        LongPressGesture(minimumDuration: 0.5, maximumDistance: maximumDistance).onEnded { _ in
+            presentation.wrappedValue.setPresented(true, .reactionBar, for: messageID)
+        }
+    }
+
+    func body(content: Content) -> some View {
+        content.simultaneousGesture(
+            Self.gesture(presentation: $presentation, messageID: messageID),
+            including: isEnabled ? .all : .subviews
+        )
+    }
+}
+
+/// The quick-reaction strip with its More Emoji control, taking the configured reactions as a
 /// value so a view that cannot read the workspace — the reaction details popover — can offer the
 /// same picker the hover React control does.
 struct QuickReactionPicker: View {
+    @Environment(\.dismiss) private var dismiss
     @State private var isFullPickerPresented = false
     @State private var isMoreHovering = false
     let emojis: [String]
@@ -3144,6 +3952,9 @@ struct QuickReactionPicker: View {
     let selectedEmojis: Set<String>
     /// The conversation's custom emoji, offered in the full picker.
     var customEmoji: CustomEmojiPickerContent?
+    /// Opens the full picker somewhere other than on this strip: a message's quick reactions hand
+    /// it to the message, which opens it sideways. Nil opens it from the strip's More Emoji.
+    var onMoreEmoji: (() -> Void)?
     let onPick: (String) -> Void
 
     var body: some View {
@@ -3154,7 +3965,11 @@ struct QuickReactionPicker: View {
             .buttonStyle(.plain)
 
             Button {
-                isFullPickerPresented = true
+                if let onMoreEmoji {
+                    onMoreEmoji()
+                } else {
+                    isFullPickerPresented = true
+                }
             } label: {
                 Image(systemName: "plus")
                     .font(.subheadline.weight(.semibold))
@@ -3166,10 +3981,13 @@ struct QuickReactionPicker: View {
             }
             .buttonStyle(.plain)
             .onHover { isMoreHovering = $0 }
-            .help(L10n.string("More emoji"))
-            .accessibilityLabel(L10n.string("More emoji"))
-            .popover(isPresented: $isFullPickerPresented, arrowEdge: .bottom) {
-                ChatEmojiPicker(custom: customEmoji) { emoji in
+            .help(L10n.string("More Emoji"))
+            .accessibilityLabel(L10n.string("More Emoji"))
+            // Used where the strip has no message to hand the picker to (the reaction details):
+            // above, as that strip opens, so the full picker never drops over the messages below.
+            .popover(isPresented: $isFullPickerPresented, arrowEdge: .top) {
+                // Recently Used leaves out the quick reactions this strip already shows.
+                ChatEmojiPicker(custom: customEmoji, recentExclusions: Set(emojis)) { emoji in
                     isFullPickerPresented = false
                     onPick(emoji)
                 }
@@ -3177,6 +3995,12 @@ struct QuickReactionPicker: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
+        // An opaque page, as the full picker has, so the message under the popover never reads
+        // through the emoji.
+        .messagePopoverPageBackground()
+        // Escape closes this strip; the full picker above it, when open, takes Escape first in its
+        // own popover window.
+        .pickerEscapeHandler { dismiss() }
     }
 }
 
@@ -3191,13 +4015,10 @@ private struct QuickReactionButtonLabel: View {
             .frame(width: 36, height: 36)
             .background {
                 if isSelected {
-                    // The same selected pair the reaction chip under the bubble uses, so
-                    // the menu and the chip agree about which emoji is yours.
+                    // The quiet fill your own reaction chip under the bubble takes, with no
+                    // outline, so the strip and the chip agree about which emoji is yours.
                     Circle()
-                        .fill(WNColor.fillSecondaryActive)
-                        .overlay {
-                            Circle().strokeBorder(WNColor.borderPrimary, lineWidth: 1)
-                        }
+                        .fill(WNColor.reactionChipOwnFill)
                 } else if isHovering {
                     Circle()
                         .fill(WNColor.fillTertiaryHover)
@@ -3210,8 +4031,8 @@ private struct QuickReactionButtonLabel: View {
 
 /// The actions available on a message row, gated by message and conversation capabilities.
 /// Centralised here so both presentations — the native
-/// `.contextMenu` (`MessageContextMenuItems`) and the inline hover popover
-/// (`MessageOverflowPopover`) — share one source of truth for which actions exist and what
+/// `.contextMenu` (`MessageContextMenuItems`) and the hover strip's ⋯ menu
+/// (`MessageOverflowMenuItems`) — share one source of truth for which actions exist and what
 /// they do, while each keeps its own button styling.
 struct MessageRowAction: Identifiable {
     enum Kind { case retry, info, select, forward, edit, copy, report, block, delete }
@@ -3309,15 +4130,19 @@ struct MessageRowAction: Identifiable {
                 })
         }
         actions.append(
-            MessageRowAction(kind: .info, title: L10n.string("Message Info"), systemImage: nil, role: nil) {
+            MessageRowAction(kind: .info, title: L10n.string("Message Info…"), systemImage: nil, role: nil) {
                 workspace.showMessageInfo(message)
                 dismiss()
             })
-        actions.append(
-            MessageRowAction(kind: .select, title: L10n.string("Select"), systemImage: nil, role: nil) {
-                workspace.beginMessageSelection(message)
-                dismiss()
-            })
+        // Offered only where selection mode would offer the row, so a deleted message never
+        // starts a selection it cannot be part of.
+        if ConversationMessageRow.isSelectable(message) {
+            actions.append(
+                MessageRowAction(kind: .select, title: L10n.string("Select"), systemImage: nil, role: nil) {
+                    workspace.beginMessageSelection(message)
+                    dismiss()
+                })
+        }
         if let moderation, moderation.eligibility.canReport {
             actions.append(
                 MessageRowAction(
@@ -3348,8 +4173,7 @@ struct MessageRowAction: Identifiable {
             // "Remove", as for a staged send that never got out: nobody received this message, so
             // it is discarded here without a delete for everyone and without that confirmation.
             actions.append(
-                MessageRowAction(kind: .delete, title: L10n.string("Remove"), systemImage: nil, role: .destructive)
-                {
+                MessageRowAction(kind: .delete, title: L10n.string("Remove"), systemImage: nil, role: .destructive) {
                     dismiss()
                     discardFailedSend()
                 })
@@ -3429,13 +4253,16 @@ enum FailedSendDiscard {
     }
 }
 
-struct MessageOverflowPopover: View {
+/// The hover strip's ⋯ menu for a committed message: its `MessageRowAction`s, built when the menu
+/// opens.
+struct MessageOverflowMenuItems: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.composerFocusRequester) private var composerFocusRequester
     let message: MessageItem
     let moderation: MessageModerationActions
     var discardFailedSend: (() -> Void)?
-    let dismiss: () -> Void
+    /// Download, when the hover strip had no room to show it as a control of its own.
+    var download: MessageMediaDownloadAction?
 
     var body: some View {
         MessageOverflowMenu(
@@ -3444,20 +4271,13 @@ struct MessageOverflowPopover: View {
                 workspace: workspace,
                 moderation: moderation,
                 discardFailedSend: discardFailedSend,
-                focusComposer: composerFocusRequester.request,
-                dismiss: dismiss
-            )
+                focusComposer: composerFocusRequester.request
+            ),
+            download: download
         )
     }
 }
 
-/// The popover body behind the ⋯ control: a list of `MessageRowAction`s in the transcript's own
-/// menu chrome.
-///
-/// Split from `MessageOverflowPopover` so the staged-media bubble
-/// (`PendingOutgoingMessageOverflowButton`) opens the same menu rather than a lookalike — it
-/// builds its actions from a message the core has never seen, but a failed row is a failed row and
-/// the two must not drift into different shapes.
 /// Splits message actions into their menu groups (`MessageRowAction.MenuSection`), in menu order,
 /// keeping the relative order within each group and leaving out empty groups (K02, K03, M-30).
 nonisolated enum MessageRowActionGrouping {
@@ -3471,65 +4291,49 @@ nonisolated enum MessageRowActionGrouping {
     }
 }
 
+/// The items behind a ⋯ control, for a native `Menu`: `MessageRowAction`s in their menu groups,
+/// with the symbol only on the actions that carry one (M-30).
+///
+/// Shared with the staged-send bubbles (`PendingOutgoingOverflowControl`), which build their
+/// actions from a message the core has never seen: a failed row is a failed row, and the two menus
+/// must not drift into different shapes.
 struct MessageOverflowMenu: View {
-    /// The leading symbol column every row keeps, with or without a symbol.
-    static let symbolColumnWidth: CGFloat = 18
-
     let actions: [MessageRowAction]
+    /// Download, leading the manage group as it does in the right-click menu; nil leaves it out.
+    var download: MessageMediaDownloadAction?
 
     var body: some View {
         let sections = MessageRowActionGrouping.sections(actions)
-        VStack(spacing: 2) {
-            ForEach(sections.indices, id: \.self) { index in
-                if index > 0 {
-                    Divider()
-                        .padding(.vertical, 4)
-                        .padding(.horizontal, 6)
-                }
-                ForEach(sections[index].actions) { action in
-                    MessageOverflowMenuItem(action: action)
+        ForEach(MessageRowAction.MenuSection.allCases, id: \.self) { section in
+            let members = sections.first { $0.section == section }?.actions ?? []
+            let sectionDownload = section == .manage ? download : nil
+            if sectionDownload != nil || !members.isEmpty {
+                Section {
+                    if let sectionDownload {
+                        Button(sectionDownload.menuTitle, action: sectionDownload.perform)
+                            .disabled(sectionDownload.isInFlight)
+                    }
+                    ForEach(members) { action in
+                        MessageOverflowMenuButton(action: action)
+                    }
                 }
             }
         }
-        .padding(6)
-        .frame(width: 196)
+        .menuLabelIcons()
     }
 }
 
-private struct MessageOverflowMenuItem: View {
-    @State private var isHovering = false
+private struct MessageOverflowMenuButton: View {
     let action: MessageRowAction
 
     var body: some View {
         Button(role: action.role, action: action.run) {
-            HStack(spacing: 10) {
-                // The symbol column is kept for text-only actions too, so every title starts at
-                // the same edge, as in a native menu.
-                if let systemImage = action.systemImage {
-                    Image(systemName: systemImage)
-                        .frame(width: MessageOverflowMenu.symbolColumnWidth)
-                } else {
-                    Color.clear
-                        .frame(width: MessageOverflowMenu.symbolColumnWidth, height: 0)
-                }
+            if let systemImage = action.systemImage {
+                Label(action.title, systemImage: systemImage)
+            } else {
                 Text(action.title)
-                Spacer(minLength: 0)
             }
-            .font(.body)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(isHovering ? WNColor.fillTertiaryHover : .clear)
-            )
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .foregroundStyle(
-            action.role == .destructive
-                ? WNColor.intentionErrorContent : WNColor.textPrimary
-        )
-        .onHover { isHovering = $0 }
     }
 }
 
@@ -3540,7 +4344,7 @@ private struct MessageOverflowMenuItem: View {
 /// hover bar's overflow (`MessageRowAction.all`).
 ///
 /// Reply and Download are built here rather than in `MessageRowAction.all`: both also sit in the
-/// hover bar as controls of their own, and `.all` backs the bar's overflow popover, so routing
+/// hover bar as controls of their own, and `.all` backs the bar's ⋯ menu, so routing
 /// them through it would show each of them twice, inches apart.
 struct MessageContextMenuItems: View {
     @Environment(WorkspaceState.self) private var workspace
@@ -3548,6 +4352,9 @@ struct MessageContextMenuItems: View {
     let message: MessageItem
     /// Receives the picked emoji; the bubble decides whether it reacts, retracts or confirms.
     let onReactionPick: (String) -> Void
+    /// Opens the full emoji picker, the palette's last slot. Nil leaves the palette at the quick
+    /// reactions alone.
+    var onShowReactionPicker: (() -> Void)? = nil
     let moderation: MessageModerationActions
     var discardFailedSend: (() -> Void)?
 
@@ -3585,6 +4392,15 @@ struct MessageContextMenuItems: View {
                             } icon: {
                                 Image(nsImage: MessageReactionMenuGlyph.image(for: emoji))
                             }
+                        }
+                        // The way on to every emoji: opens the full picker, since this row already
+                        // is the quick reactions. A plus, like the quick strip's own, so it never
+                        // reads as a seventh emoji.
+                        if let onShowReactionPicker {
+                            Button(action: onShowReactionPicker) {
+                                Label(L10n.string("More Emoji"), systemImage: "plus")
+                            }
+                            .help(L10n.string("More Emoji"))
                         }
                     }
                     .controlGroupStyle(.palette)
@@ -3660,9 +4476,12 @@ nonisolated enum MessageReactionMenuGlyph {
 struct MessageReplyContextView: View {
     let context: MessageReplyContext
     let isOutgoing: Bool
-    /// Stretch the card to the width it is offered — set when it heads media, so the quote spans
-    /// the grid under it instead of hugging its text. A text bubble leaves it off, or a short quote
-    /// would widen the bubble to its maximum.
+    /// The quoted message is the viewer's own: the quote names "You", as a reply on iOS does,
+    /// rather than the viewer's own display name.
+    var quotesViewer = false
+    /// Stretch the card to the width it is offered, so the quote spans the bubble instead of
+    /// hugging its text. The bubble offers it only the width of its widest part
+    /// (`MessageBubbleColumn`), so a short quote never widens the bubble to its maximum.
     var fillsWidth = false
     let onOpen: () -> Void
 
@@ -3680,7 +4499,7 @@ struct MessageReplyContextView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     // The quoted author at full strength and the quoted words one step down, so
                     // the quote reads as someone else's message and not as part of this one.
-                    Text(context.senderName)
+                    Text(quotesViewer ? L10n.string("You") : context.senderName)
                         .font(MessageTypography.quoteSender)
                         .foregroundStyle(polarity.content)
                         .lineLimit(1)
@@ -3700,6 +4519,7 @@ struct MessageReplyContextView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerStyle(.link)
         .help(L10n.string("Show replied-to message"))
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
@@ -3715,16 +4535,26 @@ struct MessageReplyContextView: View {
 
 /// A day's inline header: plain centered secondary text, as on iOS. Once it scrolls away, the
 /// transcript's floating date (`TranscriptPinnedDateView`) carries the day instead.
+///
+/// It heads the day, so it sits closer to the day's first item than to the one before it, and it
+/// is a step heavier than the regular system lines it can sit beside, so the two never read as
+/// one list of equals.
 struct TimelineDayHeaderView: View {
     let title: String
 
+    /// Extra room above the header, past the gap between two runs.
+    static let leadingSpace: CGFloat = 8
+    /// Taken back from the cell's 12 pt gap under the header, leaving 8 pt to the day's first item.
+    static let trailingOverlap: CGFloat = 4
+
     var body: some View {
         Text(title)
-            .font(MessageTypography.dayDivider)
+            .font(MessageTypography.dayDivider.weight(.semibold))
             .foregroundStyle(.secondary)
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 4)
+            .padding(.top, Self.leadingSpace)
+            .padding(.bottom, -Self.trailingOverlap)
             .accessibilityAddTraits(.isHeader)
     }
 }
@@ -3762,6 +4592,40 @@ struct TimelineDayHeaderView: View {
         .background(WNColor.backgroundPrimary)
     }
 
+    #Preview("Admin-deleted message") {
+        AdminDeletedMessageRow(
+            message: MessageItem(
+                id: "preview", senderName: "Avery", body: "This message was deleted by an admin.",
+                sentAt: Date(), isDeleted: true, deletionSource: .admin, isOutgoing: false)
+        )
+        .padding()
+        .frame(width: 480)
+    }
+
+    #Preview("Selection mark and row fill") {
+        VStack(spacing: 12) {
+            HStack {
+                Spacer()
+                MessageSelectionMark(isSelected: false)
+                Text(verbatim: "Not selected")
+            }
+            HStack {
+                Spacer()
+                MessageSelectionMark(isSelected: false)
+                Text(verbatim: "Under the pointer")
+            }
+            .background { TranscriptRowHighlight(isVisible: false, isHovered: true) }
+            HStack {
+                Spacer()
+                MessageSelectionMark(isSelected: true)
+                Text(verbatim: "Selected")
+            }
+            .background { TranscriptRowHighlight(isVisible: true) }
+        }
+        .padding(28)
+        .frame(width: 420)
+    }
+
     #Preview("Message actions & quick reactions") {
         VStack(spacing: 16) {
             QuickReactionPicker(
@@ -3769,13 +4633,21 @@ struct TimelineDayHeaderView: View {
                 selectedEmojis: ["👍"],
                 onPick: { _ in }
             )
-            MessageOverflowMenu(
-                actions: [
-                    MessageRowAction(kind: .info, title: "Message Info", systemImage: nil, role: nil) {},
-                    MessageRowAction(kind: .copy, title: "Copy Text", systemImage: "doc.on.doc", role: nil) {},
-                    MessageRowAction(kind: .delete, title: "Delete", systemImage: "trash", role: .destructive) {},
-                ]
-            )
+            Menu {
+                MessageOverflowMenu(
+                    actions: [
+                        MessageRowAction(kind: .info, title: "Message Info…", systemImage: nil, role: nil) {},
+                        MessageRowAction(kind: .copy, title: "Copy Text", systemImage: "doc.on.doc", role: nil) {},
+                        MessageRowAction(kind: .delete, title: "Delete…", systemImage: "trash", role: .destructive) {},
+                    ]
+                )
+            } label: {
+                MessageInlineActionIcon(systemName: "ellipsis", label: "More")
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
         }
         .padding()
     }

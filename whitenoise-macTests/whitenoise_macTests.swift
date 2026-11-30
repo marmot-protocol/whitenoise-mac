@@ -239,10 +239,12 @@ struct whitenoise_macTests: WorkspaceTestSupport {
         )
         #expect(chat.timestampLabel(at: sameDayNow, locale: locale) == expectedChatTime)
         #expect(chat.timestampLabel(at: nextDayNow, locale: locale) != expectedChatTime)
-        #expect(message.timeLabel(at: nextDayNow, locale: locale) == expectedDateTime)
+        // A transcript footer keeps the bare time on later days: the day header above it names the
+        // day, and the full date is the time's hover help.
+        #expect(message.timeLabel(at: nextDayNow, locale: locale) == expectedTime)
         #expect(
             message.metadataLabel(at: nextDayNow, locale: locale)
-                == "\(expectedDateTime)  \(L10n.string("Edited"))"
+                == "\(expectedTime)  \(L10n.string("Edited"))"
         )
     }
 

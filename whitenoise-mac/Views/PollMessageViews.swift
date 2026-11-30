@@ -35,8 +35,17 @@ struct PollMessageRow: View {
     /// Nil when this account cannot vote here — the composer is closed, or the row never reached
     /// the group.
     let onVote: ((String) -> Void)?
-    /// Opens the "View votes" sheet. Nil while nobody has voted, which hides the affordance.
+    /// Opens the "View Votes" sheet. Nil while nobody has voted, which hides the affordance.
     var onViewVotes: (() -> Void)? = nil
+    /// The own poll's delivery mark (`MessageItem.pollDeliveryIndicator`); `.none` draws nothing.
+    var deliveryIndicator: MessageDeliveryIndicator = .none
+    /// The send time's full date, for hover help (`MessageItem.timestampHelp`).
+    var timeHelp: String? = nil
+    /// An incoming group poll's sender, drawn in the same leading gutter as a bubble's. Nil for an
+    /// own poll and in a direct chat, which reserve no gutter.
+    var senderAvatar: PollSenderAvatar? = nil
+    /// The poll's own disappearing countdown, drawn after its time as a bubble's is.
+    var retention: PollFooterRetention? = nil
 
     var body: some View {
         VStack(alignment: isOutgoing ? .trailing : .leading, spacing: 6) {
@@ -52,11 +61,63 @@ struct PollMessageRow: View {
                 timeLabel: timeLabel,
                 pendingSelection: pendingSelection,
                 onVote: onVote,
-                onViewVotes: onViewVotes
+                onViewVotes: onViewVotes,
+                deliveryIndicator: deliveryIndicator,
+                timeHelp: timeHelp,
+                retention: retention
             )
         }
         .frame(maxWidth: .infinity, alignment: isOutgoing ? .trailing : .leading)
         .padding(isOutgoing ? .leading : .trailing, 72)
+        // An own poll keeps the same trailing edge as a sent bubble.
+        .padding(.trailing, isOutgoing ? MessageSelectionMark.contentClearance : 0)
+        // Every row of a run keeps the gutter so its cards line up with the run's bubbles; only the
+        // run's last row fills it, level with the card's bottom as a bubble's avatar is.
+        .padding(.leading, senderAvatar == nil ? 0 : PollSenderAvatar.gutterWidth)
+        .overlay(alignment: .bottomLeading) {
+            if let senderAvatar, senderAvatar.isVisible {
+                PollSenderAvatarButton(sender: senderAvatar)
+                    .padding(.bottom, 2)
+            }
+        }
+    }
+}
+
+/// What an incoming group poll needs to draw its sender's avatar: the same 28 pt avatar, gutter
+/// and contact action as a text bubble's.
+struct PollSenderAvatar {
+    static let gutterWidth: CGFloat = 36
+
+    let seed: String
+    let name: String
+    let sanitizedPictureURL: URL?
+    let imagePayload: DownloadedMediaPayload?
+    /// Only the last row of a run shows the avatar; the others keep its gutter empty.
+    let isVisible: Bool
+    /// Opens the sender's contact details; nil while messages are being selected.
+    let onShowContact: (() -> Void)?
+}
+
+private struct PollSenderAvatarButton: View {
+    let sender: PollSenderAvatar
+
+    var body: some View {
+        Button {
+            sender.onShowContact?()
+        } label: {
+            ProfileImageAvatarView(
+                seed: sender.seed,
+                initials: sender.name,
+                sanitizedPictureURL: sender.sanitizedPictureURL,
+                localImagePayload: sender.imagePayload,
+                size: 28,
+                isSelected: false
+            )
+        }
+        .buttonStyle(.plain)
+        .pointerStyle(.link)
+        .accessibilityLabel(String(format: L10n.string("View contact %@"), sender.name))
+        .allowsHitTesting(sender.onShowContact != nil)
     }
 }
 
@@ -68,6 +129,9 @@ struct PollMessageCard: View {
     var pendingSelection: [String]? = nil
     let onVote: ((String) -> Void)?
     var onViewVotes: (() -> Void)? = nil
+    var deliveryIndicator: MessageDeliveryIndicator = .none
+    var timeHelp: String? = nil
+    var retention: PollFooterRetention? = nil
 
     private var deadlineSchedule: [Date] {
         guard let endsAt = poll.endsAt, PollPresentation.isOpen(poll, now: .now) else { return [] }
@@ -84,7 +148,10 @@ struct PollMessageCard: View {
                 timeLabel: timeLabel,
                 pendingSelection: pendingSelection,
                 onVote: onVote,
-                onViewVotes: onViewVotes
+                onViewVotes: onViewVotes,
+                deliveryIndicator: deliveryIndicator,
+                timeHelp: timeHelp,
+                retention: retention
             )
         }
     }
@@ -98,8 +165,23 @@ private struct PollMessageCardContent: View {
     let pendingSelection: [String]?
     let onVote: ((String) -> Void)?
     let onViewVotes: (() -> Void)?
+    let deliveryIndicator: MessageDeliveryIndicator
+    let timeHelp: String?
+    let retention: PollFooterRetention?
 
     private var polarity: MessageBubblePolarity { MessageBubblePolarity(isOutgoing: isOutgoing) }
+
+    /// Once this account has voted, or a vote is on its way, the card no longer says how to vote:
+    /// the marked option already shows the choice, and clicking another still changes it.
+    private var hasVoted: Bool {
+        !poll.localSelection.isEmpty || pendingSelection?.isEmpty == false
+    }
+
+    private var instruction: String {
+        guard isOpen, onVote != nil, !hasVoted else { return L10n.string("Poll") }
+        return poll.isMultipleChoice
+            ? L10n.string("Poll · Select one or more") : L10n.string("Poll · Select one")
+    }
 
     var body: some View {
         let confirmed = Set(poll.localSelection)
@@ -111,13 +193,11 @@ private struct PollMessageCardContent: View {
                     .foregroundStyle(polarity.content)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
-                Label(
-                    poll.isMultipleChoice
-                        ? L10n.string("Poll · Select one or more") : L10n.string("Poll · Select one"),
-                    systemImage: "chart.bar.xaxis"
-                )
-                .font(.caption)
-                .foregroundStyle(polarity.secondaryContent)
+                // How to vote only while this account can; a closed or read-only poll is just a
+                // poll, and its footer says how it ended.
+                Label(instruction, systemImage: "chart.bar.xaxis")
+                    .font(.caption)
+                    .foregroundStyle(polarity.secondaryContent)
             }
 
             ForEach(poll.options) { option in
@@ -141,17 +221,43 @@ private struct PollMessageCardContent: View {
                 PollViewVotesButton(polarity: polarity, action: onViewVotes)
             }
 
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                if showsPendingProgress {
-                    ProgressView()
-                        .controlSize(.mini)
-                        .tint(polarity.secondaryContent)
-                        .accessibilityLabel(L10n.string("Sending…"))
+            // One line while the status and the time both fit; otherwise the status keeps its own
+            // line and the time and delivery mark close the card on the next, never splitting a
+            // deadline across lines.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    PollFooterStatus(
+                        poll: poll,
+                        isOpen: isOpen,
+                        showsPendingProgress: showsPendingProgress,
+                        polarity: polarity
+                    )
+                    .fixedSize()
+                    Spacer(minLength: 8)
+                    PollFooterTime(
+                        timeLabel: timeLabel,
+                        timeHelp: timeHelp,
+                        deliveryIndicator: deliveryIndicator,
+                        retention: retention,
+                        polarity: polarity
+                    )
                 }
-                Text(PollFooter.text(poll: poll, isOpen: isOpen))
-                Spacer(minLength: 8)
-                Text(timeLabel)
-                    .monospacedDigit()
+                VStack(alignment: .leading, spacing: 4) {
+                    PollFooterStatus(
+                        poll: poll,
+                        isOpen: isOpen,
+                        showsPendingProgress: showsPendingProgress,
+                        polarity: polarity
+                    )
+                    PollFooterTime(
+                        timeLabel: timeLabel,
+                        timeHelp: timeHelp,
+                        deliveryIndicator: deliveryIndicator,
+                        retention: retention,
+                        polarity: polarity
+                    )
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                }
             }
             .font(MessageTypography.footer)
             .foregroundStyle(polarity.secondaryContent)
@@ -166,23 +272,140 @@ private struct PollMessageCardContent: View {
     }
 }
 
+/// The footer's vote count and deadline (or "Final results"), with the in-flight vote's progress.
+/// The deadline is the short form; its full date and time are the hover help.
+private struct PollFooterStatus: View {
+    let poll: MessagePoll
+    let isOpen: Bool
+    let showsPendingProgress: Bool
+    let polarity: MessageBubblePolarity
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            if showsPendingProgress {
+                ProgressView()
+                    .controlSize(.mini)
+                    .tint(polarity.secondaryContent)
+                    .accessibilityLabel(L10n.string("Sending…"))
+            }
+            Text(PollFooter.text(poll: poll, isOpen: isOpen))
+                .help(PollFooter.deadlineHelp(poll: poll, isOpen: isOpen) ?? "")
+        }
+    }
+}
+
+/// A poll's disappearing countdown and the expiry its hover help names.
+struct PollFooterRetention {
+    let countdown: MessageRetentionCountdown
+    /// The exact expiry (`MessageItem.retentionExpirationLabel`).
+    let help: String?
+}
+
+/// The poll's send time with its delivery mark, dated in the hover help like a bubble's time, and
+/// the poll's own disappearing countdown after it, in the same order as a bubble's footer.
+private struct PollFooterTime: View {
+    let timeLabel: String
+    let timeHelp: String?
+    let deliveryIndicator: MessageDeliveryIndicator
+    let retention: PollFooterRetention?
+    let polarity: MessageBubblePolarity
+
+    var body: some View {
+        // The bubble footer's spacing between the delivery mark and the time.
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            PollDeliveryMark(indicator: deliveryIndicator, polarity: polarity)
+            Text(timeLabel)
+                .monospacedDigit()
+                .help(timeHelp ?? "")
+            if let retention {
+                MessageRetentionIndicator(countdown: retention.countdown)
+                    .help(retention.help ?? "")
+            }
+        }
+    }
+}
+
+/// The delivery glyph ahead of an own poll's time, in the bubble footer's colors: the card's
+/// secondary ink while it goes out or once it has, warning and failure tints otherwise.
+private struct PollDeliveryMark: View {
+    let indicator: MessageDeliveryIndicator
+    let polarity: MessageBubblePolarity
+
+    private var tint: Color {
+        switch indicator {
+        case .failed:
+            WNColor.backgroundContentDestructiveSecondary
+        case .warning:
+            polarity == .sent ? WNColor.intentionWarningContentOnFill : WNColor.intentionWarningContent
+        case .none, .sending, .delivered:
+            polarity.secondaryContent
+        }
+    }
+
+    private var label: String? {
+        switch indicator {
+        case .none: nil
+        case .sending: L10n.string("Sending")
+        case .delivered: L10n.string("Sent")
+        case .warning: L10n.string("May not have reached everyone")
+        case .failed: L10n.string("Not delivered")
+        }
+    }
+
+    var body: some View {
+        if let label {
+            MessageDeliveryMarker(indicator: indicator)
+                .foregroundStyle(tint)
+                .help(label)
+                .accessibilityLabel(label)
+        }
+    }
+}
+
+extension MessageItem {
+    /// The mark an own poll card wears, read from the same fields as a bubble's
+    /// (`deliveryIndicator(at:)`). A poll has no Retry, so a send the relays have not taken yet
+    /// stays "Sending" rather than escalating to a failure on a timer it could not act on.
+    nonisolated var pollDeliveryIndicator: MessageDeliveryIndicator {
+        guard presentation == .poll, isOutgoing, !isDeleted else { return .none }
+        if isLocalPublishFailure { return .failed }
+        if invalidationStatus != nil { return .warning }
+        let isPending = sourceMessageIdHex == nil && !recipientConfirmed && !isImportedHistory
+        return isPending ? .sending : .delivered
+    }
+}
+
 /// The card's way into the voter list. Polls are not anonymous, so this shows who picked what.
 private struct PollViewVotesButton: View {
+    @State private var isHovering = false
     let polarity: MessageBubblePolarity
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            Label(L10n.string("View votes"), systemImage: "person.2")
+            Label(L10n.string("View Votes"), systemImage: "person.2")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(polarity.content)
+                // Pointing at it dims the label a step, as a link in the bubble does.
+                .opacity(isHovering ? PollHover.dimmedOpacity : 1)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .pointerStyle(.link)
+        .onHover { isHovering = $0 }
     }
 }
 
+/// The quiet hover feedback of the card's clickable parts.
+private enum PollHover {
+    /// A text control under the pointer.
+    static let dimmedOpacity: Double = 0.7
+    /// The wash behind an option row under the pointer, in the card's own ink.
+    static let optionWashOpacity: Double = 0.06
+}
+
 private struct PollOptionRow: View {
+    @State private var isHovering = false
     let option: MessagePoll.Option
     let visualState: PollOptionVisualState
     let isMultipleChoice: Bool
@@ -215,8 +438,18 @@ private struct PollOptionRow: View {
                 onVote(option.id)
             } label: {
                 content
+                    .background {
+                        // A quiet wash in the card's ink, reaching a little past the row, so the
+                        // option under the pointer reads as the one a click votes for.
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(polarity.content.opacity(isHovering ? PollHover.optionWashOpacity : 0))
+                            .padding(.horizontal, -6)
+                            .padding(.vertical, -4)
+                    }
             }
             .buttonStyle(.plain)
+            .pointerStyle(.link)
+            .onHover { isHovering = $0 }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(labelText)
             .accessibilityValue(accessibilityValueText)
@@ -311,10 +544,23 @@ nonisolated enum PollFooter {
         }
         if let endsAt = poll.endsAt {
             let date = Date(timeIntervalSince1970: TimeInterval(endsAt))
-            let style = Date.FormatStyle(date: .abbreviated, time: .shortened).locale(locale)
-            return "\(votes) · \(String(format: L10n.string("Ends %@"), date.formatted(style)))"
+            let deadline = DisplayText.shortDeadline(for: date, locale: locale)
+            return "\(votes) · \(String(format: L10n.string("Ends %@", locale: locale), deadline))"
         }
         return votes
+    }
+
+    /// The deadline's full date and time, for hover help on the footer's short one. Nil when the
+    /// footer names no deadline.
+    static func deadlineHelp(poll: MessagePoll, isOpen: Bool, locale: Locale = AppLanguage.currentLocale)
+        -> String?
+    {
+        guard isOpen, let endsAt = poll.endsAt else { return nil }
+        let date = Date(timeIntervalSince1970: TimeInterval(endsAt))
+        return String(
+            format: L10n.string("Ends %@", locale: locale),
+            DisplayText.longDayTimestamp(for: date, locale: locale)
+        )
     }
 }
 
@@ -529,9 +775,29 @@ nonisolated enum PollComposerCopy {
             senderName: "Alice",
             timeLabel: "12:04",
             onVote: { _ in },
-            onViewVotes: {}
+            onViewVotes: {},
+            timeHelp: "Friday, 4 December 2026 at 12:04",
+            senderAvatar: PollSenderAvatar(
+                seed: "alice",
+                name: "Alice",
+                sanitizedPictureURL: nil,
+                imagePayload: nil,
+                isVisible: true,
+                onShowContact: {}
+            )
         )
-        PollMessageRow(poll: poll, isOutgoing: true, senderName: nil, timeLabel: "12:05", onVote: nil)
+        PollMessageRow(
+            poll: poll,
+            isOutgoing: true,
+            senderName: nil,
+            timeLabel: "12:05",
+            onVote: nil,
+            deliveryIndicator: .delivered,
+            retention: MessageRetentionCountdown(
+                retentionSeconds: 3_600,
+                retentionExpiresAt: UInt64(Date.now.timeIntervalSince1970) + 1_800
+            ).map { PollFooterRetention(countdown: $0, help: nil) }
+        )
     }
     .padding()
     .frame(width: 640)

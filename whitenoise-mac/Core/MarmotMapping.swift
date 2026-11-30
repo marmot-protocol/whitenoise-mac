@@ -1494,7 +1494,8 @@ nonisolated extension MessageItem {
         return MessageReplyContext(
             targetMessageId: preview.messageIdHex,
             senderName: MessageItem.displayName(for: preview.sender, profile: senderProfiles[preview.sender]),
-            body: giphyLabel ?? (body.isEmpty ? emptyBodyLabel : body)
+            body: giphyLabel ?? (body.isEmpty ? emptyBodyLabel : body),
+            senderAccountIdHex: preview.sender
         )
     }
 

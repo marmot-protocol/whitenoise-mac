@@ -17,7 +17,6 @@ private let pendingMediaThumbnailOversample: CGFloat = 1.5
 struct PendingOutgoingMessageBubble: View {
     @Environment(WorkspaceState.self) private var workspace
     @State private var isHovering = false
-    @State private var isOverflowPresented = false
     let message: PendingOutgoingMediaMessage
     let timestampReferenceDate: Date
     let timestampLocale: Locale
@@ -29,10 +28,14 @@ struct PendingOutgoingMessageBubble: View {
         VStack(alignment: .trailing, spacing: 6) {
             content
 
-            if message.state == .failed {
+            if message.state == .failed, !workspace.isTimelineSelectionMode,
+                message.inlineLoadingAudioAttachment == nil
+            {
                 // Retry only, and in both places deliberately: the ⋯ has to be reached for, and a
                 // failed send is worth answering where the failure already is. Remove stays in the
-                // menu with the other destructive actions.
+                // menu with the other destructive actions. Not while selecting, where a click is
+                // meant to select rather than act, as on a committed row. Not for a lone audio
+                // row either: its retry already sits in the well the play button lands in.
                 MessageSendFailureActions {
                     workspace.retryPendingOutgoingMediaMessage(message.id)
                 }
@@ -43,6 +46,8 @@ struct PendingOutgoingMessageBubble: View {
         .frame(maxWidth: maxContentWidth, alignment: .trailing)
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, bubbleGutter)
+        // The committed row's trailing edge, so nothing moves sideways when the send lands.
+        .padding(.trailing, MessageSelectionMark.contentClearance)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityLabel)
         // The whole row is the hover target, matching `MessageBubble`: the ⋯ appears when the
@@ -56,17 +61,15 @@ struct PendingOutgoingMessageBubble: View {
     /// retry went: a failed retry lands it back on `.failed`, so it stayed a bubble whose only
     /// actions were the link row under it.
     private var overflowControl: some View {
-        PendingOutgoingOverflowControl(isVisible: showsOverflowControl, isPresented: $isOverflowPresented) {
-            MessageRowAction.all(for: message, workspace: workspace) {
-                isOverflowPresented = false
-            }
+        PendingOutgoingOverflowControl(isVisible: showsOverflowControl) {
+            MessageRowAction.all(for: message, workspace: workspace)
         }
     }
 
     /// Failed sends only: a message still on its way out has nothing to retry and no cancellation
     /// story in the core, so an open menu would offer two actions that do nothing.
     private var showsOverflowControl: Bool {
-        message.state == .failed && (isHovering || isOverflowPresented)
+        message.state == .failed && isHovering && !workspace.isTimelineSelectionMode
     }
 
     private var accessibilityLabel: String {
@@ -97,9 +100,11 @@ struct PendingOutgoingMessageBubble: View {
                 }
 
             if message.caption.isEmpty {
-                metadata(onBubble: false)
-                    .padding(.horizontal, 5)
-                    .opacity(dimsForSend ? 0.55 : 1)
+                if !pinsMetadataToMedia {
+                    metadata(onBubble: false)
+                        .padding(.horizontal, 5)
+                        .opacity(dimsForSend ? 0.55 : 1)
+                }
             } else {
                 PendingOutgoingMessageCaption(caption: message.caption) { metadata(onBubble: true) }
                     .opacity(dimsForSend ? 0.55 : 1)
@@ -109,6 +114,13 @@ struct PendingOutgoingMessageBubble: View {
 
     private var dimsForSend: Bool {
         message.state.isInFlight && message.inlineLoadingAudioAttachment == nil
+    }
+
+    /// A caption-less album with nothing under it carries its time on the album's corner, as the
+    /// committed row it becomes does (`MessageBubble`), rather than on a line of its own.
+    private var pinsMetadataToMedia: Bool {
+        message.caption.isEmpty && message.inlineLoadingAudioAttachment == nil
+            && !message.visualAttachments.isEmpty && message.nonvisualAttachments.isEmpty
     }
 
     /// The visual body of the bubble: the grid, then any audio/document rows. Never empty — a
@@ -125,6 +137,13 @@ struct PendingOutgoingMessageBubble: View {
             } else {
                 if !message.visualAttachments.isEmpty {
                     PendingOutgoingMediaGrid(attachments: message.visualAttachments)
+                        .overlay(alignment: .bottomTrailing) {
+                            if pinsMetadataToMedia {
+                                MessageMetadataCapsule(isOverMedia: true) {
+                                    metadata(onBubble: false, isOverMedia: true)
+                                }
+                            }
+                        }
                 }
 
                 ForEach(message.nonvisualAttachments) { attachment in
@@ -134,13 +153,14 @@ struct PendingOutgoingMessageBubble: View {
         }
     }
 
-    private func metadata(onBubble: Bool) -> some View {
+    private func metadata(onBubble: Bool, isOverMedia: Bool = false) -> some View {
         PendingOutgoingMessageMetadata(
             createdAt: message.createdAt,
             isFailed: message.state == .failed,
             timestampReferenceDate: timestampReferenceDate,
             timestampLocale: timestampLocale,
-            isOnBubble: onBubble
+            isOnBubble: onBubble,
+            isOverMedia: isOverMedia
         )
     }
 }
@@ -183,6 +203,8 @@ private struct PendingOutgoingMessageMetadata: View {
     let timestampLocale: Locale
     /// Drawn on the sent bubble (a caption) rather than on the transcript under bare media.
     let isOnBubble: Bool
+    /// Drawn in the dark capsule on an album's corner (`MessageMetadataCapsule`).
+    var isOverMedia = false
 
     var body: some View {
         HStack(spacing: 4) {
@@ -193,14 +215,11 @@ private struct PendingOutgoingMessageMetadata: View {
                 Text(L10n.string("Not delivered"))
                     .foregroundStyle(WNColor.backgroundContentDestructiveSecondary)
             } else {
-                Text(
-                    DisplayText.messageTimestamp(
-                        for: createdAt,
-                        now: timestampReferenceDate,
-                        locale: timestampLocale
-                    )
-                )
-                .monospacedDigit()
+                // Time only, as on the committed row that replaces it: the day header above names
+                // the day, and the full date shows on hover.
+                Text(DisplayText.messageTime(for: createdAt, locale: timestampLocale))
+                    .monospacedDigit()
+                    .help(DisplayText.messageDateTime(for: createdAt, locale: timestampLocale))
             }
         }
         .font(MessageTypography.footer)
@@ -211,7 +230,8 @@ private struct PendingOutgoingMessageMetadata: View {
     /// that replaces it read identically: the sent bubble's own secondary role on the bubble, the
     /// native secondary label on the transcript under bare media.
     private var tint: Color {
-        isOnBubble
+        if isOverMedia { return MessageMediaMetadataPalette.content }
+        return isOnBubble
             ? MessageBubblePolarity.sent.secondaryContent
             : WNColor.messageReceivedSecondaryContent
     }
@@ -224,7 +244,7 @@ private struct PendingOutgoingMediaGrid: View {
 
     private let maxWidth: CGFloat = 360
     private let spacing: CGFloat = 3
-    private let cornerRadius: CGFloat = 10
+    private let cornerRadius: CGFloat = AttachmentRowMetrics.cornerRadius
 
     var body: some View {
         VStack(alignment: .leading, spacing: spacing) {
@@ -310,14 +330,14 @@ private struct PendingOutgoingMediaTile: View {
                     .accessibilityLabel(attachment.fileName)
             } else {
                 Image(systemName: attachment.kind.systemImageName)
-                    .wnFont(.semiBold24)
+                    .font(.title.weight(.semibold))
                     .foregroundStyle(WNColor.backgroundContentTertiary)
             }
 
             if hiddenCount > 0 {
                 WNColor.overlayTertiary
                 Text(verbatim: "+\(hiddenCount)")
-                    .wnFont(.bold18)
+                    .font(.title2.weight(.bold))
                     .foregroundStyle(WNColor.fillContentQuaternary)
             }
         }
@@ -384,8 +404,9 @@ private struct PendingOutgoingMediaAttachmentRow: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .frame(width: 260, alignment: .leading)
+            // The committed file card's corner, so nothing changes shape when the send lands.
             .background {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: AttachmentRowMetrics.cornerRadius, style: .continuous)
                     .fill(MessagesPalette.sentBubble)
             }
     }
@@ -393,15 +414,15 @@ private struct PendingOutgoingMediaAttachmentRow: View {
     private var fileRow: some View {
         HStack(spacing: 10) {
             Image(systemName: attachment.kind.systemImageName)
-                .wnFont(.semiBold16)
+                .font(.title3.weight(.semibold))
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(attachment.fileName)
-                    .wnFont(.medium14)
+                    .font(.subheadline.weight(.semibold))
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Text(attachment.durationLabel ?? attachment.sizeLabel)
-                    .wnFont(.medium10.monospacedDigit())
+                    .font(.caption.monospacedDigit())
                     .foregroundStyle(AttachmentRowPalette.detailContent(isOutgoing: true))
             }
 
@@ -419,7 +440,6 @@ private struct PendingOutgoingMediaAttachmentRow: View {
 struct PendingOutgoingTextBubble: View {
     @Environment(WorkspaceState.self) private var workspace
     @State private var isHovering = false
-    @State private var isOverflowPresented = false
     let message: PendingOutgoingTextMessage
     let timestampReferenceDate: Date
     let timestampLocale: Locale
@@ -431,7 +451,7 @@ struct PendingOutgoingTextBubble: View {
         VStack(alignment: .trailing, spacing: 6) {
             bubble
 
-            if message.state == .failed {
+            if message.state == .failed, !workspace.isTimelineSelectionMode {
                 MessageSendFailureActions {
                     workspace.retryPendingOutgoingTextMessage(message.id)
                 }
@@ -442,6 +462,8 @@ struct PendingOutgoingTextBubble: View {
         .frame(maxWidth: maxContentWidth, alignment: .trailing)
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, bubbleGutter)
+        // The committed row's trailing edge, so nothing moves sideways when the send lands.
+        .padding(.trailing, MessageSelectionMark.contentClearance)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityLabel)
         .contentShape(.rect)
@@ -482,17 +504,15 @@ struct PendingOutgoingTextBubble: View {
     }
 
     private var overflowControl: some View {
-        PendingOutgoingOverflowControl(isVisible: showsOverflowControl, isPresented: $isOverflowPresented) {
-            MessageRowAction.all(for: message, workspace: workspace) {
-                isOverflowPresented = false
-            }
+        PendingOutgoingOverflowControl(isVisible: showsOverflowControl) {
+            MessageRowAction.all(for: message, workspace: workspace)
         }
     }
 
     /// Failed sends only, matching the media bubble: a message still on its way out has nothing to
     /// retry and no cancellation story in the core.
     private var showsOverflowControl: Bool {
-        message.state == .failed && (isHovering || isOverflowPresented)
+        message.state == .failed && isHovering && !workspace.isTimelineSelectionMode
     }
 
     private var accessibilityLabel: String {
@@ -514,8 +534,8 @@ struct PendingOutgoingTextBubble: View {
     }
 }
 
-/// The ⋯ control both pending bubbles wear, revealed on hover and held open while its popover is:
-/// the pointer leaves the row to reach the menu it just opened.
+/// The ⋯ control both pending bubbles wear, revealed on hover, opening the same native menu as a
+/// committed row's (`MessageOverflowMenu`).
 ///
 /// One implementation for the media and text bubbles because the two had drifted into a copy each,
 /// down to a private gap constant apiece. The visibility gate stays with the caller — each bubble
@@ -523,7 +543,6 @@ struct PendingOutgoingTextBubble: View {
 /// stays here, where the control that is measured lives.
 private struct PendingOutgoingOverflowControl: View {
     let isVisible: Bool
-    @Binding var isPresented: Bool
     /// Built when the menu opens rather than on every body pass, which is the contract
     /// `MessageRowAction.all` documents for its clock-sensitive actions.
     let actions: () -> [MessageRowAction]
@@ -535,16 +554,16 @@ private struct PendingOutgoingOverflowControl: View {
 
     var body: some View {
         if isVisible {
-            Button {
-                isPresented = true
+            Menu {
+                MessageOverflowMenu(actions: actions())
             } label: {
                 MessageInlineActionIcon(systemName: "ellipsis", label: L10n.string("More"))
             }
+            .menuStyle(.button)
             .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
             .help(L10n.string("More"))
-            .popover(isPresented: $isPresented, arrowEdge: .bottom) {
-                MessageOverflowMenu(actions: actions())
-            }
             // Pushed clear of the bubble by the width SwiftUI measured, the way `MessageBubble`
             // places its own hover strip — `.alignmentGuide` does not survive the `ViewBuilder`
             // conditional above it, and would leave the control drawn on top of the message.

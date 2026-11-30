@@ -8,11 +8,61 @@ import SwiftUI
 @Observable
 final class TranscriptCellVisibility {
     var isVisible = false
+    /// Whether the row's middle, where its hover actions float, sits in a band the transcript
+    /// fades out: at the top edge, or above the composer at the bottom. Hover actions are not
+    /// offered there, so none floats half-faded beside the chrome.
+    var isObscured = false
+    /// Where the control floating over the transcript's corner (`TranscriptFloatingControl`)
+    /// covers this cell, in the cell's `coordinateSpace`; nil while it covers none of it. Hover
+    /// actions beneath it are withheld (`transcriptFloatingControlClearance`), while the rest of
+    /// the row keeps them.
+    var floatingControlFrame: CGRect?
+
+    /// The cell's own coordinate space, its top-left corner at the origin.
+    nonisolated static let coordinateSpace = "transcript.cell"
 }
 
 extension EnvironmentValues {
     /// The hosting table cell's visibility, when the view is inside one.
     @Entry var transcriptCellVisibility: TranscriptCellVisibility? = nil
+}
+
+/// A control floating over the transcript's bottom trailing corner: its size and its frame's
+/// distance from the table's trailing and bottom edges.
+struct TranscriptFloatingControl: Equatable {
+    var size: CGSize
+    var trailingInset: CGFloat
+    var bottomInset: CGFloat
+}
+
+/// Hides a hover control while the transcript's floating control (the jump to the latest
+/// message) covers it, so the two never stack. Only that control's own frame counts: a row beside
+/// it keeps its hover actions. `isExempt` keeps a control whose popover is open in place.
+struct TranscriptFloatingControlClearance: ViewModifier {
+    @Environment(\.transcriptCellVisibility) private var cellVisibility
+    let isExempt: Bool
+    @State private var frame: CGRect = .null
+
+    func body(content: Content) -> some View {
+        let isCovered =
+            !isExempt && (cellVisibility?.floatingControlFrame.map { $0.intersects(frame) } ?? false)
+        content
+            .onGeometryChange(for: CGRect.self) { proxy in
+                proxy.frame(in: .named(TranscriptCellVisibility.coordinateSpace))
+            } action: { frame in
+                self.frame = frame
+            }
+            .opacity(isCovered ? 0 : 1)
+            .allowsHitTesting(!isCovered)
+            .accessibilityHidden(isCovered)
+    }
+}
+
+extension View {
+    /// `TranscriptFloatingControlClearance`.
+    func transcriptFloatingControlClearance(isExempt: Bool = false) -> some View {
+        modifier(TranscriptFloatingControlClearance(isExempt: isExempt))
+    }
 }
 
 /// `onScrollVisibilityChange` for views that may be hosted in a transcript table cell: inside a
@@ -65,6 +115,10 @@ nonisolated struct TranscriptViewport: Equatable {
 ///   the foot instead.
 /// - **Only visible rows are hosted.** Cells are reused, and while the window is being resized only
 ///   visible rows are re-measured; the rest catch up when the resize ends, under the same anchor.
+///
+/// The scroll view sits in a `TranscriptEdgeFadeContainer`, which fades rows out above the
+/// floating composer and under the pinned date while it shows, so a message never meets that
+/// chrome at full contrast.
 struct TranscriptTableView<Row: Identifiable & Equatable, Cell: View>: NSViewRepresentable
 where Row.ID == String {
     let rows: [Row]
@@ -75,7 +129,26 @@ where Row.ID == String {
     let followsBottom: Bool
     let onViewportChanged: (TranscriptViewport) -> Void
     let onLiveScrollChanged: (Bool) -> Void
+    /// The reader moved the viewport themselves (any scroll the table did not make, mouse wheel
+    /// included, which posts no live-scroll notifications), for chrome shown only while scrolling.
+    var onReaderScrolled: (() -> Void)? = nil
     let onScrollRequestApplied: (UUID) -> Void
+    /// The strip transient chrome (the pinned date) covers at the top while it shows, zero
+    /// otherwise; rows fade out under it. Read under observation tracking by the table itself, so
+    /// the caller's body does not observe it and the chrome showing or hiding does not rebuild the
+    /// conversation. Landings and the reported viewport do not change with it.
+    var topStripHeight: (@MainActor () -> CGFloat)? = nil
+    /// How far the floating composer reaches up from the bottom of the table: rows are gone by its
+    /// top edge. Zero fades only the last few points above the window's edge.
+    var bottomObscuredHeight: CGFloat = 0
+    /// A control floating over the transcript's bottom trailing corner (the jump to the latest
+    /// message) while it shows, nil otherwise. Rows pass under it with the ordinary bottom fade,
+    /// as under the composer; only a row's hover actions that would sit beneath it are withheld.
+    var floatingControl: TranscriptFloatingControl? = nil
+    /// Opens the conversation's Find for ⌘F pressed while the transcript (the table, or text
+    /// selected in a message) has focus, returning whether it did. Those responders carry AppKit's
+    /// own text Find, which would otherwise take the shortcut and do nothing.
+    var onFind: (() -> Bool)? = nil
     /// Whether a row may anchor the reader's position. Chrome that does not travel with the
     /// messages (loading indicators, the foot) must not: an older page lands below a loading row,
     /// so holding that row still would move every message under it.
@@ -89,7 +162,7 @@ where Row.ID == String {
         TranscriptTableCoordinator()
     }
 
-    func makeNSView(context: Context) -> NSScrollView {
+    func makeNSView(context: Context) -> TranscriptEdgeFadeContainer {
         let coordinator = context.coordinator
         coordinator.configuration = self
         let tableView = TranscriptNSTableView()
@@ -110,6 +183,10 @@ where Row.ID == String {
         tableView.dataSource = coordinator
         tableView.delegate = coordinator
         tableView.onLiveResizeEnded = { [weak coordinator] in coordinator?.liveResizeEnded() }
+        tableView.onFind = { [weak coordinator] in coordinator?.configuration?.onFind?() ?? false }
+        // The table is not the representable's own view, so it carries the identifier UI tests
+        // find it by (`app.tables["conversation.transcript"]`).
+        tableView.setAccessibilityIdentifier("conversation.transcript")
 
         let scrollView = NSScrollView()
         scrollView.drawsBackground = false
@@ -118,19 +195,150 @@ where Row.ID == String {
         scrollView.autohidesScrollers = true
         scrollView.documentView = tableView
         scrollView.contentView.postsBoundsChangedNotifications = true
+        let container = TranscriptEdgeFadeContainer()
+        scrollView.frame = container.bounds
+        scrollView.autoresizingMask = [.width, .height]
+        container.addSubview(scrollView)
+        coordinator.container = container
+        applyFade(to: container, coordinator: coordinator)
         coordinator.attach(scrollView: scrollView, tableView: tableView)
         coordinator.apply(rows: rows, followsBottom: followsBottom, scrollRequest: scrollRequest)
-        return scrollView
+        return container
     }
 
-    func updateNSView(_ scrollView: NSScrollView, context: Context) {
+    func updateNSView(_ container: TranscriptEdgeFadeContainer, context: Context) {
         let coordinator = context.coordinator
         coordinator.configuration = self
+        applyFade(to: container, coordinator: coordinator)
         coordinator.apply(rows: rows, followsBottom: followsBottom, scrollRequest: scrollRequest)
     }
 
-    static func dismantleNSView(_ scrollView: NSScrollView, coordinator: TranscriptTableCoordinator<Row, Cell>) {
+    static func dismantleNSView(
+        _ container: TranscriptEdgeFadeContainer, coordinator: TranscriptTableCoordinator<Row, Cell>
+    ) {
         coordinator.detach()
+    }
+
+    private func applyFade(
+        to container: TranscriptEdgeFadeContainer, coordinator: TranscriptTableCoordinator<Row, Cell>
+    ) {
+        container.bottomFadeEnd = max(0, bottomObscuredHeight)
+        coordinator.trackTopStrip(topStripHeight)
+    }
+}
+
+/// Holds the transcript's scroll view and fades rows out at both edges.
+///
+/// Rows show through the floating composer's glass and in the margin below it, and pass under the
+/// pinned date while it shows. The fade is a mask on this container, so it moves with nothing:
+/// rows fade out in the gap above the composer, gone by its top edge; while the pinned date shows,
+/// rows are hidden under its strip and fade in over a short ramp below it. At rest the top is not
+/// faded, and the last row above the foot never is (M-51).
+final class TranscriptEdgeFadeContainer: NSView {
+    /// The gap the foot row keeps between the newest message and the composer's top edge; rows
+    /// fade out across it, so the newest message at rest stays at full contrast. Long enough that
+    /// a message passing under the composer fades with the lines above it rather than being cut
+    /// with its sender's name still readable over it.
+    static let composerClearance: CGFloat = 20
+    /// How far above the window's bottom edge rows start to fade when no composer floats there.
+    static let bottomFadeLength: CGFloat = 26
+    /// How long the band takes to grow or shrink when chrome in it (the pinned date) appears or
+    /// goes, in step with that chrome's own fade.
+    private static let chromeChangeDuration: CFTimeInterval = 0.25
+
+    /// The pinned date's strip while the date shows, zero while it is hidden. Rows under it are
+    /// hidden, and reach full opacity over `TranscriptPinnedDateView.rampHeight` below it. A
+    /// change animates.
+    var topStripHeight: CGFloat = 0 {
+        didSet {
+            guard topStripHeight != oldValue else { return }
+            animatesNextFade = true
+            needsLayout = true
+        }
+    }
+
+    /// How far the composer reaches up from the bottom: rows reach zero opacity at that line.
+    /// Zero fades across `bottomFadeLength` at the window's edge instead.
+    var bottomFadeEnd: CGFloat = 0 {
+        didSet {
+            if bottomFadeEnd != oldValue { needsLayout = true }
+        }
+    }
+
+    /// The mask: one vertical fade across the full width.
+    private let maskRoot = CALayer()
+    private let fade = CAGradientLayer()
+    private var animatesNextFade = false
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        maskRoot.addSublayer(fade)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
+    override var isFlipped: Bool { true }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        needsLayout = true
+    }
+
+    override func layout() {
+        super.layout()
+        updateFade()
+    }
+
+    private func updateFade() {
+        guard let layer, bounds.height > 0 else { return }
+        let animates =
+            animatesNextFade && layer.mask === maskRoot && maskRoot.frame == layer.bounds
+            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        animatesNextFade = false
+        CATransaction.begin()
+        if animates {
+            CATransaction.setAnimationDuration(Self.chromeChangeDuration)
+            CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeInEaseOut))
+        } else {
+            CATransaction.setDisableActions(true)
+        }
+        defer { CATransaction.commit() }
+        if layer.mask !== maskRoot { layer.mask = maskRoot }
+        maskRoot.frame = layer.bounds
+        fade.frame = maskRoot.bounds
+        let height = bounds.height
+        let strip = max(0, topStripHeight)
+        // While the date shows: hidden under it, then the date's ramp. At rest: no top fade.
+        let holdEnd = min(strip, height)
+        let topEnd = strip > 0 ? min(holdEnd + TranscriptPinnedDateView.rampHeight, height) : 0
+        let bottomReach = max(0, bottomFadeEnd)
+        let bottomEnd = bottomReach > 0 ? max(topEnd, height - bottomReach) : height
+        let bottomStart = max(
+            topEnd, bottomEnd - (bottomReach > 0 ? Self.composerClearance : Self.bottomFadeLength))
+        // (distance from the top, opacity). The stop count stays fixed so a change can animate
+        // between two sets of locations.
+        let stops: [(CGFloat, CGFloat)] = [
+            (0, strip > 0 ? 0 : 1),
+            (holdEnd, strip > 0 ? 0 : 1),
+            (holdEnd + (topEnd - holdEnd) * 0.5, strip > 0 ? 0.56 : 1),
+            (topEnd, 1),
+            (bottomStart, 1),
+            (bottomStart + (bottomEnd - bottomStart) * 0.5, 0.35),
+            (bottomEnd, 0),
+            (height, 0),
+        ]
+        fade.colors = stops.map { NSColor.black.withAlphaComponent($0.1).cgColor }
+        fade.locations = stops.map { NSNumber(value: Double($0.0 / height)) }
+
+        // The mask's unit space follows the layer tree's orientation, which AppKit may or may not
+        // flip; run the gradients from whichever end is the top on screen.
+        let topIsZero = layer.contentsAreFlipped()
+        fade.startPoint = CGPoint(x: 0.5, y: topIsZero ? 0 : 1)
+        fade.endPoint = CGPoint(x: 0.5, y: topIsZero ? 1 : 0)
     }
 }
 
@@ -138,6 +346,23 @@ where Row.ID == String {
 /// every frame of the drag.
 final class TranscriptNSTableView: NSTableView {
     var onLiveResizeEnded: (() -> Void)?
+    /// `TranscriptTableView.onFind`.
+    var onFind: (() -> Bool)?
+
+    // The window offers key equivalents to its views before the menu, so ⌘F reaches the
+    // conversation's Find here while the table or a message's selectable text is first responder,
+    // ahead of the text Find those responders would otherwise answer.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+            event.charactersIgnoringModifiers == "f",
+            let responder = window?.firstResponder as? NSView,
+            responder === self || responder.isDescendant(of: self),
+            onFind?() == true
+        {
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
 
     override func viewDidEndLiveResize() {
         super.viewDidEndLiveResize()
@@ -186,7 +411,15 @@ where Row.ID == String {
         NSUserInterfaceItemIdentifier("transcript-cell")
     }
 
-    var configuration: TranscriptTableView<Row, Cell>?
+    var configuration: TranscriptTableView<Row, Cell>? {
+        didSet {
+            if configuration?.floatingControl != oldValue?.floatingControl { floatingControlChanged() }
+        }
+    }
+    /// The fade container the scroll view sits in.
+    weak var container: TranscriptEdgeFadeContainer?
+    private var readTopStrip: (@MainActor () -> CGFloat)?
+    private var isTrackingTopStrip = false
     private weak var scrollView: NSScrollView?
     private weak var tableView: NSTableView?
     private var rows: [Row] = []
@@ -286,6 +519,34 @@ where Row.ID == String {
     func detach() {
         observers.forEach(NotificationCenter.default.removeObserver)
         observers = []
+    }
+
+    /// Keeps the container's top strip in step with `read`, re-reading it whenever what it read
+    /// changes. One observation is outstanding at a time; each change re-registers on the next
+    /// turn with the latest closure.
+    func trackTopStrip(_ read: (@MainActor () -> CGFloat)?) {
+        readTopStrip = read
+        if !isTrackingTopStrip { applyTopStrip() }
+    }
+
+    private func applyTopStrip() {
+        guard let container else { return }
+        guard let read = readTopStrip else {
+            container.topStripHeight = 0
+            return
+        }
+        isTrackingTopStrip = true
+        let height = withObservationTracking {
+            read()
+        } onChange: { [weak self] in
+            // Called before the change lands; read it on the next turn.
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.isTrackingTopStrip = false
+                self.applyTopStrip()
+            }
+        }
+        container.topStripHeight = max(0, height)
     }
 
     // MARK: Data
@@ -396,6 +657,9 @@ where Row.ID == String {
         if let bounds = scrollView?.contentView.bounds {
             if !isMovingProgrammatically, bounds.size == lastClipBounds.size, bounds.origin != lastClipBounds.origin {
                 heldTarget = nil
+                if configuration?.onReaderScrolled != nil {
+                    report { $0.onReaderScrolled?() }
+                }
             }
             lastClipBounds = bounds
         }
@@ -462,6 +726,7 @@ where Row.ID == String {
                     self?.cellReported(height: height, for: id)
                 }
                 .frame(maxHeight: .infinity, alignment: .top)
+                .coordinateSpace(.named(TranscriptCellVisibility.coordinateSpace))
                 .id(id)
                 .environment(\.transcriptCellVisibility, cell.visibility)
         )
@@ -657,7 +922,8 @@ where Row.ID == String {
             guard let self, let configuration = self.configuration else { return }
             let current: Row?
             if let id = topRow.id {
-                current = self.rows.indices.contains(index) && self.rows[index].id == id
+                current =
+                    self.rows.indices.contains(index) && self.rows[index].id == id
                     ? self.rows[index] : self.rows.first { $0.id == id }
             } else {
                 current = nil
@@ -683,11 +949,61 @@ where Row.ID == String {
     /// Marks each hosted cell visible or not, writing only on change so a cell's media views are
     /// told once when it enters or leaves the viewport.
     private func updateCellVisibility(visibleRange: NSRange) {
-        tableView?.enumerateAvailableRowViews { rowView, tableRow in
+        guard let tableView else { return }
+        tableView.enumerateAvailableRowViews { rowView, tableRow in
             guard let cell = rowView.view(atColumn: 0) as? TranscriptHostingCell else { return }
             let isVisible = NSLocationInRange(tableRow, visibleRange)
             if cell.visibility.isVisible != isVisible { cell.visibility.isVisible = isVisible }
+            let isObscured = isInObscuredBand(tableView.rect(ofRow: tableRow))
+            if cell.visibility.isObscured != isObscured { cell.visibility.isObscured = isObscured }
+            updateFloatingControlFrame(of: cell)
         }
+    }
+
+    /// The floating control's frame in the table's coordinates, nil while none shows.
+    private var floatingControlRect: NSRect? {
+        guard let control = configuration?.floatingControl, let scrollView, let tableView else { return nil }
+        let visible = scrollView.contentView.bounds
+        let x =
+            tableView.userInterfaceLayoutDirection == .leftToRight
+            ? visible.maxX - control.trailingInset - control.size.width
+            : visible.minX + control.trailingInset
+        return NSRect(
+            x: x, y: visible.maxY - control.bottomInset - control.size.height,
+            width: control.size.width, height: control.size.height)
+    }
+
+    /// Tells a cell where the floating control covers it, writing only on change and only for the
+    /// few cells it reaches, so scrolling does not touch every cell.
+    private func updateFloatingControlFrame(of cell: TranscriptHostingCell) {
+        var frame: CGRect?
+        if let rect = floatingControlRect, let tableView {
+            let local = cell.host.convert(rect, from: tableView)
+            if local.intersects(cell.host.bounds) { frame = local }
+        }
+        if cell.visibility.floatingControlFrame != frame { cell.visibility.floatingControlFrame = frame }
+    }
+
+    /// Re-reports each cell's hover clearance after the floating control appears, goes or moves
+    /// without the viewport moving.
+    private func floatingControlChanged() {
+        guard let tableView, let scrollView, !rows.isEmpty else { return }
+        updateCellVisibility(visibleRange: tableView.rows(in: scrollView.contentView.bounds))
+    }
+
+    /// Half the height of a row's hover actions, which float centred on the row.
+    private static var hoverActionHalfHeight: CGFloat { 14 }
+
+    /// Whether any of the hover actions centred on a row at `rect` would sit past the top edge or
+    /// in the faded band above the composer.
+    private func isInObscuredBand(_ rect: NSRect) -> Bool {
+        guard let scrollView, let configuration else { return false }
+        let visible = scrollView.contentView.bounds
+        let topLine = visible.minY + scrollView.contentInsets.top
+        let bottomReach = max(0, configuration.bottomObscuredHeight)
+        let bottomLine = visible.maxY - bottomReach
+        return rect.midY - Self.hoverActionHalfHeight < topLine
+            || (bottomReach > 0 && rect.midY + Self.hoverActionHalfHeight > bottomLine)
     }
 
     func tableView(_ tableView: NSTableView, didAdd rowView: NSTableRowView, forRow row: Int) {
@@ -699,6 +1015,9 @@ where Row.ID == String {
             let isVisible = NSLocationInRange(row, tableView.rows(in: clip.bounds))
             if cell.visibility.isVisible != isVisible { cell.visibility.isVisible = isVisible }
         }
+        let isObscured = isInObscuredBand(tableView.rect(ofRow: row))
+        if cell.visibility.isObscured != isObscured { cell.visibility.isObscured = isObscured }
+        updateFloatingControlFrame(of: cell)
     }
 
     func tableView(_ tableView: NSTableView, didRemove rowView: NSTableRowView, forRow row: Int) {

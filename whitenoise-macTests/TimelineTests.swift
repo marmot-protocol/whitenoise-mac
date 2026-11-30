@@ -2173,7 +2173,8 @@ struct TimelineTests: WorkspaceTestSupport {
                 == MessageReplyContext(
                     targetMessageId: "parent",
                     senderName: "Alice",
-                    body: "The launch plan is ready."
+                    body: "The launch plan is ready.",
+                    senderAccountIdHex: aliceId
                 ))
     }
 
