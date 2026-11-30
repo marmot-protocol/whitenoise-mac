@@ -290,7 +290,7 @@
             }
             guard let window = mainWindow else { return }
             var size = NSSize(width: 1280, height: 820)
-            if CouncilLaunch.is("narrow-window") {
+            if CouncilLaunch.is("narrow-window", "onb-narrow") {
                 size = NSSize(width: window.minSize.width, height: 820)
             } else if let raw = CouncilLaunch.windowSize {
                 let parts = raw.split(separator: "x").compactMap { Double($0) }

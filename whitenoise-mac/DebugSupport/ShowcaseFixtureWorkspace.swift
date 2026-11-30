@@ -21,7 +21,10 @@
         static func makeWorkspace() -> WorkspaceState {
             let storageRoot = FileManager.default.temporaryDirectory
                 .appendingPathComponent("whitenoise-showcase-fixture-\(UUID().uuidString)", isDirectory: true)
-            let accounts = [Person.mara, .theo, .june].map(\.account)
+            // Onboarding captures start with nobody signed in, so the welcome screen shows.
+            let accounts =
+                CouncilLaunch.stateId?.hasPrefix("onb") == true
+                ? [] : [Person.mara, .theo, .june].map(\.account)
             let runtime = FakeMarmotRuntime(accounts: accounts, storageRootPath: storageRoot.path)
             for person in Person.everyone {
                 runtime.installProfile(accountIdHex: person.id, profile: person.profile)
