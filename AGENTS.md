@@ -68,6 +68,13 @@ should start with [CONTRIBUTING.md](CONTRIBUTING.md); everything below applies t
   fresh temporary directory, so it never touches White Noise Dev's accounts. Use it for design
   checks, screenshots and QA of a screen; use your own accounts (`just run`) only for real relays.
   Without the flag a Debug launch opens the normal development data.
+- The DEBUG-only design-council launcher (`DebugSupport/CouncilStateLauncher.swift`) opens the
+  demo straight into one exact state for screenshots: add `-councilState <id>` to the
+  `-uiFixture showcase` launch, optionally with `-councilAppearance light|dark`,
+  `-councilWindowSize WxH` and `-councilWindowIdFile <path>` (the window number for
+  `screencapture -l`). State ids per surface and the capture scripts are in the
+  `wn-mac-design-council` skill (`surfaces/`, `capture/`). It does nothing unless `-councilState`
+  is passed. A new council surface adds its states there and in the launcher's `apply`.
 
 ## Build flavors
 
