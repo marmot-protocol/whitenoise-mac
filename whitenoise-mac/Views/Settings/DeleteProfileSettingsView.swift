@@ -159,9 +159,9 @@ struct DeleteProfileConfirmationForm: View {
                     prompt: Text(L10n.string("Profile name"))
                 )
                 .labelsHidden()
-                // Bordered and full width, so the edit area is visible before the first keystroke;
+                // A full-width pill (C15), so the edit area is visible before the first keystroke;
                 // a plain field in the card reads as a blank row.
-                .textFieldStyle(.roundedBorder)
+                .wnPillField()
                 .frame(maxWidth: .infinity)
                 .autocorrectionDisabled()
                 .disabled(model.isDeleting)
