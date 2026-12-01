@@ -322,15 +322,18 @@ nonisolated protocol MarmotRuntime: Sendable {
     /// requested account either way. Read it through `MemberResolutionReport`.
     func createGroup(accountRef: String, name: String, memberRefs: [String], description: String?) async throws
         -> GroupCreationResultFfi
-    /// `createGroup` with a founding picture: MDK uploads it as the encrypted group-image component
-    /// and writes it into the group's first metadata, so the members never see the group without
-    /// it and no follow-up image commit is made. Same roster semantics as `createGroup`.
-    func createGroupWithInitialImage(
+    /// `createGroup` with founding options, written into the group's first MLS state and Welcome so
+    /// the members never see the group without them and no follow-up commit is made:
+    /// - `initialImage`: MDK uploads it as the encrypted group-image component.
+    /// - `disappearingMessageSecs`: nonzero makes the retention component a founding capability
+    ///   requirement, so a member whose app lacks it is left out and reported as
+    ///   `incompatibleKeyPackage` in `memberOutcomes` rather than joining without the timer.
+    /// Same roster semantics as `createGroup`.
+    func createGroupWithOptions(
         accountRef: String,
         name: String,
         memberRefs: [String],
-        description: String?,
-        initialImage: InitialGroupImageFfi
+        options: CreateGroupOptionsFfi
     ) async throws -> GroupCreationResultFfi
     /// Reuse this account's direct chat with the peer, or create one with both accounts as
     /// founding admins (MarmotKit 0.16.0). Retry-safe: a retry after a cancellation, lost
@@ -1530,19 +1533,17 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
         )
     }
 
-    func createGroupWithInitialImage(
+    func createGroupWithOptions(
         accountRef: String,
         name: String,
         memberRefs: [String],
-        description: String?,
-        initialImage: InitialGroupImageFfi
+        options: CreateGroupOptionsFfi
     ) async throws -> GroupCreationResultFfi {
-        try await marmot.createGroupWithInitialImage(
+        try await marmot.createGroupWithOptions(
             accountRef: accountRef,
             name: name,
             memberRefs: memberRefs,
-            description: description,
-            initialImage: initialImage
+            options: options
         )
     }
 
