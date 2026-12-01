@@ -55,37 +55,38 @@ final class MacLocalNotificationCenter: NSObject, LocalNotificationCenter, UNUse
     }
 
     func removeNotifications(forAccountIdHexes accountIdHexes: Set<String>, includingIdentifiers: [String]) async {
+        // `add`'s completion means accepted, not shown: a request posted just before the unlink may
+        // still be pending, so match the pending queue too. Pending is read first, so a request
+        // delivered between the two reads is still caught by the second.
+        let pending = await center.pendingNotificationRequests()
         let delivered = await center.deliveredNotifications()
         let identifiers = Self.notificationIdentifiers(
             matchingAccountIdHexes: accountIdHexes,
-            in: delivered.map { ($0.request.identifier, $0.request.content.userInfo) },
+            in: pending.map { ($0.identifier, $0.content.userInfo) }
+                + delivered.map { ($0.request.identifier, $0.request.content.userInfo) },
             includingIdentifiers: includingIdentifiers
         )
         guard !identifiers.isEmpty else { return }
-        center.removeDeliveredNotifications(withIdentifiers: identifiers)
-        // `add`'s completion means accepted, not shown: a request posted just before the unlink
-        // may still be pending, and removing it only as delivered would let it appear afterwards.
         center.removePendingNotificationRequests(withIdentifiers: identifiers)
+        center.removeDeliveredNotifications(withIdentifiers: identifiers)
     }
 
     nonisolated static func notificationIdentifiers(
         matchingAccountIdHexes accountIdHexes: Set<String>,
-        in delivered: [(identifier: String, userInfo: [AnyHashable: Any])],
+        in notifications: [(identifier: String, userInfo: [AnyHashable: Any])],
         includingIdentifiers: [String] = []
     ) -> [String] {
         func normalized(_ id: String) -> String { id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
         let targets = Set(accountIdHexes.map(normalized)).subtracting([""])
-        var matched = delivered.compactMap { entry -> String? in
-            guard let deliveredAccountId = entry.userInfo["accountIdHex"] as? String,
-                targets.contains(normalized(deliveredAccountId))
+        let accountMatches = notifications.compactMap { entry -> String? in
+            guard let accountIdHex = entry.userInfo["accountIdHex"] as? String,
+                targets.contains(normalized(accountIdHex))
             else { return nil }
             return entry.identifier
         }
-        var seen = Set(matched)
-        for identifier in includingIdentifiers where !identifier.isEmpty && seen.insert(identifier).inserted {
-            matched.append(identifier)
-        }
-        return matched
+        // One request can be read both pending and delivered.
+        var seen = Set<String>()
+        return (accountMatches + includingIdentifiers).filter { !$0.isEmpty && seen.insert($0).inserted }
     }
 
     func setResponseHandler(_ handler: @escaping @MainActor ([String: String]) -> Void) {

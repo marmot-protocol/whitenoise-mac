@@ -67,8 +67,8 @@ enum AccountExit {
     }
 
     /// Withdraws the notifications of every profile marked unlinked: one unlinked while the app was
-    /// quit, or whose live event was missed. One Notification Center query, and none when no
-    /// profile is unlinked.
+    /// quit, or whose live event was missed. One pass over Notification Center for all of them, and
+    /// none when no profile is unlinked.
     static func clearNotificationsForUnlinkedAccounts(in workspace: WorkspaceState) async {
         let unlinked = Set(workspace.accounts.filter(\.unlinked).map { $0.accountIdHex.lowercased() })
         guard !unlinked.isEmpty else { return }
@@ -76,29 +76,15 @@ enum AccountExit {
             forAccountIdHexes: unlinked, includingIdentifiers: [])
     }
 
-    /// Whether a notification's target account is currently marked unlinked in `workspace`.
-    static func isAccountUnlinked(
+    /// The listed account a notification is for: by id first, then by reference.
+    static func notificationAccount(
         accountIdHex: String,
         accountRef: String,
         in workspace: WorkspaceState
-    ) -> Bool {
+    ) -> AccountItem? {
         let normalized = accountIdHex.lowercased()
-        if let account = workspace.accounts.first(where: { $0.accountIdHex.lowercased() == normalized }) {
-            return account.unlinked
-        }
-        return workspace.accounts.first(where: { $0.accountRef == accountRef || $0.id == accountRef })?.unlinked == true
-    }
-
-    /// Whether `workspace` currently lists an account matching `accountIdHex` or `accountRef`.
-    static func hasAccount(
-        accountIdHex: String,
-        accountRef: String,
-        in workspace: WorkspaceState
-    ) -> Bool {
-        let normalized = accountIdHex.lowercased()
-        return workspace.accounts.contains {
-            $0.accountIdHex.lowercased() == normalized || $0.accountRef == accountRef || $0.id == accountRef
-        }
+        return workspace.accounts.first { $0.accountIdHex.lowercased() == normalized }
+            ?? workspace.accounts.first { $0.accountRef == accountRef || $0.id == accountRef }
     }
 
     /// Whether a notification for `accountIdHex`/`accountRef` must be suppressed because the
@@ -109,8 +95,9 @@ enum AccountExit {
         wasKnownAtStart: Bool,
         in workspace: WorkspaceState
     ) -> Bool {
-        isAccountUnlinked(accountIdHex: accountIdHex, accountRef: accountRef, in: workspace)
-            || (wasKnownAtStart && !hasAccount(accountIdHex: accountIdHex, accountRef: accountRef, in: workspace))
+        guard let account = notificationAccount(accountIdHex: accountIdHex, accountRef: accountRef, in: workspace)
+        else { return wasKnownAtStart }
+        return account.unlinked
     }
 
     /// Deletes an account another device unlinked, once nothing else is changing accounts.

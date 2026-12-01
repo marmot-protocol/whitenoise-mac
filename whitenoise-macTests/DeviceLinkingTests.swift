@@ -1934,8 +1934,9 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
 }
 
 struct NotificationIdentifierMatchingTests {
-    @Test func matchesAnyTargetAccountCaseInsensitivelyAndIgnoresOtherOrMalformedEntries() {
+    @Test func matchesAnyTargetAccountOnceCaseInsensitivelyAndIgnoresOtherOrMalformedEntries() {
         let delivered: [(identifier: String, userInfo: [AnyHashable: Any])] = [
+            ("exact-lower", ["accountIdHex": "abcdef1234567890"]),
             ("exact-lower", ["accountIdHex": "abcdef1234567890"]),
             ("mixed-trimmed", ["accountIdHex": "  AbCdEf1234567890 \n"]),
             ("second-target", ["accountIdHex": "2222"]),
