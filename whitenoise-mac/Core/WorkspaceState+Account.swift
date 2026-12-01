@@ -236,11 +236,6 @@ extension WorkspaceState {
 
     func activateReadyState() async {
         await configureObservabilityRuntimeBestEffort()
-        // Pick up any profile metadata MDK fetched locally (e.g. during guided onboarding) before
-        // `.ready` renders the sidebar profile switcher or post-setup device-linking sheet.
-        if let client {
-            _ = try? await accountRoster.reload(from: client)
-        }
         phase = .ready
         await refreshNotificationAuthorizationStatus()
         await loadNotificationSettings()
@@ -464,8 +459,7 @@ extension WorkspaceState {
                 let enteredAccountIdHex = activeAccount?.accountIdHex
                 await activateReadyState()
                 await presentImprovementsPromptIfNeeded(forEnteredAccountIdHex: enteredAccountIdHex)
-                authenticationActivity = nil
-                await refreshAccountProfiles()
+                Task { [weak self] in await self?.refreshAccountProfiles() }
                 return nil
             }
             let summaries = try await FFIExecutor.run { try client.listAccounts() }
@@ -491,8 +485,7 @@ extension WorkspaceState {
             let enteredAccountIdHex = activeAccount?.accountIdHex
             await activateReadyState()
             await presentImprovementsPromptIfNeeded(forEnteredAccountIdHex: enteredAccountIdHex)
-            authenticationActivity = nil
-            await refreshAccountProfiles()
+            Task { [weak self] in await self?.refreshAccountProfiles() }
             return nil
         } catch MarmotKitError.AccountUnlinked(let accountRef) {
             lastError = UserFacingError.message(for: MarmotKitError.AccountUnlinked(accountRef: accountRef))

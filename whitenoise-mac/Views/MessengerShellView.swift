@@ -300,20 +300,12 @@ private struct DetailPaneView: View {
         // Refresh the active account's display name and picture as soon as onboarding finishes its
         // profile check (or reaches ready), so the profile switcher and post-setup device-linking
         // sheet already show the fetched profile instead of the initial npub fallback.
-        .task(
-            id: OnboardingProfileRefreshTrigger(
-                accountId: session.accountScope?.account.id,
-                shouldRefresh: workspace.phase == .onboarding
-                    && (session.accountScope?.onboarding.isProfileStepComplete == true
-                        || session.accountScope?.onboarding.isDurablyReady == true)
-            )
-        ) {
-            guard workspace.phase == .onboarding,
-                session.accountScope?.onboarding.isProfileStepComplete == true
-                    || session.accountScope?.onboarding.isDurablyReady == true,
-                workspace.activeAccount != nil
-            else { return }
-            await workspace.refreshAccountProfiles()
+        .onChange(
+            of: OnboardingProfileRefreshTrigger(phase: workspace.phase, scope: session.accountScope),
+            initial: true
+        ) { _, trigger in
+            guard trigger.shouldRefresh, workspace.activeAccount != nil else { return }
+            Task { await workspace.refreshAccountProfiles() }
         }
         .task(
             id: OnboardingEntryTrigger(
@@ -331,9 +323,11 @@ private struct DetailPaneView: View {
             else { return }
             let enteredAccountIdHex = workspace.activeAccount?.accountIdHex
             let onboarding = session.accountScope?.onboarding
+            if let client = workspace.client {
+                _ = try? await workspace.accountRoster.reload(from: client)
+            }
             await workspace.activateReadyState()
             onboarding?.didEnterChats()
-            Task { await workspace.refreshAccountProfiles() }
             await workspace.presentImprovementsPromptIfNeeded(forEnteredAccountIdHex: enteredAccountIdHex)
         }
     }
@@ -347,10 +341,21 @@ private struct ChatsShowingKey: Equatable {
 }
 
 /// Fires once onboarding's profile step settles (or setup is ready) while still in onboarding so
-/// the account roster picks up the fetched profile before entering Chats.
-private struct OnboardingProfileRefreshTrigger: Equatable {
+/// the account roster picks up the fetched profile before entering Chats. Stays false once the
+/// account has already entered Chats (e.g. Settings → Add Profile).
+struct OnboardingProfileRefreshTrigger: Equatable {
     let accountId: String?
     let shouldRefresh: Bool
+
+    @MainActor
+    init(phase: WorkspaceState.Phase, scope: AccountScope?) {
+        accountId = scope?.account.id
+        shouldRefresh =
+            phase == .onboarding
+            && scope?.onboarding.hasEnteredChats == false
+            && (scope?.onboarding.isProfileStepComplete == true
+                || scope?.onboarding.isDurablyReady == true)
+    }
 }
 
 /// What re-runs the shell's leave-onboarding check: a new checkpoint revision, or the user

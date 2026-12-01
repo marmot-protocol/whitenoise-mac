@@ -26,12 +26,6 @@ nonisolated enum AvatarAssetReads {
         availability == .ready || availability == .stale
     }
 
-    /// Whether the core still needs visible demand (`requestAvatarAssets`) to acquire this asset.
-    static func needsRequest(_ asset: AvatarAssetFfi) -> Bool {
-        (asset.availability == .missing || asset.availability == .stale)
-            && (asset.acquisition == nil || asset.acquisition == .idle)
-    }
-
     /// The payload a view may draw: readable, not budget-deferred, and non-empty. Its id carries
     /// the content revision because decoded images are cached by payload id, and a refreshed
     /// picture keeps the reference of the stale one it replaces.

@@ -651,12 +651,11 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(state.isImprovementsPromptPresented)
     }
 
-    /// Regression: `login()` seeds `activeAccount` right after `beginOnboarding` when MDK holds no
-    /// kind:0 yet, leaving `displayName` as the `npub` label. Once guided onboarding fetches the
-    /// profile locally, entering `.ready` must reload the roster before the post-setup device-link
-    /// sheet and sidebar profile switcher render.
+    /// Regression: onboarding must trigger an account-profile refresh as soon as the `.profile`
+    /// step completes (before the post-setup device-link sheet opens), while Settings → Add Profile
+    /// (which reopens `.onboarding` after the account has already entered Chats) must not fire it.
     @MainActor
-    @Test func activateReadyStateReloadsProfileFetchedDuringOnboarding() async throws {
+    @Test func onboardingProfileRefreshTriggerFiresOnceProfileStepCompletesAndSkipsAddProfile() async throws {
         let accountIdHex = String(repeating: "a2", count: 32)
         let summary = AccountSummaryFfi(
             label: "npub1freshsignin",
@@ -667,71 +666,93 @@ struct AccountTests: WorkspaceTestSupport {
             running: true,
             unlinked: false
         )
-        let runtime = FakeMarmotRuntime(accounts: [], createdAccount: summary)
-        runtime.accountIdsMissingProfiles.insert(accountIdHex)
+        let runtime = FakeMarmotRuntime(accounts: [summary])
         runtime.onboardingState = OnboardingSnapshotFfi(
             accountIdHex: accountIdHex,
             recoveryEpoch: nil,
             revision: 1,
             ready: false,
-            steps: [],
+            steps: [
+                OnboardingStepStateFfi(
+                    step: .profile, status: .checking, findings: [], actions: [], checkedAt: nil
+                )
+            ],
             proposal: nil,
             singleDeviceNotice: nil,
             cancellationPending: false
         )
-        let state = WorkspaceState(clientFactory: { runtime })
+        let scope = AccountScope(account: AccountItem(summary: summary), runtime: runtime)
+        scope.onboarding.start()
+        defer { scope.onboarding.stop() }
 
-        await state.bootstrap()
-        state.showLogin()
-        state.loginIdentity = "nsec1fresh"
-        await state.login()
+        let restoredChecking = await waitFor { scope.onboarding.snapshot?.revision == 1 }
+        #expect(restoredChecking)
+        #expect(!OnboardingProfileRefreshTrigger(phase: .onboarding, scope: scope).shouldRefresh)
 
-        #expect(state.phase == .onboarding)
-        #expect(state.activeAccount?.displayName == "npub1freshsignin")
-
-        // Onboarding fetches the user's kind:0 into MDK's local store before Chats opens.
-        runtime.accountIdsMissingProfiles.remove(accountIdHex)
-        runtime.installProfile(
-            accountIdHex: accountIdHex,
-            profile: UserProfileMetadataFfi(
-                name: "Alice",
-                displayName: "Alice",
-                about: nil,
-                picture: "https://example.com/alice.png",
-                nip05: nil,
-                lud16: nil
+        runtime.onboardingSubscription?.deliver(
+            OnboardingSnapshotFfi(
+                accountIdHex: accountIdHex,
+                recoveryEpoch: nil,
+                revision: 2,
+                ready: false,
+                steps: [
+                    OnboardingStepStateFfi(
+                        step: .profile, status: .passed, findings: [], actions: [], checkedAt: nil
+                    )
+                ],
+                proposal: nil,
+                singleDeviceNotice: nil,
+                cancellationPending: false
             )
         )
+        let profilePassed = await waitFor { scope.onboarding.isProfileStepComplete }
+        #expect(profilePassed)
+        #expect(OnboardingProfileRefreshTrigger(phase: .onboarding, scope: scope).shouldRefresh)
+        #expect(!OnboardingProfileRefreshTrigger(phase: .ready, scope: scope).shouldRefresh)
 
-        await state.activateReadyState()
-
-        #expect(state.phase == .ready)
-        #expect(state.activeAccount?.displayName == "Alice")
-        #expect(state.activeAccount?.pictureURL == "https://example.com/alice.png")
+        // Once the account has entered Chats, reopening `.onboarding` for Settings → Add Profile
+        // must not trigger a spurious profile refresh for the already-active account.
+        scope.onboarding.chatsAreShowing()
+        #expect(!OnboardingProfileRefreshTrigger(phase: .onboarding, scope: scope).shouldRefresh)
     }
 
-    /// Regression: when `login()` enters `.ready` immediately (an already-ready checkpoint), it
-    /// must refresh the account's kind:0 from relays so the signed-in identity does not stay on
-    /// its initial `npub` label until the next app reactivation.
+    /// Regression: when `login()` enters `.ready` immediately, it must refresh the account's
+    /// kind:0 from relays asynchronously after returning so the entered `nsec` is scrubbed right
+    /// away and a subsequent sign-in started while the first refresh is still pending cannot have
+    /// its busy flag or typed key clobbered by the first call's `defer`.
     @MainActor
-    @Test func loginRefreshesAccountProfileWhenEnteringReadyImmediately() async throws {
-        let accountIdHex = String(repeating: "b3", count: 32)
-        let summary = AccountSummaryFfi(
+    @Test func loginRefreshesAccountProfileWithoutBlockingCleanupOrClobberingNextSignIn() async throws {
+        let firstIdHex = String(repeating: "b3", count: 32)
+        let firstAccount = AccountSummaryFfi(
             label: "npub1readylogin",
-            accountIdHex: accountIdHex,
+            accountIdHex: firstIdHex,
             localSigning: true,
             externalSigning: false,
             signedOut: false,
             running: true,
             unlinked: false
         )
-        let runtime = FakeMarmotRuntime(accounts: [], createdAccount: summary)
-        runtime.accountIdsMissingProfiles.insert(accountIdHex)
+        let secondIdHex = String(repeating: "c4", count: 32)
+        let secondAccount = AccountSummaryFfi(
+            label: "npub1secondlogin",
+            accountIdHex: secondIdHex,
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+        let runtime = FakeMarmotRuntime(accounts: [], createdAccount: firstAccount)
+        runtime.accountIdsMissingProfiles.insert(firstIdHex)
+        let refreshGate = AsyncFfiGate()
+        refreshGate.isEnabled = true
+        defer { refreshGate.release() }
         runtime.onRefreshProfile = { refreshedHex in
-            guard refreshedHex == accountIdHex else { return }
-            runtime.accountIdsMissingProfiles.remove(accountIdHex)
+            guard refreshedHex == firstIdHex else { return }
+            await refreshGate.passIfArmed()
+            runtime.accountIdsMissingProfiles.remove(firstIdHex)
             runtime.installProfile(
-                accountIdHex: accountIdHex,
+                accountIdHex: firstIdHex,
                 profile: UserProfileMetadataFfi(
                     name: "Bob",
                     displayName: "Bob",
@@ -749,10 +770,41 @@ struct AccountTests: WorkspaceTestSupport {
         state.loginIdentity = "nsec1ready"
         await state.login()
 
+        // `login()` finishes authentication cleanup immediately, before the relay refresh returns.
         #expect(state.phase == .ready)
-        #expect(runtime.refreshedProfileIds.contains(accountIdHex))
-        #expect(state.activeAccount?.displayName == "Bob")
-        #expect(state.activeAccount?.pictureURL == "https://example.com/bob.png")
+        #expect(!state.isAuthenticating)
+        #expect(state.loginIdentity.isEmpty)
+        let reachedRefresh = await waitFor { refreshGate.didReach }
+        #expect(reachedRefresh)
+
+        // Start a second sign-in while the first account's profile refresh is still parked.
+        runtime.createdAccount = secondAccount
+        runtime.onboardingState = nil
+        runtime.loginGateEnabled = true
+        defer { runtime.releaseLoginGate() }
+        state.showAccountOnboarding()
+        state.showLogin()
+        state.loginIdentity = "nsec1second"
+        let secondLogin = Task { await state.login() }
+        let reachedSecondLogin = await waitFor { runtime.didReachLoginGate }
+        #expect(reachedSecondLogin)
+        #expect(state.isAuthenticating)
+
+        // Completing the first refresh must update Bob's profile without clearing the second
+        // sign-in's busy flag.
+        refreshGate.release()
+        let bobUpdated = await waitFor {
+            state.accounts.first(where: { $0.accountIdHex == firstIdHex })?.displayName == "Bob"
+        }
+        #expect(bobUpdated)
+        #expect(
+            state.accounts.first(where: { $0.accountIdHex == firstIdHex })?.pictureURL
+                == "https://example.com/bob.png"
+        )
+        #expect(state.isAuthenticating)
+
+        runtime.releaseLoginGate()
+        await secondLogin.value
     }
 
     @MainActor

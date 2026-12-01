@@ -207,6 +207,35 @@ extension PresentedChatRowFfi {
         }
         return text?.contains("@npub1") == true
     }
+
+    /// Account ids whose kind:0 profile MDK has not yet projected for this prepared chat-list
+    /// snapshot: direct-chat peers still on fallback presentation, and non-self last-message
+    /// senders in groups whose preview carries no resolved sender name.
+    nonisolated static func unresolvedPeerProfileIds(
+        in rows: some Sequence<PresentedChatRowFfi>,
+        activeAccountIdHex: String
+    ) -> [String] {
+        var ids: [String] = []
+        for prepared in rows {
+            if PeerDisplayText.sanitize(prepared.row.groupName) == nil,
+                let peerId = prepared.presentation.peerId?.nilIfBlank,
+                (prepared.presentation.titleSource == .peerFallback
+                    && prepared.presentation.avatarSource == .peerFallback)
+                    || prepared.presentation.resolution == .fallback
+            {
+                ids.append(peerId)
+            }
+            if prepared.row.conversationKind == .group,
+                let lastMessage = prepared.row.lastMessage,
+                let sender = lastMessage.sender.nilIfBlank,
+                sender != activeAccountIdHex,
+                PeerDisplayText.sanitize(lastMessage.senderDisplayName) == nil
+            {
+                ids.append(sender)
+            }
+        }
+        return ids
+    }
 }
 
 extension ChatSelfMembership {

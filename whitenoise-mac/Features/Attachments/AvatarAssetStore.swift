@@ -45,7 +45,10 @@ final class AvatarAssetStore {
     func load(assets: [AvatarAssetFfi]) async {
         guard !assets.isEmpty else { return }
         for asset in assets { assetsByTarget[asset.target] = asset }
-        let unrequested = assets.filter(AvatarAssetReads.needsRequest)
+        let unrequested = assets.filter { asset in
+            (asset.availability == .missing || asset.availability == .stale)
+                && (asset.acquisition == nil || asset.acquisition == .idle)
+        }
         do {
             try await readMissingBytes(for: assets)
             error = nil

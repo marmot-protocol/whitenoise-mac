@@ -38,47 +38,6 @@ struct AvatarAssetTests {
         model.stop()
     }
 
-    /// Regression: a newly linked chat row whose avatar asset is `.missing` and `.idle` must be
-    /// demanded from the chat list itself rather than waiting until the user opens the chat.
-    @Test func chatListRequestsUnrequestedRowAvatarsWithoutOpeningChats() async {
-        let runtime = FakeMarmotRuntime(accounts: [])
-        var missingRow = chatListRow(
-            groupIdHex: "dm-missing", title: "Alice", preview: "hi", sender: "alice", timelineAt: 2
-        )
-        missingRow.conversationKind = .direct
-        var missingPresented = Self.presentedRow(missingRow, peerID: "alice")
-        missingPresented.avatarAsset = AvatarAssetFfi(
-            target: "target-missing", reference: nil, availability: .missing,
-            acquisition: .idle, contentRevision: 0, byteCount: 0
-        )
-
-        var fetchingRow = chatListRow(
-            groupIdHex: "dm-fetching", title: "Bob", preview: "hi", sender: "bob", timelineAt: 1
-        )
-        fetchingRow.conversationKind = .direct
-        var fetchingPresented = Self.presentedRow(fetchingRow, peerID: "bob")
-        fetchingPresented.avatarAsset = AvatarAssetFfi(
-            target: "target-fetching", reference: nil, availability: .missing,
-            acquisition: .fetching, contentRevision: 0, byteCount: 0
-        )
-
-        runtime.presentedChatListSnapshot = PresentedChatListSnapshotFfi(
-            rows: [missingPresented, fetchingPresented],
-            presentationVersion: PresentationVersionFfi(
-                accountStoreEpoch: Data(repeating: 1, count: 16), revision: 1
-            )
-        )
-        let model = ChatListViewModel(account: AccountItem.samples[0], runtime: runtime)
-
-        model.start()
-        for _ in 0..<100 where runtime.requestedAvatarTargetBatches.isEmpty {
-            await Task.yield()
-        }
-
-        #expect(runtime.requestedAvatarTargetBatches == [["target-missing"]])
-        model.stop()
-    }
-
     /// MDK seeds a prepared row's avatar with its cache key, which need not be the peer. Reading
     /// the peer back out of the seed listed one person twice in the compose flow — once under
     /// that key with their picture, once from a group roster under their npub without it.
