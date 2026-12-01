@@ -81,17 +81,8 @@ private struct ProfileKeysPublicKeySection: View {
     var body: some View {
         Section {
             let npub = workspace.npub(forAccountIdHex: account.accountIdHex)
-            HStack(spacing: 12) {
-                Text(npub)
-                    .font(.system(.callout, design: .monospaced))
-                    .foregroundStyle(WNColor.backgroundContentSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityLabel(Text(L10n.string("Public Key")))
-                    .accessibilityValue(Text(npub))
-
+            // The key and its glyphs as one pill (C15).
+            WNPillValueRow(value: npub) {
                 CopyToClipboardButton(
                     value: npub,
                     actionDescription: L10n.string("Copy npub")
@@ -111,6 +102,8 @@ private struct ProfileKeysPublicKeySection: View {
                     displayName: account.displayName
                 )
             }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(Text(L10n.string("Public Key")))
         } header: {
             SettingsPurposeTitleHeader(purpose: purpose, title: L10n.string("Public Key"))
         } footer: {
@@ -190,11 +183,17 @@ struct ProfileKeysPrivateKeySection: View {
 }
 
 /// The value, its copy control, and the eye — one row, like the public key's.
+///
+/// Drawn on the public key's pill ground (C15) rather than through `WNPillValueRow`, which takes a
+/// string: the value here is the concealed bullets or the wrapping revealed key. The radius stays
+/// a single line's, so a revealed key that wraps is a box with the pill's corners, not a lozenge.
 private struct PrivateKeyRow: View {
     let model: ProfileKeysViewModel
+    @Environment(\.controlSize) private var controlSize
 
     var body: some View {
-        HStack(spacing: 12) {
+        let radius = WNPillFieldMetrics.boxCornerRadius(for: controlSize)
+        HStack(spacing: 8) {
             PrivateKeyValue(revealedNsec: model.revealedNsec)
 
             Button {
@@ -226,6 +225,18 @@ private struct PrivateKeyRow: View {
             .help(model.isRevealed ? L10n.string("Hide private key") : L10n.string("Show private key"))
             .accessibilityLabel(
                 Text(model.isRevealed ? L10n.string("Hide private key") : L10n.string("Show private key")))
+        }
+        .padding(.leading, WNPillFieldMetrics.horizontalPadding)
+        .padding(.trailing, 8)
+        .padding(.vertical, 4)
+        .frame(minHeight: WNPillFieldMetrics.height(for: controlSize))
+        .background {
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(Color(nsColor: .quaternarySystemFill))
+                .overlay {
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .stroke(Color(nsColor: .separatorColor).opacity(0.35), lineWidth: 1)
+                }
         }
     }
 }

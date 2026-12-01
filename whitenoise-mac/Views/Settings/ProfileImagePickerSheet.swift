@@ -45,7 +45,7 @@ struct ProfileImagePickerSheet: View {
             VStack(spacing: 12) {
                 HStack(spacing: 8) {
                     TextField(L10n.string("Search images"), text: $workspace.profileImageSearchQuery)
-                        .textFieldStyle(.roundedBorder)
+                        .wnPillField()
                         .focused($isSearchFieldFocused)
                         .onSubmit(searchIfPossible)
 
