@@ -431,9 +431,9 @@ enum MessagesLayout {
     /// (its avatar plus 8 pt above and below) or the batch-selection bar, so swapping them never
     /// changes the foot's silhouette.
     static let sidebarFootBarHeight: CGFloat = sidebarProfileAvatarSize + 16
-    /// The profile switcher's glass, the same for the bar and the panel it morphs into, so the
-    /// shape keeps its corners through the morph. Close to half the bar's height: the resting bar
-    /// reads as a capsule.
+    /// The open profile-switcher panel's glass radius (and the batch-selection bar's). The resting
+    /// switcher bar is a true capsule (half `sidebarFootBarHeight`), only 2 pt rounder, so the glass
+    /// keeps nearly the same corners through the morph.
     static let sidebarProfileSwitcherCornerRadius: CGFloat = 20
     /// Between the open switcher panel's edge and its rows' highlight; the highlight's corners are
     /// the panel's less this, so the two stay concentric.

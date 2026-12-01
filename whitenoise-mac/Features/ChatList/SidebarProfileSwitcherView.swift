@@ -115,7 +115,10 @@ struct SidebarProfileSwitcherView: View {
                         }
                         .buttonStyle(.plain)
                         .focused($isBarFocused)
-                        .profileSwitcherGlass(namespace: glassNamespace)
+                        // A true capsule at rest (C15); the panel keeps its radius and the glass
+                        // morphs between the two.
+                        .profileSwitcherGlass(
+                            namespace: glassNamespace, cornerRadius: MessagesLayout.sidebarFootBarHeight / 2)
                         .help(activeAccount?.displayName ?? L10n.string("Choose a profile", locale: locale))
                         .accessibilityLabel(
                             activeAccount?.displayName ?? L10n.string("Choose a profile", locale: locale)
@@ -593,11 +596,11 @@ extension View {
     /// the slot keeps one material and silhouette whichever holds it: Liquid Glass (macOS 26 and
     /// later) or a thick material (macOS 15.6). Not interactive, and tinted with the window
     /// background so it is about as dense as a system menu: rows scrolling under it must not read
-    /// through its labels.
+    /// through its labels. `cornerRadius` lets the resting profile-switcher bar be a capsule while
+    /// the open panel and the batch-selection bar keep the default.
     @ViewBuilder
-    func sidebarFootGlass() -> some View {
-        let shape = RoundedRectangle(
-            cornerRadius: MessagesLayout.sidebarProfileSwitcherCornerRadius, style: .continuous)
+    func sidebarFootGlass(cornerRadius: CGFloat = MessagesLayout.sidebarProfileSwitcherCornerRadius) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         if #available(macOS 26.0, *) {
             glassEffect(.regular.tint(Color(nsColor: .windowBackgroundColor).opacity(0.6)), in: shape)
         } else {
@@ -610,12 +613,15 @@ private extension View {
     /// The foot surface with a shared glass identity, so the bar and the panel morph into each other
     /// on macOS 26 and later; before that the material fades.
     @ViewBuilder
-    func profileSwitcherGlass(namespace: Namespace.ID) -> some View {
+    func profileSwitcherGlass(
+        namespace: Namespace.ID,
+        cornerRadius: CGFloat = MessagesLayout.sidebarProfileSwitcherCornerRadius
+    ) -> some View {
         if #available(macOS 26.0, *) {
-            sidebarFootGlass()
+            sidebarFootGlass(cornerRadius: cornerRadius)
                 .glassEffectID("profileSwitcher", in: namespace)
         } else {
-            sidebarFootGlass()
+            sidebarFootGlass(cornerRadius: cornerRadius)
                 .transition(.opacity)
         }
     }
