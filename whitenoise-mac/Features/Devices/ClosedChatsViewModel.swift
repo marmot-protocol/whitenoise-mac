@@ -2,9 +2,10 @@ import Foundation
 import MarmotKit
 import Observation
 
-/// Breaks down the active chats on this device that cannot yet accept linked devices, so Settings →
-/// Devices can show *which* chats didn't sync and let admins turn on every chat that is already
-/// ready without hunting through the chat list.
+/// Breaks down the chats on this device that cannot accept linked devices (using MDK's
+/// authoritative `chatsClosedToLinkedDevices` list joined with local chat titles), so Settings →
+/// Devices can show *which* chats didn't sync, *why*, and offer an optional "Turn On Now" shortcut
+/// on chats that are already turning on automatically.
 ///
 /// Loaded lazily and kept current while the Devices page is open by observing group-state events
 /// for this account.
@@ -15,9 +16,24 @@ final class ClosedChatsViewModel {
         let groupIdHex: String
         let title: String
         let isDirect: Bool
+        let reason: ChatClosedToLinkedDevicesReasonFfi
         let activation: AccountDevicesActivationFfi
 
         var id: String { groupIdHex }
+
+        init(
+            groupIdHex: String,
+            title: String,
+            isDirect: Bool,
+            reason: ChatClosedToLinkedDevicesReasonFfi = .accountDevicesOff,
+            activation: AccountDevicesActivationFfi
+        ) {
+            self.groupIdHex = groupIdHex
+            self.title = title
+            self.isDirect = isDirect
+            self.reason = reason
+            self.activation = activation
+        }
     }
 
     let isAvailable: Bool
@@ -48,29 +64,39 @@ final class ClosedChatsViewModel {
         self.onDidEnable = onDidEnable
     }
 
-    /// Active chats where everyone has updated and this account is an admin.
-    var eligible: [Entry] {
-        entries.filter { $0.activation == .eligible }
+    /// Chats where every device is ready and MDK will turn linked devices on automatically
+    /// (`eligible` when this account is an admin and can also use the optional shortcut, or
+    /// `notAdmin` when waiting on another admin's device to commit).
+    var turningOnAutomatically: [Entry] {
+        entries.filter {
+            $0.reason == .accountDevicesOff && ($0.activation == .eligible || $0.activation == .notAdmin)
+        }
     }
 
-    /// Active chats blocked by a member needing an update, device rejoin, or device-limit cleanup.
+    /// Chats blocked by a member needing an update, device rejoin, or device-limit cleanup.
     var waitingForUpdates: [Entry] {
         entries.filter {
+            guard $0.reason == .accountDevicesOff else { return false }
             switch $0.activation {
-            case .membersNeedUpdate, .devicesNeedReplacement, .deviceLimitExceeded: true
-            case .eligible, .notAdmin, .alreadyEnabled, .legacyGroup: false
+            case .membersNeedUpdate, .devicesNeedReplacement, .deviceLimitExceeded: return true
+            case .eligible, .notAdmin, .alreadyEnabled, .legacyGroup: return false
             }
         }
     }
 
-    /// Active chats only an admin can turn on.
-    var waitingForAdmin: [Entry] {
-        entries.filter { $0.activation == .notAdmin }
-    }
-
     /// Older protocol-profile chats that never support linked devices.
     var legacy: [Entry] {
-        entries.filter { $0.activation == .legacyGroup }
+        entries.filter { $0.reason == .accountDevicesOff && $0.activation == .legacyGroup }
+    }
+
+    /// Chats that already require linked devices but name no relays a sibling Welcome can carry.
+    var missingRelays: [Entry] {
+        entries.filter { $0.reason == .chatRelays }
+    }
+
+    /// Chats that already hold this account's 20-device limit; removing a device frees a slot.
+    var deviceLimitReached: [Entry] {
+        entries.filter { $0.reason == .deviceLimitReached }
     }
 
     var hasClosedChats: Bool { !entries.isEmpty }
@@ -80,8 +106,8 @@ final class ClosedChatsViewModel {
     }
 
     /// Subscribes to account group events before loading so a member updating while Devices
-    /// settings is open moves their chat from "Waiting" to "Ready to turn on" even though the
-    /// total closed-chat count does not change.
+    /// settings is open moves their chat from "Waiting" to "Turning on automatically" even though
+    /// the total closed-chat count does not change.
     func observe(loadInitially: Bool) async {
         guard isAvailable, let runtime else { return }
         let subscription = runtime.subscribeEvents()
@@ -133,54 +159,61 @@ final class ClosedChatsViewModel {
             }
         }
 
-        let rows: [ChatListRowFfi]
+        let closed: [ChatClosedToLinkedDevicesFfi]
         do {
-            rows = try await FFIExecutor.run {
-                try runtime.chatList(accountRef: self.accountRef, includeArchived: false)
-            }
+            closed = try await runtime.chatsClosedToLinkedDevices(accountRef: accountRef)
             try Task.checkCancellation()
         } catch {
             // Keep the last snapshot on a transient read failure.
             return
         }
+        guard !Task.isCancelled, generation == loadGeneration else { return }
 
-        let activeRows = rows.filter { row in
-            !row.pendingConfirmation && row.selfMembership == .member
-                && row.lifecycleState != .disbanded && row.lifecycleState != .unrecoverable
+        if closed.isEmpty {
+            entries = []
+            return
         }
 
-        var next: [Entry] = []
-        for row in activeRows {
-            guard !Task.isCancelled, generation == loadGeneration else { return }
-            do {
-                let activation: AccountDevicesActivationFfi = try await runtime.accountDevicesActivation(
-                    accountRef: accountRef, groupIdHex: row.groupIdHex)
-                guard activation != AccountDevicesActivationFfi.alreadyEnabled else { continue }
-                let trimmedTitle = row.title.trimmingCharacters(in: .whitespacesAndNewlines)
-                let trimmedGroupName = row.groupName.trimmingCharacters(in: .whitespacesAndNewlines)
-                let resolvedTitle: String
-                if !trimmedTitle.isEmpty {
-                    resolvedTitle = trimmedTitle
-                } else if !trimmedGroupName.isEmpty {
-                    resolvedTitle = trimmedGroupName
-                } else {
-                    resolvedTitle = L10n.string("Untitled group")
-                }
-                next.append(
-                    Entry(
-                        groupIdHex: row.groupIdHex,
-                        title: resolvedTitle,
-                        isDirect: row.conversationKind == ChatConversationKindFfi.direct,
-                        activation: activation
-                    )
-                )
-            } catch {
-                // Skip unreadable chats rather than inventing a status.
+        let rowsByGroupId: [String: ChatListRowFfi]
+        do {
+            let rows = try await FFIExecutor.run {
+                try runtime.chatList(accountRef: self.accountRef, includeArchived: true)
             }
+            try Task.checkCancellation()
+            rowsByGroupId = Dictionary(
+                rows.map { ($0.groupIdHex.lowercased(), $0) },
+                uniquingKeysWith: { first, _ in first }
+            )
+        } catch {
+            // Keep the last snapshot on a transient read failure rather than wiping chat titles.
+            return
         }
         guard !Task.isCancelled, generation == loadGeneration else { return }
+
+        let next: [Entry] = closed.map { item in
+            let row = rowsByGroupId[item.groupIdHex.lowercased()]
+            let trimmedTitle = row?.title.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let trimmedGroupName = row?.groupName.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let resolvedTitle: String
+            if !trimmedTitle.isEmpty {
+                resolvedTitle = trimmedTitle
+            } else if !trimmedGroupName.isEmpty {
+                resolvedTitle = trimmedGroupName
+            } else {
+                resolvedTitle = L10n.string("Untitled group")
+            }
+            return Entry(
+                groupIdHex: item.groupIdHex,
+                title: resolvedTitle,
+                isDirect: row?.conversationKind == ChatConversationKindFfi.direct,
+                reason: item.reason,
+                activation: item.activation
+            )
+        }
         entries = next.sorted {
-            $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending
+            let order = $0.title.localizedCaseInsensitiveCompare($1.title)
+            if order != .orderedSame { return order == .orderedAscending }
+            return $0.groupIdHex < $1.groupIdHex
         }
     }
 
@@ -216,6 +249,7 @@ final class ClosedChatsViewModel {
                         groupIdHex: existing.groupIdHex,
                         title: existing.title,
                         isDirect: existing.isDirect,
+                        reason: existing.reason,
                         activation: reason
                     )
                 }

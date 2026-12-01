@@ -3,8 +3,7 @@
 //  whitenoise-mac
 //
 //  Protected local persistence for dismissed linked-device notices:
-//  - Per-group dismissals of the persistent "Linked devices are ready" conversation banner.
-//  - Per-device-slot dismissals of the post-link "Missing older chats?" sidebar notice.
+//  - Per-device-slot dismissals of the post-link sidebar notice.
 //
 
 import Foundation
@@ -13,7 +12,6 @@ nonisolated final class LinkedDevicesNoticeFileStore: @unchecked Sendable {
     private struct Record: Codable {
         let version: Int
         let accountIdHex: String
-        var dismissedReadyGroupIds: [String]
         var dismissedPostLinkSlotIds: [String]
     }
 
@@ -37,27 +35,6 @@ nonisolated final class LinkedDevicesNoticeFileStore: @unchecked Sendable {
             directoryURL: URL(fileURLWithPath: storageRootPath, isDirectory: true)
                 .appendingPathComponent(Self.directoryName, isDirectory: true)
         )
-    }
-
-    func isReadyBannerDismissed(accountIdHex: String, groupIdHex: String) -> Bool {
-        let account = accountIdHex.lowercased()
-        let group = groupIdHex.lowercased()
-        return lock.withLock {
-            guard loadIfNeededLocked() else { return false }
-            return cache[account]?.dismissedReadyGroupIds.contains(group) == true
-        }
-    }
-
-    func dismissReadyBanner(accountIdHex: String, groupIdHex: String) {
-        let account = accountIdHex.lowercased()
-        let group = groupIdHex.lowercased()
-        lock.withLock {
-            guard loadIfNeededLocked() else { return }
-            var record = recordLocked(for: account)
-            guard !record.dismissedReadyGroupIds.contains(group) else { return }
-            record.dismissedReadyGroupIds = Array(Set(record.dismissedReadyGroupIds + [group])).sorted()
-            saveLocked(record)
-        }
     }
 
     func isPostLinkNoticeDismissed(accountIdHex: String, slotIdHex: String) -> Bool {
@@ -86,7 +63,6 @@ nonisolated final class LinkedDevicesNoticeFileStore: @unchecked Sendable {
             ?? Record(
                 version: 1,
                 accountIdHex: accountIdHex,
-                dismissedReadyGroupIds: [],
                 dismissedPostLinkSlotIds: []
             )
     }

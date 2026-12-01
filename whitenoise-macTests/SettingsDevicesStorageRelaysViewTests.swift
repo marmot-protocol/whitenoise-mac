@@ -103,51 +103,71 @@ struct SettingsDevicesStorageRelaysViewTests {
         #expect(missing.height > 40)
     }
 
-    @Test func groupLinkedDevicesReadyBannerAndInspectorSectionsRenderExpectedStates() async {
-        let eligibleModel = GroupAccountDevicesViewModel.preview(.eligible)
-        let bannerHost = HostedViewWindow(
-            GroupLinkedDevicesReadyBanner(model: eligibleModel)
-                .frame(width: 560),
-            size: CGSize(width: 560, height: 120)
-        )
-        defer { bannerHost.close() }
-        #expect(await bannerHost.settle { eligibleModel.showsReadyBanner })
-        if let drawing = bannerHost.snapshot() {
-            #expect(DrawnText.contains("Linked devices are ready for this chat", in: drawing))
-            #expect(DrawnText.contains("Turn On", in: drawing))
-        } else {
-            Issue.record("Expected snapshot of GroupLinkedDevicesReadyBanner")
-        }
-
-        // Dismissing hides the conversation banner cleanly.
-        eligibleModel.dismissBanner()
-        #expect(!eligibleModel.showsReadyBanner)
-        let dismissedSize = Self.hostedSize(GroupLinkedDevicesReadyBanner(model: eligibleModel))
-        #expect(dismissedSize.height == 0)
-
-        // Group Info actionable section + informational status section for non-eligible states.
+    @Test func groupLinkedDevicesStatusSectionRendersAutomaticActivationShortcutAndBlockers() async {
+        // Group Info unified status section:
+        // - `.eligible`: "Turning on automatically" + optional "Turn On Now…" admin shortcut
+        // - `.membersNeedUpdate`: own-account notice + admin-only blocking accounts list
+        // - `.notAdmin`: "Turning on automatically" with no Turn On Now button
+        // - `.alreadyEnabled`: "On"
+        let sampleMembers = [
+            GroupMemberItem(
+                id: "self-id", displayName: "Alice", publishedDisplayName: nil, profileName: "Alice",
+                npub: "npub1alice", accountLabel: nil, isLocal: true, isAdmin: true, isSelf: true,
+                canRemove: false, canPromote: false, canDemote: false),
+            GroupMemberItem(
+                id: "bob-id", displayName: "Bob", publishedDisplayName: nil, profileName: "Bob",
+                npub: "npub1bob", accountLabel: nil, isLocal: false, isAdmin: false, isSelf: false,
+                canRemove: true, canPromote: true, canDemote: false),
+        ]
         let inspectorHost = HostedViewWindow(
             Form {
-                GroupLinkedDevicesSection(model: .preview(.eligible))
+                GroupLinkedDevicesStatusSection(model: .preview(.eligible))
+                GroupLinkedDevicesStatusSection(
+                    model: .preview(
+                        .membersNeedUpdate,
+                        ownAccount: .needsUpdate,
+                        blockingAccounts: [
+                            AccountDevicesBlockerFfi(accountIdHex: "self-id", block: .needsUpdate),
+                            AccountDevicesBlockerFfi(accountIdHex: "bob-id", block: .needsReplacement),
+                        ]
+                    ),
+                    members: sampleMembers
+                )
                 GroupLinkedDevicesStatusSection(model: .preview(.alreadyEnabled))
-                GroupLinkedDevicesStatusSection(model: .preview(.membersNeedUpdate))
-                GroupLinkedDevicesStatusSection(model: .preview(.devicesNeedReplacement))
-                GroupLinkedDevicesStatusSection(model: .preview(.deviceLimitExceeded))
-                GroupLinkedDevicesStatusSection(model: .preview(.notAdmin))
-                GroupLinkedDevicesStatusSection(model: .preview(.legacyGroup))
             }
             .formStyle(.grouped)
-            .frame(width: 480, height: 640),
-            size: CGSize(width: 480, height: 640)
+            .frame(width: 480, height: 680),
+            size: CGSize(width: 480, height: 680)
         )
         defer { inspectorHost.close() }
         if let drawing = await inspectorHost.settleDrawing(until: {
-            DrawnText.contains("Turn On Linked Devices", in: $0)
+            DrawnText.contains("Turn On Now", in: $0)
         }) {
+            #expect(DrawnText.contains("Turning on automatically", in: drawing))
             #expect(DrawnText.contains("Waiting for updates", in: drawing))
-            #expect(DrawnText.contains("Admin required", in: drawing))
+            #expect(DrawnText.contains("One of your own devices", in: drawing))
+            #expect(DrawnText.contains("Bob", in: drawing))
+            #expect(DrawnText.contains("Needs to rejoin", in: drawing))
         } else {
-            Issue.record("Expected snapshot of GroupLinkedDevicesSection")
+            Issue.record("Expected snapshot of GroupLinkedDevicesStatusSection")
+        }
+
+        // Non-admin ready state also reads "Turning on automatically" and offers no Turn On Now button.
+        let nonAdminHost = HostedViewWindow(
+            Form {
+                GroupLinkedDevicesStatusSection(model: .preview(.notAdmin))
+            }
+            .formStyle(.grouped)
+            .frame(width: 480, height: 180),
+            size: CGSize(width: 480, height: 180)
+        )
+        defer { nonAdminHost.close() }
+        if let drawing = await nonAdminHost.settleDrawing(until: {
+            DrawnText.contains("Turning on automatically", in: $0)
+        }) {
+            #expect(!DrawnText.contains("Turn On Now", in: drawing))
+        } else {
+            Issue.record("Expected non-admin Turning on automatically status")
         }
     }
 
@@ -188,9 +208,29 @@ struct SettingsDevicesStorageRelaysViewTests {
         model.dismissPostLinkChatsNotice()
         #expect(!model.showsPostLinkChatsNotice)
         #expect(Self.hostedSize(PostLinkChatsNoticeBanner(model: model, onOpenDevicesSettings: {})).height == 0)
+
+        // When MDK reports live chat progress with closed chats, the banner shows the exact counts.
+        let progressHost = HostedViewWindow(
+            PostLinkChatsNoticeBannerContent(
+                progress: LinkChatProgressFfi(
+                    slotIdHex: slotA, onNewDevice: true, total: 2, remaining: 0, closed: 14),
+                onDismiss: {},
+                onOpenDevicesSettings: {}
+            )
+            .frame(width: 320),
+            size: CGSize(width: 320, height: 180)
+        )
+        defer { progressHost.close() }
+        if let drawing = await progressHost.settleDrawing(until: {
+            DrawnText.contains("2 chats synced", in: $0)
+        }) {
+            #expect(DrawnText.contains("14 not ready yet", in: drawing))
+        } else {
+            Issue.record("Expected live chat progress counts in PostLinkChatsNoticeBannerContent")
+        }
     }
 
-    @Test func sidebarCalloutsAndReadyBannerStayWithinNavigationSplitViewHeight() async throws {
+    @Test func sidebarCalloutsStayWithinNavigationSplitViewHeightAndEpochChangeRefreshesAccountDevices() async throws {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.deviceGroupsEnabled = true
@@ -206,10 +246,67 @@ struct SettingsDevicesStorageRelaysViewTests {
                 linkedAt: 50, linkedBySlotIdHex: nil, status: .active, addToAllChats: true, bringHistory: true,
                 keepWhileInactive: false, lastActiveAt: nil, inactive: false, removalPending: false),
         ]
-        let group = directGroup()
-        let chatId = group.groupIdHex
-        runtime.installGroups([group])
-        runtime.accountDevicesActivations[chatId] = .eligible
+        let details = groupDetailsFixture(selfAccountIdHex: account.accountIdHex)
+        let chatId = details.group.groupIdHex
+        runtime.installGroupDetails(details)
+        func windowSnapshot(sequence: UInt64, epoch: UInt64) -> ConversationWindowSnapshotFfi {
+            let presentation = ConversationPresentationFfi(
+                title: .literal(text: "Direct Chat"),
+                avatar: .placeholder(stableSeed: chatId, source: .groupFallback),
+                titleSource: .group,
+                avatarSource: .groupFallback,
+                peerId: nil,
+                resolution: .cached
+            )
+            return ConversationWindowSnapshotFfi(
+                revision: ConversationWindowRevisionFfi(generation: "g1", sequence: sequence),
+                header: ConversationHeaderFfi(
+                    selected: presentation,
+                    memberCount: 2,
+                    archived: false,
+                    epoch: epoch,
+                    lifecycle: .stable,
+                    disbanding: false,
+                    unrecoverable: false,
+                    capabilities: ConversationCapabilitiesFfi(
+                        participation: .active,
+                        isSelfAdmin: true,
+                        isLastAdmin: false,
+                        canSend: true,
+                        canInvite: true,
+                        canEditGroup: true,
+                        canLeave: true,
+                        requiresSelfDemoteBeforeLeave: false,
+                        canCancelLeave: false,
+                        canEnableDisbanding: false,
+                        canDisband: false
+                    ),
+                    avatarAsset: nil
+                ),
+                messages: [],
+                identities: [],
+                readState: ConversationOpenReadStateFfi(
+                    initialized: true,
+                    lastReadMessageIdHex: nil,
+                    lastReadTimelineAt: nil,
+                    manuallyMarkedUnread: false,
+                    unreadCount: 0,
+                    unreadMentionCount: 0,
+                    firstUnreadMessageIdHex: nil
+                ),
+                draft: SelectedMessageDraftFfi(
+                    revision: MessageDraftRevisionFfi(noPointer: .init()),
+                    draft: nil
+                ),
+                pendingConfirmation: false,
+                anchor: ConversationAnchorOutcomeFfi(kind: .latest, index: nil),
+                hasMoreBefore: false,
+                hasMoreAfter: false
+            )
+        }
+        runtime.conversationWindowInitialSnapshots[chatId] = windowSnapshot(sequence: 1, epoch: 3)
+        runtime.accountDevicesReadiness[chatId] = AccountDevicesReadinessFfi(
+            activation: .eligible, ownAccount: nil, blockingAccounts: [])
 
         let workspace = WorkspaceState(
             appActivityProvider: { true },
@@ -225,9 +322,8 @@ struct SettingsDevicesStorageRelaysViewTests {
 
         let scope = try #require(session.accountScope)
         await scope.deviceLinking.refreshAll()
-        _ = scope.selectConversation(groupIdHex: chatId)
+        let conversation = scope.selectConversation(groupIdHex: chatId)
         let accountDevices = scope.accountDevicesModel(groupIdHex: chatId)
-        await accountDevices.load()
 
         let windowHeight: CGFloat = 640
         let host = HostedViewWindow(
@@ -241,7 +337,8 @@ struct SettingsDevicesStorageRelaysViewTests {
 
         #expect(
             await host.settle {
-                scope.deviceLinking.showsPostLinkChatsNotice && accountDevices.showsReadyBanner
+                scope.deviceLinking.showsPostLinkChatsNotice
+                    && conversation.snapshot?.header.epoch == 3
             })
         if let contentView = host.window.contentView {
             let splitViews = Self.descendants(of: contentView, as: NSSplitView.self)
@@ -253,15 +350,38 @@ struct SettingsDevicesStorageRelaysViewTests {
                 )
             }
         }
-        if let drawing = await host.settleDrawing(until: {
-            DrawnText.contains("Linked devices are ready for this chat", in: $0)
-        }) {
-            #expect(DrawnText.contains("can join", in: drawing))
-            #expect(DrawnText.contains("Turn On", in: drawing))
-        } else {
-            let text = host.snapshot().map { DrawnText.recognized(in: $0) } ?? "<no snapshot>"
-            Issue.record("Expected GroupLinkedDevicesReadyBanner inside MessengerShellView; saw: \(text)")
-        }
+
+        // Automatic activation arrives as an ordinary group commit that advances the epoch:
+        // verify Group Info's `AccountDevicesLoadKey` hook loads `.eligible` and refreshes to
+        // `.alreadyEnabled` when the conversation epoch advances.
+        let chat = try #require(workspace.activeChats.first(where: { $0.id == chatId }))
+        await workspace.loadGroupDetails(groupIdHex: chatId)
+        let detailsHost = HostedViewWindow(
+            GroupDetailsSheet(
+                chat: chat,
+                conversationModel: conversation,
+                attachmentModel: scope.attachmentModel(groupIdHex: chatId),
+                safetyModel: scope.safetyModel(groupIdHex: chatId),
+                disbandModel: scope.disbandModel(groupIdHex: chatId),
+                accountDevicesModel: accountDevices,
+                isBlocked: { _ in false },
+                onOpenSharedMediaLibrary: {},
+                onOpenSharedMediaViewer: { _ in }
+            )
+            .environment(workspace)
+            .environment(session)
+            .frame(width: 420, height: 640),
+            size: CGSize(width: 420, height: 640)
+        )
+        defer { detailsHost.close() }
+        #expect(await detailsHost.settle { accountDevices.activation == .eligible })
+
+        let openedWindow = try #require(runtime.openedConversationWindows[chatId])
+        runtime.accountDevicesReadiness[chatId] = AccountDevicesReadinessFfi(
+            activation: .alreadyEnabled, ownAccount: nil, blockingAccounts: [])
+        openedWindow.latestSnapshot = windowSnapshot(sequence: 2, epoch: 4)
+        await conversation.returnToLatest()
+        #expect(await detailsHost.settle { accountDevices.activation == .alreadyEnabled })
 
         // Verify the sidebar column itself renders the full post-link notice above the chat list
         // without truncating its body text when competing with `List` for vertical space.
@@ -285,7 +405,7 @@ struct SettingsDevicesStorageRelaysViewTests {
         if let sidebarDrawing = await sidebarHost.settleDrawing(until: {
             DrawnText.contains("Missing older chats?", in: $0)
         }) {
-            #expect(DrawnText.contains("turns it on", in: sidebarDrawing))
+            #expect(DrawnText.contains("updates White Noise", in: sidebarDrawing))
             #expect(DrawnText.contains("Got It", in: sidebarDrawing))
             #expect(DrawnText.contains("Devices", in: sidebarDrawing))
         } else {
@@ -299,14 +419,26 @@ struct SettingsDevicesStorageRelaysViewTests {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.deviceGroupsEnabled = true
-        runtime.deviceLinking.chatsClosedToLinkedDevices = 4
+        let slotA = String(repeating: "a", count: 64)
+        let slotB = String(repeating: "b", count: 64)
         runtime.deviceLinking.devices = [
             LinkedDeviceFfi(
-                slotIdHex: String(repeating: "a", count: 64), isThisDevice: true, label: "Studio Mac",
+                slotIdHex: slotA, isThisDevice: true, label: "Studio Mac",
                 client: "whitenoise", platform: "macOS", linkedAt: 1_760_000_000, linkedBySlotIdHex: nil,
                 status: .active, addToAllChats: true, bringHistory: true, keepWhileInactive: false,
-                lastActiveAt: nil, inactive: false, removalPending: false)
+                lastActiveAt: nil, inactive: false, removalPending: false),
+            LinkedDeviceFfi(
+                slotIdHex: slotB, isThisDevice: false, label: "iPhone",
+                client: "whitenoise", platform: "iOS", linkedAt: 1_760_100_000, linkedBySlotIdHex: slotA,
+                status: .active, addToAllChats: true, bringHistory: true, keepWhileInactive: false,
+                lastActiveAt: nil, inactive: false, removalPending: false),
         ]
+        runtime.deviceLinking.snapshot = DeviceLinkSnapshotFfi(
+            newDevice: nil, prompts: [], moves: [], deviceGroupStalled: false,
+            chatProgress: [
+                LinkChatProgressFfi(slotIdHex: slotB, onNewDevice: false, total: 6, remaining: 2, closed: 6)
+            ]
+        )
 
         func row(_ id: String, title: String) -> ChatListRowFfi {
             ChatListRowFfi(
@@ -325,29 +457,37 @@ struct SettingsDevicesStorageRelaysViewTests {
             row("g-updates", title: "Core"),
             row("g-admin", title: "Friends"),
             row("g-legacy", title: "Archive Legacy"),
+            row("g-relays", title: "Offline Relays"),
+            row("g-limit", title: "Twenty Devices"),
         ]
-        runtime.accountDevicesActivations = [
-            "g-ready": .eligible,
-            "g-updates": .membersNeedUpdate,
-            "g-admin": .notAdmin,
-            "g-legacy": .legacyGroup,
+        runtime.deviceLinking.chatsClosedToLinkedDevices = [
+            ChatClosedToLinkedDevicesFfi(groupIdHex: "g-ready", reason: .accountDevicesOff, activation: .eligible),
+            ChatClosedToLinkedDevicesFfi(
+                groupIdHex: "g-updates", reason: .accountDevicesOff, activation: .membersNeedUpdate),
+            ChatClosedToLinkedDevicesFfi(groupIdHex: "g-admin", reason: .accountDevicesOff, activation: .notAdmin),
+            ChatClosedToLinkedDevicesFfi(groupIdHex: "g-legacy", reason: .accountDevicesOff, activation: .legacyGroup),
+            ChatClosedToLinkedDevicesFfi(groupIdHex: "g-relays", reason: .chatRelays, activation: .alreadyEnabled),
+            ChatClosedToLinkedDevicesFfi(
+                groupIdHex: "g-limit", reason: .deviceLimitReached, activation: .alreadyEnabled),
         ]
 
         let model = DeviceLinkingViewModel(
             accountRef: account.accountIdHex, accountIdHex: account.accountIdHex, runtime: runtime)
         let host = HostedViewWindow(
             DevicesSettingsView(model: model, profileName: "Alice")
-                .frame(width: 760, height: 760),
-            size: CGSize(width: 760, height: 760)
+                .frame(width: 760, height: 820),
+            size: CGSize(width: 760, height: 820)
         )
         defer { host.close() }
 
-        #expect(await host.settle { model.closedChats.entries.count == 4 })
+        #expect(await host.settle { model.closedChats.entries.count == 6 })
         if let drawing = host.snapshot() {
+            #expect(DrawnText.contains("Adding to chats: 4 of 6", in: drawing))
             #expect(DrawnText.contains("Chats Not Ready for Linked Devices", in: drawing))
-            #expect(DrawnText.contains("Design", in: drawing))
-            #expect(DrawnText.contains("Turn On", in: drawing))
+            #expect(DrawnText.contains("Turning on automatically", in: drawing))
             #expect(DrawnText.contains("Waiting on members to update", in: drawing))
+            #expect(DrawnText.contains("20-device limit reached", in: drawing))
+            #expect(DrawnText.contains("Missing chat relays", in: drawing))
         } else {
             Issue.record("Expected snapshot of DevicesSettingsView closed-chats section")
         }
