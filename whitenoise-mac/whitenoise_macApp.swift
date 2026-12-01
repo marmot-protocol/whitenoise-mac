@@ -194,7 +194,14 @@ struct whitenoise_macApp: App {
             }
             MessengerCommands(
                 locale: workspace.preferredLocale, endingGroupIDs: session.accountScope?.endingGroupIds ?? [])
+            #if DEBUG
+                ControlShapeGalleryCommands()
+            #endif
         }
+
+        #if DEBUG
+            ControlShapeGalleryScene()
+        #endif
     }
 
     private var runtimeIdentity: ObjectIdentifier? {
