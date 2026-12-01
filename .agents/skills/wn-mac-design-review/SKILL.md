@@ -42,8 +42,9 @@ Then ask, on the lines the diff touches:
    0–24 scale or the same relationship spaced two ways; literal frames or radii without existing
    metrics or a guide entry.
 5. **States and polish:** the `wn-mac-design` checklist items the change affects.
-6. **APIs.** Each new Apple API has availability checked and a macOS 15.6 fallback (the guide's
-   availability table); check doubtful ones in Apple's API reference.
+6. **APIs.** Each new Apple API has its availability checked (the guide's availability table). One
+   that is newer than macOS 15.6 needs a fallback for the supported versions below its availability;
+   one already available on 15.6 needs none. Check doubtful ones in Apple's API reference.
 7. **Behavior unchanged:** same actions, consent, account target, drafts, attachments and data.
 
 A documented Mac adaptation in the guide is not an iOS consistency defect. Deliberate color

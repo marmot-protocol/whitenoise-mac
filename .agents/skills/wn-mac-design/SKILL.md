@@ -44,8 +44,9 @@ description; it isn't a rule until the designer approves it.
 ## 3. Identity and restraint
 
 - **Monochrome.** State and emphasis are black in Light and white in Dark: switches, checkboxes,
-  selected segments, primary buttons, badges, selection. Color only where it carries meaning:
-  destructive red, system focus, links, avatars, emoji, media (F01, F07).
+  selected segments, primary buttons, badges. Selected rows use a quiet gray fill, not ink (T01).
+  Color only where it carries meaning: destructive red, system focus, links, avatars, emoji, media
+  (F01, F07).
 - Apple text styles, never fixed point sizes. Apple punctuation: "…", never three periods.
 - Glass belongs to the control layer (toolbars, floating controls), never to content (bubbles, rows,
   cards), and never glass on glass except where the guide names an exception (F03, M10).
@@ -85,7 +86,8 @@ For a new screen, sheet, pane or flow (not a small tweak), write this first, in 
 ## 5. API list
 
 For every Apple API new to the change that you are not certain of: the exact overload, its doc page,
-availability, and the fallback below macOS 15.6. If you can't confirm an API exists,
+availability, and, when it is newer than macOS 15.6, the fallback for the supported versions below
+its availability (for a macOS 26 API, 15.6 through 25). If you can't confirm an API exists,
 say so; never invent one.
 
 ## 6. Polish checklist
