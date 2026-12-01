@@ -360,6 +360,36 @@ extension ChatItem {
         var attribution: ChatPreviewAttribution?
     }
 
+    /// The names a chat-list preview has for a group-system event's actor and subject. The row
+    /// carries no roster, so these are MDK's names on the event itself, with your nickname for the
+    /// last sender (who is the actor of every event they author) taking precedence as it does in
+    /// the row's sender attribution.
+    private static func systemEventProfiles(
+        for preview: ChatListMessagePreviewFfi,
+        senderNickname: String?
+    ) -> [String: ChatPeerProfile] {
+        guard let event = preview.groupSystem else { return [:] }
+        var profiles: [String: ChatPeerProfile] = [:]
+        func record(_ accountIdHex: String?, publishedName: String?) {
+            guard let accountIdHex = accountIdHex?.nilIfBlank else { return }
+            let isSender = accountIdHex == preview.sender
+            let published =
+                PeerDisplayText.sanitize(publishedName)
+                ?? (isSender ? PeerDisplayText.sanitize(preview.senderDisplayName) : nil)
+            let nickname = isSender ? PeerDisplayText.sanitize(senderNickname) : nil
+            guard let name = nickname ?? published else { return }
+            profiles[accountIdHex] = ChatPeerProfile(
+                accountIdHex: accountIdHex,
+                displayName: name,
+                publishedDisplayName: published,
+                pictureURL: nil
+            )
+        }
+        record(event.actorAccountIdHex, publishedName: event.actorDisplayName)
+        record(event.subjectAccountIdHex, publishedName: event.subjectDisplayName)
+        return profiles
+    }
+
     private static func previewProjection(
         for preview: ChatListMessagePreviewFfi,
         activeAccountIdHex: String?,
@@ -381,8 +411,19 @@ extension ChatItem {
         // A GIF travels as its GIPHY envelope; the row names it rather than showing the CDN URL.
         let giphyLabel =
             presentation.isChatBubble ? RemoteGiphyMedia.envelopePreviewText(for: preview.plaintext) : nil
+        // A group-system row reads exactly as the timeline draws it: localized from MDK's structured
+        // event, never from the event's English `text`.
+        let systemEventText =
+            presentation == .groupSystem
+            ? MessageItem.systemText(
+                preview.groupSystem,
+                activeAccountIdHex: activeAccountIdHex,
+                senderProfiles: systemEventProfiles(for: preview, senderNickname: senderNickname)
+            )
+            : nil
         let text =
             giphyLabel
+            ?? systemEventText
             ?? MessageItem.displayText(
                 presentation: presentation,
                 plaintext: preview.plaintext,

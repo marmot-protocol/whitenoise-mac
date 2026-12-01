@@ -2032,6 +2032,68 @@ struct PureValueTests {
         )
     }
 
+    /// A group-system preview is the timeline's localized line for the same event, never MDK's
+    /// English `text` — which reads "Admin added" whatever the app language is.
+    @Test func chatRowSystemEventPreviewMatchesTheTimelineText() async throws {
+        let selfIdHex = String(repeating: "5", count: 64)
+        let bobIdHex = hex("b0b")
+        func systemRow(_ event: GroupSystemEventFfi?, sender: String = aliceIdHex) -> ChatListRowFfi {
+            var row = chatRow(
+                groupName: "Planning",
+                sender: sender,
+                senderDisplayName: "Alice",
+                plaintext: "Admin added"
+            )
+            row.lastMessage?.kind = 1210
+            row.lastMessage?.groupSystem = event
+            return row
+        }
+        func adminAdded(subject: String, subjectName: String? = nil) -> GroupSystemEventFfi {
+            var event = groupSystemEvent(
+                systemType: "admin_added",
+                text: "Admin added",
+                actorAccountIdHex: aliceIdHex,
+                subjectAccountIdHex: subject
+            )
+            event.actorDisplayName = "Alice"
+            event.subjectDisplayName = subjectName
+            return event
+        }
+
+        let madeYouAdmin = ChatItem(row: systemRow(adminAdded(subject: selfIdHex)), activeAccountIdHex: selfIdHex)
+        #expect(madeYouAdmin.preview == String(format: L10n.string("%@ made you an admin"), bidiIsolated("Alice")))
+        // A system line is not attributed to its author: the event already names them.
+        #expect(madeYouAdmin.previewAttribution == nil)
+
+        let madeBobAdmin = ChatItem(
+            row: systemRow(adminAdded(subject: bobIdHex, subjectName: "Bob")),
+            activeAccountIdHex: selfIdHex
+        )
+        #expect(
+            madeBobAdmin.preview
+                == String(format: L10n.string("%@ made %@ an admin"), bidiIsolated("Alice"), bidiIsolated("Bob"))
+        )
+
+        // The viewer's nickname for the author outranks the name MDK carries on the event, as it
+        // does for any other last sender.
+        let nicknamed = ChatItem(
+            row: systemRow(adminAdded(subject: selfIdHex)),
+            activeAccountIdHex: selfIdHex,
+            lastSenderNickname: "Mum"
+        )
+        #expect(nicknamed.preview == String(format: L10n.string("%@ made you an admin"), bidiIsolated("Mum")))
+
+        // Your own change reads in the first person.
+        var ownEvent = adminAdded(subject: bobIdHex, subjectName: "Bob")
+        ownEvent.actorAccountIdHex = selfIdHex
+        let ownChange = ChatItem(row: systemRow(ownEvent, sender: selfIdHex), activeAccountIdHex: selfIdHex)
+        #expect(ownChange.preview == String(format: L10n.string("You made %@ an admin"), bidiIsolated("Bob")))
+
+        // A row MDK projected without the structured event keeps the payload decode.
+        let unstructured = ChatItem(row: systemRow(nil), activeAccountIdHex: selfIdHex)
+        #expect(unstructured.preview == "Admin added")
+    }
+
     /// Relabeling recomposes the line from the parts it was built from, so a rename lands without
     /// re-running chat-list enrichment — and touches nothing else on the row.
     @Test func chatRowPreviewRelabelsOnlyItsOwnLastSender() async throws {
