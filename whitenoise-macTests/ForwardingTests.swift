@@ -88,6 +88,67 @@ struct ForwardingTests {
         #expect(model.phase == .choosing)
     }
 
+    /// A successful forward lands on the chat it went to, rather than leaving the user in the
+    /// source chat with no sign of where the copies went.
+    @Test func aSuccessfulForwardOpensTheChatItWentTo() async throws {
+        let (model, state, _) = try await openForward(attachments: [], body: "Hello")
+        #expect(state.selection == .chat("group"))
+
+        model.forward(to: target)
+        await model.waitUntilIdle()
+
+        #expect(state.selection == .chat(target.id))
+        #expect(!state.isForwardPickerPresented)
+    }
+
+    /// Forwarding to an archived chat brings it back into the chat list before opening it, as
+    /// the direct-chat chooser does, or the user lands in a chat the sidebar is not showing.
+    @Test func forwardingToAnArchivedChatUnarchivesItBeforeOpeningIt() async throws {
+        let (model, state, runtime) = try await openForward(attachments: [], body: "Hello")
+        var archived = directGroup()
+        archived.archived = true
+        runtime.installGroups([messageGroup(), archived])
+        await state.reloadChats(forceFreshSnapshot: true)
+        let archivedChat = try #require(state.archivedChats.first { $0.id == "direct-group" })
+
+        model.forward(to: archivedChat)
+        await model.waitUntilIdle()
+
+        #expect(runtime.archivedGroup == ArchivedGroup(groupIdHex: "direct-group", archived: false))
+        #expect(state.archivedChats.isEmpty)
+        #expect(state.selection == .chat("direct-group"))
+    }
+
+    /// A forward that fails stays in the sheet, so the user can pick again; nothing is opened.
+    @Test func aFailedForwardDoesNotNavigate() async throws {
+        var navigated: [String] = []
+        let model = MessageForwardViewModel(
+            messages: [
+                MessageItem(
+                    id: "m1",
+                    senderName: "Alice",
+                    body: "Hello",
+                    sentAt: Date(timeIntervalSince1970: 1),
+                    isOutgoing: false
+                )
+            ],
+            dependencies: MessageForwardDependencies(
+                fetchAttachment: { _, _ in nil },
+                sendText: { _, _ in throw FakeMarmotRuntimeError.unused },
+                sendMedia: { _, _ in },
+                reportError: { _ in },
+                navigate: { navigated.append($0.id) },
+                finish: {}
+            )
+        )
+
+        model.forward(to: target)
+        await model.waitUntilIdle()
+
+        #expect(navigated.isEmpty)
+        #expect(model.phase == .choosing)
+    }
+
     @Test func forwardingACaptionedAttachmentKeepsTheCaptionWithTheFile() async throws {
         let audio = Data([0x0A, 0x0B, 0x0C])
         let (model, _, runtime) = try await openForward(

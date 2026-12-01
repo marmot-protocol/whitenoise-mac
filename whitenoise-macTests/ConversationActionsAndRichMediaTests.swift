@@ -252,6 +252,7 @@ struct ConversationActionsAndRichMediaTests {
                 sendText: { _, _ in sendCount += 1 },
                 sendMedia: { _, _ in sendCount += 1 },
                 reportError: { _ in },
+                navigate: { _ in },
                 finish: {}
             )
         )
@@ -339,6 +340,7 @@ struct ConversationActionsAndRichMediaTests {
                 },
                 sendMedia: { _, _ in },
                 reportError: { _ in },
+                navigate: { _ in },
                 finish: { finished = true }
             )
         )

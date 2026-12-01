@@ -23,6 +23,9 @@ struct MessageForwardDependencies {
     var sendMedia: @MainActor (_ message: PendingOutgoingMediaMessage, _ chat: ChatItem) async -> Void
     /// Surfaces a send error the way every other send does.
     var reportError: @MainActor (String) -> Void
+    /// Opens `chat` after a successful forward, bringing it out of the archive first when it is
+    /// archived, so the user lands on the copies they just sent.
+    var navigate: @MainActor (_ chat: ChatItem) async -> Void
     /// Closes the sheet and ends the message selection after a successful forward.
     var finish: @MainActor () -> Void
 }
@@ -180,6 +183,9 @@ final class MessageForwardViewModel: Identifiable {
             phase = .choosing
             return
         }
+        // Navigate while still `.sending`, so the sheet keeps blocking dismissal through an
+        // unarchive, and before `finish`: closing the forward cancels this task.
+        await dependencies.navigate(chat)
         phase = .choosing
         dependencies.finish()
     }
@@ -253,6 +259,20 @@ extension MessageForwardDependencies {
             reportError: { [weak workspace] description in
                 workspace?.lastError = description
             },
+            navigate: { [weak workspace] chat in
+                // The forward went out under `account`; a switch meanwhile must not select its
+                // chat id under the next account.
+                guard let workspace, workspace.activeAccountId == account.id else { return }
+                // Opening an archived chat unarchives it, as `DirectChatChooserSource` does, or the
+                // user lands in a chat the sidebar is not showing.
+                let archived = workspace.archivedChatsByAccount[account.id] ?? []
+                if let archivedChat = archived.first(where: { $0.id == chat.id }) {
+                    guard await workspace.setChatArchived(archivedChat, archived: false),
+                        workspace.activeAccountId == account.id
+                    else { return }
+                }
+                workspace.selectChat(chat)
+            },
             finish: { [weak workspace] in
                 workspace?.cancelForwarding()
                 workspace?.cancelMessageSelection()
@@ -266,6 +286,7 @@ extension MessageForwardDependencies {
         sendText: { _, _ in },
         sendMedia: { _, _ in },
         reportError: { _ in },
+        navigate: { _ in },
         finish: {}
     )
 }
