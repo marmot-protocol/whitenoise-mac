@@ -411,7 +411,19 @@ extension ChatItem {
                 ? attachmentPreview(kind: preview.attachmentKind, count: preview.attachmentCount)
                 : L10n.string("Unsupported message")
             attachmentKind = presentation.isChatBubble ? ChatPreviewAttachmentKind(preview.attachmentKind) : nil
+        } else if presentation.isChatBubble, giphyLabel == nil,
+            let flattened = MarkdownPlainText.flatten(preview.contentTokens, mentionNames: mentionNames)
+        {
+            // The bubble renders the core's Markdown parse, so the row reads the same words
+            // without the syntax: `**bold**` is "bold", a link is its label, a mention its name.
+            body = flattened
+            attachmentKind =
+                preview.attachmentCount > 0
+                ? ChatPreviewAttachmentKind(preview.attachmentKind)
+                : nil
         } else {
+            // No parse to read (an older row, or text that is all syntax): the plaintext, with
+            // canonical mentions still named.
             body = MentionDisplayResolver.resolve(in: text, mentionNames: mentionNames)
             attachmentKind =
                 presentation.isChatBubble && preview.attachmentCount > 0
