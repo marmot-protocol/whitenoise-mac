@@ -176,8 +176,8 @@ private struct AddRelaySheetForm: View {
                     prompt: Text(L10n.string("wss://relay.example.com"))
                 )
                 .labelsHidden()
-                // A bordered field across the row, so it reads as editable rather than as a value.
-                .textFieldStyle(.roundedBorder)
+                // A pill across the row, so it reads as editable rather than as a value (C15).
+                .wnPillField()
                 .frame(maxWidth: .infinity)
                 .onSubmit(onSubmit)
 
