@@ -3108,6 +3108,49 @@ struct SettingsTests: WorkspaceTestSupport {
         #expect(state.publishedProfile?.nip05 == "marmota@example.com")
     }
 
+    /// Regression: new identities start with the same generated animal name in both `name` and
+    /// `display_name`. Editing the single Name field in Settings → Profile must publish the new
+    /// name to both fields so the old animal name is never left behind in `name`.
+    @MainActor
+    @Test func saveProfileUpdatesBothNameAndDisplayNameOverwritingGeneratedAnimalName() async throws {
+        let accountIdHex = String(repeating: "de", count: 32)
+        let account = AccountSummaryFfi(
+            label: "Desktop Account",
+            accountIdHex: accountIdHex,
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installProfile(
+            accountIdHex: accountIdHex,
+            profile: UserProfileMetadataFfi(
+                name: "Quiet Marmot",
+                displayName: "Quiet Marmot",
+                about: nil,
+                picture: nil,
+                nip05: nil,
+                lud16: nil
+            )
+        )
+        let state = WorkspaceState(clientFactory: { runtime })
+
+        await state.bootstrap()
+        await state.loadSettingsData()
+
+        state.profileDraft.displayName = "  Jeff  "
+        await state.saveProfile()
+
+        let published = try #require(runtime.lastPublishedProfile)
+        #expect(published.name == "Jeff")
+        #expect(published.displayName == "Jeff")
+        #expect(state.profileDraft.name == "Jeff")
+        #expect(state.profileDraft.displayName == "Jeff")
+        #expect(state.hasUnsavedProfileEdits == false)
+    }
+
     /// The seal is a network answer, not a fixture: it appears only when the address's own domain
     /// names *this* account, and a domain that names somebody else earns nothing.
     @MainActor

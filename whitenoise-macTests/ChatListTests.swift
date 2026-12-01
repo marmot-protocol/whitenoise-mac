@@ -4226,6 +4226,72 @@ struct ChatListTests: WorkspaceTestSupport {
         #expect(chat.directPeerAccountIdHex == nil)
     }
 
+    /// Regression: on a newly linked device, chats arrive through the prepared chat-list snapshot
+    /// while their peers' kind:0 profiles are still missing from MDK's directory. The prepared
+    /// path must queue `refreshProfile` for unresolved DM peers and unnamed group senders right
+    /// away — without waiting for the user to open each chat — while skipping already-resolved DMs
+    /// and named two-member groups.
+    @MainActor
+    @Test func preparedChatListRefreshesUnresolvedPeersWithoutOpeningChats() async throws {
+        let account = desktopAccount()
+        let accountItem = AccountItem(summary: account)
+        let unresolvedPeer = String(repeating: "a1", count: 32)
+        let resolvedPeer = String(repeating: "b2", count: 32)
+        let namedGroupPeer = String(repeating: "c3", count: 32)
+        let unnamedGroupSender = String(repeating: "d4", count: 32)
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.accountIdsMissingProfiles = [unresolvedPeer, resolvedPeer, namedGroupPeer, unnamedGroupSender]
+        let state = WorkspaceState(accounts: [accountItem], clientFactory: { runtime })
+        state.activeAccountId = accountItem.id
+        state.client = runtime
+
+        var unresolvedDM = Self.liveDirectChatRow(
+            groupIdHex: "dm-unresolved", peerIdHex: unresolvedPeer, name: "npub1unres…"
+        )
+        unresolvedDM.presentation.titleSource = .peerFallback
+        unresolvedDM.presentation.avatar = .placeholder(stableSeed: unresolvedPeer, source: .peerFallback)
+        unresolvedDM.presentation.avatarSource = .peerFallback
+        unresolvedDM.presentation.resolution = .fallback
+
+        let resolvedDM = Self.liveDirectChatRow(
+            groupIdHex: "dm-resolved", peerIdHex: resolvedPeer, name: "Bob"
+        )
+
+        var namedGroupRow = chatListRow(
+            groupIdHex: "named-group", title: "Book club", preview: "hi",
+            sender: namedGroupPeer, timelineAt: 2
+        )
+        namedGroupRow.groupName = "Book club"
+        namedGroupRow.conversationKind = .group
+        namedGroupRow.lastMessage?.senderDisplayName = "Carol"
+        var namedGroup = Self.presentedChatRow(namedGroupRow)
+        namedGroup.presentation.peerId = namedGroupPeer
+        namedGroup.presentation.avatar = .placeholder(stableSeed: namedGroupPeer, source: .peerFallback)
+        namedGroup.presentation.avatarSource = .peerFallback
+
+        var groupRowWithUnnamedSender = chatListRow(
+            groupIdHex: "team-group", title: "Team", preview: "hello",
+            sender: unnamedGroupSender, timelineAt: 3
+        )
+        groupRowWithUnnamedSender.groupName = "Team"
+        groupRowWithUnnamedSender.conversationKind = .group
+        groupRowWithUnnamedSender.lastMessage?.senderDisplayName = nil
+        let groupWithUnnamedSender = Self.presentedChatRow(groupRowWithUnnamedSender)
+
+        let snapshot = PresentedChatListSnapshotFfi(
+            rows: [unresolvedDM, resolvedDM, namedGroup, groupWithUnnamedSender],
+            presentationVersion: PresentationVersionFfi(accountStoreEpoch: Data(repeating: 1, count: 16), revision: 1)
+        )
+
+        await state.applyPresentedChatListSnapshot(snapshot, account: accountItem)
+        await state.settlePeerProfileRefreshQueueForTesting()
+
+        #expect(runtime.refreshedProfileIds.contains(unresolvedPeer))
+        #expect(runtime.refreshedProfileIds.contains(unnamedGroupSender))
+        #expect(!runtime.refreshedProfileIds.contains(resolvedPeer))
+        #expect(!runtime.refreshedProfileIds.contains(namedGroupPeer))
+    }
+
     private static func presentedChatRow(
         _ row: ChatListRowFfi,
         preview: SelectedChatPreviewFfi = .message

@@ -2059,9 +2059,10 @@ extension ProfileDraft {
     }
 
     init(profile: UserProfileMetadataFfi?, fallbackName: String) {
+        let resolvedName = firstNonBlank([profile?.displayName, profile?.name, fallbackName]) ?? fallbackName
         self.init(
             name: profile?.name ?? "",
-            displayName: profile?.displayName ?? fallbackName,
+            displayName: resolvedName,
             about: profile?.about ?? "",
             picture: profile?.picture ?? "",
             banner: profile?.banner ?? "",
@@ -2070,10 +2071,14 @@ extension ProfileDraft {
         )
     }
 
+    /// The single Name field is authoritative for both Nostr spellings (`name` and `display_name`)
+    /// whenever it is filled, matching `AccountSetupProfilePlan` / iOS so editing a profile never
+    /// leaves an old generated animal name behind in `name`.
     var metadata: UserProfileMetadataFfi {
-        UserProfileMetadataFfi(
-            name: name.nilIfBlank,
-            displayName: displayName.nilIfBlank,
+        let resolvedName = displayName.nilIfBlank
+        return UserProfileMetadataFfi(
+            name: resolvedName ?? name.nilIfBlank,
+            displayName: resolvedName,
             about: about.nilIfBlank,
             picture: picture.nilIfBlank,
             banner: banner.nilIfBlank,
@@ -2083,7 +2088,7 @@ extension ProfileDraft {
     }
 
     func primaryDisplayName(fallback: String) -> String {
-        firstNonBlank([displayName, fallback]) ?? fallback
+        firstNonBlank([displayName, name, fallback]) ?? fallback
     }
 }
 

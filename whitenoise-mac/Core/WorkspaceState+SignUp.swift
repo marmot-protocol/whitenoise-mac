@@ -84,6 +84,7 @@ extension WorkspaceState {
         guard let client = await clientForAuthentication() else { return }
 
         let requestedProfile = ProfileDraft(
+            name: signUpDraft.trimmedDisplayName,
             displayName: signUpDraft.trimmedDisplayName,
             about: signUpDraft.trimmedAbout
         )
@@ -113,7 +114,8 @@ extension WorkspaceState {
                 signUpCreatedAccountRef = AccountItem(summary: creation.account).accountRef
                 // MDK returns the profile its setup stamped; a resumed setup ignores the one
                 // supplied, so only the fields sign-up sets decide whether it was kept.
-                if creation.profile.displayName == requestedProfile.metadata.displayName,
+                if creation.profile.name == requestedProfile.metadata.name,
+                    creation.profile.displayName == requestedProfile.metadata.displayName,
                     creation.profile.about == requestedProfile.metadata.about
                 {
                     publishedInitialProfile = creation.profile

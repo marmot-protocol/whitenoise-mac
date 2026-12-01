@@ -2214,7 +2214,11 @@ struct MarmotKitReleaseProvenanceTests {
         #expect(MarmotKitVersion.mdkSHA == stamp["mdk-sha"])
         #expect(MarmotKitVersion.channel == stamp["channel"])
         #expect(MarmotKitVersion.uniffiVersion == stamp["uniffi-version"])
-        #expect(MarmotKitVersion.features == "otlp-export,product-analytics-export")
+        #expect(MarmotKitVersion.features == stamp["features"])
+        #expect(
+            MarmotKitVersion.features
+                == "otlp-export,product-analytics-export,app-performance-telemetry"
+        )
         #expect(MarmotKitVersion.swiftPMChecksum == stamp["swiftpm-checksum"])
         #expect(MarmotKitVersion.vendoredSwiftSHA256 == stamp["swift-vendored-sha256"])
         #expect(MarmotKitVersion.distribution == "static-library-and-privacy-v1")
