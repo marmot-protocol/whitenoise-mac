@@ -348,6 +348,7 @@ struct PollComposerSheet: View {
                     TextField(L10n.string("Ask a question"), text: $draft.question, axis: .vertical)
                         .labelsHidden()
                         .lineLimit(1...4)
+                        .wnTextBox()
                         .focused($focusedField, equals: .question)
                 } header: {
                     Text(L10n.string("Question"))
@@ -361,6 +362,7 @@ struct PollComposerSheet: View {
                                 text: $draft.options[index]
                             )
                             .labelsHidden()
+                            .wnPillField()
                             .focused($focusedField, equals: .option(index))
                             Button {
                                 draft.removeOption(at: index)

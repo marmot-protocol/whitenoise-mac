@@ -66,6 +66,7 @@ struct ContactNicknameEditorSheet: View {
                         text: $draft,
                         prompt: Text(publishedName ?? L10n.string("Nickname"))
                     )
+                    .wnPillField()
                     .onSubmit(save)
                 } footer: {
                     ContactNicknameEditorNotes(
