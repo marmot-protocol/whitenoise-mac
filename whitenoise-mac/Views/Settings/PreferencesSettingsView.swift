@@ -214,7 +214,8 @@ struct QuickReactionSlot: View {
         Button(action: onReplace) {
             Text(emoji)
                 .font(.title2)
-                .frame(width: 38, height: 32)
+                // Square, so the slot is a true circle (C15).
+                .frame(width: 32, height: 32)
         }
         .buttonStyle(QuickReactionSlotButtonStyle())
         .contextMenu {
@@ -235,8 +236,9 @@ struct QuickReactionSlot: View {
     }
 }
 
-/// A slot drawn as a neutral control on the grouped card: a hairline so it does not dissolve into
-/// the card's own gray, and the fill steps for hover and press that a plain button drops.
+/// A slot drawn as a neutral circular control on the grouped card (C15), like the quick-reaction
+/// strip in chat: a hairline so it does not dissolve into the card's own gray, and the fill steps
+/// for hover and press that a plain button drops.
 private struct QuickReactionSlotButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         QuickReactionSlotChrome(configuration: configuration)
@@ -244,8 +246,6 @@ private struct QuickReactionSlotButtonStyle: ButtonStyle {
 }
 
 private struct QuickReactionSlotChrome: View {
-    static let cornerRadius: CGFloat = 8
-
     let configuration: ButtonStyleConfiguration
     @State private var isHovered = false
 
@@ -255,7 +255,7 @@ private struct QuickReactionSlotChrome: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Self.cornerRadius)
+        let shape = Circle()
         configuration.label
             .background(fill, in: shape)
             .overlay(shape.strokeBorder(WNColor.borderTertiary, lineWidth: 1))
