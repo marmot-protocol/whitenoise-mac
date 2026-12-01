@@ -742,6 +742,9 @@ extension WorkspaceState {
                 // Active-account removal clears it through `resetActiveAccountUIState()`. See #177.
                 RemoteImageLoader.shared.clearCache()
             }
+            // The GIF cache remembers media URLs from the removed account's chats; clear it on
+            // either branch (kept out of `resetActiveAccountUIState()`, which is not to grow).
+            GiphyPlaybackCache.shared.removeAll()
 
             // Deliberately `signedInAccounts`, not `accounts`: removing the last signed-in
             // identity while a deactivated one remains on this Mac leaves nothing to render, and
@@ -1190,6 +1193,7 @@ extension WorkspaceState {
         // process-lifetime decoded-image cache; those images derive from attacker-controlled
         // peer `picture` URLs and would otherwise survive the wipe in memory. See #177.
         RemoteImageLoader.shared.clearCache()
+        GiphyPlaybackCache.shared.removeAll()
         RemoteGIFLoadingPreference.shared.reset()
         StickerLoadingPreference.shared.reset()
         DictationPreference.shared.reset()
