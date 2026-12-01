@@ -110,7 +110,7 @@ struct ReportMessageSheet: View {
     }
 }
 
-/// The reason with its label above a native pop-up as wide as the explanation field below it.
+/// The reason with its label above a native pop-up at its own width, leading in the column.
 /// The label repeats `WNInput`'s own label (font, colour and spacing), so the sheet's two fields
 /// read as one column.
 private struct ReportReasonPicker: View {
@@ -127,13 +127,12 @@ private struct ReportReasonPicker: View {
     }
 }
 
-/// The reason pop-up, filling the column. From macOS 26 a menu picker hugs its title unless asked
-/// to size flexibly; earlier releases already stretch it across the frame.
+/// The reason pop-up at its native width, hugging its title (C15).
 private struct ReportReasonPopUp: View {
     @Binding var reason: ReportReasonFfi?
 
     var body: some View {
-        let picker = Picker(L10n.string("Reason"), selection: $reason) {
+        Picker(L10n.string("Reason"), selection: $reason) {
             Text(L10n.string("Choose a Reason")).tag(ReportReasonFfi?.none)
             ForEach(ReportPresentation.reasons, id: \.self) { reason in
                 Text(ReportPresentation.title(reason)).tag(ReportReasonFfi?.some(reason))
@@ -141,14 +140,6 @@ private struct ReportReasonPopUp: View {
         }
         .pickerStyle(.menu)
         .labelsHidden()
-        if #available(macOS 26, *) {
-            picker
-                .buttonSizing(.flexible)
-                .frame(maxWidth: .infinity)
-        } else {
-            picker
-                .frame(maxWidth: .infinity)
-        }
     }
 }
 
