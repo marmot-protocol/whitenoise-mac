@@ -54,34 +54,32 @@ final class MacLocalNotificationCenter: NSObject, LocalNotificationCenter, UNUse
         }
     }
 
-    func removeDeliveredNotifications(
-        forAccountIdHex accountIdHex: String,
-        includingIdentifiers: [String]
-    ) async {
+    func removeNotifications(forAccountIdHexes accountIdHexes: Set<String>, includingIdentifiers: [String]) async {
         let delivered = await center.deliveredNotifications()
-        let identifiers = Self.deliveredNotificationIdentifiers(
-            matchingAccountIdHex: accountIdHex,
+        let identifiers = Self.notificationIdentifiers(
+            matchingAccountIdHexes: accountIdHexes,
             in: delivered.map { ($0.request.identifier, $0.request.content.userInfo) },
             includingIdentifiers: includingIdentifiers
         )
         guard !identifiers.isEmpty else { return }
         center.removeDeliveredNotifications(withIdentifiers: identifiers)
+        // `add`'s completion means accepted, not shown: a request posted just before the unlink
+        // may still be pending, and removing it only as delivered would let it appear afterwards.
+        center.removePendingNotificationRequests(withIdentifiers: identifiers)
     }
 
-    nonisolated static func deliveredNotificationIdentifiers(
-        matchingAccountIdHex accountIdHex: String,
+    nonisolated static func notificationIdentifiers(
+        matchingAccountIdHexes accountIdHexes: Set<String>,
         in delivered: [(identifier: String, userInfo: [AnyHashable: Any])],
         includingIdentifiers: [String] = []
     ) -> [String] {
-        let target = accountIdHex.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        var matched: [String] = []
-        if !target.isEmpty {
-            matched = delivered.compactMap { entry in
-                guard let deliveredAccountId = entry.userInfo["accountIdHex"] as? String,
-                    deliveredAccountId.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == target
-                else { return nil }
-                return entry.identifier
-            }
+        func normalized(_ id: String) -> String { id.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+        let targets = Set(accountIdHexes.map(normalized)).subtracting([""])
+        var matched = delivered.compactMap { entry -> String? in
+            guard let deliveredAccountId = entry.userInfo["accountIdHex"] as? String,
+                targets.contains(normalized(deliveredAccountId))
+            else { return nil }
+            return entry.identifier
         }
         var seen = Set(matched)
         for identifier in includingIdentifiers where !identifier.isEmpty && seen.insert(identifier).inserted {

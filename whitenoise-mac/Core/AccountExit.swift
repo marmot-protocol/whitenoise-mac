@@ -29,9 +29,8 @@ enum AccountExit {
         guard let client = workspace.client,
             let account = workspace.accounts.first(where: { $0.accountIdHex.lowercased() == normalizedAccountIdHex })
         else {
-            await workspace.localNotificationCenter.removeDeliveredNotifications(
-                forAccountIdHex: normalizedAccountIdHex)
-            workspace.accountRoster.markUnlinkedNotificationsCleanedUp(forAccountIdHex: normalizedAccountIdHex)
+            await workspace.localNotificationCenter.removeNotifications(
+                forAccountIdHexes: [normalizedAccountIdHex], includingIdentifiers: [])
             return
         }
         let wasActive = workspace.activeAccountId == account.id
@@ -51,8 +50,6 @@ enum AccountExit {
             workspace.resetActiveAccountUIState()
             workspace.activeAccountId = nil
         }
-        await workspace.localNotificationCenter.removeDeliveredNotifications(forAccountIdHex: normalizedAccountIdHex)
-        workspace.accountRoster.markUnlinkedNotificationsCleanedUp(forAccountIdHex: normalizedAccountIdHex)
         do {
             await workspace.flushComposerDraftPersistence(forAccountId: account.id)
             try await finishSigningOut(
@@ -63,16 +60,20 @@ enum AccountExit {
             }
             workspace.lastError = UserFacingError.message(for: error)
         }
+        // After signing out, so MDK is not kept waiting on Notification Center, and whether or not
+        // that finished: the account is unlinked either way.
+        await workspace.localNotificationCenter.removeNotifications(
+            forAccountIdHexes: [normalizedAccountIdHex], includingIdentifiers: [])
     }
 
-    /// Removes delivered notifications belonging to every profile currently marked unlinked whose
-    /// notifications have not yet been swept. Covers accounts unlinked while the app was quit,
-    /// missed live events, or unlinks first observed by an unrelated roster reload.
-    static func clearDeliveredNotificationsForUnlinkedAccounts(in workspace: WorkspaceState) async {
-        for accountIdHex in workspace.accountRoster.unlinkedAccountIdsNeedingNotificationCleanup() {
-            await workspace.localNotificationCenter.removeDeliveredNotifications(forAccountIdHex: accountIdHex)
-            workspace.accountRoster.markUnlinkedNotificationsCleanedUp(forAccountIdHex: accountIdHex)
-        }
+    /// Withdraws the notifications of every profile marked unlinked: one unlinked while the app was
+    /// quit, or whose live event was missed. One Notification Center query, and none when no
+    /// profile is unlinked.
+    static func clearNotificationsForUnlinkedAccounts(in workspace: WorkspaceState) async {
+        let unlinked = Set(workspace.accounts.filter(\.unlinked).map { $0.accountIdHex.lowercased() })
+        guard !unlinked.isEmpty else { return }
+        await workspace.localNotificationCenter.removeNotifications(
+            forAccountIdHexes: unlinked, includingIdentifiers: [])
     }
 
     /// Whether a notification's target account is currently marked unlinked in `workspace`.

@@ -201,8 +201,7 @@ final class FakeLocalNotificationCenter: LocalNotificationCenter {
     private var requestAuthorizationGateContinuation: CheckedContinuation<Void, Never>?
     private(set) var postedRequests: [LocalNotificationRequest] = []
     private(set) var deliveredRequests: [LocalNotificationRequest] = []
-    private(set) var removedDeliveredAccountIdHexes: [String] = []
-    private(set) var removedDeliveredExplicitIdentifiers: [String] = []
+    private(set) var removedExplicitIdentifiers: [String] = []
     var postGateEnabled = false
     private(set) var didReachPostGate = false
     private var postGateContinuation: CheckedContinuation<Void, Never>?
@@ -274,15 +273,11 @@ final class FakeLocalNotificationCenter: LocalNotificationCenter {
         deliveredRequests.append(notification)
     }
 
-    func removeDeliveredNotifications(
-        forAccountIdHex accountIdHex: String,
-        includingIdentifiers: [String]
-    ) async {
-        removedDeliveredAccountIdHexes.append(accountIdHex)
-        removedDeliveredExplicitIdentifiers.append(contentsOf: includingIdentifiers)
+    func removeNotifications(forAccountIdHexes accountIdHexes: Set<String>, includingIdentifiers: [String]) async {
+        removedExplicitIdentifiers.append(contentsOf: includingIdentifiers)
         let matching = Set(
-            MacLocalNotificationCenter.deliveredNotificationIdentifiers(
-                matchingAccountIdHex: accountIdHex,
+            MacLocalNotificationCenter.notificationIdentifiers(
+                matchingAccountIdHexes: accountIdHexes,
                 in: deliveredRequests.map { ($0.identifier, $0.userInfo) },
                 includingIdentifiers: includingIdentifiers
             )
@@ -332,10 +327,7 @@ final class GatedLocalNotificationCenter: LocalNotificationCenter {
 
     func post(_ notification: LocalNotificationRequest) async throws {}
 
-    func removeDeliveredNotifications(
-        forAccountIdHex accountIdHex: String,
-        includingIdentifiers: [String]
-    ) async {}
+    func removeNotifications(forAccountIdHexes accountIdHexes: Set<String>, includingIdentifiers: [String]) async {}
 
     func setResponseHandler(_ handler: @escaping @MainActor ([String: String]) -> Void) {
         responseHandler = handler

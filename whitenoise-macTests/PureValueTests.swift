@@ -6644,10 +6644,7 @@ private final class NoopLocalNotificationCenter: LocalNotificationCenter {
 
     func post(_ notification: LocalNotificationRequest) async throws {}
 
-    func removeDeliveredNotifications(
-        forAccountIdHex accountIdHex: String,
-        includingIdentifiers: [String]
-    ) async {}
+    func removeNotifications(forAccountIdHexes accountIdHexes: Set<String>, includingIdentifiers: [String]) async {}
 
     func setResponseHandler(_ handler: @escaping @MainActor ([String: String]) -> Void) {}
 }

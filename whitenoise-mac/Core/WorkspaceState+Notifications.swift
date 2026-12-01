@@ -114,8 +114,8 @@ extension WorkspaceState {
                 wasKnownAtStart: accountWasKnownAtStart,
                 in: self
             ) {
-                await localNotificationCenter.removeDeliveredNotifications(
-                    forAccountIdHex: update.accountIdHex,
+                await localNotificationCenter.removeNotifications(
+                    forAccountIdHexes: [update.accountIdHex],
                     includingIdentifiers: [request.identifier]
                 )
                 return

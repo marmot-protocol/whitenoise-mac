@@ -50,7 +50,6 @@ extension WorkspaceState {
             loadContactNicknames()
             loadRememberedDirectPeers()
             try await accountRoster.reload(from: runtime)
-            await AccountExit.clearDeliveredNotificationsForUnlinkedAccounts(in: self)
             restoreOrSelectFirstAccount()
             await configureObservabilityRuntimeBestEffort()
             // Not `accounts.isEmpty`: a Mac holding nothing but deactivated identities has
@@ -60,6 +59,9 @@ extension WorkspaceState {
             // reactivates a matching signed-out account on login, so that identity's chats come
             // back through the real flow rather than around it.
             if signedInAccounts.isEmpty {
+                // The `refreshAccountProfiles()` that ends a ready launch never runs here, so a
+                // profile unlinked while the app was quit has its notifications withdrawn now.
+                await AccountExit.clearNotificationsForUnlinkedAccounts(in: self)
                 authenticationMode = .landing
                 phase = .onboarding
                 runtime.recordHostPerformance(
@@ -72,7 +74,6 @@ extension WorkspaceState {
 
             try await bringRuntimeOnline(runtime)
             try await accountRoster.reload(from: runtime)
-            await AccountExit.clearDeliveredNotificationsForUnlinkedAccounts(in: self)
             restoreOrSelectFirstAccount()
             await migrateLegacyPinnedChats(runtime: runtime)
             await activateReadyState()
@@ -668,11 +669,9 @@ extension WorkspaceState {
         suppressMediaDiskStores(forAccountId: removedAccountId)
         defer { resumeMediaDiskStores(forAccountId: removedAccountId) }
         if account.unlinked {
-            let normalizedId = removedAccountIdHex.lowercased()
-            if accountRoster.unlinkedAccountIdsNeedingNotificationCleanup().contains(normalizedId) {
-                await localNotificationCenter.removeDeliveredNotifications(forAccountIdHex: normalizedId)
-                accountRoster.markUnlinkedNotificationsCleanedUp(forAccountIdHex: normalizedId)
-            }
+            // Once removed it is out of the list every later sweep reads.
+            await localNotificationCenter.removeNotifications(
+                forAccountIdHexes: [removedAccountIdHex.lowercased()], includingIdentifiers: [])
         }
         // Outside the `do`: a wipe that went through is still reported if a later step fails.
         var outcome: WipeOutcomeFfi?
@@ -1116,7 +1115,7 @@ extension WorkspaceState {
             if let active = activeAccount, active.unlinked {
                 await AccountExit.leaveSignedOutAccount(accountIdHex: active.accountIdHex, in: self)
             }
-            await AccountExit.clearDeliveredNotificationsForUnlinkedAccounts(in: self)
+            await AccountExit.clearNotificationsForUnlinkedAccounts(in: self)
         }
         await reloadLeavingAMissedUnlink()
 
