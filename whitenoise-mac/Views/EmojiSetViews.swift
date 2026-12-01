@@ -86,7 +86,7 @@ private struct CustomEmojiPickerCell: View {
                 .frame(maxWidth: .infinity, minHeight: ChatEmojiPickerMetrics.cellHeight)
                 .background(
                     isHovering && !isDisabled ? WNColor.fillSecondaryHover : .clear,
-                    in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    in: Circle()
                 )
                 .contentShape(Rectangle())
         }

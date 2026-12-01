@@ -330,7 +330,7 @@ private struct StickerPackTab: View {
             .frame(width: StickerMetrics.packTabSide, height: StickerMetrics.packTabSide)
             .padding(5)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                Circle()
                     .fill(isSelected ? WNColor.fillSecondary : .clear)
             )
         }

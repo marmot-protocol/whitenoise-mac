@@ -9,9 +9,7 @@ import SwiftUI
 
 /// Capsule search field with the magnifying glass and an inline clear button inside it, and
 /// optional focus-on-appear: the same quiet filled capsule as the sidebar and pane search fields
-/// (M-22, M-42). Inside a picker it shows focus as a hairline on the capsule instead of the
-/// system's accent ring or the window search fields' halo, which would be the heaviest edge on
-/// the popover.
+/// (M-22, M-42). Focus shows as the pill family's soft halo (C15), not the system's accent ring.
 ///
 /// Escape handling intentionally lives on the enclosing picker or browser page rather than on this
 /// text field so pressing Escape still clears a non-empty query first even after keyboard focus
@@ -60,13 +58,7 @@ struct PickerSearchField: View {
         .background {
             MessagesSearchFieldBackground()
         }
-        .overlay {
-            if isFocused {
-                Capsule(style: .continuous)
-                    .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-        }
+        .wnFocusHalo(isFocused)
         .onAppear {
             if focusOnAppear {
                 isFocused = true
