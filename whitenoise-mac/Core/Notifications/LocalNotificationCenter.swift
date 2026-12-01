@@ -13,4 +13,3 @@ protocol LocalNotificationCenter: AnyObject {
     func removeNotifications(forAccountIdHexes accountIdHexes: Set<String>, includingIdentifiers: [String]) async
     func setResponseHandler(_ handler: @escaping @MainActor ([String: String]) -> Void)
 }
-

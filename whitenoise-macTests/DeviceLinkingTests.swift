@@ -1755,7 +1755,8 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
         await state.handleNotificationUpdate(
             notificationUpdate(account: desktop, notificationKey: "desktop", senderName: "Alice", previewText: "D"))
         await state.handleNotificationUpdate(
-            notificationUpdate(account: Self.backupSummary, notificationKey: "backup", senderName: "Bob", previewText: "B"))
+            notificationUpdate(
+                account: Self.backupSummary, notificationKey: "backup", senderName: "Bob", previewText: "B"))
         return (runtime, state, notifications)
     }
 
@@ -1816,7 +1817,8 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
         var unlinkedDesktop = desktopAccount()
         unlinkedDesktop.signedOut = true
         unlinkedDesktop.unlinked = true
-        let runtime = FakeMarmotRuntime(accounts: soleProfile ? [unlinkedDesktop] : [unlinkedDesktop, Self.backupSummary])
+        let runtime = FakeMarmotRuntime(
+            accounts: soleProfile ? [unlinkedDesktop] : [unlinkedDesktop, Self.backupSummary])
         let notifications = FakeLocalNotificationCenter(status: .authorized)
         notifications.seedDelivered(Self.seededAlert("stale", accountIdHex: unlinkedDesktop.accountIdHex.uppercased()))
         notifications.seedDelivered(Self.seededAlert("other", accountIdHex: Self.backupSummary.accountIdHex))
