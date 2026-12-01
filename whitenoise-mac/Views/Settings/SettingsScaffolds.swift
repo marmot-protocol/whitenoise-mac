@@ -54,6 +54,8 @@ struct SettingsHeader: View {
                         Image(systemName: "chevron.backward")
                     }
                     .buttonStyle(.bordered)
+                    // A circle, like every icon-only control in the pill family (C15).
+                    .buttonBorderShape(.circle)
                     .controlSize(.small)
                     .help(L10n.string(backHelp ?? "Back to settings", locale: locale))
                     .accessibilityLabel(Text(L10n.string(backHelp ?? "Back to settings", locale: locale)))
