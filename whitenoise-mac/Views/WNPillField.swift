@@ -52,6 +52,14 @@ extension View {
     func wnTextBox() -> some View {
         modifier(WNTextBoxChrome())
     }
+
+    /// The pill family's soft focus halo for a field that draws its own ground (M-42): outside the
+    /// edge, never a black ring. `cornerRadius: nil` follows a capsule.
+    func wnFocusHalo(_ isFocused: Bool, cornerRadius: CGFloat? = nil) -> some View {
+        overlay {
+            if isFocused { WNPillFocusHalo(cornerRadius: cornerRadius) }
+        }
+    }
 }
 
 private struct WNPillFieldChrome: ViewModifier {
