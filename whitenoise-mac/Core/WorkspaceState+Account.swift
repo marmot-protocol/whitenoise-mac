@@ -59,6 +59,9 @@ extension WorkspaceState {
             // reactivates a matching signed-out account on login, so that identity's chats come
             // back through the real flow rather than around it.
             if signedInAccounts.isEmpty {
+                // The `refreshAccountProfiles()` that ends a ready launch never runs here, so a
+                // profile unlinked while the app was quit has its notifications withdrawn now.
+                await AccountExit.clearNotificationsForUnlinkedAccounts(in: self)
                 authenticationMode = .landing
                 phase = .onboarding
                 runtime.recordHostPerformance(
@@ -162,6 +165,17 @@ extension WorkspaceState {
         }
         Task {
             await reloadChats()
+            // That chat came from rows cached when this account was last active, which miss what
+            // its other devices did since. A chat left there is filed under Left by the fresh rows,
+            // where the Active filter has no row for it, so choose again unless the user has.
+            // (A chat archived or gone there already moved the selection during the reload.)
+            if case .chat? = finalSelection, selection == finalSelection, activeAccountId == account.id,
+                selectedChat?.belongsToLeft == true
+            {
+                selection = nil
+                await selectInitialChatIfNeeded()
+                return
+            }
             if let selectedChat {
                 await loadMessages(groupIdHex: selectedChat.id)
             }
@@ -445,6 +459,7 @@ extension WorkspaceState {
                 let enteredAccountIdHex = activeAccount?.accountIdHex
                 await activateReadyState()
                 await presentImprovementsPromptIfNeeded(forEnteredAccountIdHex: enteredAccountIdHex)
+                Task { [weak self] in await self?.refreshAccountProfiles() }
                 return nil
             }
             let summaries = try await FFIExecutor.run { try client.listAccounts() }
@@ -470,6 +485,7 @@ extension WorkspaceState {
             let enteredAccountIdHex = activeAccount?.accountIdHex
             await activateReadyState()
             await presentImprovementsPromptIfNeeded(forEnteredAccountIdHex: enteredAccountIdHex)
+            Task { [weak self] in await self?.refreshAccountProfiles() }
             return nil
         } catch MarmotKitError.AccountUnlinked(let accountRef) {
             lastError = UserFacingError.message(for: MarmotKitError.AccountUnlinked(accountRef: accountRef))
@@ -665,6 +681,11 @@ extension WorkspaceState {
         let selectedGroupId = wasActive ? selectedChat?.id : nil
         suppressMediaDiskStores(forAccountId: removedAccountId)
         defer { resumeMediaDiskStores(forAccountId: removedAccountId) }
+        if account.unlinked {
+            // Once removed it is out of the list every later sweep reads.
+            await localNotificationCenter.removeNotifications(
+                forAccountIdHexes: [removedAccountIdHex.lowercased()], includingIdentifiers: [])
+        }
         // Outside the `do`: a wipe that went through is still reported if a later step fails.
         var outcome: WipeOutcomeFfi?
         // MDK answered that it no longer holds the account, so it is gone too.
@@ -731,6 +752,9 @@ extension WorkspaceState {
                 // Active-account removal clears it through `resetActiveAccountUIState()`. See #177.
                 RemoteImageLoader.shared.clearCache()
             }
+            // The GIF cache remembers media URLs from the removed account's chats; clear it on
+            // either branch (kept out of `resetActiveAccountUIState()`, which is not to grow).
+            GiphyPlaybackCache.shared.removeAll()
 
             // Deliberately `signedInAccounts`, not `accounts`: removing the last signed-in
             // identity while a deactivated one remains on this Mac leaves nothing to render, and
@@ -1103,10 +1127,11 @@ extension WorkspaceState {
         // every read here, the local one first on every call (outside the relay refresh's guard, as
         // an earlier refresh may still be waiting on a relay) and again after the relay refresh.
         func reloadLeavingAMissedUnlink() async {
-            guard (try? await accountRoster.reload(from: client)) != nil,
-                let active = activeAccount, active.unlinked
-            else { return }
-            await AccountExit.leaveSignedOutAccount(accountIdHex: active.accountIdHex.lowercased(), in: self)
+            guard (try? await accountRoster.reload(from: client)) != nil else { return }
+            if let active = activeAccount, active.unlinked {
+                await AccountExit.leaveSignedOutAccount(accountIdHex: active.accountIdHex, in: self)
+            }
+            await AccountExit.clearNotificationsForUnlinkedAccounts(in: self)
         }
         await reloadLeavingAMissedUnlink()
 
@@ -1179,6 +1204,7 @@ extension WorkspaceState {
         // process-lifetime decoded-image cache; those images derive from attacker-controlled
         // peer `picture` URLs and would otherwise survive the wipe in memory. See #177.
         RemoteImageLoader.shared.clearCache()
+        GiphyPlaybackCache.shared.removeAll()
         RemoteGIFLoadingPreference.shared.reset()
         StickerLoadingPreference.shared.reset()
         DictationPreference.shared.reset()

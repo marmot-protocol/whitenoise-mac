@@ -305,6 +305,17 @@ extension WorkspaceState {
         if preparedRows.isEmpty {
             startChatListEnrichment(rows: rows, account: account)
         } else if let client {
+            // Prepared rows skip `startChatListEnrichment`, which used to trigger kind:0 fetches
+            // for unresolved DM peers and group last-message senders. On a newly linked device,
+            // chats arrive before MDK's directory has seen those peers, so request their profiles
+            // here rather than waiting for the user to open each chat.
+            requestPeerProfileRefresh(
+                PresentedChatRowFfi.unresolvedPeerProfileIds(
+                    in: preparedRows.values,
+                    activeAccountIdHex: account.accountIdHex
+                )
+            )
+
             // Prepared rows skip enrichment, which was the only thing that fetched a roster for
             // the chat list — so a preview mentioning someone in a group this launch has not
             // opened would keep its "@npub1…" for good. Fetch just those rosters: landing one
@@ -869,7 +880,7 @@ extension WorkspaceState {
         guard selection == nil, !isShowingSettings else { return }
 
         let outcome = resolveRememberedChatForActiveAccount()
-        guard let chat = outcome.chat ?? mostRecentChat(in: activeChats) else { return }
+        guard let chat = outcome.chat ?? mostRecentChat(in: activeChats.filter { !$0.belongsToLeft }) else { return }
 
         withRememberedChatPreserved(outcome.preservesMemory) { selection = .chat(chat.id) }
         closeNewChatComposer()

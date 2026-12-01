@@ -40,6 +40,8 @@ final class AccountScope {
     /// `GroupCommitUndelivered`) is acknowledged and retried.
     let groupChangeAdvisory: GroupChangeAdvisoryPrompter
     let productAnalytics: ProductAnalyticsRecorder
+    /// Answers and controls this account sends to AI agents, pending until an item settles them.
+    let agentRequests: AgentRequestLedger
     private(set) var selectedConversationModel: ConversationViewModel?
     /// Groups whose End Group run is in flight. Kept here, observed, rather than read off the
     /// per-group models: those are created lazily from view bodies, so a query over them would not
@@ -52,6 +54,7 @@ final class AccountScope {
     @ObservationIgnored private var groupSafety: [String: GroupSafetyViewModel] = [:]
     @ObservationIgnored private var groupDisband: [String: GroupDisbandViewModel] = [:]
     @ObservationIgnored private var groupAccountDevices: [String: GroupAccountDevicesViewModel] = [:]
+    @ObservationIgnored private let linkedDevicesNotices: LinkedDevicesNoticeFileStore
     @ObservationIgnored private let groupDisbandHooks: GroupDisbandHooks
 
     init(
@@ -129,10 +132,13 @@ final class AccountScope {
             accountIdHex: account.accountIdHex,
             runtime: runtime
         )
+        let linkedDevicesNotices = LinkedDevicesNoticeFileStore(storageRootPath: runtime.storageRootPath)
+        self.linkedDevicesNotices = linkedDevicesNotices
         self.deviceLinking = DeviceLinkingViewModel(
             accountRef: account.accountRef,
             accountIdHex: account.accountIdHex,
-            runtime: runtime
+            runtime: runtime,
+            noticeStore: linkedDevicesNotices
         )
         self.recoveryStatus = AccountRecoveryStatusViewModel(
             accountRef: account.accountRef,
@@ -152,8 +158,16 @@ final class AccountScope {
         )
         self.stickers = StickerLibrary(accountRef: account.accountRef, runtime: runtime)
         self.emojiSets = EmojiSetLibrary(accountRef: account.accountRef, runtime: runtime)
+        self.agentRequests = AgentRequestLedger(
+            accountRef: account.accountRef,
+            accountIdHex: account.accountIdHex,
+            runtime: runtime
+        )
         chatListSelection.isEnding = { [weak self] groupIdHex in
             self?.endingGroupIds.contains(groupIdHex) == true
+        }
+        deviceLinking.onDidEnableGroupAccountDevices = { [weak self] groupIdHex in
+            await self?.groupAccountDevices[groupIdHex]?.markEnabledAndRefresh()
         }
     }
 
@@ -166,6 +180,7 @@ final class AccountScope {
         recoveryStatus.start()
         refusedIntents.start()
         deviceLinking.start()
+        agentRequests.start()
         let diagnosticsTask = Task { [settingsModel] in
             await settingsModel.diagnostics.load()
         }
@@ -173,8 +188,9 @@ final class AccountScope {
             [
                 chatListModel, attentionModel, blockedUsers, onboarding, historyNotices, recoveryStatus,
                 refusedIntents, productAnalytics, settingsModel, groupChangeAdvisory, moderationReporter, stickers,
-                emojiSets, chatListSelection, chatListSearch, globalMessageSearch, deviceLinking
+                emojiSets, chatListSelection, chatListSearch, globalMessageSearch, deviceLinking, agentRequests
             ] in
+            agentRequests.stop()
             chatListModel.stop()
             chatListSelection.stop()
             chatListSearch.stop()
@@ -238,7 +254,8 @@ final class AccountScope {
             productAnalytics: productAnalytics,
             stickers: stickers,
             emojiSets: emojiSets,
-            isBlocked: { [blockedUsers = self.blockedUsers] in blockedUsers.isBlocked(accountID: $0) }
+            isBlocked: { [blockedUsers = self.blockedUsers] in blockedUsers.isBlocked(accountID: $0) },
+            agentRequests: agentRequests
         )
         let cancellation = addCancellation { [model] in model.stop() }
         conversations[groupIdHex] = (model, cancellation)
@@ -338,8 +355,9 @@ final class AccountScope {
         return model
     }
 
-    /// Whether this group lets members' linked devices join, and the admin switch for it. Pane changes
-    /// ask through the account's shared advisory prompter, hosted in `ContentView`.
+    /// Whether this group lets members' linked devices join, and the optional admin shortcut to
+    /// turn it on immediately. Pane changes ask through the account's shared advisory prompter,
+    /// hosted in `ContentView`.
     func accountDevicesModel(groupIdHex: String) -> GroupAccountDevicesViewModel {
         if let existing = groupAccountDevices[groupIdHex] { return existing }
         let model = GroupAccountDevicesViewModel(
