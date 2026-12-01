@@ -679,6 +679,7 @@ struct NameGroupPanelView: View {
                         prompt: Text(L10n.string("Group name (required)"))
                     )
                     .labelsHidden()
+                    .wnPillField()
                     .focused($isNameFocused)
                     .onSubmit {
                         Task { await workspace.createGroupFromDraft(image: draftImage) }
