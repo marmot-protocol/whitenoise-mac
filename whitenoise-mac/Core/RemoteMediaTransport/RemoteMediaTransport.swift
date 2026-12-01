@@ -404,20 +404,20 @@ nonisolated struct RemoteMediaTransport: Sendable {
             guard clock.now() < deadline else { throw RemoteMediaTransportError.deadlineExceeded }
             guard RemoteImageURLPolicy.isAllowed(current) else { throw RemoteMediaTransportError.disallowedURL }
             let target = try RemoteMediaRequestTarget(url: current)
-            let exchange = try await withFetchSlot(for: target.origin, deadline: deadline) {
+            let response = try await withFetchSlot(for: target.origin, deadline: deadline) {
                 let addresses = try await admittedAddresses(for: target, deadline: deadline)
                 let request = RemoteMediaHTTPRequest.bytes(for: target, accept: accept)
                 return try await exchange(
                     request: request, addresses: addresses, target: target, deadline: deadline)
             }
-            let status = exchange.head.statusCode
+            let status = response.head.statusCode
             switch status {
             case 301, 302, 303, 307, 308:
                 redirects += 1
                 guard redirects <= Self.maximumRedirects else { throw RemoteMediaTransportError.tooManyRedirects }
-                current = try Self.redirectURL(from: exchange.head, relativeTo: current)
+                current = try Self.redirectURL(from: response.head, relativeTo: current)
             case _ where Self.isAcceptedSuccess(status):
-                return RemoteMediaFetchResult(url: current, body: exchange.body, head: exchange.head)
+                return RemoteMediaFetchResult(url: current, body: response.body, head: response.head)
             default:
                 throw RemoteMediaTransportError.httpStatus(status)
             }
