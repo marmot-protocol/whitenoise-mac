@@ -6662,6 +6662,111 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(harness.network.connections.count == 1)
     }
 
+    /// Showing the same avatar sequentially at two pixel sizes reuses cached source bytes instead
+    /// of opening a second download, until `clearCache()` evicts them.
+    @Test func remoteImageLoaderReusesCachedSourceBytesAcrossSequentialPixelSizes() async throws {
+        let harness = Self.remoteImageHarness()
+        let loader = RemoteImageLoader(transport: harness.transport)
+        let url = try #require(URL(string: "https://example.com/avatar.png"))
+
+        let small = try #require(await loader.image(for: url, maxPixelSize: 32))
+        let large = try #require(await loader.image(for: url, maxPixelSize: 64))
+
+        #expect(small.nsImage.size.width > 0)
+        #expect(large.nsImage.size.width > 0)
+        #expect(harness.network.connections.count == 1)
+
+        loader.clearCache()
+        _ = try #require(await loader.image(for: url, maxPixelSize: 32))
+        #expect(harness.network.connections.count == 2)
+    }
+
+    /// Source caching stays within its configured byte bound and survives `clearLocalCache()`.
+    @Test func remoteImageLoaderSourceCacheRespectsCostLimitAndLocalClear() async throws {
+        let harness = Self.remoteImageHarness()
+        let loader = RemoteImageLoader(transport: harness.transport)
+        #expect(loader.sourceCacheTotalCostLimit == RemoteImageLoader.defaultSourceCacheTotalCostLimit)
+
+        let url = try #require(URL(string: "https://example.com/avatar.png"))
+        _ = try #require(await loader.image(for: url, maxPixelSize: 32))
+        loader.clearLocalCache()
+        _ = try #require(await loader.image(for: url, maxPixelSize: 64))
+        #expect(harness.network.connections.count == 1)
+
+        // A body larger than the source-cache budget is not retained, so a later size refetches.
+        let tinyHarness = Self.remoteImageHarness()
+        let tinyLoader = RemoteImageLoader(transport: tinyHarness.transport, sourceCacheTotalCostLimit: 1)
+        _ = try #require(await tinyLoader.image(for: url, maxPixelSize: 32))
+        _ = try #require(await tinyLoader.image(for: url, maxPixelSize: 64))
+        #expect(tinyHarness.network.connections.count == 2)
+    }
+
+    /// Only bytes that decoded as an image are cached: a body that fails to decode is fetched
+    /// afresh on retry, and `data(for:)` payloads (GIPHY search JSON, GIFs) are never cached, so
+    /// a search is never answered stale and large GIFs never push avatars out.
+    @Test func remoteImageLoaderCachesOnlySourceBytesThatDecoded() async throws {
+        let harness = RemoteMediaFakeHarness()
+        let invalidBody = Data("not-an-image".utf8)
+        let validResponse = Self.singlePixelPNGResponse
+        harness.network.respond { _, index in
+            index == 0
+                ? .serving(FakeHTTP.response(headers: [("Content-Type", "image/png")], body: invalidBody))
+                : .serving(validResponse)
+        }
+        let loader = RemoteImageLoader(transport: harness.transport)
+        let imageURL = try #require(URL(string: "https://example.com/repaired.png"))
+
+        #expect(await loader.image(for: imageURL, maxPixelSize: 32) == nil)
+        #expect(loader.sourceCacheByteCount == 0)
+
+        let repaired = try #require(await loader.image(for: imageURL, maxPixelSize: 32))
+        #expect(repaired.nsImage.size.width > 0)
+        #expect(harness.network.connections.count == 2)
+
+        let rawHarness = RemoteMediaFakeHarness()
+        rawHarness.network.respond { _, _ in
+            .serving(FakeHTTP.response(body: invalidBody))
+        }
+        let rawLoader = RemoteImageLoader(transport: rawHarness.transport)
+        let rawURL = try #require(URL(string: "https://example.com/blob.bin"))
+        #expect(await rawLoader.data(for: rawURL) == invalidBody)
+        #expect(await rawLoader.data(for: rawURL) == invalidBody)
+        #expect(rawHarness.network.connections.count == 2)
+        #expect(rawLoader.sourceCacheByteCount == 0)
+    }
+
+    /// The source-bytes cache strictly enforces its aggregate byte limit with LRU eviction.
+    @Test func remoteImageLoaderEnforcesAggregateSourceCacheByteLimitWithLRU() async throws {
+        let payloadSize = Self.singlePixelPNG.count
+        let budget = payloadSize * 2
+        let harness = Self.remoteImageHarness()
+        let loader = RemoteImageLoader(transport: harness.transport, sourceCacheTotalCostLimit: budget)
+        let first = try #require(URL(string: "https://example.com/1.png"))
+        let second = try #require(URL(string: "https://example.com/2.png"))
+        let third = try #require(URL(string: "https://example.com/3.png"))
+
+        // Each new pixel size misses the decoded cache, so it reads the source cache.
+        _ = try #require(await loader.image(for: first, maxPixelSize: 32))
+        _ = try #require(await loader.image(for: second, maxPixelSize: 32))
+        #expect(loader.sourceCacheByteCount == budget)
+
+        // Reading `first` refreshes its recency, so inserting `third` evicts `second` instead.
+        _ = try #require(await loader.image(for: first, maxPixelSize: 33))
+        #expect(harness.network.connections.count == 2)
+
+        _ = try #require(await loader.image(for: third, maxPixelSize: 32))
+        #expect(loader.sourceCacheByteCount <= budget)
+        #expect(harness.network.connections.count == 3)
+
+        // `first` is still cached; `second` was evicted and must refetch.
+        _ = try #require(await loader.image(for: first, maxPixelSize: 34))
+        #expect(harness.network.connections.count == 3)
+
+        _ = try #require(await loader.image(for: second, maxPixelSize: 33))
+        #expect(harness.network.connections.count == 4)
+        #expect(loader.sourceCacheByteCount <= budget)
+    }
+
     @Test func remoteImageLoaderCancelsCoalescedDownloadAfterLastWaiterCancels() async throws {
         let harness = Self.remoteImageHarness(holdFirstResponse: true)
         let loader = RemoteImageLoader(transport: harness.transport)
