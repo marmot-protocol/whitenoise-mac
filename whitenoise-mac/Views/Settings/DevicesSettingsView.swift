@@ -54,8 +54,6 @@ struct DevicesSettingsView: View {
         .sheet(item: $selectedDevice) { selection in
             LinkedDeviceSheet(model: model, slotIdHex: selection.id, profileName: profileName)
                 .id(ObjectIdentifier(model))
-                // Sheets keep their own shape; the footer sets its capsules itself (M-4).
-                .wnButtonShape(.rounded)
         }
     }
 }
