@@ -355,17 +355,16 @@ final class AccountScope {
         return model
     }
 
-    /// Whether this group lets members' linked devices join, and the admin switch for it. Pane changes
-    /// ask through the account's shared advisory prompter, hosted in `ContentView`.
+    /// Whether this group lets members' linked devices join, and the optional admin shortcut to
+    /// turn it on immediately. Pane changes ask through the account's shared advisory prompter,
+    /// hosted in `ContentView`.
     func accountDevicesModel(groupIdHex: String) -> GroupAccountDevicesViewModel {
         if let existing = groupAccountDevices[groupIdHex] { return existing }
         let model = GroupAccountDevicesViewModel(
             accountRef: account.accountRef,
-            accountIdHex: account.accountIdHex,
             groupIdHex: groupIdHex,
             runtime: runtime,
-            advisory: groupChangeAdvisory,
-            noticeStore: linkedDevicesNotices
+            advisory: groupChangeAdvisory
         )
         groupAccountDevices[groupIdHex] = model
         return model

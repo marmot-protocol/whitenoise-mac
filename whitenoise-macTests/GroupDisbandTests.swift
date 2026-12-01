@@ -91,6 +91,37 @@ struct GroupDisbandTests {
         #expect(GroupDisbandState(isSelfAdmin: false, blockerCount: 2).blockerMessage == nil)
     }
 
+    @Test func disbandBlockerMessageHonorsOwnAccountAndNamedAdminBlockers() {
+        let selfMember = GroupMemberItem(
+            id: "self-id", displayName: "Alice", publishedDisplayName: nil, profileName: "Alice",
+            npub: "npub1alice", accountLabel: nil, isLocal: true, isAdmin: true, isSelf: true,
+            canRemove: false, canPromote: false, canDemote: false)
+        let bobMember = GroupMemberItem(
+            id: "bob-id", displayName: "Bob", publishedDisplayName: nil, profileName: "Bob",
+            npub: "npub1bob", accountLabel: nil, isLocal: false, isAdmin: false, isSelf: false,
+            canRemove: true, canPromote: true, canDemote: false)
+
+        // Own account is the sole blocker.
+        let ownOnly = GroupDisbandState(
+            isSelfAdmin: true, hasBlockers: true, ownAccountBlocks: true, blockerAccountIds: ["self-id"])
+        #expect(
+            ownOnly.blockerMessage(members: [selfMember, bobMember])
+                == L10n.string("Update White Noise on your other devices before you can end this group."))
+
+        // Own account plus another member: reports count, own-account note, and resolved names.
+        let mixed = GroupDisbandState(
+            isSelfAdmin: true, hasBlockers: true, ownAccountBlocks: true, blockerAccountIds: ["bob-id", "self-id"])
+        let mixedMessage = mixed.blockerMessage(members: [selfMember, bobMember]) ?? ""
+        #expect(mixedMessage.contains(L10n.string("Your own devices are among them.")))
+        #expect(mixedMessage.contains("You, Bob"))
+
+        // Group-wide flag set even when the list is empty (fallback).
+        let flagOnly = GroupDisbandState(isSelfAdmin: true, hasBlockers: true)
+        #expect(
+            flagOnly.blockerMessage(members: [])
+                == L10n.string("Some members must update White Noise before you can end this group."))
+    }
+
     /// A single outdated member is the common case, so the count needs real plural variants rather
     /// than a `%lld` dropped into plural wording.
     @Test func theUpdateRequiredMessageAgreesWithTheCount() {

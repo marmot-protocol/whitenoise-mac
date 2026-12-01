@@ -52,7 +52,8 @@ struct DevicesSettingsView: View {
         }
         .task(id: ObjectIdentifier(model)) {
             await model.refreshAll()
-            await model.closedChats.observe(loadInitially: model.chatsClosedToLinkedDevices > 0)
+            await model.closedChats.observe(
+                loadInitially: model.chatsClosedToLinkedDevices > 0 || model.closedChats.hasClosedChats)
         }
         .onChange(of: ObjectIdentifier(model)) { _, _ in
             selectedDevice = nil
@@ -181,7 +182,7 @@ private struct ClosedChatsSection: View {
         SettingsSection(
             title: L10n.string("Chats Not Ready for Linked Devices"),
             footer: L10n.string(
-                "Older chats can’t add your other devices until everyone in them updates White Noise and a chat admin turns on linked devices."
+                "Chats turn on linked devices automatically once everyone updates White Noise. Chats without usable relays or at the 20-device limit can’t add more devices."
             )
         ) {
             if closed.isLoading && !closed.hasClosedChats {
@@ -195,20 +196,19 @@ private struct ClosedChatsSection: View {
                 Text(
                     String(
                         format: L10n.string(
-                            "Chats that can’t add your linked devices: %lld. A chat admin can turn this on."),
+                            "Chats that can’t add your linked devices yet: %lld. Eligible chats turn on automatically once everyone updates."
+                        ),
                         Int64(model.chatsClosedToLinkedDevices))
                 )
                 .font(.subheadline)
                 .foregroundStyle(WNColor.backgroundContentSecondary)
             } else {
-                if !closed.eligible.isEmpty {
-                    ForEach(closed.eligible) { entry in
-                        ClosedChatEligibleRow(
-                            entry: entry,
-                            isEnabling: closed.isEnabling(entry.groupIdHex),
-                            onTurnOn: { pendingEnable = entry }
-                        )
-                    }
+                if !closed.turningOnAutomatically.isEmpty {
+                    ClosedChatTurningOnDisclosure(
+                        entries: closed.turningOnAutomatically,
+                        isEnabling: { closed.isEnabling($0) },
+                        onTurnOnNow: { pendingEnable = $0 }
+                    )
                 }
                 if !closed.waitingForUpdates.isEmpty {
                     ClosedChatGroupDisclosure(
@@ -216,10 +216,16 @@ private struct ClosedChatsSection: View {
                         entries: closed.waitingForUpdates
                     )
                 }
-                if !closed.waitingForAdmin.isEmpty {
+                if !closed.deviceLimitReached.isEmpty {
                     ClosedChatGroupDisclosure(
-                        title: L10n.string("Waiting on a chat admin"),
-                        entries: closed.waitingForAdmin
+                        title: L10n.string("20-device limit reached"),
+                        entries: closed.deviceLimitReached
+                    )
+                }
+                if !closed.missingRelays.isEmpty {
+                    ClosedChatGroupDisclosure(
+                        title: L10n.string("Missing chat relays"),
+                        entries: closed.missingRelays
                     )
                 }
                 if !closed.legacy.isEmpty {
@@ -235,7 +241,7 @@ private struct ClosedChatsSection: View {
             }
         }
         .confirmationDialog(
-            L10n.string("Turn on linked devices for this chat?"),
+            L10n.string("Turn on linked devices now?"),
             isPresented: Binding(
                 get: { pendingEnable != nil },
                 set: { presented in
@@ -244,7 +250,7 @@ private struct ClosedChatsSection: View {
             )
         ) {
             if let entry = pendingEnable {
-                Button(L10n.string("Turn On")) {
+                Button(L10n.string("Turn On Now")) {
                     pendingEnable = nil
                     Task {
                         await model.closedChats.enable(groupIdHex: entry.groupIdHex, advisory: advisory)
@@ -254,42 +260,56 @@ private struct ClosedChatsSection: View {
         } message: {
             Text(
                 L10n.string(
-                    "Each member’s own linked devices can then join this chat without an admin. This can’t be turned off."
+                    "Linked devices will turn on automatically soon, or you can turn them on for this chat now. This can’t be turned off."
                 ))
         }
     }
 }
 
-private struct ClosedChatEligibleRow: View {
-    let entry: ClosedChatsViewModel.Entry
-    let isEnabling: Bool
-    let onTurnOn: () -> Void
+private struct ClosedChatTurningOnDisclosure: View {
+    let entries: [ClosedChatsViewModel.Entry]
+    let isEnabling: (String) -> Bool
+    let onTurnOnNow: (ClosedChatsViewModel.Entry) -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: entry.isDirect ? "person" : "person.2")
-                .foregroundStyle(WNColor.backgroundContentSecondary)
-                .frame(width: 18)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(entry.title)
-                    .font(.body)
-                    .lineLimit(1)
-                Text(L10n.string("Ready to turn on"))
-                    .font(.caption)
+        DisclosureGroup {
+            ForEach(entries) { entry in
+                HStack(spacing: 8) {
+                    Image(systemName: entry.isDirect ? "person" : "person.2")
+                        .font(.caption)
+                        .foregroundStyle(WNColor.backgroundContentSecondary)
+                        .frame(width: 16)
+                    Text(entry.title)
+                        .font(.subheadline)
+                        .lineLimit(1)
+                    Spacer(minLength: 0)
+                    if entry.activation == .eligible {
+                        let enabling = isEnabling(entry.groupIdHex)
+                        Button {
+                            onTurnOnNow(entry)
+                        } label: {
+                            HStack(spacing: 4) {
+                                if enabling {
+                                    ProgressView().controlSize(.small)
+                                }
+                                Text(L10n.string("Turn On Now…"))
+                            }
+                        }
+                        .wnSecondaryButtonStyle()
+                        .controlSize(.small)
+                        .disabled(enabling)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        } label: {
+            HStack {
+                Text(L10n.string("Turning on automatically"))
+                Spacer(minLength: 0)
+                Text(verbatim: "\(entries.count)")
+                    .font(.subheadline.monospacedDigit())
                     .foregroundStyle(WNColor.backgroundContentSecondary)
             }
-            Spacer(minLength: 0)
-            Button(action: onTurnOn) {
-                HStack(spacing: 6) {
-                    if isEnabling {
-                        ProgressView().controlSize(.small)
-                    }
-                    Text(L10n.string("Turn On…"))
-                }
-            }
-            .wnPrimaryButtonStyle()
-            .controlSize(.small)
-            .disabled(isEnabling)
         }
     }
 }
@@ -310,7 +330,8 @@ private struct ClosedChatGroupDisclosure: View {
                         .font(.subheadline)
                         .lineLimit(1)
                     Spacer(minLength: 0)
-                    if entry.activation != .membersNeedUpdate
+                    if entry.reason == .accountDevicesOff
+                        && entry.activation != .membersNeedUpdate
                         && entry.activation != .notAdmin
                         && entry.activation != .legacyGroup
                     {
@@ -393,7 +414,10 @@ private struct LinkedDeviceRow: View {
             ? nil
             : DeviceLinkPresentation.appDescription(
                 platform: device.platform, client: device.client)
-        let parts = [app, DeviceLinkPresentation.status(of: device)].compactMap { $0 }
+        let syncProgress = model.chatProgress(forSlotIdHex: device.slotIdHex).flatMap {
+            DeviceLinkPresentation.approverProgressDetail(for: $0)
+        }
+        let parts = [app, DeviceLinkPresentation.status(of: device), syncProgress].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 

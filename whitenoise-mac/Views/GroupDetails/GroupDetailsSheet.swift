@@ -130,9 +130,6 @@ struct GroupDetailsSheet: View {
                     )
 
                     // Actionable status stays near identity, never buried below members.
-                    GroupLinkedDevicesSection(model: accountDevicesModel)
-                        .disabled(isGroupCommitInFlight)
-                        .task(id: snapshot.groupIdHex) { await accountDevicesModel.load() }
                     GroupRecoverySection(model: safetyModel)
                     GroupModerationSection(
                         model: safetyModel,
@@ -221,7 +218,20 @@ struct GroupDetailsSheet: View {
                     .disabled(isGroupCommitInFlight)
 
                     // 6. Advanced information
-                    GroupLinkedDevicesStatusSection(model: accountDevicesModel)
+                    GroupLinkedDevicesStatusSection(
+                        model: accountDevicesModel,
+                        members: snapshot.members,
+                        isDisabled: isGroupCommitInFlight
+                    )
+                    .task(
+                        id: AccountDevicesLoadKey(
+                            chatId: snapshot.groupIdHex,
+                            epoch: conversationModel.snapshot?.header.epoch,
+                            memberCount: conversationModel.snapshot?.header.memberCount
+                        )
+                    ) {
+                        await accountDevicesModel.load()
+                    }
                     GroupDetailsAdvancedSection(relays: snapshot.relays, groupIdHex: snapshot.groupIdHex)
                     if workspace.developerMode {
                         GroupDeveloperSection(

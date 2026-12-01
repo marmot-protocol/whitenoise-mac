@@ -157,8 +157,8 @@
         var deviceGroupsEnabled = false
         /// Device linking's state and calls; see `FakeMarmotRuntime+DeviceLinking.swift`.
         let deviceLinking = FakeDeviceLinkingState()
-        /// `accountDevicesActivation` per group; unlisted groups answer `notAdmin`.
-        var accountDevicesActivations: [String: AccountDevicesActivationFfi] = [:]
+        /// `accountDevicesActivation` per group; unlisted groups answer `notAdmin` with no blockers.
+        var accountDevicesReadiness: [String: AccountDevicesReadinessFfi] = [:]
         private(set) var enabledAccountDevicesGroupIds: [String] = []
         var groupRecoveryStatuses: [String: GroupRecoveryStatusFfi] = [:]
         /// The account's "history may be incomplete" notices. `dismissHistoryNotice` removes by id and
@@ -2937,10 +2937,11 @@
         }
 
         func accountDevicesActivation(accountRef: String, groupIdHex: String) async throws
-            -> AccountDevicesActivationFfi
+            -> AccountDevicesReadinessFfi
         {
             if let accountDevicesActivationError { throw accountDevicesActivationError }
-            return accountDevicesActivations[groupIdHex] ?? .notAdmin
+            return accountDevicesReadiness[groupIdHex]
+                ?? AccountDevicesReadinessFfi(activation: .notAdmin, ownAccount: nil, blockingAccounts: [])
         }
 
         /// Thrown by `accountDevicesActivation`: a read that fails after the change went through.
@@ -2949,13 +2950,21 @@
         /// Refused like MDK when the activation is not `eligible`; otherwise a group change that passes
         /// the advisory gate like every other.
         func enableAccountDevices(accountRef: String, groupIdHex: String) async throws -> GroupMutationResultFfi {
-            let activation = accountDevicesActivations[groupIdHex] ?? .notAdmin
-            guard activation == .eligible else {
-                throw MarmotKitError.AccountDevicesActivationRefused(groupIdHex: groupIdHex, reason: activation)
+            let readiness =
+                accountDevicesReadiness[groupIdHex]
+                ?? AccountDevicesReadinessFfi(activation: .notAdmin, ownAccount: nil, blockingAccounts: [])
+            guard readiness.activation == .eligible else {
+                throw MarmotKitError.AccountDevicesActivationRefused(
+                    groupIdHex: groupIdHex, reason: readiness.activation)
             }
             try admitGroupChange(groupIdHex: groupIdHex)
             enabledAccountDevicesGroupIds.append(groupIdHex)
-            accountDevicesActivations[groupIdHex] = .alreadyEnabled
+            accountDevicesReadiness[groupIdHex] = AccountDevicesReadinessFfi(
+                activation: .alreadyEnabled, ownAccount: nil, blockingAccounts: [])
+            let normalized = groupIdHex.lowercased()
+            deviceLinking.chatsClosedToLinkedDevices.removeAll {
+                $0.groupIdHex.lowercased() == normalized && $0.reason == .accountDevicesOff
+            }
             return try groupMutationResult(groupIdHex: groupIdHex, messageId: "group-account-devices")
         }
 

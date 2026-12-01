@@ -99,6 +99,13 @@ nonisolated struct GroupDisbandState: Hashable {
     /// Core-computed: an admin may install the lifecycle component, which a group created before
     /// disbanding existed needs before it can be ended. One commit, run on the way to the disband.
     let canEnableDisbanding: Bool
+    /// Whether any member's devices cannot follow a disband yet (visible to every member).
+    let hasBlockers: Bool
+    /// Whether this account's own devices are among the disbanding blockers.
+    let ownAccountBlocks: Bool
+    /// Account IDs whose devices cannot follow a disband yet (populated by MDK for active admins
+    /// only).
+    let blockerAccountIds: [String]
     /// Members whose clients cannot follow a disband, and so must update before it is allowed.
     let blockerCount: Int
     /// This account's own request, while it is outstanding or after it failed.
@@ -109,14 +116,21 @@ nonisolated struct GroupDisbandState: Hashable {
         isSelfAdmin: Bool = false,
         canDisband: Bool = false,
         canEnableDisbanding: Bool = false,
-        blockerCount: Int = 0,
+        hasBlockers: Bool? = nil,
+        ownAccountBlocks: Bool = false,
+        blockerAccountIds: [String] = [],
+        blockerCount: Int? = nil,
         request: DisbandRequestFfi? = nil
     ) {
+        let resolvedCount = blockerCount ?? blockerAccountIds.count
         self.lifecycle = lifecycle
         self.isSelfAdmin = isSelfAdmin
         self.canDisband = canDisband
         self.canEnableDisbanding = canEnableDisbanding
-        self.blockerCount = blockerCount
+        self.hasBlockers = hasBlockers ?? (resolvedCount > 0)
+        self.ownAccountBlocks = ownAccountBlocks
+        self.blockerAccountIds = blockerAccountIds
+        self.blockerCount = resolvedCount
         self.request = request
     }
 
@@ -140,7 +154,9 @@ nonisolated struct GroupDisbandState: Hashable {
             isSelfAdmin: state.isSelfAdmin,
             canDisband: state.canDisband,
             canEnableDisbanding: state.canEnableDisbanding,
-            blockerCount: state.disbandingBlockers.count,
+            hasBlockers: state.hasDisbandingBlockers || !state.disbandingBlockers.isEmpty,
+            ownAccountBlocks: state.ownAccountBlocksDisbanding,
+            blockerAccountIds: state.disbandingBlockers,
             request: requests.first(where: \.isFailure) ?? requests.first
         )
     }
@@ -186,6 +202,9 @@ nonisolated struct GroupDisbandState: Hashable {
             isSelfAdmin: isSelfAdmin,
             canDisband: false,
             canEnableDisbanding: false,
+            hasBlockers: hasBlockers,
+            ownAccountBlocks: ownAccountBlocks,
+            blockerAccountIds: blockerAccountIds,
             blockerCount: blockerCount,
             request: accepted
         )
@@ -194,8 +213,46 @@ nonisolated struct GroupDisbandState: Hashable {
     /// Why an admin cannot end the group, when the reason is members on old clients — the one
     /// blocker the user can do something about.
     var blockerMessage: String? {
-        guard isSelfAdmin, lifecycle == .active, !canEndGroup, blockerCount > 0 else { return nil }
-        return GroupDisbandPresentation.updateRequiredMessage(count: blockerCount)
+        blockerMessage(members: [])
+    }
+
+    /// Admin-facing disband blocker explanation, resolving named accounts against `members` when
+    /// available and calling out when this account's own devices are among the blockers.
+    func blockerMessage(members: [GroupMemberItem]) -> String? {
+        guard isSelfAdmin, lifecycle == .active, !canEndGroup, hasBlockers || blockerCount > 0 else {
+            return nil
+        }
+        if ownAccountBlocks && blockerCount <= 1 {
+            return L10n.string("Update White Noise on your other devices before you can end this group.")
+        }
+        var parts: [String] = []
+        if blockerCount > 0 {
+            parts.append(GroupDisbandPresentation.updateRequiredMessage(count: blockerCount))
+        } else {
+            parts.append(L10n.string("Some members must update White Noise before you can end this group."))
+        }
+        if ownAccountBlocks {
+            parts.append(L10n.string("Your own devices are among them."))
+        }
+        if !blockerAccountIds.isEmpty, !members.isEmpty, blockerAccountIds.count <= 5 {
+            let membersById = Dictionary(
+                members.map { ($0.id.lowercased(), $0) },
+                uniquingKeysWith: { first, _ in first }
+            )
+            let resolved = blockerAccountIds.compactMap { id -> (isSelf: Bool, name: String)? in
+                guard let member = membersById[id.lowercased()] else { return nil }
+                return (member.isSelf, member.isSelf ? L10n.string("You") : member.displayName)
+            }
+            .sorted { lhs, rhs in
+                if lhs.isSelf != rhs.isSelf { return lhs.isSelf }
+                return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+            }
+            if !resolved.isEmpty {
+                let names = resolved.map(\.name).joined(separator: ", ")
+                parts.append(String(format: L10n.string("Waiting on: %@."), names))
+            }
+        }
+        return parts.joined(separator: " ")
     }
 }
 

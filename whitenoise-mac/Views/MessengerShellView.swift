@@ -685,12 +685,6 @@ private struct PendingNavigationKey: Equatable {
     let hasPresentedWindow: Bool
 }
 
-private struct AccountDevicesLoadKey: Equatable {
-    let chatId: String
-    let epoch: UInt64?
-    let memberCount: UInt64?
-}
-
 private struct ConversationView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.locale) private var locale
@@ -855,16 +849,6 @@ private struct ConversationView: View {
                         isEmpty: (agentTranscript.threads[openThreadId] ?? []).isEmpty,
                         actions: agentActions,
                         onBack: model.agents.closeThread
-                    )
-                }
-                if !chat.isNoLongerMember && chat.lifecycle.allowsMessaging && !chat.pendingConfirmation {
-                    GroupLinkedDevicesReadyBanner(
-                        model: accountDevicesModel,
-                        isDisabled: GroupCommitGuard.isInFlight(
-                            workspace: workspace,
-                            endingGroupIds: endingGroupIds,
-                            isBulkLeavingChats: isBulkLeavingChats
-                        )
                     )
                 }
 
@@ -2124,11 +2108,19 @@ private struct EmptyDetailView: View {
                     systemImage: "person.crop.circle.badge.questionmark"
                 )
             } else if workspace.hasNoChats, let linkedEmptyState = deviceLinking?.linkedEmptyState {
+                let progress =
+                    linkedEmptyState == .syncingOrWaiting ? deviceLinking?.newDeviceChatProgress : nil
                 ContentUnavailableView {
                     Label(
                         linkedEmptyState == .addToAllChatsDisabled
                             ? L10n.string("No chats on this Mac yet", locale: locale)
-                            : L10n.string("No synced chats yet", locale: locale),
+                            : progress.map {
+                                $0.remaining > 0
+                                    ? L10n.string("Syncing chats…", locale: locale)
+                                    : ($0.closed > 0
+                                        ? DeviceLinkPresentation.newDeviceProgressSummary(for: $0, locale: locale)
+                                        : L10n.string("No synced chats yet", locale: locale))
+                            } ?? L10n.string("No synced chats yet", locale: locale),
                         systemImage: "laptopcomputer.and.iphone"
                     )
                 } description: {
@@ -2138,10 +2130,13 @@ private struct EmptyDetailView: View {
                                 "“Add to all my chats” is turned off for this Mac. Turn it on in Devices settings to bring over eligible chats, or start a new chat here.",
                                 locale: locale
                             )
-                            : L10n.string(
-                                "Chats that support linked devices arrive here from your other devices while automatic syncing is on. Older chats may not appear until everyone in them updates White Noise and a chat admin turns on linked devices.",
-                                locale: locale
-                            )
+                            : progress.map {
+                                DeviceLinkPresentation.postLinkNoticeMessage(for: $0, locale: locale)
+                            }
+                                ?? L10n.string(
+                                    "Chats that support linked devices arrive here from your other devices while automatic syncing is on. Older chats turn on automatically once everyone in them updates White Noise.",
+                                    locale: locale
+                                )
                     )
                 } actions: {
                     HStack(spacing: 8) {

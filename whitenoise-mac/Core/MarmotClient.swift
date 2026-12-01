@@ -165,7 +165,7 @@ nonisolated protocol MarmotRuntime: Sendable {
         accountRef: String, slotIdHex: String, addToAllChats: Bool?, bringHistory: Bool?, keepWhileInactive: Bool?
     ) async throws
     func removeLinkedDevice(accountRef: String, slotIdHex: String) async throws
-    func chatsClosedToLinkedDevices(accountRef: String) async throws -> UInt32
+    func chatsClosedToLinkedDevices(accountRef: String) async throws -> [ChatClosedToLinkedDevicesFfi]
     func removedDeviceLeftoverChats(accountRef: String) async throws -> UInt32
     func keyPackageRefreshOverdue(accountRef: String) async throws -> Bool
     func unrecognizedSignIns(accountRef: String) async throws -> [UnrecognizedSignInFfi]
@@ -177,8 +177,8 @@ nonisolated protocol MarmotRuntime: Sendable {
     func dismissCompromiseWarning(accountRef: String) async throws
     /// Publishes a fresh KeyPackage for this device; linking needs one after a device-group reset.
     func rotateKeyPackage(accountRef: String) async throws -> UInt64
-    /// Whether this account can turn on account-devices in the group, so its linked devices can join.
-    func accountDevicesActivation(accountRef: String, groupIdHex: String) async throws -> AccountDevicesActivationFfi
+    /// What turning on account-devices in the group waits on, so linked devices can join.
+    func accountDevicesActivation(accountRef: String, groupIdHex: String) async throws -> AccountDevicesReadinessFfi
     /// Turns account-devices on, for good, in one admin commit. A group change: run it through
     /// `GroupChangeAdvisoryRetry`.
     func enableAccountDevices(accountRef: String, groupIdHex: String) async throws -> GroupMutationResultFfi
@@ -1102,7 +1102,7 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
         try await marmot.removeLinkedDevice(accountRef: accountRef, slotIdHex: slotIdHex)
     }
 
-    func chatsClosedToLinkedDevices(accountRef: String) async throws -> UInt32 {
+    func chatsClosedToLinkedDevices(accountRef: String) async throws -> [ChatClosedToLinkedDevicesFfi] {
         try await marmot.chatsClosedToLinkedDevices(accountRef: accountRef)
     }
 
@@ -1146,7 +1146,7 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
         try await marmot.rotateKeyPackage(accountRef: accountRef)
     }
 
-    func accountDevicesActivation(accountRef: String, groupIdHex: String) async throws -> AccountDevicesActivationFfi {
+    func accountDevicesActivation(accountRef: String, groupIdHex: String) async throws -> AccountDevicesReadinessFfi {
         try await marmot.accountDevicesActivation(accountRef: accountRef, groupIdHex: groupIdHex)
     }
 
