@@ -80,26 +80,25 @@ private struct DonationQRCode: View {
     }
 }
 
-/// The address beside a Copy button. It shows `displayAddress` — the readable form — and copies
-/// `address`, the whole one the code also encodes.
+/// The address and its Copy button as one pill (C15). It shows `displayAddress` — the readable
+/// form — and copies `address`, the whole one the code also encodes.
 private struct DonationAddressRow: View {
     let method: DonationMethod
 
     var body: some View {
-        HStack(spacing: 8) {
-            SettingsValueRow(
-                title: method.addressLabel,
+        SettingsSingleLineValueRow(title: method.addressLabel) {
+            WNPillValueRow(
                 value: method.displayAddress,
                 // Bitcoin and Monero addresses are read character by character; Lightning's
                 // address is a readable handle.
-                monospaced: method != .lightning,
-                truncatesMiddle: true
-            )
-            SettingsCopyButton(
+                monospaced: method != .lightning
+            ) {
+                SettingsCopyButton(
                 title: L10n.string("Copy"),
                 value: method.address,
-                actionDescription: method.copyActionDescription
-            )
+                    actionDescription: method.copyActionDescription
+                )
+            }
         }
     }
 }

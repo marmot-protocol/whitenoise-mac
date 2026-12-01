@@ -32,21 +32,17 @@ struct AIAgentsSettingsView: View {
                 )
             ) {
                 if let npub = model.publicNpub {
-                    HStack(spacing: 8) {
-                        // Named as Profile Keys names the same value; the value itself is the npub.
-                        SettingsValueRow(
-                            title: L10n.string("Public Key"),
-                            value: npub,
-                            monospaced: true,
-                            truncatesMiddle: true,
-                            isSelectable: true
-                        )
-                        SettingsCopyButton(
-                            title: L10n.string("Copy"),
-                            value: npub,
-                            actionDescription: L10n.string("Copy Public Key"),
-                            concealed: false
-                        )
+                    // Named as Profile Keys names the same value; the value itself is the npub, in one
+                    // pill with its Copy button (C15).
+                    SettingsSingleLineValueRow(title: L10n.string("Public Key")) {
+                        WNPillValueRow(value: npub) {
+                            SettingsCopyButton(
+                                title: L10n.string("Copy"),
+                                value: npub,
+                                actionDescription: L10n.string("Copy Public Key"),
+                                concealed: false
+                            )
+                        }
                     }
                 } else {
                     Text(L10n.string("No active account"))
