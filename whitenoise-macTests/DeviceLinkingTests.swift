@@ -1737,6 +1737,237 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
 
         #expect(runtime.eventHub.subscriberCount == 0)
     }
+
+    /// Desktop (on screen) and Backup, signed in with notifications on, each with one delivered alert.
+    private func unlinkHarness() async -> (FakeMarmotRuntime, WorkspaceState, FakeLocalNotificationCenter) {
+        let desktop = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [desktop, Self.backupSummary])
+        runtime.deviceGroupsEnabled = true
+        runtime.notificationSettings = notificationSettings(for: desktop, localEnabled: true)
+        let notifications = FakeLocalNotificationCenter(status: .authorized)
+        UserDefaults.standard.set(desktop.label, forKey: WorkspaceState.activeAccountKey)
+        let state = WorkspaceState(
+            localNotificationCenter: notifications,
+            appActivityProvider: { false },
+            clientFactory: { runtime }
+        )
+        await state.bootstrap()
+        await state.handleNotificationUpdate(
+            notificationUpdate(account: desktop, notificationKey: "desktop", senderName: "Alice", previewText: "D"))
+        await state.handleNotificationUpdate(
+            notificationUpdate(
+                account: Self.backupSummary, notificationKey: "backup", senderName: "Bob", previewText: "B"))
+        return (runtime, state, notifications)
+    }
+
+    private static func seededAlert(_ identifier: String, accountIdHex: String) -> LocalNotificationRequest {
+        LocalNotificationRequest(
+            identifier: identifier, title: "Alice", body: "Old", threadIdentifier: "group-1",
+            userInfo: ["accountIdHex": accountIdHex, "groupIdHex": "group-1"])
+    }
+
+    /// Issue #1094: when another device removes this Mac, its alerts leave Notification Center and
+    /// other accounts' stay.
+    @Test func liveUnlinkWithdrawsOnlyTheUnlinkedAccountsNotifications() async throws {
+        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
+        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
+        let (runtime, state, notifications) = await unlinkHarness()
+        let desktopId = desktopAccount().accountIdHex.lowercased()
+        let monitor = DeviceUnlinkMonitor()
+        let observing = Task {
+            await monitor.observe(runtime) { accountIdHex in
+                await AccountExit.leaveSignedOutAccount(accountIdHex: accountIdHex, in: state)
+            }
+        }
+        defer { observing.cancel() }
+        await Self.waitUntil { runtime.eventHub.subscriberCount == 1 }
+
+        runtime.unlinkFromAnotherDevice(accountRef: desktopAccount().label)
+        await Self.waitUntil { monitor.notice?.accountIdHex == desktopId }
+        await monitor.finishLeaving(desktopId)
+
+        #expect(notifications.deliveredRequests.map(\.identifier) == ["backup"])
+    }
+
+    /// Issue #1094: an unlink whose live event was missed is caught by the focus refresh, for the
+    /// profile on screen and for a background one, including one an unrelated reload saw first.
+    @Test(arguments: [false, true])
+    func missedUnlinkIsWithdrawnOnRefresh(ofBackgroundAccount background: Bool) async throws {
+        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
+        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
+        let (runtime, state, notifications) = await unlinkHarness()
+        let unlinked = background ? Self.backupSummary : desktopAccount()
+
+        runtime.unlinkFromAnotherDevice(accountRef: unlinked.label)
+        if background {
+            _ = try await state.accountRoster.reload(from: runtime)
+        }
+        await state.refreshAccountProfiles()
+
+        #expect(notifications.deliveredRequests.map(\.identifier) == [background ? "desktop" : "backup"])
+        if background {
+            #expect(state.activeAccountId == desktopAccount().label)
+        }
+    }
+
+    /// Issue #1094: alerts left from before the quit go at launch for a profile already unlinked,
+    /// whether the launch reaches a signed-in profile or, with none left, onboarding.
+    @Test(arguments: [false, true])
+    func previouslyUnlinkedAccountsNotificationsAreWithdrawnAtLaunch(soleProfile: Bool) async throws {
+        var unlinkedDesktop = desktopAccount()
+        unlinkedDesktop.signedOut = true
+        unlinkedDesktop.unlinked = true
+        let runtime = FakeMarmotRuntime(
+            accounts: soleProfile ? [unlinkedDesktop] : [unlinkedDesktop, Self.backupSummary])
+        let notifications = FakeLocalNotificationCenter(status: .authorized)
+        notifications.seedDelivered(Self.seededAlert("stale", accountIdHex: unlinkedDesktop.accountIdHex.uppercased()))
+        notifications.seedDelivered(Self.seededAlert("other", accountIdHex: Self.backupSummary.accountIdHex))
+        let state = WorkspaceState(
+            localNotificationCenter: notifications,
+            appActivityProvider: { false },
+            clientFactory: { runtime }
+        )
+
+        await state.bootstrap()
+
+        #expect(state.phase == (soleProfile ? .onboarding : .ready))
+        #expect(notifications.deliveredRequests.map(\.identifier) == ["other"])
+    }
+
+    /// Issue #1094: a sign-out that fails after the unlink (an unreadable account list) still
+    /// withdraws the account's notifications.
+    @Test func unlinkWithdrawsNotificationsEvenWhenTeardownFails() async throws {
+        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
+        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
+        let (runtime, state, notifications) = await unlinkHarness()
+
+        runtime.unlinkFromAnotherDevice(accountRef: desktopAccount().label)
+        runtime.listAccountsError = MarmotKitError.Runtime(details: "storage busy")
+        await AccountExit.leaveSignedOutAccount(accountIdHex: desktopAccount().accountIdHex, in: state)
+
+        #expect(notifications.deliveredRequests.map(\.identifier) == ["backup"])
+    }
+
+    /// Issue #1094: an alert still being prepared when its account is unlinked, or unlinked and
+    /// deleted, is never posted.
+    @Test(arguments: [false, true])
+    func notificationInPreparationIsDroppedOnUnlink(thenDeleted: Bool) async throws {
+        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
+        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
+        let (runtime, state, notifications) = await unlinkHarness()
+        let desktop = desktopAccount()
+        runtime.notificationSettingsGateEnabled = true
+        let incoming = Task {
+            await state.handleNotificationUpdate(
+                notificationUpdate(account: desktop, notificationKey: "late", senderName: "Alice", previewText: "Late"))
+        }
+        await Self.waitUntil { runtime.didReachNotificationSettingsGate }
+
+        runtime.unlinkFromAnotherDevice(accountRef: desktop.label)
+        await AccountExit.leaveSignedOutAccount(accountIdHex: desktop.accountIdHex, in: state)
+        if thenDeleted {
+            _ = await AccountExit.removeUnlinkedAccount(accountIdHex: desktop.accountIdHex.lowercased(), in: state)
+            #expect(!state.accounts.contains { $0.accountIdHex == desktop.accountIdHex })
+        }
+        runtime.releaseNotificationSettingsGate()
+        await incoming.value
+
+        #expect(!notifications.postedRequests.map(\.identifier).contains("late"))
+        #expect(notifications.deliveredRequests.map(\.identifier) == ["backup"])
+    }
+
+    /// Issue #1094: an alert whose post was already under way when the unlink landed is withdrawn
+    /// by its own identifier once the post returns, delivered or not.
+    @Test func notificationPostedDuringUnlinkIsWithdrawnByIdentifier() async throws {
+        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
+        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
+        let (runtime, state, notifications) = await unlinkHarness()
+        let desktop = desktopAccount()
+        notifications.postGateEnabled = true
+        let posting = Task {
+            await state.handleNotificationUpdate(
+                notificationUpdate(account: desktop, notificationKey: "raced", senderName: "Alice", previewText: "R"))
+        }
+        await Self.waitUntil { notifications.didReachPostGate }
+
+        runtime.unlinkFromAnotherDevice(accountRef: desktop.label)
+        await AccountExit.leaveSignedOutAccount(accountIdHex: desktop.accountIdHex, in: state)
+        notifications.releasePostGate()
+        await posting.value
+
+        #expect(notifications.deliveredRequests.map(\.identifier) == ["backup"])
+        #expect(notifications.removedExplicitIdentifiers == ["raced"])
+    }
+
+    /// Issue #1094: an unlink event for an account the roster already dropped still withdraws its
+    /// notifications.
+    @Test func leaveSignedOutAccountWithdrawsNotificationsOfAnAccountAlreadyGone() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [Self.backupSummary])
+        let notifications = FakeLocalNotificationCenter(status: .authorized)
+        let removedId = desktopAccount().accountIdHex
+        notifications.seedDelivered(Self.seededAlert("orphan", accountIdHex: removedId))
+        let state = WorkspaceState(
+            localNotificationCenter: notifications,
+            appActivityProvider: { false },
+            clientFactory: { runtime }
+        )
+        await state.bootstrap()
+
+        await AccountExit.leaveSignedOutAccount(accountIdHex: removedId.uppercased(), in: state)
+
+        #expect(notifications.deliveredRequests.isEmpty)
+    }
+
+    /// Issue #1094: deleting an unlinked profile before any refresh swept it withdraws its alerts:
+    /// once it is gone, no later sweep can find it.
+    @Test func deletingAnUnlinkedAccountWithdrawsItsNotifications() async throws {
+        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
+        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
+        let (runtime, state, notifications) = await unlinkHarness()
+
+        runtime.unlinkFromAnotherDevice(accountRef: Self.backupSummary.label)
+        _ = try await state.accountRoster.reload(from: runtime)
+        _ = await AccountExit.removeUnlinkedAccount(accountIdHex: Self.backupSummary.accountIdHex, in: state)
+
+        #expect(notifications.deliveredRequests.map(\.identifier) == ["desktop"])
+    }
+}
+
+struct NotificationIdentifierMatchingTests {
+    @Test func matchesAnyTargetAccountOnceCaseInsensitivelyAndIgnoresOtherOrMalformedEntries() {
+        let delivered: [(identifier: String, userInfo: [AnyHashable: Any])] = [
+            ("exact-lower", ["accountIdHex": "abcdef1234567890"]),
+            ("exact-lower", ["accountIdHex": "abcdef1234567890"]),
+            ("mixed-trimmed", ["accountIdHex": "  AbCdEf1234567890 \n"]),
+            ("second-target", ["accountIdHex": "2222"]),
+            ("other-account", ["accountIdHex": "1111111111111111"]),
+            ("missing-key", ["groupIdHex": "g1"]),
+            ("blank-value", ["accountIdHex": "   "]),
+            ("non-string-value", ["accountIdHex": 12345]),
+        ]
+
+        let matched = MacLocalNotificationCenter.notificationIdentifiers(
+            matchingAccountIdHexes: ["ABCDEF1234567890", "2222", "  "],
+            in: delivered
+        )
+
+        #expect(matched == ["exact-lower", "mixed-trimmed", "second-target"])
+    }
+
+    @Test func explicitIdentifiersAreIncludedWithoutDuplicates() {
+        let delivered: [(identifier: String, userInfo: [AnyHashable: Any])] = [
+            ("already-delivered", ["accountIdHex": "abcdef"]),
+            ("other-account", ["accountIdHex": "111111"]),
+        ]
+
+        let matched = MacLocalNotificationCenter.notificationIdentifiers(
+            matchingAccountIdHexes: ["abcdef"],
+            in: delivered,
+            includingIdentifiers: ["already-delivered", "just-posted", "", "just-posted"]
+        )
+
+        #expect(matched == ["already-delivered", "just-posted"])
+    }
 }
 
 struct DeviceUnlinkPresentationTests {

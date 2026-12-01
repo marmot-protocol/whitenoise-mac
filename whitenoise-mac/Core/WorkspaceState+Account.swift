@@ -59,6 +59,9 @@ extension WorkspaceState {
             // reactivates a matching signed-out account on login, so that identity's chats come
             // back through the real flow rather than around it.
             if signedInAccounts.isEmpty {
+                // The `refreshAccountProfiles()` that ends a ready launch never runs here, so a
+                // profile unlinked while the app was quit has its notifications withdrawn now.
+                await AccountExit.clearNotificationsForUnlinkedAccounts(in: self)
                 authenticationMode = .landing
                 phase = .onboarding
                 runtime.recordHostPerformance(
@@ -676,6 +679,11 @@ extension WorkspaceState {
         let selectedGroupId = wasActive ? selectedChat?.id : nil
         suppressMediaDiskStores(forAccountId: removedAccountId)
         defer { resumeMediaDiskStores(forAccountId: removedAccountId) }
+        if account.unlinked {
+            // Once removed it is out of the list every later sweep reads.
+            await localNotificationCenter.removeNotifications(
+                forAccountIdHexes: [removedAccountIdHex.lowercased()], includingIdentifiers: [])
+        }
         // Outside the `do`: a wipe that went through is still reported if a later step fails.
         var outcome: WipeOutcomeFfi?
         // MDK answered that it no longer holds the account, so it is gone too.
@@ -1117,10 +1125,11 @@ extension WorkspaceState {
         // every read here, the local one first on every call (outside the relay refresh's guard, as
         // an earlier refresh may still be waiting on a relay) and again after the relay refresh.
         func reloadLeavingAMissedUnlink() async {
-            guard (try? await accountRoster.reload(from: client)) != nil,
-                let active = activeAccount, active.unlinked
-            else { return }
-            await AccountExit.leaveSignedOutAccount(accountIdHex: active.accountIdHex.lowercased(), in: self)
+            guard (try? await accountRoster.reload(from: client)) != nil else { return }
+            if let active = activeAccount, active.unlinked {
+                await AccountExit.leaveSignedOutAccount(accountIdHex: active.accountIdHex, in: self)
+            }
+            await AccountExit.clearNotificationsForUnlinkedAccounts(in: self)
         }
         await reloadLeavingAMissedUnlink()
 
