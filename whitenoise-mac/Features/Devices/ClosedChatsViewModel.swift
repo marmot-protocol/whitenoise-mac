@@ -73,12 +73,6 @@ final class ClosedChatsViewModel {
         }
     }
 
-    /// Subset of `turningOnAutomatically` where this account is an admin and may use the optional
-    /// "Turn On Now" shortcut.
-    var eligible: [Entry] {
-        entries.filter { $0.reason == .accountDevicesOff && $0.activation == .eligible }
-    }
-
     /// Chats blocked by a member needing an update, device rejoin, or device-limit cleanup.
     var waitingForUpdates: [Entry] {
         entries.filter {
@@ -88,12 +82,6 @@ final class ClosedChatsViewModel {
             case .eligible, .notAdmin, .alreadyEnabled, .legacyGroup: return false
             }
         }
-    }
-
-    /// Subset of `turningOnAutomatically` where every device is ready and another admin's device
-    /// will commit activation automatically.
-    var waitingForAdmin: [Entry] {
-        entries.filter { $0.reason == .accountDevicesOff && $0.activation == .notAdmin }
     }
 
     /// Older protocol-profile chats that never support linked devices.
@@ -197,7 +185,8 @@ final class ClosedChatsViewModel {
                 uniquingKeysWith: { first, _ in first }
             )
         } catch {
-            rowsByGroupId = [:]
+            // Keep the last snapshot on a transient read failure rather than wiping chat titles.
+            return
         }
         guard !Task.isCancelled, generation == loadGeneration else { return }
 

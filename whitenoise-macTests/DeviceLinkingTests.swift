@@ -661,7 +661,7 @@ struct GroupAccountDevicesTests {
         #expect(GroupAccountDevicesPresentation.statusLabel(for: .alreadyEnabled) == L10n.string("On"))
     }
 
-    @Test func postLinkNoticeAndEmptyStateRespectDeviceRoleAndAddToAllChatsSetting() async {
+    @Test func postLinkNoticeAndEmptyStateRespectDeviceRoleAndAddToAllChatsSetting() async throws {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.deviceGroupsEnabled = true
@@ -714,6 +714,28 @@ struct GroupAccountDevicesTests {
         )
         await relaunched.refreshAll()
         #expect(!relaunched.showsPostLinkChatsNotice)
+
+        // Legacy v1 files written before automatic activation retired the ready banner still
+        // decode cleanly and preserve post-link notice dismissals without keeping the legacy key.
+        let legacyRoot = URL(fileURLWithPath: runtime.storageRootPath, isDirectory: true)
+            .appendingPathComponent("LegacyNoticesTest-\(UUID().uuidString)", isDirectory: true)
+        let seedStore = LinkedDevicesNoticeFileStore(storageRootPath: legacyRoot.path)
+        seedStore.dismissPostLinkNotice(accountIdHex: account.accountIdHex, slotIdHex: slotA)
+        let legacyDir = legacyRoot.appendingPathComponent("Linked Devices Notices", isDirectory: true)
+        let legacyFile = try #require(
+            FileManager.default.contentsOfDirectory(at: legacyDir, includingPropertiesForKeys: nil)
+                .first(where: { $0.pathExtension == "json" })
+        )
+        let legacyJSON = """
+            {"version":1,"accountIdHex":"\(account.accountIdHex.lowercased())","dismissedReadyGroupIds":["gg"],"dismissedPostLinkSlotIds":["\(slotA.lowercased())"]}
+            """
+        try Data(legacyJSON.utf8).write(to: legacyFile)
+        let legacyStore = LinkedDevicesNoticeFileStore(storageRootPath: legacyRoot.path)
+        #expect(legacyStore.isPostLinkNoticeDismissed(accountIdHex: account.accountIdHex, slotIdHex: slotA))
+        legacyStore.dismissPostLinkNotice(accountIdHex: account.accountIdHex, slotIdHex: slotB)
+        let rewritten = try String(contentsOf: legacyFile, encoding: .utf8)
+        #expect(!rewritten.contains("dismissedReadyGroupIds"))
+        #expect(legacyStore.isPostLinkNoticeDismissed(accountIdHex: account.accountIdHex, slotIdHex: slotB))
     }
 
     @Test func closedChatsCategorizesActiveChatsAndEnablesEligibleOnes() async {
@@ -801,17 +823,17 @@ struct GroupAccountDevicesTests {
         await closed.load()
 
         #expect(closed.turningOnAutomatically.map(\.groupIdHex) == ["g-archived", readyGroupId, "g-admin"])
-        #expect(closed.eligible.map(\.groupIdHex) == [readyGroupId])
+        #expect(
+            closed.turningOnAutomatically.filter { $0.activation == .eligible }.map(\.groupIdHex) == [readyGroupId])
+        #expect(closed.turningOnAutomatically.first?.title == "Archived Closed")
         #expect(closed.waitingForUpdates.map(\.groupIdHex) == ["g-updates", "g-rejoin"])
-        #expect(closed.waitingForAdmin.map(\.groupIdHex) == ["g-archived", "g-admin"])
-        #expect(closed.waitingForAdmin.first?.title == "Archived Closed")
         #expect(closed.legacy.map(\.groupIdHex) == ["g-legacy"])
         #expect(closed.missingRelays.map(\.groupIdHex) == ["g-relays"])
         #expect(closed.deviceLimitReached.map(\.groupIdHex) == ["g-limit"])
 
         let enabled = await closed.enable(groupIdHex: readyGroupId, advisory: nil)
         #expect(enabled)
-        #expect(closed.eligible.isEmpty)
+        #expect(closed.turningOnAutomatically.map(\.groupIdHex) == ["g-archived", "g-admin"])
         #expect(didEnableIds == [readyGroupId])
         #expect(runtime.enabledAccountDevicesGroupIds == [readyGroupId])
     }
@@ -863,13 +885,14 @@ struct GroupAccountDevicesTests {
         let closed = ClosedChatsViewModel(
             accountRef: account.accountIdHex, accountIdHex: account.accountIdHex, runtime: runtime)
         await closed.load()
-        #expect(closed.eligible.map(\.groupIdHex) == ["g-race"])
+        #expect(closed.turningOnAutomatically.map(\.groupIdHex) == ["g-race"])
+        #expect(closed.turningOnAutomatically.first?.activation == .eligible)
 
         runtime.accountDevicesReadiness["g-race"] = Self.readiness(.membersNeedUpdate)
         let enabled = await closed.enable(groupIdHex: "g-race", advisory: nil)
         #expect(!enabled)
         #expect(closed.error == nil)
-        #expect(closed.eligible.isEmpty)
+        #expect(closed.turningOnAutomatically.isEmpty)
         #expect(closed.waitingForUpdates.map(\.groupIdHex) == ["g-race"])
     }
 
@@ -926,10 +949,10 @@ struct GroupAccountDevicesTests {
             try? await Task.sleep(for: .milliseconds(5))
         }
         #expect(closed.waitingForUpdates.map(\.groupIdHex) == ["g-upgrade"])
-        #expect(closed.eligible.isEmpty)
+        #expect(closed.turningOnAutomatically.isEmpty)
 
         // The last member updates: activation moves to `.eligible` while the closed-chat count
-        // stays 1. A `groupStateUpdated` event refreshes the list into `eligible`.
+        // stays 1. A `groupStateUpdated` event refreshes the list into `turningOnAutomatically`.
         runtime.deviceLinking.chatsClosedToLinkedDevices = [
             ChatClosedToLinkedDevicesFfi(groupIdHex: "g-upgrade", reason: .accountDevicesOff, activation: .eligible)
         ]
@@ -940,10 +963,11 @@ struct GroupAccountDevicesTests {
                 groupIdHex: "g-upgrade"
             )
         )
-        for _ in 0..<1_000 where closed.eligible.isEmpty {
+        for _ in 0..<1_000 where closed.turningOnAutomatically.isEmpty {
             try? await Task.sleep(for: .milliseconds(5))
         }
-        #expect(closed.eligible.map(\.groupIdHex) == ["g-upgrade"])
+        #expect(closed.turningOnAutomatically.map(\.groupIdHex) == ["g-upgrade"])
+        #expect(closed.turningOnAutomatically.first?.activation == .eligible)
         #expect(closed.waitingForUpdates.isEmpty)
     }
 
@@ -1050,7 +1074,7 @@ struct GroupAccountDevicesTests {
             DeviceLinkPresentation.newDeviceProgressSummary(for: syncing, locale: en)
                 == "Syncing chats: 2 of 6 · 3 not ready yet")
 
-        // Approver-side progress attaches to the linked sibling slot while remaining > 0.
+        // Approver-side progress includes closed-chat counts while syncing and after eligible adds finish.
         let approverProgress = LinkChatProgressFfi(
             slotIdHex: slotB, onNewDevice: false, total: 8, remaining: 3, closed: 2)
         runtime.deviceLinking.snapshot.chatProgress = [approverProgress]
@@ -1058,9 +1082,25 @@ struct GroupAccountDevicesTests {
         #expect(model.chatProgress(forSlotIdHex: slotB) == approverProgress)
         #expect(
             DeviceLinkPresentation.approverProgressDetail(for: approverProgress, locale: en)
+                == "Adding to chats: 5 of 8 · 2 not ready yet")
+        let approverSyncingOnly = LinkChatProgressFfi(
+            slotIdHex: slotB, onNewDevice: false, total: 8, remaining: 3, closed: 0)
+        #expect(
+            DeviceLinkPresentation.approverProgressDetail(for: approverSyncingOnly, locale: en)
                 == "Adding to chats: 5 of 8")
-        let approverDone = LinkChatProgressFfi(slotIdHex: slotB, onNewDevice: false, total: 8, remaining: 0, closed: 2)
-        #expect(DeviceLinkPresentation.approverProgressDetail(for: approverDone, locale: en) == nil)
+        let approverDoneWithClosed = LinkChatProgressFfi(
+            slotIdHex: slotB, onNewDevice: false, total: 8, remaining: 0, closed: 2)
+        #expect(
+            DeviceLinkPresentation.approverProgressDetail(for: approverDoneWithClosed, locale: en)
+                == "8 chats synced · 2 not ready yet")
+        let approverOnlyClosed = LinkChatProgressFfi(
+            slotIdHex: slotB, onNewDevice: false, total: 0, remaining: 0, closed: 2)
+        #expect(
+            DeviceLinkPresentation.approverProgressDetail(for: approverOnlyClosed, locale: en)
+                == "2 chats not ready yet")
+        let approverAllSynced = LinkChatProgressFfi(
+            slotIdHex: slotB, onNewDevice: false, total: 8, remaining: 0, closed: 0)
+        #expect(DeviceLinkPresentation.approverProgressDetail(for: approverAllSynced, locale: en) == nil)
     }
 }
 

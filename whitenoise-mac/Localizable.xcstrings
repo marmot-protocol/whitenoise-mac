@@ -117833,72 +117833,6 @@
         }
       }
     },
-    "Turn On" : {
-      "comment" : "Device linking: group details' Linked Devices and the unlinked-device alert.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Einschalten"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Activar"
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ota käyttöön"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Activer"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Attiva"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ativar"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Включить"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aç"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "开启"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "開啟"
-          }
-        }
-      }
-    },
     "Turn them on in System Settings to use these options." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -137666,72 +137600,6 @@
         }
       }
     },
-    "Turn On…" : {
-      "comment" : "Action button that opens the Turn On Linked Devices confirmation dialog.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Einschalten…"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Activar…"
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ota käyttöön…"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Activer…"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Attiva…"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ativar…"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Включить…"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aç…"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "开启…"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "開啟…"
-          }
-        }
-      }
-    },
     "Untitled group" : {
       "comment" : "Fallback title for a group with no name.",
       "extractionState" : "manual",
@@ -140634,73 +140502,73 @@
         }
       }
     },
-    "Chats that can’t add linked devices yet: %lld. They turn on automatically once everyone updates White Noise." : {
+    "Chats that can’t add linked devices yet: %lld. Eligible chats turn on automatically once everyone updates White Noise." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chats, die noch keine verknüpften Geräte hinzufügen können: %lld. Sie werden automatisch aktiviert, sobald alle White Noise aktualisieren."
+            "value" : "Chats, die noch keine verknüpften Geräte hinzufügen können: %lld. Berechtigte Chats werden automatisch aktiviert, sobald alle White Noise aktualisieren."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chats that can’t add linked devices yet: %lld. They turn on automatically once everyone updates White Noise."
+            "value" : "Chats that can’t add linked devices yet: %lld. Eligible chats turn on automatically once everyone updates White Noise."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chats que aún no pueden añadir dispositivos vinculados: %lld. Se activarán automáticamente cuando todos actualicen White Noise."
+            "value" : "Chats que aún no pueden añadir dispositivos vinculados: %lld. Los chats elegibles se activarán automáticamente cuando todos actualicen White Noise."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Keskustelut, jotka eivät vielä voi lisätä linkitettyjä laitteita: %lld. Ne menevät päälle automaattisesti, kun kaikki päivittävät White Noisen."
+            "value" : "Keskustelut, jotka eivät vielä voi lisätä linkitettyjä laitteita: %lld. Kelpoiset keskustelut menevät päälle automaattisesti, kun kaikki päivittävät White Noisen."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Discussions ne pouvant pas encore ajouter d’appareils liés : %lld. Elles s’activeront automatiquement dès que tout le monde aura mis à jour White Noise."
+            "value" : "Discussions ne pouvant pas encore ajouter d’appareils liés : %lld. Les discussions éligibles s’activeront automatiquement dès que tout le monde aura mis à jour White Noise."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chat che non possono ancora aggiungere dispositivi collegati: %lld. Si attiveranno automaticamente quando tutti aggiorneranno White Noise."
+            "value" : "Chat che non possono ancora aggiungere dispositivi collegati: %lld. Le chat idonee si attiveranno automaticamente quando tutti aggiorneranno White Noise."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chats que ainda não podem adicionar dispositivos vinculados: %lld. Eles serão ativados automaticamente quando todos atualizarem o White Noise."
+            "value" : "Chats que ainda não podem adicionar dispositivos vinculados: %lld. Chats elegíveis serão ativados automaticamente quando todos atualizarem o White Noise."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Чатов, которые пока не могут добавлять связанные устройства: %lld. Они включатся автоматически, как только все обновят White Noise."
+            "value" : "Чатов, которые пока не могут добавлять связанные устройства: %lld. Подходящие чаты включатся автоматически, как только все обновят White Noise."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Henüz bağlı cihaz ekleyemeyen sohbetler: %lld. Herkes White Noise’u güncellediğinde otomatik olarak açılır."
+            "value" : "Henüz bağlı cihaz ekleyemeyen sohbetler: %lld. Uygun sohbetler herkes White Noise’u güncellediğinde otomatik olarak açılır."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "尚无法添加关联设备的聊天：%lld。所有人更新 White Noise 后将自动开启。"
+            "value" : "尚无法添加关联设备的聊天：%lld。符合条件的聊天在所有人更新 White Noise 后将自动开启。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "尚無法加入關聯裝置的聊天：%lld。所有人更新 White Noise 後將自動開啟。"
+            "value" : "尚無法加入關聯裝置的聊天：%lld。符合條件的聊天在所有人更新 White Noise 後將自動開啟。"
           }
         }
       }

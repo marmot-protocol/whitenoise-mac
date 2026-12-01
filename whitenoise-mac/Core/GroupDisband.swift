@@ -107,7 +107,7 @@ nonisolated struct GroupDisbandState: Hashable {
     /// only).
     let blockerAccountIds: [String]
     /// Members whose clients cannot follow a disband, and so must update before it is allowed.
-    let blockerCount: Int
+    var blockerCount: Int { blockerAccountIds.count }
     /// This account's own request, while it is outstanding or after it failed.
     let request: DisbandRequestFfi?
 
@@ -116,21 +116,18 @@ nonisolated struct GroupDisbandState: Hashable {
         isSelfAdmin: Bool = false,
         canDisband: Bool = false,
         canEnableDisbanding: Bool = false,
-        hasBlockers: Bool? = nil,
+        hasBlockers: Bool = false,
         ownAccountBlocks: Bool = false,
         blockerAccountIds: [String] = [],
-        blockerCount: Int? = nil,
         request: DisbandRequestFfi? = nil
     ) {
-        let resolvedCount = blockerCount ?? blockerAccountIds.count
         self.lifecycle = lifecycle
         self.isSelfAdmin = isSelfAdmin
         self.canDisband = canDisband
         self.canEnableDisbanding = canEnableDisbanding
-        self.hasBlockers = hasBlockers ?? (resolvedCount > 0)
+        self.hasBlockers = hasBlockers || !blockerAccountIds.isEmpty
         self.ownAccountBlocks = ownAccountBlocks
         self.blockerAccountIds = blockerAccountIds
-        self.blockerCount = resolvedCount
         self.request = request
     }
 
@@ -205,7 +202,6 @@ nonisolated struct GroupDisbandState: Hashable {
             hasBlockers: hasBlockers,
             ownAccountBlocks: ownAccountBlocks,
             blockerAccountIds: blockerAccountIds,
-            blockerCount: blockerCount,
             request: accepted
         )
     }

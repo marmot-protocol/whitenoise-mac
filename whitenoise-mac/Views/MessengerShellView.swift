@@ -943,15 +943,6 @@ private struct ConversationView: View {
                         composerFocusRequester.request()
                     }
                 }
-                .task(
-                    id: AccountDevicesLoadKey(
-                        chatId: chat.id,
-                        epoch: model.snapshot?.header.epoch,
-                        memberCount: model.snapshot?.header.memberCount
-                    )
-                ) {
-                    await accountDevicesModel.load()
-                }
                 // Pressing Send scrolls to the live edge, off the send itself rather than off
                 // the message it produces. Arrivals while following are pinned by the table, and
                 // a new last row is not a send: a newer history page can end in an old message of

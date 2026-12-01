@@ -12,9 +12,6 @@ nonisolated final class LinkedDevicesNoticeFileStore: @unchecked Sendable {
     private struct Record: Codable {
         let version: Int
         let accountIdHex: String
-        /// Legacy field retained for decoding v1 files written before automatic activation retired
-        /// the per-group ready banner.
-        var dismissedReadyGroupIds: [String]?
         var dismissedPostLinkSlotIds: [String]
     }
 
@@ -66,7 +63,6 @@ nonisolated final class LinkedDevicesNoticeFileStore: @unchecked Sendable {
             ?? Record(
                 version: 1,
                 accountIdHex: accountIdHex,
-                dismissedReadyGroupIds: nil,
                 dismissedPostLinkSlotIds: []
             )
     }

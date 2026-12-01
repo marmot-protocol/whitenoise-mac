@@ -389,7 +389,7 @@ private struct DeviceLinkPromptOptions: View {
                         Text(
                             String(
                                 format: L10n.string(
-                                    "Chats that can’t add linked devices yet: %lld. They turn on automatically once everyone updates White Noise."
+                                    "Chats that can’t add linked devices yet: %lld. Eligible chats turn on automatically once everyone updates White Noise."
                                 ),
                                 Int64(chatsClosedToLinkedDevices)
                             )

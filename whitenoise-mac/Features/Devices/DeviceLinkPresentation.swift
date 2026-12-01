@@ -322,17 +322,37 @@ nonisolated enum DeviceLinkPresentation {
     }
 
     /// Subtitle for a linked device row on the approving Mac while eligible chats are still being
-    /// added to that device. Nil once all eligible adds are sent.
+    /// added to that device or while some chats could not be added yet. Nil once every chat is
+    /// synced with none closed.
     static func approverProgressDetail(
         for progress: LinkChatProgressFfi,
         locale: Locale = AppLanguage.currentLocale
     ) -> String? {
-        guard !progress.onNewDevice, progress.remaining > 0 else { return nil }
-        return String(
-            format: L10n.string("Adding to chats: %1$lld of %2$lld", locale: locale),
-            Int64(syncedChatCount(for: progress)),
-            Int64(progress.total)
-        )
+        guard !progress.onNewDevice else { return nil }
+        let synced = Int64(syncedChatCount(for: progress))
+        let total = Int64(progress.total)
+        let closed = Int64(progress.closed)
+        if progress.remaining > 0 {
+            let adding = String(
+                format: L10n.string("Adding to chats: %1$lld of %2$lld", locale: locale),
+                synced,
+                total
+            )
+            if closed > 0 {
+                let closedPart = L10n.plural("%lld not ready yet", closed, locale: locale)
+                return "\(adding) · \(closedPart)"
+            }
+            return adding
+        }
+        if closed > 0 {
+            if total > 0 {
+                let syncedPart = L10n.plural("%lld chats synced", synced, locale: locale)
+                let closedPart = L10n.plural("%lld not ready yet", closed, locale: locale)
+                return "\(syncedPart) · \(closedPart)"
+            }
+            return L10n.plural("%lld chats not ready yet", closed, locale: locale)
+        }
+        return nil
     }
 
     // MARK: Errors

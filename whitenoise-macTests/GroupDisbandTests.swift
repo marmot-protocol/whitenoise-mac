@@ -82,13 +82,15 @@ struct GroupDisbandTests {
 
     /// Members on old clients hold the action back, but the row stays so the footer can say why.
     @Test func outdatedMembersKeepTheRowAndExplainTheBlock() {
-        let blocked = GroupDisbandState(isSelfAdmin: true, blockerCount: 2)
+        let blockers = ["blocker-1", "blocker-2"]
+        let blocked = GroupDisbandState(isSelfAdmin: true, blockerAccountIds: blockers)
 
         #expect(blocked.showsEndGroup)
         #expect(!blocked.canEndGroup)
         #expect(blocked.blockerMessage == GroupDisbandPresentation.updateRequiredMessage(count: 2))
-        #expect(GroupDisbandState(isSelfAdmin: true, canDisband: true, blockerCount: 2).blockerMessage == nil)
-        #expect(GroupDisbandState(isSelfAdmin: false, blockerCount: 2).blockerMessage == nil)
+        #expect(
+            GroupDisbandState(isSelfAdmin: true, canDisband: true, blockerAccountIds: blockers).blockerMessage == nil)
+        #expect(GroupDisbandState(isSelfAdmin: false, blockerAccountIds: blockers).blockerMessage == nil)
     }
 
     @Test func disbandBlockerMessageHonorsOwnAccountAndNamedAdminBlockers() {
@@ -288,7 +290,8 @@ struct GroupDisbandTests {
     @Test func aGroupThatCannotBeEndedIsNeverTouched() async {
         let (runtime, model) = Self.disbandableGroup(Self.managementState())
 
-        let accepted = await model.endGroup(GroupDisbandState(isSelfAdmin: true, blockerCount: 3), advisory: nil)
+        let accepted = await model.endGroup(
+            GroupDisbandState(isSelfAdmin: true, blockerAccountIds: ["b1", "b2", "b3"]), advisory: nil)
 
         #expect(!accepted)
         #expect(runtime.groupMutationOrder.isEmpty)

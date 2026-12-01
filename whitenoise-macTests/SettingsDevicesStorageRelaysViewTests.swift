@@ -246,9 +246,9 @@ struct SettingsDevicesStorageRelaysViewTests {
                 linkedAt: 50, linkedBySlotIdHex: nil, status: .active, addToAllChats: true, bringHistory: true,
                 keepWhileInactive: false, lastActiveAt: nil, inactive: false, removalPending: false),
         ]
-        let group = directGroup()
-        let chatId = group.groupIdHex
-        runtime.installGroups([group])
+        let details = groupDetailsFixture(selfAccountIdHex: account.accountIdHex)
+        let chatId = details.group.groupIdHex
+        runtime.installGroupDetails(details)
         func windowSnapshot(sequence: UInt64, epoch: UInt64) -> ConversationWindowSnapshotFfi {
             let presentation = ConversationPresentationFfi(
                 title: .literal(text: "Direct Chat"),
@@ -339,7 +339,6 @@ struct SettingsDevicesStorageRelaysViewTests {
             await host.settle {
                 scope.deviceLinking.showsPostLinkChatsNotice
                     && conversation.snapshot?.header.epoch == 3
-                    && accountDevices.activation == .eligible
             })
         if let contentView = host.window.contentView {
             let splitViews = Self.descendants(of: contentView, as: NSSplitView.self)
@@ -351,14 +350,38 @@ struct SettingsDevicesStorageRelaysViewTests {
                 )
             }
         }
+
         // Automatic activation arrives as an ordinary group commit that advances the epoch:
-        // verify the conversation's `AccountDevicesLoadKey` hook refreshes `accountDevices`.
+        // verify Group Info's `AccountDevicesLoadKey` hook loads `.eligible` and refreshes to
+        // `.alreadyEnabled` when the conversation epoch advances.
+        let chat = try #require(workspace.activeChats.first(where: { $0.id == chatId }))
+        await workspace.loadGroupDetails(groupIdHex: chatId)
+        let detailsHost = HostedViewWindow(
+            GroupDetailsSheet(
+                chat: chat,
+                conversationModel: conversation,
+                attachmentModel: scope.attachmentModel(groupIdHex: chatId),
+                safetyModel: scope.safetyModel(groupIdHex: chatId),
+                disbandModel: scope.disbandModel(groupIdHex: chatId),
+                accountDevicesModel: accountDevices,
+                isBlocked: { _ in false },
+                onOpenSharedMediaLibrary: {},
+                onOpenSharedMediaViewer: { _ in }
+            )
+            .environment(workspace)
+            .environment(session)
+            .frame(width: 420, height: 640),
+            size: CGSize(width: 420, height: 640)
+        )
+        defer { detailsHost.close() }
+        #expect(await detailsHost.settle { accountDevices.activation == .eligible })
+
         let openedWindow = try #require(runtime.openedConversationWindows[chatId])
         runtime.accountDevicesReadiness[chatId] = AccountDevicesReadinessFfi(
             activation: .alreadyEnabled, ownAccount: nil, blockingAccounts: [])
         openedWindow.latestSnapshot = windowSnapshot(sequence: 2, epoch: 4)
         await conversation.returnToLatest()
-        #expect(await host.settle { accountDevices.activation == .alreadyEnabled })
+        #expect(await detailsHost.settle { accountDevices.activation == .alreadyEnabled })
 
         // Verify the sidebar column itself renders the full post-link notice above the chat list
         // without truncating its body text when competing with `List` for vertical space.
