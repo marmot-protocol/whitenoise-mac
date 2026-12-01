@@ -966,6 +966,39 @@ struct GiphyTests: WorkspaceTestSupport {
         #expect(model.results.isEmpty)
     }
 
+    /// Erase App Data clears the shared GIF cache while a picker preview may still be downloading.
+    /// That download must not put the pre-wipe bytes back once it finishes.
+    @MainActor
+    @Test func inFlightPickerPreviewDoesNotRepopulateCacheAfterRemoveAll() async throws {
+        let calls = PrepareCallCounter()
+        let gate = PrepareGate()
+        let cache = GiphyPlaybackCache()
+        let playback = GiphyRemoteMediaLoader.PreparedPlayback(
+            data: try Self.animatedGIF(width: 2, height: 1), aspectRatio: 2)
+        let result = Self.result(id: "one")
+        let model = GiphySearchViewModel(
+            search: { _ in [] },
+            send: { _ in },
+            prepare: { _ in
+                await calls.increment()
+                await gate.wait()
+                return playback
+            },
+            cache: cache,
+            debounce: .zero
+        )
+
+        let load = Task { await model.loadPreview(for: result) }
+        #expect(await Self.waitForPrepareCount(1, in: calls))
+        cache.removeAll()
+        await gate.open()
+        await load.value
+
+        for candidate in result.candidates {
+            #expect(cache.playback(for: candidate.url) == nil)
+        }
+    }
+
     @MainActor
     @Test func searchFailureSurfacesItsMessage() async {
         let model = GiphySearchViewModel(

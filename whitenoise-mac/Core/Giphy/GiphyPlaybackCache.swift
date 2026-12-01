@@ -34,8 +34,10 @@ final class GiphyPlaybackCache {
     private let unsupportedURLLimit: Int
     private var unsupportedURLs: [URL] = []
     private var unsupportedURLSet: Set<URL> = []
-    /// Incremented by `removeAll()`. Views own their own `.task` lifecycles outside this cache,
-    /// so checking this token stops an in-flight `prepare` from repopulating a wiped cache.
+    /// Incremented by `removeAll()`. GIF bubbles and the picker own their own `.task` lifecycles
+    /// outside this cache, so no task is cancelled by a wipe; every writer captures this token
+    /// before its `prepare` and checks it before writing, so an in-flight download cannot
+    /// repopulate a wiped cache.
     private(set) var invalidationToken: UInt64 = 0
 
     /// - Parameters:
