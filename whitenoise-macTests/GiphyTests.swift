@@ -212,7 +212,7 @@ struct GiphyTests: WorkspaceTestSupport {
             )
             defer { firstWindow.orderOut(nil) }
             #expect(await Self.waitForPrepareCount(1, in: calls))
-            try await Task.sleep(for: .milliseconds(50))
+            #expect(await Self.waitUntil { cache.isUnsupported(media.url) })
         }
 
         let visibility = TranscriptCellVisibility()

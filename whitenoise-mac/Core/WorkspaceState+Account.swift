@@ -730,8 +730,10 @@ extension WorkspaceState {
                 // account-partitioned, so evict it after every successful background-account removal.
                 // Active-account removal clears it through `resetActiveAccountUIState()`. See #177.
                 RemoteImageLoader.shared.clearCache()
-                GiphyPlaybackCache.shared.removeAll()
             }
+            // The GIF cache remembers media URLs from the removed account's chats; clear it on
+            // either branch (kept out of `resetActiveAccountUIState()`, which is not to grow).
+            GiphyPlaybackCache.shared.removeAll()
 
             // Deliberately `signedInAccounts`, not `accounts`: removing the last signed-in
             // identity while a deactivated one remains on this Mac leaves nothing to render, and

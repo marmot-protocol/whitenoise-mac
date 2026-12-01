@@ -1443,6 +1443,38 @@ struct AccountTests: WorkspaceTestSupport {
         )
     }
 
+    /// The GIF cache remembers media URLs seen in the account's chats, so removing an account
+    /// clears it whichever branch the removal takes; the active account's goes through
+    /// `resetActiveAccountUIState()`, which does not clear it.
+    @MainActor
+    @Test func removingTheActiveAccountClearsTheGIFCache() async throws {
+        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
+        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
+
+        let secondary = AccountSummaryFfi(
+            label: "Backup Account",
+            accountIdHex: "1111111111111111111111111111111111111111111111111111111111111111",
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount(), secondary])
+        UserDefaults.standard.set("Desktop Account", forKey: WorkspaceState.activeAccountKey)
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let active = try #require(state.activeAccount)
+        let gifURL = try #require(URL(string: "https://media1.giphy.com/media/removed-account/giphy.gif"))
+        GiphyPlaybackCache.shared.markUnsupported(gifURL)
+        defer { GiphyPlaybackCache.shared.removeAll() }
+
+        await state.removeAccount(active)
+
+        #expect(runtime.removedAccountRefs == ["Desktop Account"])
+        #expect(!GiphyPlaybackCache.shared.isUnsupported(gifURL))
+    }
+
     /// Settings → Delete Profile removes the active profile. When exactly one identity survives,
     /// the app continues straight into it — a chooser with one row is no choice — and lands on the
     /// overview, never on the next profile's deletion page.
