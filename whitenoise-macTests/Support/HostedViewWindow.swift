@@ -21,6 +21,10 @@ final class HostedViewWindow {
             contentRect: CGRect(origin: CGPoint(x: -10_000, y: -10_000), size: size), styleMask: [.borderless],
             backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        // Ordering an offscreen window in and out runs AppKit's window animation on a worker thread
+        // that never finishes, one per window. A full test run leaks enough of them to exhaust the
+        // worker pool, and Vision's text recognition (`DrawnText`) then waits forever for a thread.
+        window.animationBehavior = .none
         window.appearance = NSAppearance(named: .aqua)
         window.contentView = NSHostingView(
             rootView: view.background(WNColor.backgroundPrimary).environment(\.colorScheme, .light))

@@ -1334,6 +1334,66 @@ struct ChatListTests: WorkspaceTestSupport {
     }
 
     @MainActor
+    @Test func accountSwitchLeavesARememberedChatTheFreshSnapshotShowsAsLeft() async throws {
+        // A switch picks its chat from the rows cached when that account was last active. Leaving
+        // the group from another device meanwhile never reaches that cache, so the switch reopened
+        // the group; the fresh snapshot then filed it under Left, and nothing chose again. The user
+        // sat in a departed group's transcript with no row beside it in the Active filter.
+        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
+        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
+
+        let primary = desktopAccount()
+        let secondary = AccountSummaryFfi(
+            label: "Second Identity",
+            accountIdHex: String(repeating: "2", count: 64),
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+        let runtime = FakeMarmotRuntime(accounts: [primary, secondary])
+        runtime.installGroups([messageGroup(selfMembership: .removed), directGroup()])
+        // The removal is the departed group's newest event, so it outranks the chat to fall back to.
+        runtime.installMessages(
+            [
+                appMessage(
+                    id: "removed", groupIdHex: "group", sender: secondary.accountIdHex, plaintext: "bye", kind: 9,
+                    recordedAt: 1_700_000_100)
+            ],
+            groupIdHex: "group"
+        )
+        runtime.installMessages(
+            [
+                appMessage(
+                    id: "older", groupIdHex: "direct-group", sender: primary.accountIdHex, plaintext: "hi", kind: 9,
+                    recordedAt: 1_700_000_000)
+            ],
+            groupIdHex: "direct-group"
+        )
+        let store = InMemoryChatRestorationStore(isEnabled: true)
+        let state = WorkspaceState(chatRestorationStore: store, clientFactory: { runtime })
+        await state.bootstrap()
+        let primaryItem = try #require(state.accounts.first { $0.accountIdHex == primary.accountIdHex })
+        let secondaryItem = try #require(state.accounts.first { $0.accountIdHex == secondary.accountIdHex })
+        state.selectAccount(secondaryItem)
+        #expect(await waitFor { state.activeAccountId == secondaryItem.id && !state.isRefreshing })
+
+        // The primary account's cache predates the removal, and it still remembers the group.
+        let staleGroup = chatListOrderingTestItem(id: "group", title: "Test Group", updatedAt: 300)
+        let direct = chatListOrderingTestItem(id: "direct-group", title: "Direct", updatedAt: 100)
+        state.setChats([staleGroup, direct], forAccountId: primaryItem.id)
+        store.setTarget(groupIdHex: staleGroup.id, forOwnerAccountIdHex: primaryItem.accountIdHex)
+
+        state.selectAccount(primaryItem)
+        #expect(state.selection == .chat(staleGroup.id))
+
+        #expect(await waitFor { state.selection == .chat(direct.id) })
+        #expect(state.selectedChat?.belongsToLeft == false)
+        #expect(store.targetsByAccount[primaryItem.accountIdHex] == direct.id)
+    }
+
+    @MainActor
     @Test func archivingTheRememberedChatStopsRestoringItWithoutForgettingIt() async throws {
         let account = AccountItem(
             id: "Desktop Account",

@@ -69,7 +69,11 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
         let runtime = makeRuntime()
         runtime.deviceLinking.devices = [Self.device("a", thisDevice: true), Self.device("b")]
         runtime.deviceLinking.keyPackageRefreshOverdue = true
-        runtime.deviceLinking.chatsClosedToLinkedDevices = 3
+        runtime.deviceLinking.chatsClosedToLinkedDevices = [
+            ChatClosedToLinkedDevicesFfi(groupIdHex: "g1", reason: .accountDevicesOff, activation: .eligible),
+            ChatClosedToLinkedDevicesFfi(groupIdHex: "g2", reason: .chatRelays, activation: .alreadyEnabled),
+            ChatClosedToLinkedDevicesFfi(groupIdHex: "g3", reason: .deviceLimitReached, activation: .alreadyEnabled),
+        ]
         let model = makeModel(runtime)
 
         model.start()
@@ -520,8 +524,20 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
 /// switch is a group change: MDK's advisory refusals ask first, and a refusal names why.
 @MainActor
 struct GroupAccountDevicesTests {
+    private static func readiness(
+        _ activation: AccountDevicesActivationFfi,
+        ownAccount: AccountDevicesBlockFfi? = nil,
+        blockingAccounts: [AccountDevicesBlockerFfi] = []
+    ) -> AccountDevicesReadinessFfi {
+        AccountDevicesReadinessFfi(
+            activation: activation, ownAccount: ownAccount, blockingAccounts: blockingAccounts)
+    }
+
     private static func setUp(
-        _ activation: AccountDevicesActivationFfi, prompter: GroupChangeAdvisoryPrompter? = nil
+        _ activation: AccountDevicesActivationFfi,
+        ownAccount: AccountDevicesBlockFfi? = nil,
+        blockingAccounts: [AccountDevicesBlockerFfi] = [],
+        prompter: GroupChangeAdvisoryPrompter? = nil
     ) -> (FakeMarmotRuntime, GroupAccountDevicesViewModel, String) {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
@@ -529,9 +545,14 @@ struct GroupAccountDevicesTests {
         let details = groupDetailsFixture(selfAccountIdHex: account.accountIdHex)
         runtime.installGroupDetails(details)
         let groupIdHex = details.group.groupIdHex
-        runtime.accountDevicesActivations[groupIdHex] = activation
+        runtime.accountDevicesReadiness[groupIdHex] = Self.readiness(
+            activation, ownAccount: ownAccount, blockingAccounts: blockingAccounts)
         let model = GroupAccountDevicesViewModel(
-            accountRef: account.accountIdHex, groupIdHex: groupIdHex, runtime: runtime, advisory: prompter)
+            accountRef: account.accountIdHex,
+            groupIdHex: groupIdHex,
+            runtime: runtime,
+            advisory: prompter
+        )
         return (runtime, model, groupIdHex)
     }
 
@@ -573,16 +594,23 @@ struct GroupAccountDevicesTests {
         #expect(model.activation == .alreadyEnabled)
     }
 
-    /// MDK checks again when the commit is built; its reason replaces the stale answer on screen.
+    /// MDK checks again when the commit is built; its reason replaces the stale answer on screen
+    /// and refreshes the full readiness payload (ownAccount + blockingAccounts).
     @Test func aRefusalShowsMDKsReason() async {
         let (runtime, model, groupIdHex) = Self.setUp(.eligible)
         await model.load()
-        runtime.accountDevicesActivations[groupIdHex] = .membersNeedUpdate
+        runtime.accountDevicesReadiness[groupIdHex] = Self.readiness(
+            .membersNeedUpdate,
+            ownAccount: .needsUpdate,
+            blockingAccounts: [AccountDevicesBlockerFfi(accountIdHex: "bob", block: .needsUpdate)]
+        )
 
         let enabled = await model.enable()
 
         #expect(!enabled)
         #expect(model.activation == .membersNeedUpdate)
+        #expect(model.ownAccountBlock == .needsUpdate)
+        #expect(model.blockingAccounts.map(\.accountIdHex) == ["bob"])
         #expect(model.error == nil)
     }
 
@@ -621,6 +649,458 @@ struct GroupAccountDevicesTests {
         #expect(await enabling.value == false)
         #expect(model.error == nil)
         #expect(runtime.enabledAccountDevicesGroupIds.isEmpty)
+    }
+
+    @Test func eligibleAndNotAdminBothReportTurningOnAutomatically() {
+        #expect(
+            GroupAccountDevicesPresentation.statusLabel(for: .eligible)
+                == L10n.string("Turning on automatically"))
+        #expect(
+            GroupAccountDevicesPresentation.statusLabel(for: .notAdmin)
+                == L10n.string("Turning on automatically"))
+        #expect(GroupAccountDevicesPresentation.statusLabel(for: .alreadyEnabled) == L10n.string("On"))
+    }
+
+    @Test func postLinkNoticeAndEmptyStateRespectDeviceRoleAndAddToAllChatsSetting() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.deviceGroupsEnabled = true
+        let slotA = String(repeating: "a", count: 64)
+        let slotB = String(repeating: "b", count: 64)
+        // Founding device: linkedBySlotIdHex is nil — never shows post-link notice or linked empty state.
+        runtime.deviceLinking.devices = [
+            LinkedDeviceFfi(
+                slotIdHex: slotA, isThisDevice: true, label: "Mac", client: "whitenoise", platform: "macOS",
+                linkedAt: 100, linkedBySlotIdHex: nil, status: .active, addToAllChats: true, bringHistory: true,
+                keepWhileInactive: false, lastActiveAt: nil, inactive: false, removalPending: false),
+            LinkedDeviceFfi(
+                slotIdHex: slotB, isThisDevice: false, label: "iPhone", client: "whitenoise", platform: "iOS",
+                linkedAt: 200, linkedBySlotIdHex: slotA, status: .active, addToAllChats: true, bringHistory: true,
+                keepWhileInactive: false, lastActiveAt: nil, inactive: false, removalPending: false),
+        ]
+        let store = LinkedDevicesNoticeFileStore(storageRootPath: runtime.storageRootPath)
+        let founding = DeviceLinkingViewModel(
+            accountRef: account.accountIdHex, accountIdHex: account.accountIdHex, runtime: runtime, noticeStore: store)
+        await founding.refreshAll()
+        #expect(!founding.showsPostLinkChatsNotice)
+        #expect(founding.linkedEmptyState == nil)
+
+        // Newly linked device with "Add to all my chats" off: no "Missing older chats?" banner,
+        // and empty state explains the disabled setting instead of blaming remote chat readiness.
+        runtime.deviceLinking.devices[0].linkedBySlotIdHex = slotB
+        runtime.deviceLinking.devices[0].addToAllChats = false
+        let optOut = DeviceLinkingViewModel(
+            accountRef: account.accountIdHex, accountIdHex: account.accountIdHex, runtime: runtime, noticeStore: store)
+        await optOut.refreshAll()
+        #expect(!optOut.showsPostLinkChatsNotice)
+        #expect(optOut.linkedEmptyState == .addToAllChatsDisabled)
+
+        // Newly linked device with "Add to all my chats" on: shows notice and persists dismissal.
+        runtime.deviceLinking.devices[0].addToAllChats = true
+        let linked = DeviceLinkingViewModel(
+            accountRef: account.accountIdHex, accountIdHex: account.accountIdHex, runtime: runtime, noticeStore: store)
+        await linked.refreshAll()
+        #expect(linked.showsPostLinkChatsNotice)
+        #expect(linked.linkedEmptyState == .syncingOrWaiting)
+
+        linked.dismissPostLinkChatsNotice()
+        #expect(!linked.showsPostLinkChatsNotice)
+
+        let relaunched = DeviceLinkingViewModel(
+            accountRef: account.accountIdHex,
+            accountIdHex: account.accountIdHex,
+            runtime: runtime,
+            noticeStore: LinkedDevicesNoticeFileStore(storageRootPath: runtime.storageRootPath)
+        )
+        await relaunched.refreshAll()
+        #expect(!relaunched.showsPostLinkChatsNotice)
+
+        // Legacy v1 files written before automatic activation retired the ready banner still
+        // decode cleanly and preserve post-link notice dismissals without keeping the legacy key.
+        let legacyRoot = URL(fileURLWithPath: runtime.storageRootPath, isDirectory: true)
+            .appendingPathComponent("LegacyNoticesTest-\(UUID().uuidString)", isDirectory: true)
+        let seedStore = LinkedDevicesNoticeFileStore(storageRootPath: legacyRoot.path)
+        seedStore.dismissPostLinkNotice(accountIdHex: account.accountIdHex, slotIdHex: slotA)
+        let legacyDir = legacyRoot.appendingPathComponent("Linked Devices Notices", isDirectory: true)
+        let legacyFile = try #require(
+            FileManager.default.contentsOfDirectory(at: legacyDir, includingPropertiesForKeys: nil)
+                .first(where: { $0.pathExtension == "json" })
+        )
+        let legacyJSON = """
+            {"version":1,"accountIdHex":"\(account.accountIdHex.lowercased())","dismissedReadyGroupIds":["gg"],"dismissedPostLinkSlotIds":["\(slotA.lowercased())"]}
+            """
+        try Data(legacyJSON.utf8).write(to: legacyFile)
+        let legacyStore = LinkedDevicesNoticeFileStore(storageRootPath: legacyRoot.path)
+        #expect(legacyStore.isPostLinkNoticeDismissed(accountIdHex: account.accountIdHex, slotIdHex: slotA))
+        legacyStore.dismissPostLinkNotice(accountIdHex: account.accountIdHex, slotIdHex: slotB)
+        let rewritten = try String(contentsOf: legacyFile, encoding: .utf8)
+        #expect(!rewritten.contains("dismissedReadyGroupIds"))
+        #expect(legacyStore.isPostLinkNoticeDismissed(accountIdHex: account.accountIdHex, slotIdHex: slotB))
+    }
+
+    @Test func closedChatsCategorizesActiveChatsAndEnablesEligibleOnes() async {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.deviceGroupsEnabled = true
+        let readyDetails = groupDetailsFixture(selfAccountIdHex: account.accountIdHex)
+        runtime.installGroupDetails(readyDetails)
+        let readyGroupId = readyDetails.group.groupIdHex
+
+        func row(
+            _ id: String, title: String, archived: Bool = false, pending: Bool = false,
+            membership: SelfMembershipFfi = .member
+        ) -> ChatListRowFfi {
+            ChatListRowFfi(
+                groupIdHex: id,
+                pinned: false,
+                pinnedPosition: nil,
+                archived: archived,
+                pendingConfirmation: pending,
+                lifecycleState: .stable,
+                disbanding: false,
+                disbandRequest: nil,
+                title: title,
+                groupName: title,
+                avatarUrl: nil,
+                avatar: nil,
+                lastMessage: nil,
+                unreadCount: 0,
+                hasUnread: false,
+                manuallyMarkedUnread: false,
+                unreadMentionCount: 0,
+                unreadMention: false,
+                firstUnreadMessageIdHex: nil,
+                lastReadMessageIdHex: nil,
+                lastReadTimelineAt: nil,
+                conversationCreatedAt: 100,
+                activitySortAt: 100,
+                updatedAt: 100,
+                selfMembership: membership,
+                conversationKind: .group,
+                muted: false,
+                mutedUntilMs: nil,
+                leaveRequestPending: false,
+                leaveRequestedAtMs: nil,
+                leaveBlocked: false
+            )
+        }
+
+        runtime.chatListRowsByAccountRef[account.accountIdHex] = [
+            row(readyGroupId, title: "Design"),
+            row("g-updates", title: "Core"),
+            row("g-rejoin", title: "Ops"),
+            row("g-admin", title: "Friends"),
+            row("g-legacy", title: "Old Chat"),
+            row("g-relays", title: "Local Relay"),
+            row("g-limit", title: "Full Devices"),
+            row("g-archived", title: "Archived Closed", archived: true),
+            row("g-enabled", title: "Already On"),
+        ]
+        runtime.deviceLinking.chatsClosedToLinkedDevices = [
+            ChatClosedToLinkedDevicesFfi(groupIdHex: readyGroupId, reason: .accountDevicesOff, activation: .eligible),
+            ChatClosedToLinkedDevicesFfi(
+                groupIdHex: "g-updates", reason: .accountDevicesOff, activation: .membersNeedUpdate),
+            ChatClosedToLinkedDevicesFfi(
+                groupIdHex: "g-rejoin", reason: .accountDevicesOff, activation: .devicesNeedReplacement),
+            ChatClosedToLinkedDevicesFfi(groupIdHex: "g-admin", reason: .accountDevicesOff, activation: .notAdmin),
+            ChatClosedToLinkedDevicesFfi(groupIdHex: "g-legacy", reason: .accountDevicesOff, activation: .legacyGroup),
+            ChatClosedToLinkedDevicesFfi(groupIdHex: "g-relays", reason: .chatRelays, activation: .alreadyEnabled),
+            ChatClosedToLinkedDevicesFfi(
+                groupIdHex: "g-limit", reason: .deviceLimitReached, activation: .alreadyEnabled),
+            ChatClosedToLinkedDevicesFfi(
+                groupIdHex: "g-archived", reason: .accountDevicesOff, activation: .notAdmin),
+        ]
+        runtime.accountDevicesReadiness[readyGroupId] = Self.readiness(.eligible)
+
+        var didEnableIds: [String] = []
+        let closed = ClosedChatsViewModel(
+            accountRef: account.accountIdHex,
+            accountIdHex: account.accountIdHex,
+            runtime: runtime,
+            onDidEnable: { didEnableIds.append($0) }
+        )
+
+        await closed.load()
+
+        #expect(closed.turningOnAutomatically.map(\.groupIdHex) == ["g-archived", readyGroupId, "g-admin"])
+        #expect(
+            closed.turningOnAutomatically.filter { $0.activation == .eligible }.map(\.groupIdHex) == [readyGroupId])
+        #expect(closed.turningOnAutomatically.first?.title == "Archived Closed")
+        #expect(closed.waitingForUpdates.map(\.groupIdHex) == ["g-updates", "g-rejoin"])
+        #expect(closed.legacy.map(\.groupIdHex) == ["g-legacy"])
+        #expect(closed.missingRelays.map(\.groupIdHex) == ["g-relays"])
+        #expect(closed.deviceLimitReached.map(\.groupIdHex) == ["g-limit"])
+
+        let enabled = await closed.enable(groupIdHex: readyGroupId, advisory: nil)
+        #expect(enabled)
+        #expect(closed.turningOnAutomatically.map(\.groupIdHex) == ["g-archived", "g-admin"])
+        #expect(didEnableIds == [readyGroupId])
+        #expect(runtime.enabledAccountDevicesGroupIds == [readyGroupId])
+    }
+
+    @Test func closedChatsReclassifiesWhenCoreRefusesEnable() async {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.deviceGroupsEnabled = true
+        runtime.chatListRowsByAccountRef[account.accountIdHex] = [
+            ChatListRowFfi(
+                groupIdHex: "g-race",
+                pinned: false,
+                pinnedPosition: nil,
+                archived: false,
+                pendingConfirmation: false,
+                lifecycleState: .stable,
+                disbanding: false,
+                disbandRequest: nil,
+                title: "Engineering",
+                groupName: "Engineering",
+                avatarUrl: nil,
+                avatar: nil,
+                lastMessage: nil,
+                unreadCount: 0,
+                hasUnread: false,
+                manuallyMarkedUnread: false,
+                unreadMentionCount: 0,
+                unreadMention: false,
+                firstUnreadMessageIdHex: nil,
+                lastReadMessageIdHex: nil,
+                lastReadTimelineAt: nil,
+                conversationCreatedAt: 100,
+                activitySortAt: 100,
+                updatedAt: 100,
+                selfMembership: .member,
+                conversationKind: .group,
+                muted: false,
+                mutedUntilMs: nil,
+                leaveRequestPending: false,
+                leaveRequestedAtMs: nil,
+                leaveBlocked: false
+            )
+        ]
+        runtime.deviceLinking.chatsClosedToLinkedDevices = [
+            ChatClosedToLinkedDevicesFfi(groupIdHex: "g-race", reason: .accountDevicesOff, activation: .eligible)
+        ]
+        runtime.accountDevicesReadiness["g-race"] = Self.readiness(.eligible)
+
+        let closed = ClosedChatsViewModel(
+            accountRef: account.accountIdHex, accountIdHex: account.accountIdHex, runtime: runtime)
+        await closed.load()
+        #expect(closed.turningOnAutomatically.map(\.groupIdHex) == ["g-race"])
+        #expect(closed.turningOnAutomatically.first?.activation == .eligible)
+
+        runtime.accountDevicesReadiness["g-race"] = Self.readiness(.membersNeedUpdate)
+        let enabled = await closed.enable(groupIdHex: "g-race", advisory: nil)
+        #expect(!enabled)
+        #expect(closed.error == nil)
+        #expect(closed.turningOnAutomatically.isEmpty)
+        #expect(closed.waitingForUpdates.map(\.groupIdHex) == ["g-race"])
+    }
+
+    @Test func closedChatsRefreshesWhenGroupStateUpdatesWithConstantClosedCount() async {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.deviceGroupsEnabled = true
+        runtime.deviceLinking.chatsClosedToLinkedDevices = [
+            ChatClosedToLinkedDevicesFfi(
+                groupIdHex: "g-upgrade", reason: .accountDevicesOff, activation: .membersNeedUpdate)
+        ]
+        runtime.chatListRowsByAccountRef[account.accountIdHex] = [
+            ChatListRowFfi(
+                groupIdHex: "g-upgrade",
+                pinned: false,
+                pinnedPosition: nil,
+                archived: false,
+                pendingConfirmation: false,
+                lifecycleState: .stable,
+                disbanding: false,
+                disbandRequest: nil,
+                title: "Design",
+                groupName: "Design",
+                avatarUrl: nil,
+                avatar: nil,
+                lastMessage: nil,
+                unreadCount: 0,
+                hasUnread: false,
+                manuallyMarkedUnread: false,
+                unreadMentionCount: 0,
+                unreadMention: false,
+                firstUnreadMessageIdHex: nil,
+                lastReadMessageIdHex: nil,
+                lastReadTimelineAt: nil,
+                conversationCreatedAt: 100,
+                activitySortAt: 100,
+                updatedAt: 100,
+                selfMembership: .member,
+                conversationKind: .group,
+                muted: false,
+                mutedUntilMs: nil,
+                leaveRequestPending: false,
+                leaveRequestedAtMs: nil,
+                leaveBlocked: false
+            )
+        ]
+
+        let closed = ClosedChatsViewModel(
+            accountRef: account.accountIdHex, accountIdHex: account.accountIdHex, runtime: runtime)
+        let observing = Task { await closed.observe(loadInitially: true) }
+        defer { observing.cancel() }
+
+        for _ in 0..<1_000 where closed.waitingForUpdates.isEmpty {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(closed.waitingForUpdates.map(\.groupIdHex) == ["g-upgrade"])
+        #expect(closed.turningOnAutomatically.isEmpty)
+
+        // The last member updates: activation moves to `.eligible` while the closed-chat count
+        // stays 1. A `groupStateUpdated` event refreshes the list into `turningOnAutomatically`.
+        runtime.deviceLinking.chatsClosedToLinkedDevices = [
+            ChatClosedToLinkedDevicesFfi(groupIdHex: "g-upgrade", reason: .accountDevicesOff, activation: .eligible)
+        ]
+        runtime.eventHub.emit(
+            .groupStateUpdated(
+                accountIdHex: account.accountIdHex,
+                accountLabel: account.label,
+                groupIdHex: "g-upgrade"
+            )
+        )
+        for _ in 0..<1_000 where closed.turningOnAutomatically.isEmpty {
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+        #expect(closed.turningOnAutomatically.map(\.groupIdHex) == ["g-upgrade"])
+        #expect(closed.turningOnAutomatically.first?.activation == .eligible)
+        #expect(closed.waitingForUpdates.isEmpty)
+    }
+
+    @Test func markEnabledAndRefreshPreservesAlreadyEnabledWhenFollowUpReadFails() async {
+        let (runtime, model, _) = Self.setUp(.eligible)
+        await model.load()
+        #expect(model.activation == .eligible)
+
+        runtime.accountDevicesActivationError = FakeMarmotRuntimeError.unused
+        await model.markEnabledAndRefresh()
+
+        #expect(model.activation == .alreadyEnabled)
+    }
+
+    @Test func presentationProvidesCopyForEveryActivationAndBlockState() {
+        let states: [AccountDevicesActivationFfi] = [
+            .eligible, .alreadyEnabled, .membersNeedUpdate,
+            .devicesNeedReplacement, .deviceLimitExceeded, .notAdmin, .legacyGroup,
+        ]
+        for state in states {
+            #expect(!GroupAccountDevicesPresentation.statusLabel(for: state).isEmpty)
+            #expect(!GroupAccountDevicesPresentation.detailMessage(for: state).isEmpty)
+        }
+        let blocks: [AccountDevicesBlockFfi] = [.needsUpdate, .needsReplacement, .deviceLimitExceeded]
+        for block in blocks {
+            #expect(!GroupAccountDevicesPresentation.ownAccountMessage(for: block).isEmpty)
+            #expect(!GroupAccountDevicesPresentation.blockerStatusLabel(for: block).isEmpty)
+        }
+    }
+
+    @Test func resolvedBlockersPlacesSelfFirstAndFallsBackToShortHex() {
+        let members = [
+            GroupMemberItem(
+                id: "self-hex", displayName: "Alice", publishedDisplayName: nil, profileName: "Alice",
+                npub: "npub1alice", accountLabel: nil, isLocal: true, isAdmin: true, isSelf: true,
+                canRemove: false, canPromote: false, canDemote: false),
+            GroupMemberItem(
+                id: "zoe-hex", displayName: "Zoe", publishedDisplayName: nil, profileName: "Zoe",
+                npub: "npub1zoe", accountLabel: nil, isLocal: false, isAdmin: false, isSelf: false,
+                canRemove: true, canPromote: true, canDemote: false),
+            GroupMemberItem(
+                id: "bob-hex", displayName: "Bob", publishedDisplayName: nil, profileName: "Bob",
+                npub: "npub1bob", accountLabel: nil, isLocal: false, isAdmin: false, isSelf: false,
+                canRemove: true, canPromote: true, canDemote: false),
+        ]
+        let blockers = [
+            AccountDevicesBlockerFfi(accountIdHex: "ZOE-HEX", block: .needsReplacement),
+            AccountDevicesBlockerFfi(accountIdHex: "0123456789abcdef", block: .deviceLimitExceeded),
+            AccountDevicesBlockerFfi(accountIdHex: "SELF-HEX", block: .needsUpdate),
+            AccountDevicesBlockerFfi(accountIdHex: "bob-hex", block: .needsUpdate),
+        ]
+        let resolved = GroupAccountDevicesPresentation.resolvedBlockers(blockers, members: members)
+        #expect(resolved.map(\.accountIdHex) == ["self-hex", "0123456789abcdef", "bob-hex", "zoe-hex"])
+        #expect(resolved[0].displayName == L10n.string("You"))
+        #expect(resolved[0].isSelf)
+        #expect(resolved[1].displayName == "01234567…")
+        #expect(resolved[2].displayName == "Bob")
+        #expect(resolved[3].displayName == "Zoe")
+    }
+
+    @Test func postLinkChatProgressDrivesNoticeVisibilityAndFormatting() async {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.deviceGroupsEnabled = true
+        let slotA = String(repeating: "a", count: 64)
+        let slotB = String(repeating: "b", count: 64)
+        runtime.deviceLinking.devices = [
+            LinkedDeviceFfi(
+                slotIdHex: slotA, isThisDevice: true, label: "Mac", client: "whitenoise", platform: "macOS",
+                linkedAt: 100, linkedBySlotIdHex: slotB, status: .active, addToAllChats: true, bringHistory: true,
+                keepWhileInactive: false, lastActiveAt: nil, inactive: false, removalPending: false),
+            LinkedDeviceFfi(
+                slotIdHex: slotB, isThisDevice: false, label: "iPhone", client: "whitenoise", platform: "iOS",
+                linkedAt: 50, linkedBySlotIdHex: nil, status: .active, addToAllChats: true, bringHistory: true,
+                keepWhileInactive: false, lastActiveAt: nil, inactive: false, removalPending: false),
+        ]
+
+        // All eligible chats synced and zero closed: suppresses the "Missing older chats?" banner.
+        runtime.deviceLinking.snapshot = DeviceLinkSnapshotFfi(
+            newDevice: nil, prompts: [], moves: [], deviceGroupStalled: false,
+            chatProgress: [
+                LinkChatProgressFfi(slotIdHex: slotA, onNewDevice: true, total: 5, remaining: 0, closed: 0)
+            ]
+        )
+        let model = DeviceLinkingViewModel(
+            accountRef: account.accountIdHex, accountIdHex: account.accountIdHex, runtime: runtime)
+        await model.refreshAll()
+        #expect(!model.showsPostLinkChatsNotice)
+
+        // With closed chats left behind: shows notice with concrete counts.
+        let withClosed = LinkChatProgressFfi(slotIdHex: slotA, onNewDevice: true, total: 2, remaining: 0, closed: 14)
+        runtime.deviceLinking.snapshot.chatProgress = [withClosed]
+        await model.refreshAll()
+        #expect(model.showsPostLinkChatsNotice)
+        #expect(model.newDeviceChatProgress == withClosed)
+        let en = Locale(identifier: "en")
+        #expect(
+            DeviceLinkPresentation.newDeviceProgressSummary(for: withClosed, locale: en)
+                == "2 chats synced · 14 not ready yet")
+
+        // While still syncing on the new device: includes syncing fraction + closed count.
+        let syncing = LinkChatProgressFfi(slotIdHex: slotA, onNewDevice: true, total: 6, remaining: 4, closed: 3)
+        #expect(
+            DeviceLinkPresentation.newDeviceProgressSummary(for: syncing, locale: en)
+                == "Syncing chats: 2 of 6 · 3 not ready yet")
+
+        // Approver-side progress includes closed-chat counts while syncing and after eligible adds finish.
+        let approverProgress = LinkChatProgressFfi(
+            slotIdHex: slotB, onNewDevice: false, total: 8, remaining: 3, closed: 2)
+        runtime.deviceLinking.snapshot.chatProgress = [approverProgress]
+        await model.refreshAll()
+        #expect(model.chatProgress(forSlotIdHex: slotB) == approverProgress)
+        #expect(
+            DeviceLinkPresentation.approverProgressDetail(for: approverProgress, locale: en)
+                == "Adding to chats: 5 of 8 · 2 not ready yet")
+        let approverSyncingOnly = LinkChatProgressFfi(
+            slotIdHex: slotB, onNewDevice: false, total: 8, remaining: 3, closed: 0)
+        #expect(
+            DeviceLinkPresentation.approverProgressDetail(for: approverSyncingOnly, locale: en)
+                == "Adding to chats: 5 of 8")
+        let approverDoneWithClosed = LinkChatProgressFfi(
+            slotIdHex: slotB, onNewDevice: false, total: 8, remaining: 0, closed: 2)
+        #expect(
+            DeviceLinkPresentation.approverProgressDetail(for: approverDoneWithClosed, locale: en)
+                == "8 chats synced · 2 not ready yet")
+        let approverOnlyClosed = LinkChatProgressFfi(
+            slotIdHex: slotB, onNewDevice: false, total: 0, remaining: 0, closed: 2)
+        #expect(
+            DeviceLinkPresentation.approverProgressDetail(for: approverOnlyClosed, locale: en)
+                == "2 chats not ready yet")
+        let approverAllSynced = LinkChatProgressFfi(
+            slotIdHex: slotB, onNewDevice: false, total: 8, remaining: 0, closed: 0)
+        #expect(DeviceLinkPresentation.approverProgressDetail(for: approverAllSynced, locale: en) == nil)
     }
 }
 

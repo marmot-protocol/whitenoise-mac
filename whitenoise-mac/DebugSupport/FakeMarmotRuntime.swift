@@ -144,7 +144,10 @@
         private(set) var controlledAttachments: [(reference: String, control: AttachmentControlFfi)] = []
         var attachmentHandoffResults: [Result<AttachmentHandoffFfi?, Error>] = []
         private(set) var openedAttachmentHandoffTargets: [AttachmentLocalTargetFfi] = []
-        private(set) var releasedAttachmentHandoffLeases: [String] = []
+        var releasedAttachmentHandoffLeases: [String] {
+            recordedStateLock.withLock { _releasedAttachmentHandoffLeases }
+        }
+        private var _releasedAttachmentHandoffLeases: [String] = []
         var blockedUsers: [BlockedUserFfi] = []
         var blockedUserSnapshots: [BlockListSnapshotFfi] = []
         var blockUserError: Error?
@@ -154,8 +157,8 @@
         var deviceGroupsEnabled = false
         /// Device linking's state and calls; see `FakeMarmotRuntime+DeviceLinking.swift`.
         let deviceLinking = FakeDeviceLinkingState()
-        /// `accountDevicesActivation` per group; unlisted groups answer `notAdmin`.
-        var accountDevicesActivations: [String: AccountDevicesActivationFfi] = [:]
+        /// `accountDevicesActivation` per group; unlisted groups answer `notAdmin` with no blockers.
+        var accountDevicesReadiness: [String: AccountDevicesReadinessFfi] = [:]
         private(set) var enabledAccountDevicesGroupIds: [String] = []
         var groupRecoveryStatuses: [String: GroupRecoveryStatusFfi] = [:]
         /// The account's "history may be incomplete" notices. `dismissHistoryNotice` removes by id and
@@ -558,6 +561,12 @@
             recordedStateLock.withLock { _stageDraftAttachmentFileCallCount }
         }
         private var _stageDraftAttachmentFileCallCount = 0
+        /// Draft handoff reads answered with `MessageDraftRevisionConflict` before opening a lease.
+        var openMessageDraftAttachmentHandoffConflicts: Int {
+            get { recordedStateLock.withLock { _openMessageDraftAttachmentHandoffConflicts } }
+            set { recordedStateLock.withLock { _openMessageDraftAttachmentHandoffConflicts = newValue } }
+        }
+        private var _openMessageDraftAttachmentHandoffConflicts = 0
         /// MDK's bound on the bytes one draft's attachments may total; a copy past it is refused.
         var draftAttachmentBytesLimit: Int? {
             get { recordedStateLock.withLock { _draftAttachmentBytesLimit } }
@@ -2039,7 +2048,9 @@
         }
 
         func releaseAttachmentHandoff(lease: String) async throws {
-            releasedAttachmentHandoffLeases.append(lease)
+            recordedStateLock.withLock {
+                _releasedAttachmentHandoffLeases.append(lease)
+            }
         }
 
         func getBlockedUsers(accountRef: String) throws -> [BlockedUserFfi] {
@@ -2926,10 +2937,11 @@
         }
 
         func accountDevicesActivation(accountRef: String, groupIdHex: String) async throws
-            -> AccountDevicesActivationFfi
+            -> AccountDevicesReadinessFfi
         {
             if let accountDevicesActivationError { throw accountDevicesActivationError }
-            return accountDevicesActivations[groupIdHex] ?? .notAdmin
+            return accountDevicesReadiness[groupIdHex]
+                ?? AccountDevicesReadinessFfi(activation: .notAdmin, ownAccount: nil, blockingAccounts: [])
         }
 
         /// Thrown by `accountDevicesActivation`: a read that fails after the change went through.
@@ -2938,13 +2950,21 @@
         /// Refused like MDK when the activation is not `eligible`; otherwise a group change that passes
         /// the advisory gate like every other.
         func enableAccountDevices(accountRef: String, groupIdHex: String) async throws -> GroupMutationResultFfi {
-            let activation = accountDevicesActivations[groupIdHex] ?? .notAdmin
-            guard activation == .eligible else {
-                throw MarmotKitError.AccountDevicesActivationRefused(groupIdHex: groupIdHex, reason: activation)
+            let readiness =
+                accountDevicesReadiness[groupIdHex]
+                ?? AccountDevicesReadinessFfi(activation: .notAdmin, ownAccount: nil, blockingAccounts: [])
+            guard readiness.activation == .eligible else {
+                throw MarmotKitError.AccountDevicesActivationRefused(
+                    groupIdHex: groupIdHex, reason: readiness.activation)
             }
             try admitGroupChange(groupIdHex: groupIdHex)
             enabledAccountDevicesGroupIds.append(groupIdHex)
-            accountDevicesActivations[groupIdHex] = .alreadyEnabled
+            accountDevicesReadiness[groupIdHex] = AccountDevicesReadinessFfi(
+                activation: .alreadyEnabled, ownAccount: nil, blockingAccounts: [])
+            let normalized = groupIdHex.lowercased()
+            deviceLinking.chatsClosedToLinkedDevices.removeAll {
+                $0.groupIdHex.lowercased() == normalized && $0.reason == .accountDevicesOff
+            }
             return try groupMutationResult(groupIdHex: groupIdHex, messageId: "group-account-devices")
         }
 
@@ -4132,6 +4152,10 @@
             control: MediaFileTransferControlFfi
         ) async throws -> AttachmentHandoffFfi? {
             let attachment = try recordedStateLock.withLock { () throws -> MessageDraftAttachmentFfi? in
+                if _openMessageDraftAttachmentHandoffConflicts > 0 {
+                    _openMessageDraftAttachmentHandoffConflicts -= 1
+                    throw MarmotKitError.MessageDraftRevisionConflict
+                }
                 let groupIdHex = try currentDraftGroupLocked(for: revision)
                 return storedMessageDraftsByAccountRef[accountRef]?[groupIdHex]?.mediaAttachments
                     .first(where: { $0.id == attachmentId })
@@ -4449,6 +4473,53 @@
             return localSendAcceptance ?? LocalSendAcceptanceFfi(clientToken: clientToken, messageIdHex: "reply")
         }
 
+        struct SentCustomEvent: Equatable {
+            let groupIdHex: String
+            let kind: UInt64
+            let tags: [[String]]
+            let content: String
+            let clientToken: String
+        }
+
+        /// Every custom event sent, oldest first (agent answers and controls, kind 1202).
+        var sentCustomEvents: [SentCustomEvent] {
+            recordedStateLock.withLock { _sentCustomEvents }
+        }
+        private var _sentCustomEvents: [SentCustomEvent] = []
+        var sendCustomEventError: Error?
+        /// When armed, holds the first `sendCustomEventWithClientToken` in flight until
+        /// `releaseCustomEventGate()`, so a test can act while a kind-1202 send is on its way.
+        private let customEventGate = AsyncFfiGate()
+        var customEventGateEnabled: Bool {
+            get { customEventGate.isEnabled }
+            set { customEventGate.isEnabled = newValue }
+        }
+        func waitUntilCustomEventReached() async { await customEventGate.waitUntilReached() }
+        func releaseCustomEventGate() { customEventGate.release() }
+        /// Thrown by `localSendStatus`, for a status that can't be read.
+        var localSendStatusError: Error?
+
+        func sendCustomEventWithClientToken(
+            accountRef: String,
+            groupIdHex: String,
+            kind: UInt64,
+            tags: [[String]],
+            content: String,
+            clientToken: String
+        ) async throws -> LocalSendAcceptanceFfi {
+            await customEventGate.passIfArmed()
+            if let sendCustomEventError {
+                throw sendCustomEventError
+            }
+            let count = recordedStateLock.withLock {
+                _sentCustomEvents.append(
+                    SentCustomEvent(
+                        groupIdHex: groupIdHex, kind: kind, tags: tags, content: content, clientToken: clientToken))
+                return _sentCustomEvents.count
+            }
+            return LocalSendAcceptanceFfi(clientToken: clientToken, messageIdHex: "custom-\(count)")
+        }
+
         func sendMessageDraftWithClientToken(
             accountRef: String,
             revision: MessageDraftRevisionFfi,
@@ -4509,7 +4580,8 @@
 
         func localSendStatus(accountRef: String, groupIdHex: String, clientToken: String) throws -> LocalSendStatusFfi?
         {
-            localSendStatuses[clientToken] ?? localSendStatusFallback
+            if let localSendStatusError { throw localSendStatusError }
+            return localSendStatuses[clientToken] ?? localSendStatusFallback
         }
 
         func retryGroupConvergence(accountRef: String, groupIdHex: String) async throws -> SendSummaryFfi {
