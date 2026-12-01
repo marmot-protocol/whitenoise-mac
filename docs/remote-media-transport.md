@@ -22,9 +22,12 @@ connects.
    special-purpose address (IPv4 or IPv6, including IPv4 embedded in IPv6).
    `RemoteMediaRequestTarget` then refuses anything it cannot represent exactly: zone ids,
    non-canonical numeric hosts (`134744072`, `8.8.8.010`), non-ASCII or malformed names.
-2. **Deadline.** One 60 s deadline starts before DNS and covers every address and every
-   redirect hop. A 15 s idle limit applies to each network step and is reset only by real
-   progress.
+2. **Slot and deadline.** At most 6 fetches per host are in flight; the rest queue in order,
+   and every redirect hop queues again. One 60 s budget covers DNS, every address and every
+   redirect hop, and runs only while the fetch holds a slot, so a fetch queued behind slow ones
+   does not time out before it connects. The queue itself has no time limit: each holder ahead
+   of it is bounded by its own budget, and a caller that gives up cancels. A 15 s idle limit
+   applies to each network step and is reset only by real progress.
 3. **Resolution.** A numeric literal is dialed directly. A name is resolved once with
    `getaddrinfo` on a background worker, with at most 6 resolutions in flight process-wide
    (a slot is freed only when the worker returns) and at most 128 callers queued.
@@ -68,10 +71,11 @@ These fail closed — the image simply does not load:
 
 - One fresh DNS + TCP + TLS handshake per uncached fetch: no connection reuse, HTTP/2 or Happy
   Eyeballs. Addresses are tried in order, so a black-holed first address can spend the 15 s
-  idle budget before the next one is tried. Concurrency is capped at 6 in-flight fetches per host.
-- Source bytes are cached in memory per URL up to 16 MiB (`RemoteImageLoader`) and dropped on
-  `clearCache()`, so requesting another pixel size or re-decoding after decoded-cache eviction
-  reuses those bytes while they stay cached.
+  idle budget before the next one is tried.
+- Image source bytes that decoded are cached in memory per URL up to 16 MiB
+  (`RemoteImageLoader`) and dropped on `clearCache()`, so another pixel size, or a re-decode
+  after decoded-cache eviction, reuses them while they stay cached. `data(for:)` and
+  `page(for:)` results are never cached.
 - VPN or router remapping of public destinations, NAT64 prefixes other than the well-known
   one, tracking by the image host, and image-decoder hardening are out of scope.
 - `NIP05Resolver` still uses `URLSession` on peer-controlled domains.

@@ -6701,10 +6701,10 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(tinyHarness.network.connections.count == 2)
     }
 
-    /// Invalid image bytes returned with HTTP 200 are evicted when remote-image decoding fails so
-    /// a later retry can fetch a repaired image, while direct `data(for:)` consumers still reuse
-    /// arbitrary non-image payloads.
-    @Test func remoteImageLoaderEvictsInvalidSourceBytesOnDecodeFailure() async throws {
+    /// Only bytes that decoded as an image are cached: a body that fails to decode is fetched
+    /// afresh on retry, and `data(for:)` payloads (GIPHY search JSON, GIFs) are never cached, so
+    /// a search is never answered stale and large GIFs never push avatars out.
+    @Test func remoteImageLoaderCachesOnlySourceBytesThatDecoded() async throws {
         let harness = RemoteMediaFakeHarness()
         let invalidBody = Data("not-an-image".utf8)
         let validResponse = Self.singlePixelPNGResponse
@@ -6723,7 +6723,6 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(repaired.nsImage.size.width > 0)
         #expect(harness.network.connections.count == 2)
 
-        // Direct `data(for:)` consumers (such as GIPHY or arbitrary blobs) still keep cached bytes.
         let rawHarness = RemoteMediaFakeHarness()
         rawHarness.network.respond { _, _ in
             .serving(FakeHTTP.response(body: invalidBody))
@@ -6732,7 +6731,8 @@ struct MediaTests: WorkspaceTestSupport {
         let rawURL = try #require(URL(string: "https://example.com/blob.bin"))
         #expect(await rawLoader.data(for: rawURL) == invalidBody)
         #expect(await rawLoader.data(for: rawURL) == invalidBody)
-        #expect(rawHarness.network.connections.count == 1)
+        #expect(rawHarness.network.connections.count == 2)
+        #expect(rawLoader.sourceCacheByteCount == 0)
     }
 
     /// The source-bytes cache strictly enforces its aggregate byte limit with LRU eviction.
@@ -6745,23 +6745,24 @@ struct MediaTests: WorkspaceTestSupport {
         let second = try #require(URL(string: "https://example.com/2.png"))
         let third = try #require(URL(string: "https://example.com/3.png"))
 
-        #expect(await loader.data(for: first) == Self.singlePixelPNG)
-        #expect(await loader.data(for: second) == Self.singlePixelPNG)
+        // Each new pixel size misses the decoded cache, so it reads the source cache.
+        _ = try #require(await loader.image(for: first, maxPixelSize: 32))
+        _ = try #require(await loader.image(for: second, maxPixelSize: 32))
         #expect(loader.sourceCacheByteCount == budget)
 
         // Reading `first` refreshes its recency, so inserting `third` evicts `second` instead.
-        #expect(await loader.data(for: first) == Self.singlePixelPNG)
+        _ = try #require(await loader.image(for: first, maxPixelSize: 33))
         #expect(harness.network.connections.count == 2)
 
-        #expect(await loader.data(for: third) == Self.singlePixelPNG)
+        _ = try #require(await loader.image(for: third, maxPixelSize: 32))
         #expect(loader.sourceCacheByteCount <= budget)
         #expect(harness.network.connections.count == 3)
 
         // `first` is still cached; `second` was evicted and must refetch.
-        #expect(await loader.data(for: first) == Self.singlePixelPNG)
+        _ = try #require(await loader.image(for: first, maxPixelSize: 34))
         #expect(harness.network.connections.count == 3)
 
-        #expect(await loader.data(for: second) == Self.singlePixelPNG)
+        _ = try #require(await loader.image(for: second, maxPixelSize: 33))
         #expect(harness.network.connections.count == 4)
         #expect(loader.sourceCacheByteCount <= budget)
     }

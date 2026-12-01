@@ -333,7 +333,8 @@ nonisolated struct RemoteMediaFetchResult: Sendable {
 }
 
 nonisolated struct RemoteMediaTransport: Sendable {
-    /// Total budget for one fetch: DNS, every address attempt, and every redirect hop.
+    /// Total budget for one fetch: DNS, every address attempt, and every redirect hop. Time spent
+    /// queued for a per-host fetch slot is not network time and does not count against it.
     static let totalDeadline = Duration.seconds(RemoteImageURLPolicy.downloadResourceTimeout)
     /// Maximum gap between real network progress (connected, request sent, non-empty bytes
     /// received). Progress resets it; it never extends `totalDeadline`.
@@ -395,16 +396,19 @@ nonisolated struct RemoteMediaTransport: Sendable {
     /// by answer set.
     @concurrent
     func fetch(_ url: URL, accept: String = "*/*") async throws -> RemoteMediaFetchResult {
-        // Established before DNS, shared by every address and every hop.
-        let deadline = clock.now().advanced(by: Self.totalDeadline)
+        // Shared by every address and every hop. It runs only while a fetch slot is held: a fetch
+        // queued behind slow ones on the same host must not time out before it ever connects.
+        var budget = Self.totalDeadline
         var current = url
         var redirects = 0
         while true {
             if Task.isCancelled { throw RemoteMediaTransportError.cancelled }
-            guard clock.now() < deadline else { throw RemoteMediaTransportError.deadlineExceeded }
+            guard budget > .zero else { throw RemoteMediaTransportError.deadlineExceeded }
             guard RemoteImageURLPolicy.isAllowed(current) else { throw RemoteMediaTransportError.disallowedURL }
             let target = try RemoteMediaRequestTarget(url: current)
-            let response = try await withFetchSlot(for: target.origin, deadline: deadline) {
+            let response = try await withFetchSlot(for: target.origin) {
+                let deadline = clock.now().advanced(by: budget)
+                defer { budget = clock.now().duration(to: deadline) }
                 let addresses = try await admittedAddresses(for: target, deadline: deadline)
                 let request = RemoteMediaHTTPRequest.bytes(for: target, accept: accept)
                 return try await exchange(
@@ -424,15 +428,16 @@ nonisolated struct RemoteMediaTransport: Sendable {
         }
     }
 
+    /// Waits for a slot with no time bound of its own: every holder ahead is bounded by its
+    /// budget, and a caller that gives up cancels.
     private func withFetchSlot<Value>(
         for origin: RemoteMediaRequestTarget.Origin,
-        deadline: ContinuousClock.Instant,
         operation: () async throws -> Value
     ) async throws -> Value {
         let slots = fetchSlots
         let permit = RemoteMediaFetchPermit(origin: origin, slots: slots)
         try await awaitOperation(
-            until: deadline,
+            until: nil,
             timeoutError: .deadlineExceeded,
             abandon: { permit.release() },
             start: { (gate: RemoteMediaCompletionGate<Void>) in
@@ -656,21 +661,23 @@ nonisolated struct RemoteMediaTransport: Sendable {
     /// A timeout or cancellation completes the gate first and then calls `abandon` (closing the
     /// socket); any completion the operation delivers afterwards is dropped by the gate.
     private func awaitOperation<Value: Sendable>(
-        until bound: ContinuousClock.Instant,
+        until bound: ContinuousClock.Instant?,
         timeoutError: RemoteMediaTransportError,
         abandon: @escaping @Sendable () -> Void,
         start: (RemoteMediaCompletionGate<Value>) -> Void
     ) async throws -> Value {
         if Task.isCancelled { throw RemoteMediaTransportError.cancelled }
-        guard clock.now() < bound else {
+        if let bound, clock.now() >= bound {
             abandon()
             throw timeoutError
         }
         let gate = RemoteMediaCompletionGate<Value>()
-        let timer = clock.schedule(at: bound) {
-            if gate.complete(.failure(timeoutError)) { abandon() }
+        let timer = bound.map { bound in
+            clock.schedule(at: bound) {
+                if gate.complete(.failure(timeoutError)) { abandon() }
+            }
         }
-        defer { timer.cancel() }
+        defer { timer?.cancel() }
         let value = try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Value, any Error>) in
                 if gate.install(continuation) {
@@ -685,7 +692,7 @@ nonisolated struct RemoteMediaTransport: Sendable {
             abandon()
             throw RemoteMediaTransportError.cancelled
         }
-        guard clock.now() < bound else {
+        if let bound, clock.now() >= bound {
             abandon()
             throw timeoutError
         }

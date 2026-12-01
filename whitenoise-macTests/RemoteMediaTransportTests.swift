@@ -723,6 +723,32 @@ struct RemoteMediaTransportTests {
         #expect(harness.fetchSlots.queuedCount(for: origin) == 0)
     }
 
+    /// Waiting for a per-host slot spends no network time, so a fetch queued behind slow ones
+    /// still gets its whole budget once it is granted a slot instead of timing out unconnected.
+    @Test func timeQueuedForAFetchSlotDoesNotCountAgainstTheDeadline() async throws {
+        let origin = RemoteMediaRequestTarget.Origin.name("cdn.example.com")
+        let harness = RemoteMediaFakeHarness(fetchSlotLimitPerHost: 1)
+        harness.network.setDNS("cdn.example.com", .hold)
+        harness.network.respond { _, _ in .serving(FakeHTTP.response(body: Data("ok".utf8))) }
+
+        let first = harness.startFetch(try Self.url("https://cdn.example.com/1.png"))
+        await harness.wait { harness.network.heldResolutionCount == 1 }
+        let queued = harness.startFetch(try Self.url("https://cdn.example.com/2.png"))
+        await harness.wait { harness.fetchSlots.queuedCount(for: origin) == 1 }
+
+        harness.clock.advance(by: .seconds(50))
+        harness.network.completeHeldResolution(with: .addresses([Self.publicV4]))
+        #expect(await first.value.transportError == nil)
+
+        // The queued fetch now holds the slot; it has waited 50s but used none of its budget.
+        await harness.wait { harness.network.heldResolutionCount == 1 }
+        harness.clock.advance(by: .seconds(15))
+        harness.network.completeHeldResolution(with: .addresses([Self.publicV4]))
+
+        #expect(await queued.value.transportError == nil)
+        #expect(harness.fetchSlots.inUseCount(for: origin) == 0)
+    }
+
     @Test func slowHostDoesNotBlockConcurrentFetchesToAnotherHost() async throws {
         let slowOrigin = RemoteMediaRequestTarget.Origin.name("slow.example")
         let fastOrigin = RemoteMediaRequestTarget.Origin.name("fast.example")

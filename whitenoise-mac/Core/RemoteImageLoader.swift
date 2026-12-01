@@ -702,7 +702,7 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
 
     /// Strict byte-bounded LRU cache for fetched remote source payloads, always accessed under
     /// `cacheStateLock`. Unlike `NSCache.totalCostLimit`, this enforces `totalBytes <= totalCostLimit`
-    /// in aggregate and supports conditional eviction when remote image decoding rejects a body.
+    /// in aggregate. Only bodies that decoded as an image are stored.
     private struct BoundedSourceByteCache {
         let totalCostLimit: Int
         private var entries: [String: Data] = [:]
@@ -743,11 +743,6 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
             guard let removed = entries.removeValue(forKey: key) else { return }
             totalBytes -= removed.count
             lruKeys.removeAll { $0 == key }
-        }
-
-        mutating func removeIfMatching(_ data: Data, forKey key: String) {
-            guard entries[key] == data else { return }
-            remove(forKey: key)
         }
 
         mutating func removeAll() {
@@ -830,9 +825,6 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
     /// caller hands plaintext to MarmotKit for encrypted Blossom upload.
     func data(for url: URL) async -> Data? {
         guard RemoteImageURLPolicy.isAllowed(url) else { return nil }
-        if let cached = cachedSourceData(for: url) {
-            return cached
-        }
         // Registration and generation capture share the privacy-wipe lock. A wipe detaches
         // exactly the old tasks; downloads registered afterwards retain the new generation.
         let (generation, key, task) = rawDownloadTask(for: url)
@@ -858,9 +850,6 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
             Task { [self] in
                 let data = await download(url)
                 guard !Task.isCancelled, isCurrentCacheGeneration(generation, for: .remote) else { return nil }
-                if let data {
-                    storeSourceData(data, for: url, cacheGeneration: generation)
-                }
                 return data
             }
         }
@@ -1112,18 +1101,18 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
         maxPixelSize: CGFloat,
         cacheGeneration generation: Int
     ) async -> LoadedImage? {
-        let fromPrimed: Bool
+        let downloaded: Bool
         let source: Data
-        if let primed = primedSource(for: url) {
+        if let primed = primedSource(for: url) ?? cachedSourceData(for: url) {
             source = primed
-            fromPrimed = true
+            downloaded = false
         } else {
             // Share one fetch of the source bytes across every pixel size of this URL that is
             // loading at the same time, so a sidebar row, header and inspector drawing one
             // avatar cost one connection rather than one each.
-            guard let downloaded = await data(for: url) else { return nil }
-            source = downloaded
-            fromPrimed = false
+            guard let fetched = await data(for: url) else { return nil }
+            source = fetched
+            downloaded = true
         }
         guard !Task.isCancelled, isCurrentCacheGeneration(generation, for: .remote) else { return nil }
         let loaded = await loadLocalImage(
@@ -1133,10 +1122,10 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
             cacheGeneration: generation,
             scope: .remote
         )
-        if loaded == nil, !fromPrimed, !Task.isCancelled, isCurrentCacheGeneration(generation, for: .remote) {
-            // Evict only the matching undecodable body so a later retry can fetch a repaired
-            // image without disturbing newer concurrent entries or direct `data(for:)` consumers.
-            evictSourceData(matching: source, for: url, cacheGeneration: generation)
+        if loaded != nil, downloaded {
+            // Only bytes that decoded as an image are kept, so a broken body is fetched afresh on
+            // the next try, and `data(for:)` payloads (GIPHY JSON and GIFs) never fill the cache.
+            storeSourceData(source, for: url, cacheGeneration: generation)
         }
         return loaded
     }
@@ -1190,13 +1179,6 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
         defer { cacheStateLock.unlock() }
         guard cacheGenerations[.remote, default: 0] == generation else { return }
         sourceCache.store(data, forKey: Self.sourceCacheKey(for: url))
-    }
-
-    private func evictSourceData(matching data: Data, for url: URL, cacheGeneration generation: Int) {
-        cacheStateLock.lock()
-        defer { cacheStateLock.unlock() }
-        guard cacheGenerations[.remote, default: 0] == generation else { return }
-        sourceCache.removeIfMatching(data, forKey: Self.sourceCacheKey(for: url))
     }
 
     private func currentCacheGeneration(for scope: CacheScope) -> Int {
