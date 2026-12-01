@@ -305,6 +305,31 @@ extension WorkspaceState {
         if preparedRows.isEmpty {
             startChatListEnrichment(rows: rows, account: account)
         } else if let client {
+            // Prepared rows skip `startChatListEnrichment`, which used to trigger kind:0 fetches
+            // for unresolved DM peers and group last-message senders. On a newly linked device,
+            // chats arrive before MDK's directory has seen those peers, so request their profiles
+            // here rather than waiting for the user to open each chat.
+            var unresolvedPeerIds: [String] = []
+            for prepared in preparedRows.values {
+                if PeerDisplayText.sanitize(prepared.row.groupName) == nil,
+                    let peerId = prepared.presentation.peerId?.nilIfBlank,
+                    (prepared.presentation.titleSource == .peerFallback
+                        && prepared.presentation.avatarSource == .peerFallback)
+                        || prepared.presentation.resolution == .fallback
+                {
+                    unresolvedPeerIds.append(peerId)
+                }
+                if prepared.row.conversationKind == .group,
+                    let lastMessage = prepared.row.lastMessage,
+                    let sender = lastMessage.sender.nilIfBlank,
+                    sender != account.accountIdHex,
+                    PeerDisplayText.sanitize(lastMessage.senderDisplayName) == nil
+                {
+                    unresolvedPeerIds.append(sender)
+                }
+            }
+            requestPeerProfileRefresh(unresolvedPeerIds)
+
             // Prepared rows skip enrichment, which was the only thing that fetched a roster for
             // the chat list — so a preview mentioning someone in a group this launch has not
             // opened would keep its "@npub1…" for good. Fetch just those rosters: landing one

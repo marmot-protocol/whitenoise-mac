@@ -491,6 +491,7 @@ struct AccountTests: WorkspaceTestSupport {
 
         #expect(state.lastError == nil)
         let initial = try #require(runtime.initialProfileArguments.first)
+        #expect(initial.name == "Pepi")
         #expect(initial.displayName == "Pepi")
         #expect(initial.about == "Hola")
         #expect(initial.picture == nil)
@@ -648,6 +649,110 @@ struct AccountTests: WorkspaceTestSupport {
         )
 
         #expect(state.isImprovementsPromptPresented)
+    }
+
+    /// Regression: `login()` seeds `activeAccount` right after `beginOnboarding` when MDK holds no
+    /// kind:0 yet, leaving `displayName` as the `npub` label. Once guided onboarding fetches the
+    /// profile locally, entering `.ready` must reload the roster before the post-setup device-link
+    /// sheet and sidebar profile switcher render.
+    @MainActor
+    @Test func activateReadyStateReloadsProfileFetchedDuringOnboarding() async throws {
+        let accountIdHex = String(repeating: "a2", count: 32)
+        let summary = AccountSummaryFfi(
+            label: "npub1freshsignin",
+            accountIdHex: accountIdHex,
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+        let runtime = FakeMarmotRuntime(accounts: [], createdAccount: summary)
+        runtime.accountIdsMissingProfiles.insert(accountIdHex)
+        runtime.onboardingState = OnboardingSnapshotFfi(
+            accountIdHex: accountIdHex,
+            recoveryEpoch: nil,
+            revision: 1,
+            ready: false,
+            steps: [],
+            proposal: nil,
+            singleDeviceNotice: nil,
+            cancellationPending: false
+        )
+        let state = WorkspaceState(clientFactory: { runtime })
+
+        await state.bootstrap()
+        state.showLogin()
+        state.loginIdentity = "nsec1fresh"
+        await state.login()
+
+        #expect(state.phase == .onboarding)
+        #expect(state.activeAccount?.displayName == "npub1freshsignin")
+
+        // Onboarding fetches the user's kind:0 into MDK's local store before Chats opens.
+        runtime.accountIdsMissingProfiles.remove(accountIdHex)
+        runtime.installProfile(
+            accountIdHex: accountIdHex,
+            profile: UserProfileMetadataFfi(
+                name: "Alice",
+                displayName: "Alice",
+                about: nil,
+                picture: "https://example.com/alice.png",
+                nip05: nil,
+                lud16: nil
+            )
+        )
+
+        await state.activateReadyState()
+
+        #expect(state.phase == .ready)
+        #expect(state.activeAccount?.displayName == "Alice")
+        #expect(state.activeAccount?.pictureURL == "https://example.com/alice.png")
+    }
+
+    /// Regression: when `login()` enters `.ready` immediately (an already-ready checkpoint), it
+    /// must refresh the account's kind:0 from relays so the signed-in identity does not stay on
+    /// its initial `npub` label until the next app reactivation.
+    @MainActor
+    @Test func loginRefreshesAccountProfileWhenEnteringReadyImmediately() async throws {
+        let accountIdHex = String(repeating: "b3", count: 32)
+        let summary = AccountSummaryFfi(
+            label: "npub1readylogin",
+            accountIdHex: accountIdHex,
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+        let runtime = FakeMarmotRuntime(accounts: [], createdAccount: summary)
+        runtime.accountIdsMissingProfiles.insert(accountIdHex)
+        runtime.onRefreshProfile = { refreshedHex in
+            guard refreshedHex == accountIdHex else { return }
+            runtime.accountIdsMissingProfiles.remove(accountIdHex)
+            runtime.installProfile(
+                accountIdHex: accountIdHex,
+                profile: UserProfileMetadataFfi(
+                    name: "Bob",
+                    displayName: "Bob",
+                    about: nil,
+                    picture: "https://example.com/bob.png",
+                    nip05: nil,
+                    lud16: nil
+                )
+            )
+        }
+        let state = WorkspaceState(clientFactory: { runtime })
+
+        await state.bootstrap()
+        state.showLogin()
+        state.loginIdentity = "nsec1ready"
+        await state.login()
+
+        #expect(state.phase == .ready)
+        #expect(runtime.refreshedProfileIds.contains(accountIdHex))
+        #expect(state.activeAccount?.displayName == "Bob")
+        #expect(state.activeAccount?.pictureURL == "https://example.com/bob.png")
     }
 
     @MainActor

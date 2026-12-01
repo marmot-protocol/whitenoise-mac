@@ -19,6 +19,11 @@ final class ChatListViewModel {
     private(set) var isPaging = false
     private(set) var error: ChatListFeatureError?
 
+    private struct RequestedAvatarKey: Equatable {
+        let availability: AvatarAvailabilityFfi
+        let contentRevision: UInt64
+    }
+
     @ObservationIgnored private let runtime: any MarmotRuntime
     private let blockedUsersModel: BlockedUsersViewModel?
     @ObservationIgnored private var subscriptionTask: Task<Void, Never>?
@@ -27,6 +32,10 @@ final class ChatListViewModel {
     @ObservationIgnored private var windowSubscription: ChatListWindowSubscription?
     @ObservationIgnored private var latestSnapshot: PresentedChatListSnapshotFfi?
     @ObservationIgnored private var snapshotObserver: (@MainActor (PresentedChatListSnapshotFfi) async -> Void)?
+    /// Last `(availability, contentRevision)` already demanded via `requestAvatarAssets` per
+    /// target, so the full-list and windowed subscriptions do not duplicate requests for the same
+    /// missing/stale asset while still re-requesting once a later revision turns stale.
+    @ObservationIgnored private var requestedAvatarKeys: [String: RequestedAvatarKey] = [:]
     /// Group id → the peer a direct chat this account left was with. MDK presents such a chat
     /// with no `peerId` and titles it `.unnamedGroup`, so `chatItems(for:nicknames:)` names it from this
     /// instead. Defaults to nobody; the shell (`whitenoise_macApp`) installs a closure reading
@@ -69,6 +78,7 @@ final class ChatListViewModel {
         windowCommandTask?.cancel()
         windowCommandTask = nil
         windowSubscription = nil
+        requestedAvatarKeys.removeAll()
     }
 
     func setSnapshotObserver(
@@ -403,6 +413,7 @@ final class ChatListViewModel {
         windowSnapshot = replacement
         isLoading = false
         error = nil
+        await requestUnrequestedAvatars(in: replacement.rows)
     }
 
     private func install(_ snapshot: PresentedChatListSnapshotFfi) async {
@@ -428,6 +439,62 @@ final class ChatListViewModel {
         isLoading = false
         if let snapshotObserver {
             await snapshotObserver(snapshot)
+        }
+        await requestUnrequestedAvatars(in: snapshot.rows)
+    }
+
+    /// Registers visible demand for row avatars the core has not acquired yet so newly linked
+    /// chats fetch their pictures without waiting for the user to open each conversation.
+    private func requestUnrequestedAvatars(in rows: [PresentedChatRowFfi]) async {
+        var targetsByKey: [String: RequestedAvatarKey] = [:]
+        for asset in rows.compactMap(\.avatarAsset) where AvatarAssetReads.needsRequest(asset) {
+            let key = RequestedAvatarKey(
+                availability: asset.availability,
+                contentRevision: asset.contentRevision
+            )
+            guard requestedAvatarKeys[asset.target] != key else { continue }
+            requestedAvatarKeys[asset.target] = key
+            targetsByKey[asset.target] = key
+        }
+        guard !targetsByKey.isEmpty else { return }
+
+        var returnedAssets: [AvatarAssetFfi] = []
+        let batches = AvatarAssetReads.batches(targetsByKey.keys.sorted())
+        for (index, batch) in batches.enumerated() {
+            do {
+                returnedAssets += try await runtime.requestAvatarAssets(
+                    accountRef: account.accountRef,
+                    targets: batch
+                )
+                try Task.checkCancellation()
+            } catch is CancellationError {
+                for remaining in batches[index...] {
+                    for target in remaining { requestedAvatarKeys[target] = nil }
+                }
+                return
+            } catch {
+                for target in batch { requestedAvatarKeys[target] = nil }
+            }
+        }
+
+        let readable = AvatarAssetReads.readableReferences(
+            returnedAssets.filter { asset in
+                guard let reference = asset.reference else { return false }
+                return avatarBytesByReference[reference]?.contentRevision != asset.contentRevision
+            }
+        )
+        guard !readable.isEmpty else { return }
+        do {
+            let payloads = try await AvatarAssetReads.read(
+                runtime: runtime,
+                accountRef: account.accountRef,
+                references: readable
+            )
+            avatarBytesByReference.merge(payloads) { _, latest in latest }
+        } catch is CancellationError {
+            return
+        } catch {
+            // Remote URL/placeholder presentation remains available until the next snapshot.
         }
     }
 }
