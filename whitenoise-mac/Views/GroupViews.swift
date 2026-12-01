@@ -469,7 +469,7 @@ struct GroupImagePickerSheet: View {
 
                     HStack(spacing: 8) {
                         TextField(L10n.string("Search images"), text: $workspace.groupImageSearchQuery)
-                            .textFieldStyle(.roundedBorder)
+                            .wnPillField()
                             .onSubmit {
                                 Task { await workspace.searchGroupImages() }
                             }

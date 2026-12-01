@@ -93,7 +93,7 @@ private struct DisappearingCustomDurationEditor: View {
                 // Closure-based stepper: no range, so no stride arithmetic to trap on.
                 Stepper {
                     TextField("", text: $duration.text)
-                        .textFieldStyle(.roundedBorder)
+                        .wnPillField()
                         .frame(width: 64)
                         .accessibilityLabel(L10n.string("Duration value"))
                 } onIncrement: {

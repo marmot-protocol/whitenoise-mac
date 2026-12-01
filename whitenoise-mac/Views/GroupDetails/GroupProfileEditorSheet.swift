@@ -44,7 +44,7 @@ struct GroupProfileEditorSheet: View {
                         Text(L10n.string("Group name"))
                         TextField(L10n.string("Group name"), text: $name)
                             .labelsHidden()
-                            .textFieldStyle(.roundedBorder)
+                            .wnPillField()
                     }
                     // The label stays "Description"; the prompt only fills an empty field (M-12).
                     VStack(alignment: .leading, spacing: 6) {
@@ -54,8 +54,8 @@ struct GroupProfileEditorSheet: View {
                             prompt: Text(L10n.string("Add a description")), axis: .vertical
                         )
                         .labelsHidden()
-                        .textFieldStyle(.roundedBorder)
                         .lineLimit(2...4)
+                        .wnTextBox()
                     }
                     SettingsErrorView(error: error)
                 }
