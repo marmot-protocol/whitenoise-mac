@@ -312,10 +312,10 @@ private struct StorageLimitRow: View {
             VStack(alignment: .trailing, spacing: 4) {
                 HStack(spacing: 8) {
                     TextField(title, text: fieldText)
-                        .textFieldStyle(.roundedBorder)
                         .labelsHidden()
                         .multilineTextAlignment(.trailing)
                         .monospacedDigit()
+                        .wnPillField()
                         .frame(width: StorageLimitRowMetrics.numberFieldWidth)
                         .focused($isFocused)
                         .onSubmit {
