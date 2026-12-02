@@ -7,10 +7,12 @@ import SwiftUI
 /// fields are pills; every other text field is Apple's own `.roundedBorder` field.
 enum WNPillFieldMetrics {
     static let horizontalPadding: CGFloat = 12
-    /// The soft focus halo (M-42): the values `capsuleFocusHalo` uses on the sidebar search, kept
+    /// The focus cue (M-42, owner decision 2026-12-02): a 1 pt line just outside the field at 30%
+    /// primary opacity, replacing the earlier 2.5 pt halo at 18%. The sidebar search's
+    /// `MessagesLayout.focusHaloWidth` / `focusHaloOpacity` carry the same values; they are kept
     /// here so the pill family does not depend on that branch. Converge on one when both land.
-    static let focusHaloWidth: CGFloat = 2.5
-    static let focusHaloOpacity: Double = 0.18
+    static let focusHaloWidth: CGFloat = 1
+    static let focusHaloOpacity: Double = 0.3
 
     static func height(for controlSize: ControlSize) -> CGFloat {
         switch controlSize {
@@ -74,8 +76,9 @@ private struct WNPillFieldChrome: ViewModifier {
     }
 }
 
-/// The soft focus halo, just outside the field and concentric with it: half the halo's width
-/// outside the edge, with the radius grown by the same amount. `nil` is a capsule.
+/// The focus line, just outside the field and concentric with it: the stroke's path runs half
+/// its width outside the edge, with the radius grown by the same amount, so the whole line sits
+/// outside the field. `nil` is a capsule.
 private struct WNPillFocusHalo: View {
     let cornerRadius: CGFloat?
 
