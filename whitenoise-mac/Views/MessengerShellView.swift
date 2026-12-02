@@ -2137,8 +2137,13 @@ private struct NoChatsDetailState: View {
 
 /// The empty state's one action: the largest prominent capsule the platform draws, in the app's
 /// monochrome ink. Liquid Glass on macOS 26; the existing prominent capsule on macOS 15.6.
+///
+/// In a window that is not key it draws as neutral glass with the primary label, the way Apple's
+/// default button stops being filled in an inactive window; tinted ink glass would otherwise fade
+/// to a light grey capsule under the forced light label.
 private struct NewChatPillButton: View {
     @Environment(\.locale) private var locale
+    @Environment(\.appearsActive) private var appearsActive
     let action: () -> Void
 
     var body: some View {
@@ -2148,15 +2153,23 @@ private struct NewChatPillButton: View {
         // size and shape wrap the style so the tier's own environment reads see them.
         Group {
             if #available(macOS 26, *) {
-                Button(action: action) {
-                    // Named, as the sent bubble's text is: the ink glass is `fillPrimary`, so its
-                    // content is the `fill` family's pairing token in both appearances.
-                    Label(title, systemImage: "plus.bubble")
-                        .foregroundStyle(WNColor.fillContentPrimary)
+                if appearsActive {
+                    Button(action: action) {
+                        // Named, as the sent bubble's text is: the ink glass is `fillPrimary`, so
+                        // its content is the `fill` family's pairing token in both appearances.
+                        Label(title, systemImage: "plus.bubble")
+                            .foregroundStyle(WNColor.fillContentPrimary)
+                    }
+                    .buttonBorderShape(.capsule)
+                    .tint(WNColor.fillPrimary)
+                    .buttonStyle(.glassProminent)
+                } else {
+                    Button(action: action) {
+                        Label(title, systemImage: "plus.bubble")
+                    }
+                    .buttonBorderShape(.capsule)
+                    .buttonStyle(.glass)
                 }
-                .buttonBorderShape(.capsule)
-                .tint(WNColor.fillPrimary)
-                .buttonStyle(.glassProminent)
             } else {
                 Button(action: action) {
                     Label(title, systemImage: "plus.bubble")
