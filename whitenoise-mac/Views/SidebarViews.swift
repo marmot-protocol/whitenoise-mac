@@ -256,8 +256,9 @@ struct ChatListDrawerView: View {
                         )
                     }
                     .toolbar {
-                        // Filter, New Chat (in every filter, Archived included) and Search in one
-                        // glass pill; Search morphs it into the one search field for chats and
+                        // New Chat (in every filter, Archived included) on its own glass circle,
+                        // then Filter and Search in one glass capsule, on the column's trailing
+                        // edge; Search morphs the capsule into the one search field for chats and
                         // messages (M-10, M-16, M-26). The pill draws its own glass.
                         ToolbarItem(placement: .automatic) {
                             SidebarToolbarPill(

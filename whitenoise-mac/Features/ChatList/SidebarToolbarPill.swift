@@ -1,12 +1,15 @@
 import SwiftUI
 
-/// The glass pill over the chat list: Filter, New Chat and Search. Search morphs the pill into the
-/// sidebar's one search field for chats and messages, at the same height; Escape, or clearing the
-/// field, morphs it back. A query still in the field keeps it open.
+/// The glass controls over the chat list, on the column's trailing edge: New Chat as a round glass
+/// button, then one glass capsule holding Filter and Search. Search morphs the capsule into the
+/// sidebar's one search field for chats and messages, at the same height and across the whole
+/// toolbar width, while New Chat folds away; Escape, or clearing the field, morphs it back. A query
+/// still in the field keeps it open.
 ///
-/// On macOS 26 and later the two shapes share one Liquid Glass identity, so the system morphs one
-/// into the other. `searchToolbarBehavior(.minimize)` would be the native way, but it is not
-/// available on macOS. macOS 15.6 shows the same controls on a material capsule and cross-fades.
+/// On macOS 26 and later the shapes share one `GlassEffectContainer` and the capsule and the field
+/// one Liquid Glass identity, so the system morphs one into the other. `searchToolbarBehavior
+/// (.minimize)` would be the native way, but it is not available on macOS. macOS 15.6 shows the same
+/// controls on material shapes and cross-fades.
 struct SidebarToolbarPill<FilterMenu: View>: View {
     @Binding var searchText: String
     @Binding var isSearchExpanded: Bool
@@ -23,6 +26,9 @@ struct SidebarToolbarPill<FilterMenu: View>: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var glassNamespace
+    /// The toolbar item's leading edge in window coordinates (the sidebar starts at the window's
+    /// leading edge), measured once laid out. `nil` until then.
+    @State private var leadingX: CGFloat?
 
     init(
         searchText: Binding<String>,
@@ -46,25 +52,51 @@ struct SidebarToolbarPill<FilterMenu: View>: View {
         isSearchExpanded || !searchText.isEmpty
     }
 
+    /// From where the toolbar actually put the item to the rows' trailing inset, so the controls and
+    /// the field end on the inset in the pinned 300 pt column (M-19), where the selection fills and
+    /// the foot end. A fixed width, not an ideal one: the toolbar trims an item's ideal width by a
+    /// few points.
+    private var toolbarWidth: CGFloat {
+        // A toolbar item can report its x in its own hosting view (≈ 0) rather than the window; a width
+        // from that overflows the toolbar. Trust only an x past the traffic lights and inside the
+        // column, and stay within a few points of the expected slot.
+        let fallback = MessagesLayout.sidebarToolbarWidth
+        guard let leadingX,
+            (MessagesLayout.windowTrafficLightZoneWidth...MessagesLayout.chatListColumnWidth / 2).contains(leadingX)
+        else { return fallback }
+        return min(fallback + 4, max(fallback - 4, MessagesLayout.sidebarToolbarTrailingX - leadingX))
+    }
+
     var body: some View {
         SidebarToolbarGlassContainer {
-            if showsSearchField {
-                SidebarToolbarSearchField(
-                    text: $searchText,
-                    isFocused: isSearchFocused,
-                    focusRequest: searchFocusRequest,
-                    onFocusRequestHandled: { handled in
-                        if searchFocusRequest == handled { searchFocusRequest = nil }
-                    },
-                    onDismiss: dismissSearch
-                )
-                .sidebarToolbarGlass(in: glassNamespace)
-            } else {
-                SidebarToolbarPillButtons(onNewChat: onNewChat, onSearch: openSearch) { filterMenu }
-                    .sidebarToolbarGlass(in: glassNamespace)
+            HStack(spacing: MessagesLayout.sidebarToolbarControlSpacing) {
+                if showsSearchField {
+                    SidebarToolbarSearchField(
+                        text: $searchText,
+                        isFocused: isSearchFocused,
+                        focusRequest: searchFocusRequest,
+                        onFocusRequestHandled: { handled in
+                            if searchFocusRequest == handled { searchFocusRequest = nil }
+                        },
+                        onDismiss: dismissSearch
+                    )
+                    .sidebarToolbarGlass(in: Capsule(), id: GlassID.capsule, namespace: glassNamespace)
+                } else {
+                    SidebarToolbarNewChatButton(action: onNewChat)
+                        .sidebarToolbarGlass(in: Circle(), id: GlassID.newChat, namespace: glassNamespace)
+                    SidebarToolbarPillButtons(onSearch: openSearch) { filterMenu }
+                        .sidebarToolbarGlass(in: Capsule(), id: GlassID.capsule, namespace: glassNamespace)
+                }
             }
         }
-        .frame(height: MessagesLayout.sidebarToolbarPillHeight)
+        // The controls sit on the trailing edge; the field takes the whole width.
+        .frame(width: toolbarWidth, height: MessagesLayout.sidebarToolbarPillHeight, alignment: .trailing)
+        .onGeometryChange(for: CGFloat.self) {
+            $0.frame(in: .global).minX
+        } action: { x in
+            // The leading edge doesn't move with the width, so this settles after one pass.
+            if leadingX.map({ abs($0 - x) > 0.5 }) ?? true { leadingX = x }
+        }
         .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: showsSearchField)
     }
 
@@ -84,11 +116,47 @@ struct SidebarToolbarPill<FilterMenu: View>: View {
     }
 }
 
-/// Filter, New Chat and Search as unframed template glyphs inside the pill (M-20). All three are
-/// equally available, so they share one treatment: the same frame, weight, scale and primary
-/// color (a borderless button otherwise draws its glyph dimmer than a menu's).
+/// The toolbar shapes' Liquid Glass identities: the capsule and the search field share one, so the
+/// system morphs one into the other. Outside the generic pill, which cannot hold static storage.
+private enum GlassID {
+    static let newChat = "sidebarToolbarNewChat"
+    static let capsule = "sidebarToolbarPill"
+}
+
+/// New Chat on its own round glass button, the height of the capsule beside it: the one action that
+/// starts something, set apart from the two that find something.
+private struct SidebarToolbarNewChatButton: View {
+    let action: () -> Void
+
+    @Environment(\.locale) private var locale
+
+    var body: some View {
+        // Plain, like the capsule's glyphs: a borderless button draws its glyph dimmer at rest. The
+        // interactive glass gives the press feedback.
+        Button(action: action) {
+            // The same symbol as New Message on iOS.
+            Label(L10n.string("New chat", locale: locale), systemImage: "plus.bubble")
+                .labelStyle(.iconOnly)
+                .sidebarPillGlyphStyle()
+                .frame(width: MessagesLayout.sidebarToolbarPillHeight, height: MessagesLayout.sidebarToolbarPillHeight)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .help(L10n.string("New chat", locale: locale))
+    }
+}
+
+#Preview("New chat glass button") {
+    SidebarToolbarNewChatButton(action: {})
+        .background(.regularMaterial, in: Circle())
+        .padding()
+}
+
+/// Filter and Search as unframed template glyphs inside the capsule (M-20). Both are equally
+/// available, so they share one treatment: the same frame, weight, scale and primary color (a
+/// borderless button otherwise draws its glyph dimmer than a menu's). A filter in use widens its
+/// control into a labelled ink capsule, which the cell's minimum width leaves room for.
 private struct SidebarToolbarPillButtons<FilterMenu: View>: View {
-    let onNewChat: () -> Void
     let onSearch: () -> Void
     @ViewBuilder let filterMenu: FilterMenu
 
@@ -97,17 +165,10 @@ private struct SidebarToolbarPillButtons<FilterMenu: View>: View {
     var body: some View {
         HStack(spacing: 8) {
             filterMenu
-                .sidebarPillGlyph()
-            // Plain buttons: a borderless button draws its glyph dimmer at rest than the filter
-            // menu's, which made two available actions look disabled. The pill's interactive
-            // glass gives the press feedback.
-            Button(action: onNewChat) {
-                // The same symbol as New Message on iOS.
-                Label(L10n.string("New chat", locale: locale), systemImage: "plus.bubble")
-                    .sidebarPillGlyph()
-            }
-            .buttonStyle(.plain)
-            .help(L10n.string("New chat", locale: locale))
+                .sidebarPillGlyph(flexibleWidth: true)
+            // Plain: a borderless button draws its glyph dimmer at rest than the filter menu's,
+            // which made an available action look disabled. The capsule's interactive glass gives
+            // the press feedback.
             Button(action: onSearch) {
                 Label(L10n.string("Search", locale: locale), systemImage: "magnifyingglass")
                     .sidebarPillGlyph()
@@ -119,20 +180,34 @@ private struct SidebarToolbarPillButtons<FilterMenu: View>: View {
         .labelStyle(.iconOnly)
         .menuStyle(.button)
         .buttonStyle(.borderless)
-        .padding(.horizontal, 8)
+        // The 28 pt cells sit 4 pt inside the 36 pt capsule on every side, so a filter's ink capsule
+        // is concentric with the glass around it.
+        .padding(.horizontal, 4)
         .frame(maxHeight: .infinity)
     }
 }
 
 private extension View {
-    /// One glyph treatment for every control in the pill.
-    func sidebarPillGlyph() -> some View {
+    /// One glyph look for every control over the chat list.
+    func sidebarPillGlyphStyle() -> some View {
         self
             .imageScale(.large)
             .fontWeight(.regular)
             .symbolRenderingMode(.monochrome)
             .foregroundStyle(.primary)
-            .frame(width: MessagesLayout.circleControlSize, height: MessagesLayout.circleControlSize)
+    }
+
+    /// A capsule control's glyph cell. `flexibleWidth` lets a control grow past the square cell (the
+    /// filter naming the filter in use) without moving its neighbour's cell.
+    func sidebarPillGlyph(flexibleWidth: Bool = false) -> some View {
+        self
+            .sidebarPillGlyphStyle()
+            .frame(
+                minWidth: MessagesLayout.circleControlSize,
+                idealWidth: flexibleWidth ? nil : MessagesLayout.circleControlSize,
+                maxWidth: flexibleWidth ? nil : MessagesLayout.circleControlSize
+            )
+            .frame(height: MessagesLayout.circleControlSize)
             .contentShape(Rectangle())
     }
 }
@@ -151,24 +226,6 @@ private struct SidebarToolbarSearchField: View {
     /// Whether AppKit's first responder is this field (or its field editor). The focus ring follows
     /// this, not SwiftUI's `FocusState`, which never learns about focus taken through the bridge.
     @State private var isEditing = false
-    /// The field's leading edge in window coordinates (the sidebar starts at the window's leading
-    /// edge), measured once laid out. `nil` until then.
-    @State private var leadingX: CGFloat?
-
-    /// Ends the field exactly on the rows' trailing inset, from where the toolbar actually put it.
-    /// A fixed width, not an ideal one: the toolbar trims an item's ideal width by a few points.
-    private var fieldWidth: CGFloat {
-        // A toolbar item can report its x in its own hosting view (≈ 0) rather than the window; a width
-        // from that overflows the toolbar. Trust only an x past the traffic lights and inside the
-        // column, and never exceed the slot by more than a few points.
-        let fallback = MessagesLayout.sidebarToolbarSearchFieldWidth
-        guard let leadingX,
-            (MessagesLayout.windowTrafficLightZoneWidth...MessagesLayout.chatListColumnWidth / 2).contains(leadingX)
-        else { return fallback }
-        return min(
-            fallback + 4,
-            max(MessagesLayout.circleControlSize * 3, MessagesLayout.sidebarToolbarSearchFieldTrailingX - leadingX))
-    }
 
     private var closeLabel: String {
         L10n.string(text.isEmpty ? "Close Search" : "Clear and Close Search", locale: locale)
@@ -222,16 +279,8 @@ private struct SidebarToolbarSearchField: View {
             .accessibilityLabel(closeLabel)
         }
         .padding(.horizontal, 12)
-        // From the field's measured leading edge to the rows' trailing inset in the pinned 300 pt
-        // column (M-19), so the field ends where the selection fills and the foot end.
-        .frame(width: fieldWidth)
-        .frame(maxHeight: .infinity)
-        .onGeometryChange(for: CGFloat.self) {
-            $0.frame(in: .global).minX
-        } action: { x in
-            // The leading edge doesn't move with the width, so this settles after one pass.
-            if leadingX.map({ abs($0 - x) > 0.5 }) ?? true { leadingX = x }
-        }
+        // The whole toolbar width, which the pill measures to end on the rows' trailing inset.
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         // The plain field draws no focus ring of its own on the glass: the shared soft monochrome
         // halo says where typing goes, as Mail's and Messages' search fields do (M-22).
         .capsuleFocusHalo(isEditing)
@@ -250,13 +299,14 @@ private struct SidebarToolbarSearchField: View {
     }
 }
 
-/// One `GlassEffectContainer` around both shapes, so their glass morphs between them.
+/// One `GlassEffectContainer` around every shape, so their glass morphs between them; its spacing is
+/// the gap between New Chat and the capsule.
 private struct SidebarToolbarGlassContainer<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
         if #available(macOS 26.0, *) {
-            GlassEffectContainer { content }
+            GlassEffectContainer(spacing: MessagesLayout.sidebarToolbarControlSpacing) { content }
         } else {
             content
         }
@@ -264,20 +314,20 @@ private struct SidebarToolbarGlassContainer<Content: View>: View {
 }
 
 private extension View {
-    /// Interactive glass capsule sharing one identity across the pill's two shapes; a material
-    /// capsule before macOS 26.
+    /// Interactive glass in `shape`, with an identity the container morphs by (the capsule and the
+    /// search field share one); a material shape before macOS 26.
     @ViewBuilder
-    func sidebarToolbarGlass(in namespace: Namespace.ID) -> some View {
+    func sidebarToolbarGlass(in shape: some Shape, id: String, namespace: Namespace.ID) -> some View {
         if #available(macOS 26.0, *) {
-            glassEffect(.regular.interactive(), in: Capsule())
-                .glassEffectID("sidebarToolbarPill", in: namespace)
+            glassEffect(.regular.interactive(), in: shape)
+                .glassEffectID(id, in: namespace)
         } else {
-            background(.regularMaterial, in: Capsule())
+            background(.regularMaterial, in: shape)
         }
     }
 }
 
-#Preview("Sidebar toolbar pill") {
+#Preview("Sidebar toolbar") {
     @Previewable @State var text = ""
     @Previewable @State var isExpanded = false
     @Previewable @FocusState var isFocused: Bool

@@ -411,20 +411,23 @@ enum MessagesLayout {
     static let groupDetailsAvatarSize: CGFloat = 72
     /// The chat list's one fixed width (owner decision M-19).
     static let chatListColumnWidth: CGFloat = 300
-    /// The glass pill over the chat list (Filter, New Chat, Search) and the search field it morphs
-    /// into: one height for both shapes.
+    /// The glass controls over the chat list (the New Chat circle, the Filter and Search capsule)
+    /// and the search field the capsule morphs into: one height for every shape.
     static let sidebarToolbarPillHeight: CGFloat = 36
+    /// Between the New Chat circle and the Filter and Search capsule.
+    static let sidebarToolbarControlSpacing: CGFloat = 8
     /// Between the traffic lights' strip and the first toolbar item, where the toolbar places it
     /// (measured at about 15 pt).
     static let sidebarToolbarLeadingGap: CGFloat = 16
-    /// The search field the pill morphs into, before its real leading edge has been measured: from
-    /// where the toolbar starts the pill to the chat rows' trailing inset. Once laid out, the field
-    /// sizes itself from its measured window position instead (`SidebarToolbarSearchField`).
-    static let sidebarToolbarSearchFieldWidth: CGFloat =
+    /// The chat list's toolbar item before its real leading edge has been measured: from where the
+    /// toolbar starts it to the chat rows' trailing inset. Once laid out, the item sizes itself from
+    /// its measured window position instead (`SidebarToolbarPill`).
+    static let sidebarToolbarWidth: CGFloat =
         chatListColumnWidth - windowTrafficLightZoneWidth - sidebarToolbarLeadingGap - sidebarListRowInset
-    /// Where the pill's search field ends in the window: the chat rows' trailing inset in the pinned
-    /// column (M-19), so the field, the selection fills and the foot share one trailing edge.
-    static let sidebarToolbarSearchFieldTrailingX: CGFloat = chatListColumnWidth - sidebarListRowInset
+    /// Where the chat list's toolbar controls and search field end in the window: the chat rows'
+    /// trailing inset in the pinned column (M-19), so they, the selection fills and the foot share
+    /// one trailing edge.
+    static let sidebarToolbarTrailingX: CGFloat = chatListColumnWidth - sidebarListRowInset
     /// The capsule search fields' focus halo, drawn outside the capsule (`capsuleFocusHalo`).
     static let focusHaloWidth: CGFloat = 2.5
     /// How strongly the focus halo shows: light enough to read as a glow beside the system's own
