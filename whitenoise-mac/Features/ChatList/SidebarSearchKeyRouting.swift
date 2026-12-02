@@ -11,7 +11,7 @@ enum SidebarSearchKey {
 extension View {
     /// Routes ↑, ↓ and Return from the sidebar's search field to its message results.
     ///
-    /// The field sits in the toolbar pill (`SidebarToolbarPill`), outside the list, so
+    /// The field sits in its own row above the list (`SidebarSearchField`), outside it, so
     /// `onKeyPress` on the list never sees a key typed into it. While
     /// `isActive` (the field has focus) a local key-down monitor reads plain ↑ / ↓ / Return in the
     /// window that had focus, and passes each to `handle`; a key `handle` declines goes on to the

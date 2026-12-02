@@ -66,7 +66,7 @@ final class ChatPerformanceUITests: XCTestCase {
 
     func testChatSearchFilterPerformance() {
         let app = launchFixture()
-        // The sidebar search opens from the loupe in the chat list's toolbar pill.
+        // The sidebar search opens from the loupe in the chat list's toolbar capsule.
         let openSearch = app.buttons["chat.list.search.open"]
         XCTAssertTrue(openSearch.waitForExistence(timeout: 5))
         openSearch.click()

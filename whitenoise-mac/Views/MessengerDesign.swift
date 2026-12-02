@@ -411,10 +411,11 @@ enum MessagesLayout {
     static let groupDetailsAvatarSize: CGFloat = 72
     /// The chat list's one fixed width (owner decision M-19).
     static let chatListColumnWidth: CGFloat = 300
-    /// The glass controls over the chat list (the New Chat circle, the Filter and Search capsule)
-    /// and the search field the capsule morphs into: one height for every shape.
+    /// The glass controls over the chat list (the Filter and Search capsule, the New Chat circle)
+    /// and the sidebar search field in its row under them: one height for every shape, the large
+    /// pill field's.
     static let sidebarToolbarPillHeight: CGFloat = 36
-    /// Between the New Chat circle and the Filter and Search capsule.
+    /// Between the Filter and Search capsule and the New Chat circle.
     static let sidebarToolbarControlSpacing: CGFloat = 8
     /// Between the traffic lights' strip and the first toolbar item, where the toolbar places it
     /// (measured at about 15 pt).
@@ -424,15 +425,16 @@ enum MessagesLayout {
     /// its measured window position instead (`SidebarToolbarPill`).
     static let sidebarToolbarWidth: CGFloat =
         chatListColumnWidth - windowTrafficLightZoneWidth - sidebarToolbarLeadingGap - sidebarListRowInset
-    /// Where the chat list's toolbar controls and search field end in the window: the chat rows'
-    /// trailing inset in the pinned column (M-19), so they, the selection fills and the foot share
-    /// one trailing edge.
+    /// Where the chat list's toolbar controls end in the window: the chat rows' trailing inset in the
+    /// pinned column (M-19), so they, the search field, the selection fills and the foot share one
+    /// trailing edge.
     static let sidebarToolbarTrailingX: CGFloat = chatListColumnWidth - sidebarListRowInset
-    /// The capsule search fields' focus halo, drawn outside the capsule (`capsuleFocusHalo`).
-    static let focusHaloWidth: CGFloat = 2.5
-    /// How strongly the focus halo shows: light enough to read as a glow beside the system's own
-    /// rings rather than a dark border.
-    static let focusHaloOpacity: Double = 0.18
+    /// The capsule search fields' focus line, a 1 pt line just outside the capsule
+    /// (`capsuleFocusHalo`).
+    static let focusHaloWidth: CGFloat = 1
+    /// How strongly the focus line shows: the app's ink at 30%, clear enough to say where typing
+    /// goes without reading as a dark border.
+    static let focusHaloOpacity: Double = 0.3
     /// Between a chat row's avatar and its text column; separators start at that column (M-21).
     static let chatRowAvatarTextSpacing: CGFloat = 12
     /// Inside the open chat's selection fill, between its edge and the row's avatar and badges.
@@ -582,7 +584,7 @@ struct MessagesSearchField<Accessory: View>: View {
         .background {
             MessagesSearchFieldBackground()
         }
-        // A plain text field draws no focus ring; the shared soft monochrome halo says where typing
+        // A plain text field draws no focus ring; the shared monochrome focus line says where typing
         // goes, the same as the sidebar search field (M-22).
         .capsuleFocusHalo(isFocused)
         .task {
@@ -653,10 +655,10 @@ struct MessagesCircleControlBackground: View {
 }
 
 extension View {
-    /// The keyboard-focus cue for the app's capsule search fields: a soft monochrome halo just
-    /// outside the capsule, like the system focus ring but in the app's ink instead of the accent
-    /// color (M-22). One modifier for the sidebar search and `MessagesSearchField`; an inner stroke
-    /// would read as a heavy black border.
+    /// The keyboard-focus cue for the app's capsule search fields: a 1 pt monochrome line just
+    /// outside the capsule at 30% ink, like the system focus ring but in the app's ink instead of
+    /// the accent color (M-22). One modifier for the sidebar search and `MessagesSearchField`; an
+    /// inner stroke would read as a heavy black border.
     func capsuleFocusHalo(_ isFocused: Bool) -> some View {
         overlay {
             if isFocused {
@@ -664,7 +666,7 @@ extension View {
                     .stroke(
                         Color.primary.opacity(MessagesLayout.focusHaloOpacity), lineWidth: MessagesLayout.focusHaloWidth
                     )
-                    // Centred on a path half its width outside the capsule: the halo runs from the
+                    // Centred on a path half its width outside the capsule: the line runs from the
                     // capsule's edge outward, leaving the field's own fill and glass untouched.
                     .padding(-MessagesLayout.focusHaloWidth / 2)
                     .allowsHitTesting(false)
@@ -678,7 +680,7 @@ extension View {
 /// first responder (KVO-compliant), so a focus cue follows AppKit's real focus whether it came from
 /// here, a click or the keyboard. A few short retries cover the field attaching after SwiftUI's
 /// update (a toolbar item reaches its window late). Shared by `MessagesSearchField` and the sidebar
-/// search field in the toolbar pill.
+/// search field (`SidebarSearchField`).
 struct SearchFieldFirstResponderBridge: NSViewRepresentable {
     /// Make the field first responder once it is in the window, once per appearance (autofocus).
     /// Turning this off and on again asks once more.
@@ -689,8 +691,8 @@ struct SearchFieldFirstResponderBridge: NSViewRepresentable {
     /// Called once a `focusRequest` has been honoured, so its owner can clear it; a request left
     /// set would otherwise focus the field again whenever it next appears.
     var onFocusRequestHandled: (UUID) -> Void = { _ in }
-    /// How many superviews up to look for the field. The toolbar pill sits deeper in its item's
-    /// hosting views than an inline field does.
+    /// How many superviews up to look for the field. A field in a toolbar item sits deeper in its
+    /// item's hosting views than an inline field does.
     var ancestorSearchDepth = 6
     /// Called with the field's real editing state whenever it changes.
     let onEditingChanged: (Bool) -> Void

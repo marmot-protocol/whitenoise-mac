@@ -49,15 +49,15 @@ struct ChatListDrawerView: View {
     /// the composer leaves the group flow: closed (on Create, on cancel, on the account switch that
     /// closes it) or back on its first pane, which is also where New Chat restarts a draft.
     @State private var groupDraftImage: GroupDraftImage?
-    /// The sidebar's one search field, in the toolbar pill (M-26).
+    /// The sidebar's one search field, in its row under the toolbar (M-26).
     @FocusState private var isSearchFocused: Bool
     /// The chat result ↓ / ↑ have reached from the search field. Only marked, never opened, until
     /// Return; the Messages section keeps its own reached match after the chats.
     @State private var searchHighlightedChatId: String?
-    /// Whether the toolbar pill shows the search field rather than its buttons. A query in the
-    /// field keeps it open as well.
+    /// Whether the search field's row is open under the toolbar. A query in the field keeps it open
+    /// as well.
     @State private var isSearchExpanded = false
-    /// A pending request (`⇧⌘F`, the pill's Search) to put the caret in the search field, even when
+    /// A pending request (`⇧⌘F`, the toolbar's Search) to put the caret in the search field, even when
     /// it already shows a query. The field clears it once it has taken focus.
     @State private var searchFieldFocusRequest: UUID?
 
@@ -116,6 +116,24 @@ struct ChatListDrawerView: View {
                 // rather than in the overlay those matches replace.
                 let showsChatSearchFailure =
                     showsMessageSection && visibleChats.isEmpty && search?.phase == .failed
+
+                if showsSearchField {
+                    // Its own full-width row at the top of the sidebar, under the toolbar, as in
+                    // Mail and Notes; the toolbar keeps Filter and New Chat beside it.
+                    SidebarSearchField(
+                        text: $workspace.searchText,
+                        isFocused: $isSearchFocused,
+                        focusRequest: searchFieldFocusRequest,
+                        onFocusRequestHandled: { handled in
+                            if searchFieldFocusRequest == handled { searchFieldFocusRequest = nil }
+                        },
+                        onDismiss: dismissSearch
+                    )
+                    .padding(.horizontal, MessagesLayout.sidebarListRowInset)
+                    .padding(.top, 4)
+                    .padding(.bottom, 8)
+                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                }
 
                 SidebarProfileSwitcherView(
                     signedInAccounts: workspace.signedInAccounts,
@@ -256,16 +274,14 @@ struct ChatListDrawerView: View {
                         )
                     }
                     .toolbar {
-                        // New Chat (in every filter, Archived included) on its own glass circle,
-                        // then Filter and Search in one glass capsule, on the column's trailing
-                        // edge; Search morphs the capsule into the one search field for chats and
-                        // messages (M-10, M-16, M-26). The pill draws its own glass.
+                        // Filter and Search in one glass capsule, then New Chat (in every filter,
+                        // Archived included) on its own glass circle, on the column's trailing
+                        // edge; Search opens the one search field for chats and messages in its
+                        // row under the toolbar (M-10, M-16, M-26). The pill draws its own glass.
                         ToolbarItem(placement: .automatic) {
                             SidebarToolbarPill(
-                                searchText: $workspace.searchText,
-                                isSearchExpanded: $isSearchExpanded,
-                                isSearchFocused: $isSearchFocused,
-                                searchFocusRequest: $searchFieldFocusRequest,
+                                isSearchShown: showsSearchField,
+                                onSearch: openSearch,
                                 onNewChat: {
                                     if globalSearch?.coversComposer == true, workspace.isNewChatComposerVisible {
                                         // The draft is already open behind the search: go back to
@@ -275,8 +291,7 @@ struct ChatListDrawerView: View {
                                     } else {
                                         workspace.showNewChat()
                                     }
-                                },
-                                onSearchDismissed: { isChatListFocused = true }
+                                }
                             ) {
                                 ChatListFilterMenu()
                             }
@@ -394,7 +409,7 @@ struct ChatListDrawerView: View {
                 if let globalSearch {
                     SidebarGlobalSearchViewModel.open(in: workspace, globalSearch: globalSearch)
                 } else {
-                    isSearchExpanded = true
+                    withAnimation(searchFieldAnimation) { isSearchExpanded = true }
                     searchFieldFocusRequest = UUID()
                     Task { isSearchFocused = true }
                 }
@@ -405,9 +420,9 @@ struct ChatListDrawerView: View {
             // Only a request the same model issued: a new account's model starts with none.
             guard new.request != nil, new.model == old.model else { return }
             // The request may have just brought the list in front of the composer; focus the field
-            // once the search it belongs to is on screen, the pill opened into the field. The
-            // request reaches AppKit too, so a field already showing a query takes the caret back.
-            isSearchExpanded = true
+            // once the search it belongs to is on screen, the field's row open. The request reaches
+            // AppKit too, so a field already showing a query takes the caret back.
+            withAnimation(searchFieldAnimation) { isSearchExpanded = true }
             searchFieldFocusRequest = UUID()
             Task { isSearchFocused = true }
         }
@@ -418,9 +433,9 @@ struct ChatListDrawerView: View {
             searchHighlightedChatId = nil
             globalSearch?.selectedResultID = nil
             syncMessageSearch(searchLostFocus: true)
-            // An empty field that loses focus folds back into the pill.
+            // An empty field that loses focus puts its row away.
             if workspace.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                isSearchExpanded = false
+                withAnimation(searchFieldAnimation) { isSearchExpanded = false }
             }
         }
         .animation(reduceMotion ? .none : .smooth(duration: 0.18), value: selection?.isActive == true)
@@ -459,6 +474,34 @@ struct ChatListDrawerView: View {
             if pane == .newChat { groupDraftImage = nil }
         }
         .modifier(ChatListSelectionDialogs(model: selection))
+    }
+
+    /// Whether the search field's row is under the toolbar: opened, or holding a query.
+    private var showsSearchField: Bool {
+        isSearchExpanded || !workspace.searchText.isEmpty
+    }
+
+    /// The search field's row coming in and going, with the toolbar capsule's loupe.
+    private var searchFieldAnimation: Animation? {
+        reduceMotion ? nil : .smooth(duration: 0.25)
+    }
+
+    /// The toolbar's Search: opens the field's row. The field takes focus itself once it is on
+    /// screen, through its first-responder bridge; focusing it from here would land before the field
+    /// exists and leave the caret elsewhere.
+    private func openSearch() {
+        withAnimation(searchFieldAnimation) { isSearchExpanded = true }
+        searchFieldFocusRequest = UUID()
+    }
+
+    /// Escape or the field's close button: clears the search, puts the field away and gives the
+    /// keyboard back to the chat list.
+    private func dismissSearch() {
+        workspace.searchText = ""
+        withAnimation(searchFieldAnimation) { isSearchExpanded = false }
+        isSearchFocused = false
+        searchFieldFocusRequest = nil
+        isChatListFocused = true
     }
 
     /// Keeps the Messages section on the sidebar's query. An empty query puts message search away,
