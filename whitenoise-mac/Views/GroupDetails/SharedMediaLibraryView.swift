@@ -115,6 +115,7 @@ private struct SharedMediaCategoryPicker: View {
             }
         }
         .pickerStyle(.segmented)
+        .buttonBorderShape(.capsule)  // C15: a capsule, not the native rounded track.
         .labelsHidden()
         .wnStateControlTint()
     }
