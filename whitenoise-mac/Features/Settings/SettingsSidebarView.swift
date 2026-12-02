@@ -2,8 +2,8 @@
 //  SettingsSidebarView.swift
 //  whitenoise-mac
 //
-//  Native macOS Settings sidebar (S01): active profile summary/QR and Add Profile at the top,
-//  the #1036 category list in a native sidebar `List(selection:)`, clearly separated destructive
+//  Native macOS Settings sidebar (S01): a profile card at the top (the active profile with its QR,
+//  then Add Profile… or Switch Profile, as on iOS), the #1036 category list in a native sidebar `List(selection:)`, clearly separated destructive
 //  account actions at the bottom, and the app version footer.
 //
 
@@ -17,6 +17,11 @@ struct SettingsSidebarView: View {
     let devicesAvailable: Bool
     let isAccountMutationInProgress: Bool
     let preferredLocale: Locale
+    /// Every signed-in profile, the active one included. With two or more, the profile card offers
+    /// Switch Profile instead of Add Profile….
+    var signedInAccounts: [AccountItem] = []
+    /// Selects another signed-in profile the way the chat list's profile switcher does.
+    var onSelectAccount: (AccountItem) -> Void = { _ in }
 
     /// Hosted here rather than on the Sign Out row: a sheet anchored to a list row scrolls the
     /// list to reveal that row when it opens, which pushes the identity row under the window
@@ -36,11 +41,14 @@ struct SettingsSidebarView: View {
     var body: some View {
         List(selection: selection) {
             Section {
-                SettingsSidebarActiveProfileRow(
+                SettingsSidebarProfileCard(
                     account: account,
-                    preferredLocale: preferredLocale
+                    signedInAccounts: signedInAccounts,
+                    isAccountMutationInProgress: isAccountMutationInProgress,
+                    preferredLocale: preferredLocale,
+                    onSelectAccount: onSelectAccount,
+                    onAddProfile: coordinator.beginAddProfile
                 )
-                SettingsSidebarAddProfileRow(onAddProfile: coordinator.beginAddProfile)
             }
 
             ForEach(
@@ -102,6 +110,65 @@ struct SettingsSidebarView: View {
     }
 }
 
+/// The profile card, as on iOS: one rounded group on the raised control surface (white in Light)
+/// holding the active profile and, under an inset divider that starts at the text column, the
+/// profile-management row: Add Profile… while this is the only signed-in profile, Switch Profile
+/// once there are others.
+private struct SettingsSidebarProfileCard: View {
+    let account: AccountItem
+    let signedInAccounts: [AccountItem]
+    let isAccountMutationInProgress: Bool
+    let preferredLocale: Locale
+    let onSelectAccount: (AccountItem) -> Void
+    let onAddProfile: () -> Void
+
+    var body: some View {
+        let otherAccounts = signedInAccounts.filter { $0.id != account.id }
+        VStack(alignment: .leading, spacing: 0) {
+            SettingsSidebarActiveProfileRow(account: account, preferredLocale: preferredLocale)
+
+            Divider()
+                .padding(.leading, SettingsSidebarProfileCardMetrics.textColumnInset)
+                .padding(.trailing, SettingsSidebarProfileCardMetrics.inset)
+
+            if otherAccounts.isEmpty {
+                SettingsSidebarAddProfileRow(onAddProfile: onAddProfile)
+            } else {
+                SettingsSidebarSwitchProfileRow(
+                    activeAccount: account,
+                    signedInAccounts: signedInAccounts,
+                    otherAccounts: otherAccounts,
+                    isAccountMutationInProgress: isAccountMutationInProgress,
+                    onSelectAccount: onSelectAccount,
+                    onAddProfile: onAddProfile
+                )
+            }
+        }
+        .padding(.vertical, SettingsSidebarProfileCardMetrics.verticalPadding)
+        .background(
+            Color(nsColor: .controlBackgroundColor),
+            in: RoundedRectangle(cornerRadius: SettingsSidebarProfileCardMetrics.cornerRadius, style: .continuous)
+        )
+        .listItemTint(.monochrome)
+        .listRowInsets(EdgeInsets())
+    }
+}
+
+/// The profile card's geometry. Its rows share one leading column as wide as the avatar, so the
+/// name, Add Profile… and Switch Profile start at the same x as the divider.
+private enum SettingsSidebarProfileCardMetrics {
+    static let inset: CGFloat = 12
+    static let rowVerticalPadding: CGFloat = 8
+    /// With each row's own 8 pt, the card's top and bottom insets come to 12 pt.
+    static let verticalPadding: CGFloat = 4
+    static let columnSpacing: CGFloat = 8
+    static let cornerRadius: CGFloat = 12
+    static let leadingColumnWidth: CGFloat = MessagesLayout.settingsProfileAvatarSize
+    static let textColumnInset: CGFloat = inset + leadingColumnWidth + columnSpacing
+    static let stackedAvatarSize: CGFloat = 22
+    static let stackedAvatarOverlap: CGFloat = 8
+}
+
 private struct SettingsSidebarActiveProfileRow: View {
     @Environment(\.locale) private var locale
     let account: AccountItem
@@ -112,7 +179,7 @@ private struct SettingsSidebarActiveProfileRow: View {
         Button {
             isQRPresented = true
         } label: {
-            HStack(spacing: 10) {
+            HStack(spacing: SettingsSidebarProfileCardMetrics.columnSpacing) {
                 // The display name, not `account.initials`: the avatar derives the same two
                 // letters the Profile page and the profile switcher show.
                 ProfileImageAvatarView(
@@ -144,12 +211,11 @@ private struct SettingsSidebarActiveProfileRow: View {
                     .foregroundStyle(WNColor.textPrimary)
                     .accessibilityHidden(true)
             }
-            .padding(.vertical, 2)
-            .padding(.horizontal, SettingsSidebarRowMetrics.horizontalPadding)
+            .padding(.vertical, SettingsSidebarProfileCardMetrics.rowVerticalPadding)
+            .padding(.horizontal, SettingsSidebarProfileCardMetrics.inset)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .listRowInsets(EdgeInsets())
         .help(L10n.string("Show npub QR code", locale: locale))
         .accessibilityIdentifier("settings.sidebar.active-profile")
         .sheet(isPresented: $isQRPresented) {
@@ -168,26 +234,148 @@ private struct SettingsSidebarAddProfileRow: View {
 
     var body: some View {
         Button(action: onAddProfile) {
-            Label {
-                Text(L10n.string("Add Profile…", locale: locale))
-                    .fontWeight(.regular)
-            } icon: {
-                Image(systemName: "person.badge.plus")
-                    .foregroundStyle(.primary)
-            }
-            .settingsSidebarRowContent(isSelected: false)
+            SettingsSidebarRowLabel(
+                title: L10n.string("Add Profile…", locale: locale),
+                systemImage: SettingsSidebarRowMetrics.addProfileSymbol,
+                iconColumnWidth: SettingsSidebarProfileCardMetrics.leadingColumnWidth
+            )
+            .padding(.vertical, SettingsSidebarProfileCardMetrics.rowVerticalPadding)
+            .padding(.horizontal, SettingsSidebarProfileCardMetrics.inset)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .listItemTint(.monochrome)
-        .listRowInsets(EdgeInsets())
         .accessibilityIdentifier("settings.sidebar.add-profile")
+    }
+}
+
+/// With other signed-in profiles, the card's second row shows their avatars overlapping and opens a
+/// native menu listing every signed-in profile (the active one checked), then Add Profile…. Picking
+/// a profile runs the same switch as the chat list's profile switcher.
+private struct SettingsSidebarSwitchProfileRow: View {
+    @Environment(\.locale) private var locale
+    let activeAccount: AccountItem
+    let signedInAccounts: [AccountItem]
+    let otherAccounts: [AccountItem]
+    let isAccountMutationInProgress: Bool
+    let onSelectAccount: (AccountItem) -> Void
+    let onAddProfile: () -> Void
+
+    var body: some View {
+        Menu {
+            Section {
+                ForEach(signedInAccounts) { account in
+                    let isActive = account.id == activeAccount.id
+                    Button {
+                        guard !isActive else { return }
+                        onSelectAccount(account)
+                    } label: {
+                        if isActive {
+                            Label(account.displayName, systemImage: "checkmark")
+                        } else {
+                            Text(account.displayName)
+                        }
+                    }
+                    .disabled(isAccountMutationInProgress)
+                }
+            }
+
+            Divider()
+
+            Button(action: onAddProfile) {
+                Label(
+                    L10n.string("Add Profile…", locale: locale),
+                    systemImage: SettingsSidebarRowMetrics.addProfileSymbol
+                )
+            }
+            .disabled(isAccountMutationInProgress)
+        } label: {
+            HStack(spacing: SettingsSidebarProfileCardMetrics.columnSpacing) {
+                SettingsSidebarStackedAvatars(accounts: otherAccounts)
+                    .frame(width: SettingsSidebarProfileCardMetrics.leadingColumnWidth)
+
+                Text(L10n.string("Switch Profile", locale: locale))
+                    .font(.body)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+
+                Spacer(minLength: 0)
+
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+            .padding(.vertical, SettingsSidebarProfileCardMetrics.rowVerticalPadding)
+            .padding(.horizontal, SettingsSidebarProfileCardMetrics.inset)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .accessibilityIdentifier("settings.sidebar.switch-profile")
+    }
+}
+
+/// Up to two of the other profiles' avatars, overlapping, each ringed in the card's surface so the
+/// overlap reads (as on iOS). Decorative: the row's title says what it does.
+private struct SettingsSidebarStackedAvatars: View {
+    let accounts: [AccountItem]
+
+    var body: some View {
+        HStack(spacing: -SettingsSidebarProfileCardMetrics.stackedAvatarOverlap) {
+            ForEach(accounts.prefix(2)) { account in
+                ProfileImageAvatarView(
+                    seed: account.accountIdHex,
+                    initials: account.displayName,
+                    sanitizedPictureURL: account.sanitizedPictureURL,
+                    size: SettingsSidebarProfileCardMetrics.stackedAvatarSize,
+                    isSelected: false
+                )
+                .overlay {
+                    Circle().stroke(Color(nsColor: .controlBackgroundColor), lineWidth: 2)
+                }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// The one label every sidebar row uses (categories, Delete Profile, Sign Out…, the card's Add
+/// Profile…): the symbol centred in a fixed column at one size and weight, so wide and tall symbols
+/// line up, then the title at body size, semibold only on the selected row.
+private struct SettingsSidebarRowLabel: View {
+    let title: String
+    let systemImage: String
+    var isSelected = false
+    var iconColumnWidth: CGFloat = SettingsSidebarRowMetrics.iconColumnWidth
+
+    var body: some View {
+        HStack(spacing: SettingsSidebarRowMetrics.iconTitleSpacing) {
+            Image(systemName: systemImage)
+                .font(SettingsSidebarRowMetrics.symbolFont)
+                .imageScale(.medium)
+                .foregroundStyle(.primary)
+                .frame(width: iconColumnWidth, height: SettingsSidebarRowMetrics.iconColumnHeight)
+                .accessibilityHidden(true)
+
+            // An explicit weight either way: a row view the list reuses can otherwise keep the
+            // bold the list gives a selected row.
+            Text(title)
+                .font(.body)
+                .fontWeight(isSelected ? .semibold : .regular)
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 
 /// Every sidebar row sets `.listItemTint(.monochrome)`: the sidebar list style otherwise tints
 /// row symbols with the accent. Symbols are template symbols in primary ink (M-22, M-33), and the
-/// selected row wears the main sidebar's quiet gray fill with primary text (M-36) instead of the
-/// list's own highlight.
+/// selected row wears the main sidebar's quiet gray fill with its title semibold, like the App
+/// Store sidebar, instead of the list's own highlight.
 private struct SettingsSidebarCategoryRow: View {
     let page: SettingsPage
     let isSelected: Bool
@@ -201,12 +389,12 @@ private struct SettingsSidebarCategoryRow: View {
                 // Manage Storage) does not change `List(selection:)`, so wrap the active parent in
                 // a plain button to return from the nested sub-page.
                 Button(action: onReselect) {
-                    SettingsSidebarCategoryLabel(page: page)
+                    SettingsSidebarCategoryLabel(page: page, isSelected: isSelected)
                         .settingsSidebarRowContent(isSelected: isSelected)
                 }
                 .buttonStyle(.plain)
             } else {
-                SettingsSidebarCategoryLabel(page: page)
+                SettingsSidebarCategoryLabel(page: page, isSelected: isSelected)
                     .settingsSidebarRowContent(isSelected: isSelected)
             }
         }
@@ -219,18 +407,14 @@ private struct SettingsSidebarCategoryRow: View {
 private struct SettingsSidebarCategoryLabel: View {
     @Environment(\.locale) private var locale
     let page: SettingsPage
+    let isSelected: Bool
 
     var body: some View {
-        Label {
-            // An explicit weight: a row view the list reuses can otherwise keep the bold the
-            // list gives a selected row, so a previously selected row stays bold. The quiet fill
-            // is the only selection cue (M-36).
-            Text(page.title(in: locale))
-                .fontWeight(.regular)
-        } icon: {
-            Image(systemName: page.systemImage)
-                .foregroundStyle(.primary)
-        }
+        SettingsSidebarRowLabel(
+            title: page.title(in: locale),
+            systemImage: page.systemImage,
+            isSelected: isSelected
+        )
     }
 }
 
@@ -242,13 +426,11 @@ private struct SettingsSidebarDestructiveSection: View {
 
     var body: some View {
         Section {
-            Label {
-                Text(SettingsPage.deleteProfile.title(in: locale))
-                    .fontWeight(.regular)
-            } icon: {
-                Image(systemName: SettingsPage.deleteProfile.systemImage)
-                    .foregroundStyle(.primary)
-            }
+            SettingsSidebarRowLabel(
+                title: SettingsPage.deleteProfile.title(in: locale),
+                systemImage: SettingsPage.deleteProfile.systemImage,
+                isSelected: isDeleteProfileSelected
+            )
             .settingsSidebarRowContent(isSelected: isDeleteProfileSelected)
             .tag(SettingsPage.deleteProfile)
             .listItemTint(.monochrome)
@@ -260,13 +442,10 @@ private struct SettingsSidebarDestructiveSection: View {
             Button(action: onSignOut) {
                 // Neutral like every sidebar row (M-5, M-22): red belongs only to the sheet's
                 // confirming action. The ellipsis says a sheet follows (M-30).
-                Label {
-                    Text(L10n.string("Sign Out…", locale: locale))
-                        .fontWeight(.regular)
-                } icon: {
-                    Image(systemName: "rectangle.portrait.and.arrow.right")
-                        .foregroundStyle(.primary)
-                }
+                SettingsSidebarRowLabel(
+                    title: L10n.string("Sign Out…", locale: locale),
+                    systemImage: "rectangle.portrait.and.arrow.right"
+                )
                 .settingsSidebarRowContent(isSelected: false)
             }
             .buttonStyle(.plain)
@@ -283,7 +462,8 @@ private struct SettingsSidebarVersionFoot: View {
     var body: some View {
         SettingsVersionFooter()
             .padding(.horizontal, 14)
-            .padding(.vertical, 6)
+            .padding(.top, 6)
+            .padding(.bottom, 12)
             .frame(maxWidth: .infinity)
             .background { SettingsSidebarFootBackground() }
     }
@@ -302,10 +482,18 @@ private struct SettingsSidebarFootBackground: View {
     }
 }
 
-/// The sidebar rows' inner geometry, matching the main sidebar's chat rows.
+/// The sidebar rows' geometry: App Store–sized rows, about 36 pt tall at the default text size
+/// (a 20 pt symbol column plus 8 pt above and below), with the symbols at title 2 size. The
+/// sidebar scrolls rather than the window growing.
 private enum SettingsSidebarRowMetrics {
     static let horizontalPadding: CGFloat = 8
+    static let verticalPadding: CGFloat = 8
     static let selectionCornerRadius: CGFloat = 10
+    static let iconColumnWidth: CGFloat = 24
+    static let iconColumnHeight: CGFloat = 20
+    static let iconTitleSpacing: CGFloat = 8
+    static let symbolFont: Font = .title2.weight(.regular)
+    static let addProfileSymbol = "person.crop.circle.badge.plus"
 }
 
 /// The selected row's quiet fill: the system's own unemphasized selection gray, which is already
@@ -373,7 +561,7 @@ extension View {
     /// whole-row target, and the main sidebar's quiet gray fill when selected, with the list's own
     /// highlight switched off (M-36). Pair it with `.listRowInsets(EdgeInsets())` on the row.
     fileprivate func settingsSidebarRowContent(isSelected: Bool) -> some View {
-        padding(.vertical, 4)
+        padding(.vertical, SettingsSidebarRowMetrics.verticalPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, SettingsSidebarRowMetrics.horizontalPadding)
             .contentShape(Rectangle())
@@ -410,8 +598,67 @@ extension View {
         account: AccountItem.samples[0],
         devicesAvailable: true,
         isAccountMutationInProgress: false,
-        preferredLocale: .current
+        preferredLocale: .current,
+        signedInAccounts: AccountItem.samples
     )
     .environment(workspace)
-    .frame(width: 260, height: 640)
+    .frame(width: 270, height: 620)
+}
+
+#Preview("Settings profile card, one profile") {
+    SettingsSidebarProfileCard(
+        account: AccountItem.samples[0],
+        signedInAccounts: [AccountItem.samples[0]],
+        isAccountMutationInProgress: false,
+        preferredLocale: .current,
+        onSelectAccount: { _ in },
+        onAddProfile: {}
+    )
+    .environment(WorkspaceState.preview())
+    .padding(12)
+    .frame(width: 270)
+}
+
+#Preview("Settings profile card, several profiles") {
+    SettingsSidebarProfileCard(
+        account: AccountItem.samples[0],
+        signedInAccounts: AccountItem.samples,
+        isAccountMutationInProgress: false,
+        preferredLocale: .current,
+        onSelectAccount: { _ in },
+        onAddProfile: {}
+    )
+    .environment(WorkspaceState.preview())
+    .padding(12)
+    .frame(width: 270)
+}
+
+#Preview("Settings switch profile row") {
+    SettingsSidebarSwitchProfileRow(
+        activeAccount: AccountItem.samples[0],
+        signedInAccounts: AccountItem.samples,
+        otherAccounts: Array(AccountItem.samples.dropFirst()),
+        isAccountMutationInProgress: false,
+        onSelectAccount: { _ in },
+        onAddProfile: {}
+    )
+    .frame(width: 270)
+}
+
+#Preview("Settings stacked avatars") {
+    SettingsSidebarStackedAvatars(accounts: AccountItem.samples)
+        .padding(12)
+}
+
+#Preview("Settings sidebar row labels") {
+    VStack(alignment: .leading, spacing: 0) {
+        SettingsSidebarRowLabel(title: "Profile", systemImage: "person", isSelected: true)
+            .settingsSidebarRowContent(isSelected: true)
+        SettingsSidebarRowLabel(title: "Developer Tools", systemImage: "wrench.and.screwdriver")
+            .settingsSidebarRowContent(isSelected: false)
+        SettingsSidebarRowLabel(title: "Sign Out…", systemImage: "rectangle.portrait.and.arrow.right")
+            .settingsSidebarRowContent(isSelected: false)
+    }
+    .padding(12)
+    .frame(width: 270)
 }
