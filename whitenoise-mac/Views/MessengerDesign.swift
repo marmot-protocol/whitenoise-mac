@@ -570,8 +570,7 @@ struct MessagesSearchField: View {
     }
 }
 
-/// The leading layout `MessagesSearchField` and `MessagesSearchFieldCaption` share, so a caption's
-/// text starts exactly where the field's text does.
+/// The leading layout of `MessagesSearchField`: its glyph and the padding before it.
 private enum MessagesSearchFieldLayout {
     static let glyph = "magnifyingglass"
     static let glyphFont = Font.callout
@@ -580,42 +579,6 @@ private enum MessagesSearchFieldLayout {
     static func horizontalPadding(for controlSize: ControlSize) -> CGFloat {
         controlSize == .large ? WNPillFieldMetrics.horizontalPadding : 10
     }
-}
-
-/// A line of help directly under a `MessagesSearchField` that reads as part of it: footnote,
-/// secondary, its leading edge on the field's text (the placeholder's first letter), laid out with
-/// the field's own leading padding and glyph width for the environment's control size.
-struct MessagesSearchFieldCaption: View {
-    let text: String
-    @Environment(\.controlSize) private var controlSize
-
-    var body: some View {
-        HStack(alignment: .top, spacing: MessagesSearchFieldLayout.glyphSpacing) {
-            // The field's glyph, invisible and flat: only its width counts.
-            Image(systemName: MessagesSearchFieldLayout.glyph)
-                .font(MessagesSearchFieldLayout.glyphFont)
-                .hidden()
-                .frame(height: 0)
-                .accessibilityHidden(true)
-            Text(text)
-                .font(.footnote)
-                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.leading, MessagesSearchFieldLayout.horizontalPadding(for: controlSize))
-    }
-}
-
-#Preview("Search field caption") {
-    @Previewable @State var text = ""
-    VStack(alignment: .leading, spacing: 4) {
-        MessagesSearchField(text: $text, placeholder: L10n.string("Name or npub"))
-        MessagesSearchFieldCaption(text: L10n.string("Search by name or paste an npub to start a chat."))
-    }
-    .controlSize(.large)
-    .frame(width: 300)
-    .padding()
 }
 
 /// The round icon controls in the composer, the account rail, and the conversation header.

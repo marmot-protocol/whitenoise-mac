@@ -21,12 +21,6 @@ struct NewChatPanelView: View {
 
     private var chooserSource: DirectChatChooserSource { .workspace(workspace) }
 
-    /// Nobody to list on an empty start: no query, no contacts, and none still loading.
-    private var showsStartHint: Bool {
-        !workspace.isLoadingComposeContacts
-            && !workspace.composeContacts.contains { isAllowed(accountID: $0.accountIdHex) }
-    }
-
     private var trimmedQuery: String {
         workspace.newChatQuery.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -35,29 +29,23 @@ struct NewChatPanelView: View {
         @Bindable var workspace = workspace
 
         VStack(spacing: 0) {
-            // The large field (6.1), 12 pt under the pane's header row, with its hint directly
-            // under it so the two read as one control (g4amss5).
-            VStack(alignment: .leading, spacing: ComposeLayout.fieldCaptionSpacing) {
-                MessagesSearchField(
-                    text: $workspace.newChatQuery,
-                    accessibilityIdentifier: "compose.search",
-                    placeholder: L10n.string("Name or npub"),
-                    autofocus: true,
-                    onPaste: pasteIntoSearch,
-                    onEditingChanged: { editing in
-                        if !editing { keyboardHighlightID = nil }
-                    }
-                )
-                .composeKeyboardKeys { key in
-                    ComposeKeyboardNavigation.handle(key, entries: keyboardEntries, highlighted: &keyboardHighlightID)
+            // The large field (6.1), 12 pt under the pane's header row. No hint under it
+            // (wqml37e): the placeholder already says what it takes.
+            MessagesSearchField(
+                text: $workspace.newChatQuery,
+                accessibilityIdentifier: "compose.search",
+                placeholder: L10n.string("Name or npub"),
+                autofocus: true,
+                onPaste: pasteIntoSearch,
+                onEditingChanged: { editing in
+                    if !editing { keyboardHighlightID = nil }
                 }
-                .debouncedNewChatQueryResolution(for: workspace.newChatQuery)
-                .userDiscovery(for: workspace.newChatQuery)
-
-                if trimmedQuery.isEmpty, showsStartHint {
-                    MessagesSearchFieldCaption(text: L10n.string("Search by name or paste an npub to start a chat."))
-                }
+            )
+            .composeKeyboardKeys { key in
+                ComposeKeyboardNavigation.handle(key, entries: keyboardEntries, highlighted: &keyboardHighlightID)
             }
+            .debouncedNewChatQueryResolution(for: workspace.newChatQuery)
+            .userDiscovery(for: workspace.newChatQuery)
             .controlSize(.large)
             .padding(.horizontal, MessagesLayout.sidebarListRowInset)
             .padding(.top, 12)
@@ -267,33 +255,17 @@ struct NewChatPanelView: View {
 
 struct ChooseMembersPanelView: View {
     @Environment(WorkspaceState.self) private var workspace
-    @Environment(SessionState.self) private var session
     @State private var keyboard = ComposePickerKeyboard()
-
-    /// The hint under the field: an empty start with nobody picked, no query, and nobody to list.
-    private var showsStartHint: Bool {
-        workspace.newChatRecipients.isEmpty
-            && workspace.newChatQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !workspace.isLoadingComposeContacts
-            && !workspace.composeContacts.contains {
-                session.accountScope?.blockedUsers.isBlocked(accountID: $0.accountIdHex) != true
-            }
-    }
 
     var body: some View {
         VStack(spacing: 0) {
             // One chip row sits 8 pt under the search field.
             VStack(spacing: 8) {
                 // The large field (6.1), 12 pt under the pane's header row, as in New Chat, with
-                // its hint directly under it (g4amss5). The hint and the chips never show together.
-                VStack(alignment: .leading, spacing: ComposeLayout.fieldCaptionSpacing) {
-                    MemberSearchField(
-                        accessibilityIdentifier: "compose.members.search", keyboard: keyboard, showsPaste: true
-                    )
-                    if showsStartHint {
-                        MessagesSearchFieldCaption(text: L10n.string("Search by name or paste an npub to add someone."))
-                    }
-                }
+                // no hint under it (wqml37e).
+                MemberSearchField(
+                    accessibilityIdentifier: "compose.members.search", keyboard: keyboard, showsPaste: true
+                )
                 .controlSize(.large)
 
                 if !workspace.newChatRecipients.isEmpty {
@@ -1199,13 +1171,11 @@ extension View {
 }
 
 /// Compose geometry. Everything in the pane starts on `MessagesLayout.sidebarListRowInset`, the
-/// leading edge of the window's traffic lights: Back, the field, its hint, row artwork and section
+/// leading edge of the window's traffic lights: Back, the field, row artwork and section
 /// titles, and Continue (6.2, 40jghhz). The list sits 8 pt in, so with a row's own 8 pt inside its
 /// fill the artwork lands on that edge, and hover, selection and the keyboard outline reach out to 8 pt.
 private enum ComposeLayout {
     static let listInset = MessagesLayout.sidebarListRowInset - MessagesLayout.chatRowSelectionPadding
-    /// Between the large field and its hint, so the hint reads as part of the field (g4amss5).
-    static let fieldCaptionSpacing: CGFloat = 4
     /// Back's circle: the large field's height, as the sidebar's New Chat circle is its capsule's.
     static let backButtonSize = WNPillFieldMetrics.height(for: .large)
 }
