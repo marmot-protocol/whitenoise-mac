@@ -29,14 +29,19 @@ struct ProfileSettingsView: View {
             }
 
             Section {
-                TextField(
-                    L10n.string("Name"),
-                    text: $workspace.profileDraft.displayName,
-                    prompt: Text(L10n.string("Enter your name"))
-                )
-                .multilineTextAlignment(.leading)
-                .disabled(!workspace.isProfileFormEnabled)
-                .accessibilityIdentifier("settings.profile.name")
+                // The label beside an unlabeled field: a grouped form right-aligns a labeled
+                // `TextField`'s text whatever its alignment says, and these read as text boxes.
+                LabeledContent(L10n.string("Name")) {
+                    TextField(
+                        L10n.string("Name"),
+                        text: $workspace.profileDraft.displayName,
+                        prompt: Text(L10n.string("Enter your name"))
+                    )
+                    .labelsHidden()
+                    .multilineTextAlignment(.leading)
+                    .disabled(!workspace.isProfileFormEnabled)
+                    .accessibilityIdentifier("settings.profile.name")
+                }
 
                 ProfileNostrAddressField()
 
@@ -109,28 +114,32 @@ struct ProfileNostrAddressField: View {
         @Bindable var workspace = workspace
 
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                // "Optional" rather than an example address: an example in the value slot reads
-                // as a saved address. The expected format is named by the validation line.
-                TextField(
-                    L10n.string("Nostr address"),
-                    text: $workspace.profileDraft.nip05,
-                    prompt: Text(L10n.string("Optional"))
-                )
-                .textFieldStyle(.roundedBorder)
-                .multilineTextAlignment(.leading)
-                .autocorrectionDisabled()
-                .disabled(!workspace.isProfileFormEnabled)
-                .accessibilityValue(Text(accessibilityValue))
-                .accessibilityIdentifier("settings.profile.nostr-address")
+            LabeledContent(L10n.string("Nostr address")) {
+                HStack(spacing: 8) {
+                    // "Optional" rather than an example address: an example in the value slot reads
+                    // as a saved address. The expected format is named by the validation line.
+                    // Unlabeled inside the row, so its text stays leading (see the Name field).
+                    TextField(
+                        L10n.string("Nostr address"),
+                        text: $workspace.profileDraft.nip05,
+                        prompt: Text(L10n.string("Optional"))
+                    )
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .multilineTextAlignment(.leading)
+                    .autocorrectionDisabled()
+                    .disabled(!workspace.isProfileFormEnabled)
+                    .accessibilityValue(Text(accessibilityValue))
+                    .accessibilityIdentifier("settings.profile.nostr-address")
 
-                if isSavedAddressUnverified {
-                    Text(L10n.string("Not verified"))
-                        .foregroundStyle(WNColor.backgroundContentSecondary)
-                        .fixedSize()
-                        .accessibilityHidden(true)
-                } else {
-                    VerifiedNostrAddressSeal(verification: workspace.profileNostrAddressSeal)
+                    if isSavedAddressUnverified {
+                        Text(L10n.string("Not verified"))
+                            .foregroundStyle(WNColor.backgroundContentSecondary)
+                            .fixedSize()
+                            .accessibilityHidden(true)
+                    } else {
+                        VerifiedNostrAddressSeal(verification: workspace.profileNostrAddressSeal)
+                    }
                 }
             }
 
