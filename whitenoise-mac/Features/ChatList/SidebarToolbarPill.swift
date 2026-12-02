@@ -19,6 +19,9 @@ struct SidebarToolbarPill<FilterMenu: View>: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Namespace private var glassNamespace
+    /// Where the Filter control's morph into its menu starts, and the switch that hides these
+    /// controls while the morph's child window draws them (M-106).
+    @State private var morphHost = SidebarToolbarMorphHost()
     /// The toolbar item's leading edge in window coordinates (the sidebar starts at the window's
     /// leading edge), measured once laid out. `nil` until then.
     @State private var leadingX: CGFloat?
@@ -54,11 +57,18 @@ struct SidebarToolbarPill<FilterMenu: View>: View {
         SidebarToolbarGlassContainer {
             HStack(spacing: MessagesLayout.sidebarToolbarControlSpacing) {
                 SidebarToolbarPillButtons(showsSearch: !isSearchShown, onSearch: onSearch) { filterMenu }
+                    .background(SidebarToolbarMorphAnchor(host: morphHost, shape: .capsule))
                     .sidebarToolbarGlass(in: Capsule(), id: GlassID.capsule, namespace: glassNamespace)
                 SidebarToolbarNewChatButton(action: onNewChat)
+                    .background(SidebarToolbarMorphAnchor(host: morphHost, shape: .newChat))
                     .sidebarToolbarGlass(in: Circle(), id: GlassID.newChat, namespace: glassNamespace)
             }
         }
+        .environment(\.sidebarToolbarMorphHost, morphHost)
+        // The morph's child window draws stand-ins exactly here, so the swap is instant both ways.
+        .opacity(morphHost.isHandedOff ? 0 : 1)
+        .transaction(value: morphHost.isHandedOff) { $0.animation = nil }
+        .allowsHitTesting(!morphHost.isHandedOff)
         // The controls sit on the trailing edge, New Chat last.
         .frame(width: toolbarWidth, height: MessagesLayout.sidebarToolbarPillHeight, alignment: .trailing)
         .onGeometryChange(for: CGFloat.self) {
@@ -70,6 +80,7 @@ struct SidebarToolbarPill<FilterMenu: View>: View {
         // The same timing as the search field's row under the toolbar, so the capsule shrinks as
         // the field comes in.
         .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: isSearchShown)
+        .onChange(of: isSearchShown, initial: true) { _, shown in morphHost.showsSearch = !shown }
     }
 }
 
