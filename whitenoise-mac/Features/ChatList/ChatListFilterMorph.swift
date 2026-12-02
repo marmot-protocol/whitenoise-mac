@@ -78,9 +78,6 @@ final class ChatListFilterMorphPresenter {
                 reduceMotion: reduceMotion
             )
             .environment(\.locale, locale)
-            // Drawn as part of the main window, which is key: the window itself never is, and its
-            // glass and the rows' highlight would otherwise take the inactive look.
-            .environment(\.appearsActive, parent.isKeyWindow)
             .frame(width: frame.width, height: frame.height, alignment: .topLeading)
         )
         hosting.frame = NSRect(origin: .zero, size: frame.size)
@@ -423,10 +420,11 @@ private struct ChatListFilterMorphView: View {
             }
             .frame(width: surface.width, height: surface.height, alignment: .topLeading)
             .clipShape(shape)
-            // Denser once open, as the profile switcher's panel is, so the rows under it don't read
-            // through the names.
+            // Denser once open, so it reads as the profile switcher's panel does and its neutral
+            // hover stands out. The panel's window is never key, which leaves its glass the darker,
+            // inactive grey, so the tint is stronger than the switcher's 0.6.
             .glassEffect(
-                expanded ? .regular.tint(Color(nsColor: .windowBackgroundColor).opacity(0.6)) : .regular,
+                expanded ? .regular.tint(Color(nsColor: .windowBackgroundColor).opacity(0.9)) : .regular,
                 in: shape
             )
             .shadow(color: Color(nsColor: .shadowColor).opacity(expanded ? 0.18 : 0), radius: 16, y: 4)
