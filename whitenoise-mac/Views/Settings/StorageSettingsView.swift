@@ -315,7 +315,7 @@ private struct StorageLimitRow: View {
                         .labelsHidden()
                         .multilineTextAlignment(.trailing)
                         .monospacedDigit()
-                        .wnPillField()
+                        .textFieldStyle(.roundedBorder)
                         .frame(width: StorageLimitRowMetrics.numberFieldWidth)
                         .focused($isFocused)
                         .onSubmit {
