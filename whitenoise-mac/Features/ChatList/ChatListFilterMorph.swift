@@ -131,7 +131,7 @@ final class ChatListFilterMorphPresenter {
         guard let model, !isClosing else { return }
         isClosing = true
         removeMonitors()
-        withAnimation(animation, completionCriteria: .removed) {
+        withAnimation(animation, completionCriteria: .logicallyComplete) {
             model.isExpanded = false
         } completion: { [weak self] in
             self?.teardown()
@@ -143,6 +143,8 @@ final class ChatListFilterMorphPresenter {
         // until then, so the hand-back never shows an empty toolbar.
         host?.isHandedOff = false
         if let panel {
+            // Clicks go through to the toolbar while the stand-ins finish.
+            panel.ignoresMouseEvents = true
             let parent = self.parent
             DispatchQueue.main.asyncAfter(deadline: .now() + ChatListFilterMorphMetrics.handBackDelay) {
                 parent?.removeChildWindow(panel)
@@ -309,7 +311,7 @@ final class ChatListFilterMorphModel {
 private enum ChatListFilterMorphMetrics {
     /// Room around the glass in the child window for its rim and shadow (16 pt blur, 4 pt drop).
     static let margin: CGFloat = 48
-    /// The child window's content coordinates (origin at the top left), shared by the rows' frames.
+    /// The rows' own coordinates (origin at their top left), for their frames.
     static let coordinateSpace = "chatListFilterMorph"
     /// How long the stand-ins stay over the toolbar after it shows its controls again: a few
     /// frames, so the toolbar has drawn before they go.
@@ -393,7 +395,10 @@ private struct ChatListFilterMorphView: View {
                 ChatListFilterMorphRows(
                     selection: model.selection,
                     highlighted: model.highlighted,
-                    onRowFrame: { filter, frame in model.rowFrames[filter] = frame }
+                    // In the rows' own space, whose origin is the menu's top left.
+                    onRowFrame: { filter, frame in
+                        model.rowFrames[filter] = frame.offsetBy(dx: model.menu.minX, dy: model.menu.minY)
+                    }
                 )
                 .frame(width: model.menu.width, height: model.menu.height, alignment: .topLeading)
                 .opacity(expanded ? 1 : 0)
@@ -412,7 +417,6 @@ private struct ChatListFilterMorphView: View {
             .opacity(reduceMotion && !expanded ? 0 : 1)
             .offset(x: surface.minX, y: surface.minY)
         }
-        .coordinateSpace(.named(ChatListFilterMorphMetrics.coordinateSpace))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.list.filter.panel")
     }
@@ -460,7 +464,8 @@ private struct ChatListFilterMorphNewChatStandIn: View {
 private struct ChatListFilterMorphRows: View {
     let selection: ChatListFilter
     let highlighted: ChatListFilter?
-    /// Each row's frame in the child window, where the presenter finds the row under the pointer.
+    /// Each row's frame in the rows' own space (origin at their top left), from which the presenter
+    /// finds the row under the pointer.
     let onRowFrame: (ChatListFilter, CGRect) -> Void
 
     var body: some View {
@@ -478,6 +483,7 @@ private struct ChatListFilterMorphRows: View {
             }
         }
         .padding(ChatListFilterMorphMetrics.inset)
+        .coordinateSpace(.named(ChatListFilterMorphMetrics.coordinateSpace))
     }
 }
 
