@@ -43861,72 +43861,6 @@
         }
       }
     },
-    "Enter a value from %1$@ to %2$@." : {
-      "comment" : "Settings → Data Usage: under a storage limit that is empty or out of range. The arguments are the lowest and highest accepted sizes with their unit, e.g. “256 MiB” and “32,768 MiB”.",
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gib einen Wert von %1$@ bis %2$@ ein."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Introduce un valor entre %1$@ y %2$@."
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Anna arvo väliltä %1$@–%2$@."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Saisissez une valeur comprise entre %1$@ et %2$@."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Inserisci un valore compreso tra %1$@ e %2$@."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Insira um valor de %1$@ a %2$@."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Введите значение от %1$@ до %2$@."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%1$@ ile %2$@ arasında bir değer girin."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "请输入 %1$@ 到 %2$@ 之间的值。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請輸入介於 %1$@ 到 %2$@ 之間的值。"
-          }
-        }
-      }
-    },
     "Enter an address like name@example.com." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -137792,67 +137726,67 @@
         }
       }
     },
-    "Limits apply to this profile. Downloads pause when storage is full; existing files are kept. Remove individual downloads in Manage Storage." : {
+    "Limits apply to this profile. When storage is full, downloads pause and existing files are kept." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die Limits gelten für dieses Profil. Bei vollem Speicher pausieren Downloads; vorhandene Dateien bleiben erhalten. Einzelne Downloads lassen sich unter Speicher verwalten entfernen."
+            "value" : "Die Limits gelten für dieses Profil. Wenn der Speicher voll ist, pausieren Downloads und vorhandene Dateien bleiben erhalten."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Los límites se aplican a este perfil. Las descargas se pausan cuando el almacenamiento está lleno; los archivos existentes se conservan. Elimina descargas individuales desde Gestionar almacenamiento."
+            "value" : "Los límites se aplican a este perfil. Cuando el almacenamiento está lleno, las descargas se pausan y los archivos existentes se conservan."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Rajat koskevat tätä profiilia. Lataukset keskeytyvät, kun tallennustila on täynnä; olemassa olevat tiedostot säilyvät. Poista yksittäisiä latauksia kohdasta Hallitse tallennustilaa."
+            "value" : "Rajat koskevat tätä profiilia. Kun tallennustila on täynnä, lataukset keskeytyvät ja olemassa olevat tiedostot säilyvät."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Les limites s’appliquent à ce profil. Les téléchargements sont suspendus lorsque le stockage est plein ; les fichiers existants sont conservés. Supprimez les téléchargements individuellement dans Gérer le stockage."
+            "value" : "Les limites s’appliquent à ce profil. Lorsque le stockage est plein, les téléchargements sont suspendus et les fichiers existants sont conservés."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "I limiti si applicano a questo profilo. I download si interrompono quando lo spazio è pieno; i file esistenti vengono conservati. Rimuovi i singoli download da Gestisci spazio."
+            "value" : "I limiti si applicano a questo profilo. Quando lo spazio è pieno, i download si interrompono e i file esistenti vengono conservati."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Os limites se aplicam a este perfil. Os downloads pausam quando o armazenamento está cheio; os arquivos existentes são mantidos. Remova downloads individuais em Gerenciar armazenamento."
+            "value" : "Os limites se aplicam a este perfil. Quando o armazenamento está cheio, os downloads pausam e os arquivos existentes são mantidos."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Лимиты действуют для этого профиля. При заполнении хранилища загрузки приостанавливаются; существующие файлы сохраняются. Отдельные загрузки можно удалить в разделе «Управление хранилищем»."
+            "value" : "Лимиты действуют для этого профиля. Когда хранилище заполнено, загрузки приостанавливаются, а существующие файлы сохраняются."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sınırlar bu profil için geçerlidir. Depolama dolduğunda indirmeler duraklar; mevcut dosyalar korunur. Tek tek indirmeleri Depolama alanını yönet bölümünden kaldırın."
+            "value" : "Sınırlar bu profil için geçerlidir. Depolama dolduğunda indirmeler duraklar ve mevcut dosyalar korunur."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "限制适用于此个人资料。存储空间已满时下载会暂停；已有文件会保留。可在“管理存储空间”中移除单个下载。"
+            "value" : "限制适用于此个人资料。存储空间已满时，下载会暂停，已有文件会保留。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "限制適用於此個人檔案。儲存空間已滿時下載會暫停；現有檔案會保留。可在「管理儲存空間」中移除個別下載。"
+            "value" : "限制適用於此個人檔案。儲存空間已滿時，下載會暫停，現有檔案會保留。"
           }
         }
       }
