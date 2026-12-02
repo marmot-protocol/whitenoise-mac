@@ -140,7 +140,7 @@ private struct StorageLimitsSection: View {
     var body: some View {
         SettingsSection(
             title: L10n.string("Storage"),
-            footer: L10n.string(
+            description: L10n.string(
                 "Limits apply to this profile. When storage is full, downloads pause and existing files are kept."
             )
         ) {
@@ -292,7 +292,7 @@ private struct StorageMediaCacheSection: View {
     var body: some View {
         SettingsSection(
             title: L10n.string("Media Cache"),
-            footer: L10n.string(
+            description: L10n.string(
                 "White Noise encrypts cached attachment data on this Mac. Clearing it does not remove accounts, messages, drafts, or settings."
             )
         ) {
