@@ -214,7 +214,7 @@ struct SettingsPurposeText: View {
         Text(text)
             .font(.callout)
             .fontWeight(.regular)
-            .foregroundStyle(WNColor.backgroundContentSecondary)
+            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
             .textCase(nil)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
