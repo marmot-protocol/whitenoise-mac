@@ -10,8 +10,9 @@ import SwiftUI
 /// `whitenoise-ios`'s `WNProfilePrivacyNote`: an eye, two short lines, and a `Learn more` link, in a
 /// gray card at the top of the form, where the old public-profile notice stood.
 ///
-/// All three screens that edit a profile draw it in the same place — Sign Up, the account-setup
-/// profile step and Settings → Profile — directly above the Name field. On iOS `Learn more` opens
+/// Sign Up and the account-setup profile step draw the card directly above the Name field.
+/// Settings → Profile passes `showsContainer: false` and draws it without the card, as the note
+/// under the Name / Nostr address / About group, before Save and Cancel. On iOS `Learn more` opens
 /// `WNProfilePrivacyDetailsView` as a sheet; a sheet over a pane this small would cover the form it
 /// is explaining, so here the card opens in place and shows the details' two paragraphs under the
 /// summary. The strings are iOS's, translations included.
@@ -21,8 +22,8 @@ import SwiftUI
 ///
 /// Opening the card makes the form taller, so every screen that draws it has to scroll once it
 /// outgrows its window — Sign Up through `OnboardingShortWindowScroll`, the setup step through
-/// `AccountSetupStepLayout`, Settings through `SettingsStackScaffold`. The card is at the top, so
-/// the scroll position staying put keeps it in view while it opens.
+/// `AccountSetupStepLayout`, Settings through its grouped form. In onboarding the card is at the
+/// top, so the scroll position staying put keeps it in view while it opens.
 struct ProfilePrivacyNote: View {
     @Environment(\.locale) private var locale
     @State private var disclosure: ProfilePrivacyDisclosure
@@ -90,20 +91,22 @@ struct ProfilePrivacyNote: View {
                     .stroke(WNColor.borderTertiary, lineWidth: 1)
             }
         } else {
+            // Settings: a note under the fields' group, in the footer's voice. The eye leads the
+            // summary inline, so the summary and `Learn more` start at the group's text edge and
+            // the summary runs the full width and wraps instead of breaking where the card does.
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: "eye")
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.primary)
-                    .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(L10n.string(Self.summaryKey, locale: locale))
+                VStack(alignment: .leading, spacing: 4) {
+                    let summary = Self.singleParagraph(L10n.string(Self.summaryKey, locale: locale))
+                    Text("\(Image(systemName: "eye")) \(summary)")
                         .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityLabel(summary)
 
                     if disclosure.isExpanded {
                         ForEach(Array(Self.detailKeys.enumerated()), id: \.element) { index, key in
                             Text(L10n.string(key, locale: locale))
-                                .foregroundStyle(index == 0 ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                                .foregroundStyle(
+                                    index == 0 ? WNColor.backgroundContentPrimary : WNColor.backgroundContentSecondary
+                                )
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         .transition(.opacity)
@@ -115,15 +118,15 @@ struct ProfilePrivacyNote: View {
                         } label: {
                             Text(L10n.string("Learn more", locale: locale))
                                 .underline()
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(WNColor.backgroundContentPrimary)
                         }
                         .buttonStyle(.plain)
                         .pointerStyle(.link)
                         .accessibilityIdentifier("profile.privacy-learn-more")
                     }
                 }
-                .font(.callout)
-                .foregroundStyle(.secondary)
+                .font(.caption)
+                .foregroundStyle(WNColor.backgroundContentSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
                 if disclosure.showsChevron {
@@ -134,6 +137,13 @@ struct ProfilePrivacyNote: View {
                 }
             }
         }
+    }
+
+    /// The summary as one paragraph: the card breaks it into two lines, a footer lets it wrap. A
+    /// break after a full-width stop (Chinese) closes up; any other becomes a space.
+    static func singleParagraph(_ text: String) -> String {
+        text.replacingOccurrences(of: "。\n", with: "。")
+            .replacingOccurrences(of: "\n", with: " ")
     }
 
     /// iOS's catalog keys, shared literals so tests measure the strings the card draws.

@@ -2,8 +2,8 @@
 //  ProfileSettingsView.swift
 //  whitenoise-mac
 //
-//  The Profile page: native grouped form preserving identity, privacy explanation, editable
-//  fields, inline validation, and Save/Cancel actions (S04, G01, C10).
+//  The Profile page: native grouped form preserving identity, editable fields, inline
+//  validation, the privacy explanation under them, and Save/Cancel actions (S04, G01, C10).
 //
 
 import SwiftUI
@@ -16,7 +16,11 @@ struct ProfileSettingsView: View {
 
         SettingsScaffold(title: L10n.string("Profile")) {
             if let account = workspace.activeAccount {
-                SettingsSection {
+                // A header-only section, so the avatar and its photo menu sit on the window
+                // background rather than in a card of their own, and scroll with the form.
+                Section {
+                    EmptyView()
+                } header: {
                     ProfileIdentityHeaderView(
                         account: account,
                         displayName: profilePreviewName(fallback: account)
@@ -24,28 +28,32 @@ struct ProfileSettingsView: View {
                 }
             }
 
-            SettingsSection {
-                ProfilePrivacyNote(showsContainer: false)
-            }
-
-            // Save and Cancel end the group they act on (M-33), shown once there is an edit to
-            // keep or discard, or while the published profile is still loading.
-            SettingsSection(
-                showsFooterActions: workspace.hasUnsavedProfileEdits || workspace.isLoadingSettings
-            ) {
+            Section {
                 TextField(
                     L10n.string("Name"),
                     text: $workspace.profileDraft.displayName,
                     prompt: Text(L10n.string("Enter your name"))
                 )
+                .multilineTextAlignment(.leading)
                 .disabled(!workspace.isProfileFormEnabled)
                 .accessibilityIdentifier("settings.profile.name")
 
                 ProfileNostrAddressField()
 
                 ProfileAboutField(text: $workspace.profileDraft.about, isEnabled: workspace.isProfileFormEnabled)
-            } footerActions: {
-                ProfileEditingActions()
+            } footer: {
+                // What publishing means, under the fields it is about, then Save and Cancel ending
+                // the group they act on (M-33), shown once there is an edit to keep or discard,
+                // or while the published profile is still loading.
+                VStack(alignment: .leading, spacing: 12) {
+                    ProfilePrivacyNote(showsContainer: false)
+
+                    if workspace.hasUnsavedProfileEdits || workspace.isLoadingSettings {
+                        ProfileEditingActions()
+                            .wnSettingsRowButton()
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                }
             }
         }
         .sheet(isPresented: $workspace.isProfileImagePickerPresented) {
@@ -82,8 +90,8 @@ struct ProfileAboutField: View {
             )
             .labelsHidden()
             .multilineTextAlignment(.leading)
-            // Grows from one line, so a one-line bio reserves no blank lines under it.
-            .lineLimit(1...6)
+            // A text box: three lines at rest, growing to six, then scrolling. No resize handle.
+            .lineLimit(3...6)
             // Apple's rounded field, growing with its lines (C15).
             .textFieldStyle(.roundedBorder)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -105,11 +113,12 @@ struct ProfileNostrAddressField: View {
                 // "Optional" rather than an example address: an example in the value slot reads
                 // as a saved address. The expected format is named by the validation line.
                 TextField(
-                    L10n.string("Nostr Address"),
+                    L10n.string("Nostr address"),
                     text: $workspace.profileDraft.nip05,
                     prompt: Text(L10n.string("Optional"))
                 )
                 .textFieldStyle(.roundedBorder)
+                .multilineTextAlignment(.leading)
                 .autocorrectionDisabled()
                 .disabled(!workspace.isProfileFormEnabled)
                 .accessibilityValue(Text(accessibilityValue))
@@ -244,7 +253,8 @@ struct ProfileEditingActions: View {
     }
 }
 
-/// The top of the profile form: avatar and the native photo source control.
+/// The top of the profile form: avatar and the native photo source control, drawn as a section
+/// header so no card surrounds it.
 struct ProfileIdentityHeaderView: View {
     @Environment(WorkspaceState.self) private var workspace
     let account: AccountItem
@@ -286,6 +296,12 @@ struct ProfileIdentityHeaderView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 6)
+        // A form header sets its own case, weight and colour; the menu and its label keep the
+        // regular control voice.
+        .textCase(nil)
+        .font(.body)
+        .fontWeight(.regular)
+        .foregroundStyle(.primary)
     }
 }
 
