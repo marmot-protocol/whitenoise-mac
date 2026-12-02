@@ -78,6 +78,9 @@ final class ChatListFilterMorphPresenter {
                 reduceMotion: reduceMotion
             )
             .environment(\.locale, locale)
+            // Drawn as part of the main window, which is key: the window itself never is, and its
+            // glass and the rows' highlight would otherwise take the inactive look.
+            .environment(\.appearsActive, parent.isKeyWindow)
             .frame(width: frame.width, height: frame.height, alignment: .topLeading)
         )
         hosting.frame = NSRect(origin: .zero, size: frame.size)
