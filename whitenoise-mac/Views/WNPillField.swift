@@ -1,15 +1,12 @@
 import AppKit
 import SwiftUI
 
-/// Sizes for the pill text fields and the fixed-radius text box (C15, M-80).
+/// Sizes for the pill search fields (C15, M-81).
 ///
-/// One height per control size, so a field and the push buttons beside it line up. The text box
-/// takes the radius a single-line field of the same size has, and keeps it as it grows: a tall box
-/// with the same round corners, never a stretched lozenge (as `WNInputMetrics.multilineCornerRadius`).
+/// One height per control size, so a field and the push buttons beside it line up. Only search
+/// fields are pills; every other text field is Apple's own `.roundedBorder` field.
 enum WNPillFieldMetrics {
     static let horizontalPadding: CGFloat = 12
-    /// A text box's inset above and below its lines.
-    static let boxVerticalPadding: CGFloat = 8
     /// The soft focus halo (M-42): the values `capsuleFocusHalo` uses on the sidebar search, kept
     /// here so the pill family does not depend on that branch. Converge on one when both land.
     static let focusHaloWidth: CGFloat = 2.5
@@ -23,10 +20,6 @@ enum WNPillFieldMetrics {
         default: 28
         }
     }
-
-    static func boxCornerRadius(for controlSize: ControlSize) -> CGFloat {
-        height(for: controlSize) / 2
-    }
 }
 
 /// How a pill field is drawn.
@@ -39,18 +32,12 @@ enum WNPillFieldRendering {
 }
 
 extension View {
-    /// Draws a single-line `TextField` or `SecureField` as a pill (C15).
+    /// Draws a search `TextField` as a pill (C15, M-81). Other fields use `.textFieldStyle(.roundedBorder)`.
     ///
     /// The drawn rendering owns the field's focus state for its halo, so attach any `focused(_:)`
     /// of the caller's own outside this modifier.
     func wnPillField(_ rendering: WNPillFieldRendering = .automatic) -> some View {
         modifier(WNPillFieldChrome(rendering: rendering))
-    }
-
-    /// Draws a vertical-axis `TextField` as a text box with the fixed radius of a single-line field
-    /// of the same control size (C15). Never a pill: the radius does not grow with the box.
-    func wnTextBox() -> some View {
-        modifier(WNTextBoxChrome())
     }
 
     /// The pill family's soft focus halo for a field that draws its own ground (M-42): outside the
@@ -84,29 +71,6 @@ private struct WNPillFieldChrome: ViewModifier {
                     if isFocused { WNPillFocusHalo(cornerRadius: nil) }
                 }
         }
-    }
-}
-
-private struct WNTextBoxChrome: ViewModifier {
-    @Environment(\.controlSize) private var controlSize
-    @FocusState private var isFocused: Bool
-
-    func body(content: Content) -> some View {
-        let radius = WNPillFieldMetrics.boxCornerRadius(for: controlSize)
-        content
-            .textFieldStyle(.plain)
-            .focused($isFocused)
-            .padding(.horizontal, WNPillFieldMetrics.horizontalPadding)
-            .padding(.vertical, WNPillFieldMetrics.boxVerticalPadding)
-            .frame(minHeight: WNPillFieldMetrics.height(for: controlSize), alignment: .topLeading)
-            .background {
-                RoundedRectangle(cornerRadius: radius, style: .continuous)
-                    .fill(Color(nsColor: .quaternarySystemFill))
-            }
-            .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .overlay {
-                if isFocused { WNPillFocusHalo(cornerRadius: radius) }
-            }
     }
 }
 
