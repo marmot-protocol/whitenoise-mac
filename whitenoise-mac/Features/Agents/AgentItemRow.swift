@@ -557,11 +557,11 @@ private struct AgentQuestionForm: View {
                         Group {
                             if asked.isSecret {
                                 SecureField(L10n.string("Answer"), text: textBinding(asked.id))
-                                    .wnPillField()
+                                    .textFieldStyle(.roundedBorder)
                             } else {
                                 TextField(L10n.string("Answer"), text: textBinding(asked.id), axis: .vertical)
                                     .lineLimit(1...5)
-                                    .wnTextBox()
+                                    .textFieldStyle(.roundedBorder)
                             }
                         }
                     }
@@ -835,7 +835,7 @@ private struct AgentSettingMenu: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(verbatim: setting.label).font(.headline)
                         TextField(setting.label, text: $draft)
-                            .wnPillField()
+                            .textFieldStyle(.roundedBorder)
                             .frame(minWidth: 220)
                             .onSubmit(submitDraft)
                         HStack {
