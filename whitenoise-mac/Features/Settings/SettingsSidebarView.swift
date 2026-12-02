@@ -39,57 +39,59 @@ struct SettingsSidebarView: View {
     }
 
     var body: some View {
-        List(selection: selection) {
-            Section {
-                SettingsSidebarProfileCard(
-                    account: account,
-                    signedInAccounts: signedInAccounts,
-                    isAccountMutationInProgress: isAccountMutationInProgress,
-                    preferredLocale: preferredLocale,
-                    onSelectAccount: onSelectAccount,
-                    onAddProfile: coordinator.beginAddProfile
-                )
-            }
-
-            ForEach(
-                Array(
-                    SettingsPage.sidebarGroups.map {
-                        Self.visiblePages(in: $0, devicesAvailable: devicesAvailable)
-                    }.enumerated()
-                ),
-                id: \.offset
-            ) { _, group in
+        // The version sits under the list, not in its bottom inset: with App Store–sized rows the
+        // list outgrows the window, and an inset let the last rows (Delete Profile, Sign Out…) sit
+        // under the version at rest. Here the list ends above it and scrolls inside its own frame.
+        VStack(spacing: 0) {
+            List(selection: selection) {
                 Section {
-                    ForEach(group) { page in
-                        SettingsSidebarCategoryRow(
-                            page: page,
-                            isSelected: coordinator.parentPage == page,
-                            hasOpenChild: coordinator.parentPage == page
-                                && (coordinator.page != page || coordinator.step != nil),
-                            onReselect: {
-                                coordinator.navigate(to: page)
-                            }
-                        )
-                        .tag(page)
+                    SettingsSidebarProfileCard(
+                        account: account,
+                        signedInAccounts: signedInAccounts,
+                        isAccountMutationInProgress: isAccountMutationInProgress,
+                        preferredLocale: preferredLocale,
+                        onSelectAccount: onSelectAccount,
+                        onAddProfile: coordinator.beginAddProfile
+                    )
+                }
+
+                ForEach(
+                    Array(
+                        SettingsPage.sidebarGroups.map {
+                            Self.visiblePages(in: $0, devicesAvailable: devicesAvailable)
+                        }.enumerated()
+                    ),
+                    id: \.offset
+                ) { _, group in
+                    Section {
+                        ForEach(group) { page in
+                            SettingsSidebarCategoryRow(
+                                page: page,
+                                isSelected: coordinator.parentPage == page,
+                                hasOpenChild: coordinator.parentPage == page
+                                    && (coordinator.page != page || coordinator.step != nil),
+                                onReselect: {
+                                    coordinator.navigate(to: page)
+                                }
+                            )
+                            .tag(page)
+                        }
                     }
                 }
-            }
 
-            SettingsSidebarDestructiveSection(
-                isDeleteProfileSelected: coordinator.parentPage == .deleteProfile,
-                isDisabled: isAccountMutationInProgress,
-                onSignOut: { isSigningOut = true }
-            )
-        }
-        .listStyle(.sidebar)
-        .textSelection(.disabled)
-        .accessibilityIdentifier("settings.sidebar")
-        // The version sits in the list's bottom inset, so the last rows scroll up above it rather
-        // than under a divider, and the rows clear the window controls at the top.
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+                SettingsSidebarDestructiveSection(
+                    isDeleteProfileSelected: coordinator.parentPage == .deleteProfile,
+                    isDisabled: isAccountMutationInProgress,
+                    onSignOut: { isSigningOut = true }
+                )
+            }
+            .listStyle(.sidebar)
+            .textSelection(.disabled)
+            .accessibilityIdentifier("settings.sidebar")
+            .settingsSidebarScrollEdges()
+
             SettingsSidebarVersionFoot()
         }
-        .settingsSidebarScrollEdges()
         .sheet(isPresented: $isSigningOut) {
             SignOutSheet(account: account)
                 .environment(\.locale, preferredLocale)
@@ -457,7 +459,7 @@ private struct SettingsSidebarDestructiveSection: View {
     }
 }
 
-/// The app version under the list, in the list's bottom inset.
+/// The app version under the list, which ends above it.
 private struct SettingsSidebarVersionFoot: View {
     var body: some View {
         SettingsVersionFooter()
@@ -469,9 +471,8 @@ private struct SettingsSidebarVersionFoot: View {
     }
 }
 
-/// On macOS 26 the list's soft bottom scroll edge already keeps rows from reading through the
-/// version, so the foot needs no backing of its own. Earlier releases have no edge effect, so it
-/// takes the bar material there.
+/// On macOS 26 the foot sits on the sidebar's own glass, and the list's soft bottom edge fades
+/// rows where they end above it, so it needs no backing. Earlier releases take the bar material.
 private struct SettingsSidebarFootBackground: View {
     var body: some View {
         if #available(macOS 26.0, *) {
