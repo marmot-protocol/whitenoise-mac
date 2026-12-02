@@ -2165,7 +2165,10 @@ private struct NewChatPillButton: View {
                     .buttonStyle(.glassProminent)
                 } else {
                     Button(action: action) {
+                        // M-103: an inactive window's default button is neutral with dark text,
+                        // as Apple's are; the glass style alone dims the label to grey.
                         Label(title, systemImage: "plus.bubble")
+                            .foregroundStyle(.primary)
                     }
                     .buttonBorderShape(.capsule)
                     .buttonStyle(.glass)
