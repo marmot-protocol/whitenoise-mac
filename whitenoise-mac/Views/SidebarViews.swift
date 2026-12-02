@@ -506,6 +506,9 @@ private final class ChatListFilterMenuAnchor {
             item.representedObject = filter.rawValue
             // System symbols are template images: the menu draws them monochrome, in its own ink.
             item.image = NSImage(systemSymbolName: filter.systemImage, accessibilityDescription: nil)
+            // macOS 27 hides menu item images unless an item asks for them (M-105: every row keeps
+            // its iOS symbol).
+            if #available(macOS 27, *) { item.preferredImageVisibility = .visible }
             item.state = filter == current ? .on : .off
             menu.addItem(item)
             // Chats, Unread and Invites narrow the main list; Archived and Left Chats are buckets
