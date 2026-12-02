@@ -4379,7 +4379,8 @@ enum ChatListFilter: String, CaseIterable {
         case .active:
             return "bubble.left.and.bubble.right"
         case .unread:
-            return "circle.fill"
+            // An outline message glyph, as on iOS: a filled dot reads as a status mark.
+            return "message.badge"
         case .invites:
             return "envelope"
         case .archived:
