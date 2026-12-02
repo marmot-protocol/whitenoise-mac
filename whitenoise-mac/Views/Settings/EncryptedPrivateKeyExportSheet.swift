@@ -32,9 +32,9 @@ struct EncryptedPrivateKeyExportSheet: View {
 
             VStack(alignment: .leading, spacing: 8) {
                 SecureField(L10n.string("Password"), text: $password)
-                    .wnPillField()
+                    .textFieldStyle(.roundedBorder)
                 SecureField(L10n.string("Confirm Password"), text: $confirmation)
-                    .wnPillField()
+                    .textFieldStyle(.roundedBorder)
 
                 if showsMismatch {
                     SettingsStatusNote(

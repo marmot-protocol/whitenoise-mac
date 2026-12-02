@@ -84,8 +84,8 @@ struct ProfileAboutField: View {
             .multilineTextAlignment(.leading)
             // Grows from one line, so a one-line bio reserves no blank lines under it.
             .lineLimit(1...6)
-            // A fixed-radius box, never a pill, as it grows (C15).
-            .wnTextBox()
+            // Apple's rounded field, growing with its lines (C15).
+            .textFieldStyle(.roundedBorder)
             .frame(maxWidth: .infinity, alignment: .leading)
             .disabled(!isEnabled)
             .accessibilityIdentifier("settings.profile.about")
@@ -109,7 +109,7 @@ struct ProfileNostrAddressField: View {
                     text: $workspace.profileDraft.nip05,
                     prompt: Text(L10n.string("Optional"))
                 )
-                .wnPillField()
+                .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()
                 .disabled(!workspace.isProfileFormEnabled)
                 .accessibilityValue(Text(accessibilityValue))
