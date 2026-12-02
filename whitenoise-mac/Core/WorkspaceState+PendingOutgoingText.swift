@@ -87,10 +87,12 @@ extension WorkspaceState {
             cancelPendingOutgoingTextSends(for: key)
         }
         pendingOutgoingTextMessagesByConversation.removeAll()
+        admittedPendingOutgoingTextIds.removeAll()
     }
 
     func cancelPendingOutgoingTextSends(for draftKey: ComposerDraftKey) {
         for message in pendingOutgoingTextMessagesByConversation[draftKey] ?? [] {
+            admittedPendingOutgoingTextIds.remove(message.id)
             pendingOutgoingTextSendTasks.removeValue(forKey: message.id)?.cancel()
         }
         pendingOutgoingTextMessagesByConversation[draftKey] = nil
@@ -101,6 +103,25 @@ extension WorkspaceState {
         for draftKey in keys {
             cancelPendingOutgoingTextSends(for: draftKey)
         }
+    }
+
+    /// Retires text placeholders that MDK has already durably admitted when the user leaves the
+    /// conversation before the final projection snapshot arrives. Queued, in-flight, and failed
+    /// sends stay untouched.
+    func retireAdmittedPendingOutgoingTextMessages(for draftKey: ComposerDraftKey) {
+        guard let messages = pendingOutgoingTextMessagesByConversation[draftKey] else { return }
+        var remaining: [PendingOutgoingTextMessage] = []
+        var didRemove = false
+        for message in messages {
+            if admittedPendingOutgoingTextIds.remove(message.id) != nil {
+                pendingOutgoingTextSendTasks.removeValue(forKey: message.id)?.cancel()
+                didRemove = true
+            } else {
+                remaining.append(message)
+            }
+        }
+        guard didRemove else { return }
+        pendingOutgoingTextMessagesByConversation[draftKey] = remaining.isEmpty ? nil : remaining
     }
 
     private func completePendingOutgoingTextSend(
@@ -140,6 +161,11 @@ extension WorkspaceState {
             ) {
                 switch status {
                 case .queued, .engineOwned, .completed:
+                    if selectedComposerDraftKey != draftKey {
+                        removePendingOutgoingTextMessage(id, in: draftKey)
+                    } else if pendingOutgoingTextMessage(id, in: draftKey) != nil {
+                        admittedPendingOutgoingTextIds.insert(id)
+                    }
                     return
                 case .rejected, .refusedNewMembers:
                     break
@@ -149,8 +175,14 @@ extension WorkspaceState {
             setPendingOutgoingTextMessageState(.failed, for: id, in: draftKey)
             return
         }
-        // Durable local admission is success, but not the reconciliation signal. Keep the pending
-        // row until a complete conversation snapshot carries this exact client token.
+        // Durable local admission is success, but while this chat stays selected only a projected
+        // row carrying this exact token retires the bubble. If the user has already left the
+        // conversation, retire it now so it cannot linger if the chat reopens away from the tail.
+        if selectedComposerDraftKey != draftKey {
+            removePendingOutgoingTextMessage(id, in: draftKey)
+        } else if pendingOutgoingTextMessage(id, in: draftKey) != nil {
+            admittedPendingOutgoingTextIds.insert(id)
+        }
     }
 
     private func pendingOutgoingTextMessage(
@@ -174,6 +206,7 @@ extension WorkspaceState {
         _ id: PendingOutgoingTextMessage.ID,
         in draftKey: ComposerDraftKey
     ) {
+        admittedPendingOutgoingTextIds.remove(id)
         pendingOutgoingTextSendTasks.removeValue(forKey: id)
         var messages = pendingOutgoingTextMessagesByConversation[draftKey] ?? []
         messages.removeAll { $0.id == id }

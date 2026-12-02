@@ -183,7 +183,21 @@ final class WorkspaceState {
     /// by `flushPendingDeepLinkIfReady()` from `activateReadyState()`.
     @ObservationIgnored var pendingDeepLinkProfileReference: String?
 
-    var activeAccountId: String?
+    var activeAccountId: String? {
+        didSet {
+            if oldValue != activeAccountId,
+                let previousAccountId = oldValue,
+                case .chat(let previousChatId) = selection
+            {
+                let previousDraftKey = ComposerDraftKey(
+                    accountId: previousAccountId,
+                    chatId: previousChatId
+                )
+                retireAdmittedPendingOutgoingMediaMessages(for: previousDraftKey)
+                retireAdmittedPendingOutgoingTextMessages(for: previousDraftKey)
+            }
+        }
+    }
     var selection: WorkspaceSelection? {
         didSet {
             // A pending delete-confirmation or edit-history sheet belongs to the conversation it
@@ -192,6 +206,14 @@ final class WorkspaceState {
             // `onChange(of: chat.id)` never sees a switch that remounts the conversation (Settings
             // and back, or a chat whose model is not ready yet), so it ends here.
             if oldValue != selection {
+                if case .chat(let previousChatId) = oldValue, let activeAccountId {
+                    let previousDraftKey = ComposerDraftKey(
+                        accountId: activeAccountId,
+                        chatId: previousChatId
+                    )
+                    retireAdmittedPendingOutgoingMediaMessages(for: previousDraftKey)
+                    retireAdmittedPendingOutgoingTextMessages(for: previousDraftKey)
+                }
                 messagePendingDeletion = nil
                 messagePendingEditHistory = nil
                 cancelMessageSelection()
@@ -630,6 +652,10 @@ final class WorkspaceState {
     /// `outgoingTextSendTasks` chain, so only retries — which deliberately do not re-queue behind
     /// anything — need a handle of their own.
     @ObservationIgnored var pendingOutgoingTextSendTasks: [PendingOutgoingTextMessage.ID: Task<Void, Never>] = [:]
+    /// Pending text messages that MDK has durably admitted while their conversation was selected,
+    /// tracked separately from `.publishing` so leaving the chat retires admitted placeholders
+    /// without touching in-flight sends whose admission outcome is still unknown.
+    @ObservationIgnored var admittedPendingOutgoingTextIds: Set<PendingOutgoingTextMessage.ID> = []
     /// Bumped once per send the local user commits from the selected conversation's composer —
     /// text, media or a recording. The transcript scrolls to the live edge off this rather than off
     /// the message that follows it, because neither of the newest-message rules covers a send made

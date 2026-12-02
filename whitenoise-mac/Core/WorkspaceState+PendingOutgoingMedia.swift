@@ -93,6 +93,25 @@ extension WorkspaceState {
         }
     }
 
+    /// Retires media placeholders that MDK has already durably admitted (`.publishing`) when the
+    /// user leaves the conversation before the final projection snapshot arrives. In-flight
+    /// `.uploading` sends and `.failed` retries stay untouched.
+    func retireAdmittedPendingOutgoingMediaMessages(for draftKey: ComposerDraftKey) {
+        guard let messages = pendingOutgoingMediaMessagesByConversation[draftKey] else { return }
+        var remaining: [PendingOutgoingMediaMessage] = []
+        var didRemove = false
+        for message in messages {
+            if message.state == .publishing {
+                pendingOutgoingMediaSendTasks.removeValue(forKey: message.id)?.cancel()
+                didRemove = true
+            } else {
+                remaining.append(message)
+            }
+        }
+        guard didRemove else { return }
+        pendingOutgoingMediaMessagesByConversation[draftKey] = remaining.isEmpty ? nil : remaining
+    }
+
     private func completePendingOutgoingMediaSend(
         _ id: PendingOutgoingMediaMessage.ID,
         for draftKey: ComposerDraftKey,
@@ -167,7 +186,6 @@ extension WorkspaceState {
                 accountId: account.id,
                 groupIdHex: draftKey.chatId
             )
-            setPendingOutgoingMediaMessageState(.publishing, for: id, in: draftKey)
         } catch {
             // An interrupted host await can race durable local admission. Resolve that ambiguity
             // with the same token rather than creating another semantic media send on retry.
@@ -178,6 +196,11 @@ extension WorkspaceState {
             ) {
                 switch status {
                 case .queued, .engineOwned, .completed:
+                    if selectedComposerDraftKey != draftKey {
+                        removePendingOutgoingMediaMessage(id, in: draftKey)
+                        return
+                    }
+                    setPendingOutgoingMediaMessageState(.publishing, for: id, in: draftKey)
                     await refreshSelectedTimelineAfterSend(
                         groupIdHex: draftKey.chatId,
                         account: account,
@@ -194,6 +217,14 @@ extension WorkspaceState {
         }
 
         clearMediaReferenceResolutionCache(forAccountId: account.id, groupIdHex: draftKey.chatId)
+        guard selectedComposerDraftKey == draftKey else {
+            // Off-screen admission (forwarding to another chat, or switching away mid-upload) has
+            // no visible transcript to flash; retire the placeholder now so it cannot linger as a
+            // ghost bubble if this chat later reopens away from the tail.
+            removePendingOutgoingMediaMessage(id, in: draftKey)
+            return
+        }
+        setPendingOutgoingMediaMessageState(.publishing, for: id, in: draftKey)
         // Re-window first, then drop the placeholder. Either order is safe on the delta path — the
         // core commits an own send locally as part of publishing, so a subscription delta may
         // already have put the real row on screen, where the digest match hides this bubble anyway.
@@ -206,7 +237,8 @@ extension WorkspaceState {
             client: client
         )
         // Durable local admission is success, but only a projected row carrying this exact token
-        // can retire the pending bubble. The conversation snapshot bridge performs that match.
+        // can retire the pending bubble while this chat stays selected. If the user switches away
+        // before the snapshot arrives, `retireAdmittedPendingOutgoingMediaMessages(for:)` retires it.
     }
 
     private func pendingOutgoingMediaMessage(

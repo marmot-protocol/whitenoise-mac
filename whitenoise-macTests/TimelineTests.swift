@@ -6894,6 +6894,186 @@ struct TimelineTests: WorkspaceTestSupport {
     }
 
     @MainActor
+    @Test func timelineProjectionUpsertRetiresMatchingPendingOutgoingMediaAndTextBubbles() async throws {
+        // Live `subscribeTimelineMessages` projection upserts must retire matching optimistic
+        // bubbles in the same pass that inserts the projected row, so the UI never shows both at
+        // once while waiting for a separate window refresh.
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let activeAccount = try #require(state.activeAccount)
+        let draftKey = try #require(state.selectedComposerDraftKey)
+
+        let attachment = PendingMediaAttachment(
+            fileName: "photo.png",
+            mediaType: "image/png",
+            data: Data("photo".utf8),
+            dim: "20x20"
+        )
+        let pendingMedia = PendingOutgoingMediaMessage(attachments: [attachment], caption: "")
+        let unrelatedMedia = PendingOutgoingMediaMessage(attachments: [attachment], caption: "other")
+        let pendingText = PendingOutgoingTextMessage(text: "hello")
+        state.pendingOutgoingMediaMessagesByConversation[draftKey] = [pendingMedia, unrelatedMedia]
+        state.pendingOutgoingTextMessagesByConversation[draftKey] = [pendingText]
+
+        let mediaRef = MediaAttachmentReferenceFfi(
+            locators: [MediaLocatorFfi(kind: "blossom", value: "https://example.com/photo")],
+            ciphertextSha256: "cipher-photo",
+            plaintextSha256: attachment.plaintextSHA256,
+            nonceHex: "000000000000000000000001",
+            fileName: "photo.png",
+            mediaType: "image/png",
+            version: .v1,
+            sourceEpoch: 1,
+            dim: "20x20",
+            thumbhash: nil
+        )
+        let projectedMedia = timelineMessage(
+            id: "projected-media",
+            clientToken: pendingMedia.clientToken,
+            direction: "outbound",
+            groupIdHex: "group",
+            sender: account.accountIdHex,
+            plaintext: "",
+            recordedAt: 1_700_000_001,
+            media: [mediaRef]
+        )
+        let projectedText = timelineMessage(
+            id: "projected-text",
+            clientToken: pendingText.clientToken,
+            direction: "outbound",
+            groupIdHex: "group",
+            sender: account.accountIdHex,
+            plaintext: "hello",
+            recordedAt: 1_700_000_002
+        )
+
+        await state.applyTimelineProjection(
+            TimelineProjectionUpdateFfi(
+                groupIdHex: "group",
+                messages: [projectedMedia, projectedText],
+                changes: [
+                    .upsert(trigger: .newMessage, message: projectedMedia),
+                    .upsert(trigger: .newMessage, message: projectedText),
+                ],
+                chatListRow: nil,
+                chatListTrigger: .newLastMessage
+            ),
+            groupIdHex: "group",
+            account: activeAccount,
+            client: runtime
+        )
+
+        #expect(state.selectedMessages.map(\.id) == ["projected-media", "projected-text"])
+        #expect(state.selectedPendingOutgoingTextMessages.isEmpty)
+        #expect(state.selectedPendingOutgoingMediaMessages.map(\.id) == [unrelatedMedia.id])
+        let projectedMessage = try #require(state.selectedMessages.first { $0.id == "projected-media" })
+        let projectedAttachment = try #require(projectedMessage.mediaAttachments.first)
+        if case .loaded = state.mediaDownloadStateStore(
+            for: projectedMessage,
+            attachment: projectedAttachment
+        ).state {
+            // Primed synchronously from the pending bubble before removal.
+        } else {
+            Issue.record("Expected projected media attachment to be primed on the first frame")
+        }
+    }
+
+    @MainActor
+    @Test func admittedOutgoingSendsRetireWhenConversationIsNotSelectedOrLeftBeforeSnapshot() async throws {
+        // Switching away mid-upload or after durable admission leaves no visible transcript to
+        // flash; keeping an admitted placeholder parked makes it linger as a ghost bubble if the
+        // chat later reopens away from the tail.
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroups([messageGroup(), directGroup()])
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let chatA = try #require(state.activeChats.first { $0.id == "group" })
+        let chatB = try #require(state.activeChats.first { $0.id == "direct-group" })
+        state.selectChat(chatA)
+        let chatAKey = try #require(state.selectedComposerDraftKey)
+
+        // Case 1: User switches away while the upload is still in flight; durable admission
+        // finishes off-screen and retires the placeholder immediately.
+        await runtime.uploadReleaseGate.hold("photo.png")
+        state.appendPendingMediaAttachment(
+            PendingMediaAttachment(
+                fileName: "photo.png",
+                mediaType: "image/png",
+                data: Data("photo".utf8),
+                dim: "20x20"
+            ),
+            for: chatAKey
+        )
+        await state.sendDraft()
+        #expect(state.pendingOutgoingMediaMessagesByConversation[chatAKey]?.map(\.state) == [.uploading])
+
+        state.selectChat(chatB)
+        // Still uploading, so switching away must not discard it prematurely.
+        #expect(state.pendingOutgoingMediaMessagesByConversation[chatAKey]?.map(\.state) == [.uploading])
+
+        await runtime.uploadReleaseGate.release("photo.png")
+        await Self.settlePendingOutgoingMediaSends(state)
+        #expect(state.pendingOutgoingMediaMessagesByConversation[chatAKey] == nil)
+
+        // Case 2: Already admitted (`.publishing`) while waiting on the selected chat's snapshot;
+        // switching away retires it, while a `.failed` bubble survives so the user can still retry.
+        state.selectChat(chatA)
+        let publishing = PendingOutgoingMediaMessage(
+            attachments: [
+                PendingMediaAttachment(
+                    fileName: "sent.png",
+                    mediaType: "image/png",
+                    data: Data("sent".utf8),
+                    dim: "10x10"
+                )
+            ],
+            caption: "",
+            state: .publishing
+        )
+        let failed = PendingOutgoingMediaMessage(
+            attachments: [
+                PendingMediaAttachment(
+                    fileName: "failed.png",
+                    mediaType: "image/png",
+                    data: Data("failed".utf8),
+                    dim: "10x10"
+                )
+            ],
+            caption: "",
+            state: .failed
+        )
+        state.pendingOutgoingMediaMessagesByConversation[chatAKey] = [publishing, failed]
+
+        state.selectChat(chatB)
+        #expect(state.pendingOutgoingMediaMessagesByConversation[chatAKey]?.map(\.id) == [failed.id])
+
+        // Case 3: Text sends follow the same rule — in-flight sends survive switching away and
+        // retire on off-screen admission, and already-admitted text sends retire when leaving.
+        state.selectChat(chatA)
+        runtime.messageActionGateEnabled = true
+        state.draftText = "in-flight text"
+        await state.sendDraft()
+        await Self.waitUntil { runtime.didReachMessageActionGate }
+        state.selectChat(chatB)
+        #expect(state.pendingOutgoingTextMessagesByConversation[chatAKey]?.map(\.text) == ["in-flight text"])
+        runtime.releaseMessageActionGate()
+        await Self.settleOutgoingTextSends(state)
+        #expect(state.pendingOutgoingTextMessagesByConversation[chatAKey] == nil)
+
+        state.selectChat(chatA)
+        state.draftText = "admitted text"
+        await state.sendDraft()
+        await Self.settleOutgoingTextSends(state)
+        #expect(state.pendingOutgoingTextMessagesByConversation[chatAKey]?.map(\.text) == ["admitted text"])
+        state.selectChat(chatB)
+        #expect(state.pendingOutgoingTextMessagesByConversation[chatAKey] == nil)
+    }
+
+    @MainActor
     @Test func aPublishedOwnMediaRowRendersItsImageOnTheFirstFrame() async throws {
         // The bubble the send hands over already shows the picked image, so the row that replaces it
         // must show it too — immediately. Seeding only the encrypted disk cache was not enough: that
