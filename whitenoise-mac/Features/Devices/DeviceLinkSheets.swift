@@ -329,7 +329,7 @@ private struct DeviceLabelField: View {
 
             TextField(title, text: $label, prompt: Text(prompt))
                 .labelsHidden()
-                .wnPillField()
+                .textFieldStyle(.roundedBorder)
 
             if label.utf8.count > DeviceLinkPresentation.maxLabelBytes {
                 Text(L10n.string("That name is too long."))
