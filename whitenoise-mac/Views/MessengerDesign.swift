@@ -411,11 +411,11 @@ enum MessagesLayout {
     static let circleControlSize: CGFloat = 28
     /// The group's avatar at the top of group info.
     static let groupDetailsAvatarSize: CGFloat = 72
-    /// The capsule search fields' focus halo, drawn outside the capsule (`capsuleFocusHalo`).
-    static let focusHaloWidth: CGFloat = 2.5
-    /// How strongly the focus halo shows: light enough to read as a glow beside the system's own
-    /// rings rather than a dark border.
-    static let focusHaloOpacity: Double = 0.18
+    /// The capsule search fields' focus cue, a line just outside the capsule (`capsuleFocusHalo`).
+    static let focusHaloWidth: CGFloat = 1
+    /// How strongly the focus line shows: a quiet ink line in the app's monochrome, never the
+    /// accent ring or a heavy black border.
+    static let focusHaloOpacity: Double = 0.3
     /// The outline on the compose picker row the keyboard reached from the field.
     static let composeKeyboardOutlineWidth: CGFloat = 1.25
     /// Between a chat row's avatar and its text column; separators start at that column (M-21).
@@ -472,9 +472,9 @@ struct MessagesSearchField: View {
     @State private var regainsFocusWhenEnabled = false
 
     var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass")
-                .font(.callout)
+        HStack(spacing: MessagesSearchFieldLayout.glyphSpacing) {
+            Image(systemName: MessagesSearchFieldLayout.glyph)
+                .font(MessagesSearchFieldLayout.glyphFont)
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
 
@@ -531,13 +531,19 @@ struct MessagesSearchField: View {
                 .accessibilityIdentifier("\(accessibilityIdentifier ?? "search.field").paste")
             }
         }
-        .padding(.horizontal, controlSize == .large ? WNPillFieldMetrics.horizontalPadding : 10)
+        .padding(.horizontal, MessagesSearchFieldLayout.horizontalPadding(for: controlSize))
         .padding(.vertical, 6)
         .frame(minHeight: controlSize == .large ? WNPillFieldMetrics.height(for: .large) : nil)
         .background {
-            MessagesSearchFieldBackground()
+            // The large compose field stands on the grey sidebar, where the quiet fill read as
+            // disabled (z17yvtt): it takes the toolbar controls' glass instead.
+            if controlSize == .large {
+                MessagesComposeFieldBackground()
+            } else {
+                MessagesSearchFieldBackground()
+            }
         }
-        // A plain text field draws no focus ring; the shared soft monochrome halo says where typing
+        // A plain text field draws no focus ring; the shared monochrome focus line says where typing
         // goes, the same as the sidebar search field (M-22).
         .capsuleFocusHalo(isFocused)
         .task {
@@ -564,6 +570,54 @@ struct MessagesSearchField: View {
     }
 }
 
+/// The leading layout `MessagesSearchField` and `MessagesSearchFieldCaption` share, so a caption's
+/// text starts exactly where the field's text does.
+private enum MessagesSearchFieldLayout {
+    static let glyph = "magnifyingglass"
+    static let glyphFont = Font.callout
+    static let glyphSpacing: CGFloat = 6
+
+    static func horizontalPadding(for controlSize: ControlSize) -> CGFloat {
+        controlSize == .large ? WNPillFieldMetrics.horizontalPadding : 10
+    }
+}
+
+/// A line of help directly under a `MessagesSearchField` that reads as part of it: footnote,
+/// secondary, its leading edge on the field's text (the placeholder's first letter), laid out with
+/// the field's own leading padding and glyph width for the environment's control size.
+struct MessagesSearchFieldCaption: View {
+    let text: String
+    @Environment(\.controlSize) private var controlSize
+
+    var body: some View {
+        HStack(alignment: .top, spacing: MessagesSearchFieldLayout.glyphSpacing) {
+            // The field's glyph, invisible and flat: only its width counts.
+            Image(systemName: MessagesSearchFieldLayout.glyph)
+                .font(MessagesSearchFieldLayout.glyphFont)
+                .hidden()
+                .frame(height: 0)
+                .accessibilityHidden(true)
+            Text(text)
+                .font(.footnote)
+                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, MessagesSearchFieldLayout.horizontalPadding(for: controlSize))
+    }
+}
+
+#Preview("Search field caption") {
+    @Previewable @State var text = ""
+    VStack(alignment: .leading, spacing: 4) {
+        MessagesSearchField(text: $text, placeholder: L10n.string("Name or npub"))
+        MessagesSearchFieldCaption(text: L10n.string("Search by name or paste an npub to start a chat."))
+    }
+    .controlSize(.large)
+    .frame(width: 300)
+    .padding()
+}
+
 /// The round icon controls in the composer, the account rail, and the conversation header.
 ///
 /// These are the other clients' `WnIconButton` in its `outline` form: a `fillSecondary` disc inside a
@@ -584,10 +638,10 @@ struct MessagesCircleControlBackground: View {
 }
 
 extension View {
-    /// The keyboard-focus cue for the app's capsule search fields: a soft monochrome halo just
+    /// The keyboard-focus cue for the app's capsule search fields: a thin monochrome line just
     /// outside the capsule, like the system focus ring but in the app's ink instead of the accent
-    /// color (M-22). One modifier for the sidebar search and `MessagesSearchField`; an inner stroke
-    /// read as a heavy black border.
+    /// color (M-22, 8gmu9zr). One modifier for the sidebar search and `MessagesSearchField`; an inner
+    /// stroke read as a heavy black border.
     func capsuleFocusHalo(_ isFocused: Bool) -> some View {
         overlay {
             if isFocused {
@@ -595,7 +649,7 @@ extension View {
                     .stroke(
                         Color.primary.opacity(MessagesLayout.focusHaloOpacity), lineWidth: MessagesLayout.focusHaloWidth
                     )
-                    // Centred on a path half its width outside the capsule: the halo runs from the
+                    // Centred on a path half its width outside the capsule: the line runs from the
                     // capsule's edge outward, leaving the field's own fill and glass untouched.
                     .padding(-MessagesLayout.focusHaloWidth / 2)
                     .allowsHitTesting(false)
@@ -725,6 +779,33 @@ struct MessagesSearchFieldBackground: View {
         Capsule(style: .continuous)
             .fill(Color(nsColor: .quaternarySystemFill))
     }
+}
+
+/// The large compose field's ground (New Chat's and New Group's "Name or npub"): the toolbar glass
+/// controls' Liquid Glass on macOS 26, so the field stands out from the grey sidebar instead of
+/// sinking into it; before macOS 26, the white control background with a hairline separator edge.
+struct MessagesComposeFieldBackground: View {
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        if #available(macOS 26.0, *) {
+            Color.clear
+                .glassEffect(.regular, in: Capsule(style: .continuous))
+        } else {
+            Capsule(style: .continuous)
+                .fill(Color(nsColor: .controlBackgroundColor))
+                .overlay {
+                    Capsule(style: .continuous)
+                        .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1 / max(displayScale, 1))
+                }
+        }
+    }
+}
+
+#Preview("Compose field background") {
+    MessagesComposeFieldBackground()
+        .frame(width: 260, height: 36)
+        .padding()
 }
 
 /// The composer's text field: a Liquid Glass pill on macOS 26+ (material fallback on macOS 15.6)

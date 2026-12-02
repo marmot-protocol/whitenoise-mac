@@ -35,26 +35,33 @@ struct NewChatPanelView: View {
         @Bindable var workspace = workspace
 
         VStack(spacing: 0) {
-            MessagesSearchField(
-                text: $workspace.newChatQuery,
-                accessibilityIdentifier: "compose.search",
-                placeholder: L10n.string("Name or npub"),
-                autofocus: true,
-                onPaste: pasteIntoSearch,
-                onEditingChanged: { editing in
-                    if !editing { keyboardHighlightID = nil }
+            // The large field (6.1), 12 pt under the pane's header row, with its hint directly
+            // under it so the two read as one control (g4amss5).
+            VStack(alignment: .leading, spacing: ComposeLayout.fieldCaptionSpacing) {
+                MessagesSearchField(
+                    text: $workspace.newChatQuery,
+                    accessibilityIdentifier: "compose.search",
+                    placeholder: L10n.string("Name or npub"),
+                    autofocus: true,
+                    onPaste: pasteIntoSearch,
+                    onEditingChanged: { editing in
+                        if !editing { keyboardHighlightID = nil }
+                    }
+                )
+                .composeKeyboardKeys { key in
+                    ComposeKeyboardNavigation.handle(key, entries: keyboardEntries, highlighted: &keyboardHighlightID)
                 }
-            )
-            .composeKeyboardKeys { key in
-                ComposeKeyboardNavigation.handle(key, entries: keyboardEntries, highlighted: &keyboardHighlightID)
+                .debouncedNewChatQueryResolution(for: workspace.newChatQuery)
+                .userDiscovery(for: workspace.newChatQuery)
+
+                if trimmedQuery.isEmpty, showsStartHint {
+                    MessagesSearchFieldCaption(text: L10n.string("Search by name or paste an npub to start a chat."))
+                }
             }
-            // The large field (6.1), 12 pt under the pane's header row.
             .controlSize(.large)
             .padding(.horizontal, MessagesLayout.sidebarListRowInset)
             .padding(.top, 12)
             .padding(.bottom, 12)
-            .debouncedNewChatQueryResolution(for: workspace.newChatQuery)
-            .userDiscovery(for: workspace.newChatQuery)
 
             // Above the list, not inside it: the row that failed can be anywhere in a long
             // contact list, and a prompt appended below the results would land off screen.
@@ -70,9 +77,6 @@ struct NewChatPanelView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 2) {
                         if trimmedQuery.isEmpty {
-                            if showsStartHint {
-                                ComposeStartHint(text: L10n.string("Search by name or paste an npub to start a chat."))
-                            }
                             ComposeActionRow(
                                 symbol: "person.2",
                                 title: L10n.string("New Group"),
@@ -263,16 +267,33 @@ struct NewChatPanelView: View {
 
 struct ChooseMembersPanelView: View {
     @Environment(WorkspaceState.self) private var workspace
+    @Environment(SessionState.self) private var session
     @State private var keyboard = ComposePickerKeyboard()
+
+    /// The hint under the field: an empty start with nobody picked, no query, and nobody to list.
+    private var showsStartHint: Bool {
+        workspace.newChatRecipients.isEmpty
+            && workspace.newChatQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !workspace.isLoadingComposeContacts
+            && !workspace.composeContacts.contains {
+                session.accountScope?.blockedUsers.isBlocked(accountID: $0.accountIdHex) != true
+            }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             // One chip row sits 8 pt under the search field.
             VStack(spacing: 8) {
-                // The large field (6.1), 12 pt under the pane's header row, as in New Chat.
-                MemberSearchField(
-                    accessibilityIdentifier: "compose.members.search", keyboard: keyboard, showsPaste: true
-                )
+                // The large field (6.1), 12 pt under the pane's header row, as in New Chat, with
+                // its hint directly under it (g4amss5). The hint and the chips never show together.
+                VStack(alignment: .leading, spacing: ComposeLayout.fieldCaptionSpacing) {
+                    MemberSearchField(
+                        accessibilityIdentifier: "compose.members.search", keyboard: keyboard, showsPaste: true
+                    )
+                    if showsStartHint {
+                        MessagesSearchFieldCaption(text: L10n.string("Search by name or paste an npub to add someone."))
+                    }
+                }
                 .controlSize(.large)
 
                 if !workspace.newChatRecipients.isEmpty {
@@ -290,9 +311,7 @@ struct ChooseMembersPanelView: View {
                 keyboard: keyboard,
                 isSelected: { hex in workspace.newChatRecipients.contains { $0.accountIdHex == hex } },
                 fadesAboveFooter: true,
-                listInset: ComposeLayout.listInset,
-                emptyStartHint: workspace.newChatRecipients.isEmpty
-                    ? L10n.string("Search by name or paste an npub to add someone.") : nil
+                listInset: ComposeLayout.listInset
             ) { recipient in
                 workspace.toggleComposeMember(recipient)
             }
@@ -311,7 +330,10 @@ struct ChooseMembersPanelView: View {
             .disabled(workspace.newChatRecipients.isEmpty)
             .accessibilityIdentifier("compose.next")
             .wnButtonShape(.capsule)
-            .controlSize(.large)
+            // The field's size, not the button's own `.large` (28 pt on macOS 26): Continue is as
+            // tall and as wide as the 36 pt "Name or npub" field above it, on the same 16 pt inset
+            // (dkt7a1g). `.extraLarge` is the native push button at that height.
+            .controlSize(.extraLarge)
             .padding(.horizontal, MessagesLayout.sidebarListRowInset)
             .padding(.vertical, 12)
         }
@@ -416,8 +438,6 @@ struct MemberSearchResults: View {
     /// The list's inset from the column edge to a row's fill. New Group passes
     /// `ComposeLayout.listInset` so artwork lines up with its field (6.2).
     var listInset = MessagesLayout.sidebarListRowInset
-    /// One quiet line shown while the query is empty and there is nobody to list.
-    var emptyStartHint: String?
     let onToggle: (NewChatRecipient) -> Void
     /// How far above the footer the rows fade out.
     private let footerFadeHeight: CGFloat = 24
@@ -434,11 +454,6 @@ struct MemberSearchResults: View {
                         if !workspace.composeContacts.isEmpty {
                             ComposeSectionHeader(title: L10n.string("Contacts"))
                             contactRows(workspace.composeContacts)
-                        }
-                        if let emptyStartHint, !workspace.isLoadingComposeContacts,
-                            !workspace.composeContacts.contains(where: { isAllowed(accountID: $0.accountIdHex) })
-                        {
-                            ComposeStartHint(text: emptyStartHint)
                         }
                     } else if workspace.looksLikeMemberRef(trimmedQuery) {
                         let resolvedIsLocked =
@@ -1067,18 +1082,16 @@ private struct ComposeIdentifierResults: View {
     }
 }
 
-/// The pane's back route and title on a row of their own under the titlebar, aligned to the field's
-/// leading edge (6.3): beside the traffic lights they were cramped and a small target. Back is the
-/// outline circle every back-beside-a-title control uses, at the full circle-control size.
+/// The pane's back route and title on a row of their own under the toolbar, aligned to the field's
+/// leading edge (6.3), which is the traffic lights' leading edge (40jghhz). Back is the same large
+/// round glass button as the sidebar's New Chat (ff60kdx), at the field's height.
 private struct ComposePaneHeader: View {
     let title: String
     let onBack: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
-            GlassCircleCloseButton(symbol: "chevron.backward", help: "Back", appearance: .outline, action: onBack)
-                .accessibilityLabel(L10n.string("Back"))
-                .accessibilityIdentifier("compose.back")
+            ComposeBackButton(action: onBack)
             Text(title)
                 .font(.headline)
                 .lineLimit(1)
@@ -1098,7 +1111,68 @@ private struct ComposePaneHeader: View {
     .frame(width: 300, height: 80)
 }
 
-/// Puts `ComposePaneHeader` above the pane's content.
+/// Back as a round glass button: the sidebar toolbar's New Chat circle (`SidebarToolbarNewChatButton`)
+/// with its glyph treatment and size, which is the large field's height. Interactive Liquid Glass on
+/// macOS 26, a material disc on macOS 15.6.
+private struct ComposeBackButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        // Plain, like the New Chat circle: a borderless button draws its glyph dimmer at rest. The
+        // interactive glass gives the press feedback.
+        Button(action: action) {
+            Label(L10n.string("Back"), systemImage: "chevron.backward")
+                .labelStyle(.iconOnly)
+                .imageScale(.large)
+                .fontWeight(.regular)
+                .symbolRenderingMode(.monochrome)
+                .foregroundStyle(.primary)
+                .frame(width: ComposeLayout.backButtonSize, height: ComposeLayout.backButtonSize)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .composeGlassCircle()
+        .help(L10n.string("Back"))
+        .accessibilityIdentifier("compose.back")
+    }
+}
+
+#Preview("Compose back button") {
+    ComposeBackButton {}
+        .padding()
+}
+
+extension View {
+    /// Interactive Liquid Glass in a circle on macOS 26, a material disc before it, as the sidebar
+    /// toolbar's glass controls draw.
+    @ViewBuilder
+    fileprivate func composeGlassCircle() -> some View {
+        if #available(macOS 26.0, *) {
+            glassEffect(.regular.interactive(), in: Circle())
+        } else {
+            background(.regularMaterial, in: Circle())
+        }
+    }
+}
+
+/// Keeps the window's toolbar while a compose pane replaces the chat list (40jghhz). The list carries
+/// the sidebar's `.toolbar`; without one here the window drops its toolbar on New Chat and New Group,
+/// and macOS moves the traffic lights up and left, off the line the pane's content is aligned to.
+/// The item draws nothing and has no shared glass behind it: it is there only so the toolbar stays.
+private struct ComposeToolbarAnchor: View {
+    var body: some View {
+        Color.clear
+            .frame(width: 1, height: 1)
+            .accessibilityHidden(true)
+    }
+}
+
+#Preview("Compose toolbar anchor") {
+    ComposeToolbarAnchor()
+        .padding()
+}
+
+/// Puts `ComposePaneHeader` above the pane's content, and keeps the window's toolbar.
 private struct ComposePaneHeaderModifier: ViewModifier {
     let title: String
     let onBack: () -> Void
@@ -1107,6 +1181,12 @@ private struct ComposePaneHeaderModifier: ViewModifier {
         VStack(spacing: 0) {
             ComposePaneHeader(title: title, onBack: onBack)
             content
+        }
+        .toolbar {
+            ToolbarItem(placement: .automatic) {
+                ComposeToolbarAnchor()
+            }
+            .sharedBackgroundVisibilityIfAvailable(.hidden)
         }
     }
 }
@@ -1118,32 +1198,16 @@ extension View {
     }
 }
 
-/// Compose list geometry (6.2): the list sits 8 pt in, so with a row's own 8 pt inside its fill the
-/// artwork and section titles land on the field's 16 pt leading edge, and hover, selection and the
-/// keyboard outline reach out to 8 pt.
+/// Compose geometry. Everything in the pane starts on `MessagesLayout.sidebarListRowInset`, the
+/// leading edge of the window's traffic lights: Back, the field, its hint, row artwork and section
+/// titles, and Continue (6.2, 40jghhz). The list sits 8 pt in, so with a row's own 8 pt inside its
+/// fill the artwork lands on that edge, and hover, selection and the keyboard outline reach out to 8 pt.
 private enum ComposeLayout {
     static let listInset = MessagesLayout.sidebarListRowInset - MessagesLayout.chatRowSelectionPadding
-}
-
-/// One quiet line on an empty start, when there is nobody to list yet.
-private struct ComposeStartHint: View {
-    let text: String
-
-    var body: some View {
-        Text(text)
-            .font(.subheadline)
-            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
-            .padding(.vertical, 4)
-    }
-}
-
-#Preview("Compose start hint") {
-    ComposeStartHint(text: L10n.string("Search by name or paste an npub to add someone."))
-        .frame(width: 300)
-        .padding(8)
+    /// Between the large field and its hint, so the hint reads as part of the field (g4amss5).
+    static let fieldCaptionSpacing: CGFloat = 4
+    /// Back's circle: the large field's height, as the sidebar's New Chat circle is its capsule's.
+    static let backButtonSize = WNPillFieldMetrics.height(for: .large)
 }
 
 private struct ComposeSectionHeader: View {
@@ -1243,19 +1307,24 @@ private struct ComposeActionRow: View {
         let shape = RoundedRectangle(cornerRadius: MessagesLayout.chatRowSelectionCornerRadius, style: .continuous)
         Button(action: action) {
             HStack(spacing: MessagesLayout.chatRowAvatarTextSpacing) {
-                // Drawn as an avatar: the same 38 pt disc, fill and chrome as the initials
-                // avatars beside it, with a template symbol in place of initials.
+                // A plain symbol in the avatar column, no disc (8a03aq1, as on iOS): an action, not
+                // a person, so it does not dress up as an avatar. The column keeps the avatars'
+                // width so the title lines up with the names below.
                 Image(systemName: symbol)
-                    .font(.body)
+                    .font(.title3)
                     .symbolRenderingMode(.monochrome)
-                    .foregroundStyle(AvatarPalette.neutral.content)
+                    .foregroundStyle(Color(nsColor: .labelColor))
                     .frame(width: MessagesLayout.chatRowAvatarSize, height: MessagesLayout.chatRowAvatarSize)
-                    .background(Circle().fill(AvatarPalette.neutral.fill))
-                    .modifier(AvatarChromeModifier(isSelected: false, ringColor: AvatarPalette.neutral.border))
+                    .accessibilityHidden(true)
                 Text(title)
                     .font(.body)
                     .foregroundStyle(Color(nsColor: .labelColor))
                 Spacer(minLength: 0)
+                // It opens the next step.
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                    .accessibilityHidden(true)
             }
             .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
             .padding(.vertical, 6)
