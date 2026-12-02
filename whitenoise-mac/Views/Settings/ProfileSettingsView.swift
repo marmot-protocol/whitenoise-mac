@@ -46,19 +46,17 @@ struct ProfileSettingsView: View {
                 ProfileNostrAddressField()
 
                 ProfileAboutField(text: $workspace.profileDraft.about, isEnabled: workspace.isProfileFormEnabled)
-            } footer: {
-                // What publishing means, under the fields it is about, then Save and Cancel ending
-                // the group they act on (M-33), shown once there is an edit to keep or discard,
-                // or while the published profile is still loading.
-                VStack(alignment: .leading, spacing: 12) {
-                    ProfilePrivacyNote(showsContainer: false)
+            }
 
-                    if workspace.hasUnsavedProfileEdits || workspace.isLoadingSettings {
-                        ProfileEditingActions()
-                            .wnSettingsRowButton()
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                    }
-                }
+            // What publishing means, in a card of its own under the fields it is about, then Save
+            // and Cancel, shown once there is an edit to keep or discard, or while the published
+            // profile is still loading. They stay last on the page, under the note, as before.
+            SettingsSection(
+                showsFooterActions: workspace.hasUnsavedProfileEdits || workspace.isLoadingSettings
+            ) {
+                ProfilePrivacyNote(showsContainer: false)
+            } footerActions: {
+                ProfileEditingActions()
             }
         }
         .sheet(isPresented: $workspace.isProfileImagePickerPresented) {

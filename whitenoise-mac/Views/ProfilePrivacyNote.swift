@@ -11,11 +11,11 @@ import SwiftUI
 /// gray card at the top of the form, where the old public-profile notice stood.
 ///
 /// Sign Up and the account-setup profile step draw the card directly above the Name field.
-/// Settings → Profile passes `showsContainer: false` and draws it without the card, as the note
-/// under the Name / Nostr address / About group, before Save and Cancel. On iOS `Learn more` opens
-/// `WNProfilePrivacyDetailsView` as a sheet; a sheet over a pane this small would cover the form it
-/// is explaining, so here the card opens in place and shows the details' two paragraphs under the
-/// summary. The strings are iOS's, translations included.
+/// Settings → Profile passes `showsContainer: false`: the grouped form's own card holds it, a
+/// group of its own under the Name / Nostr address / About group, before Save and Cancel. On iOS
+/// `Learn more` opens `WNProfilePrivacyDetailsView` as a sheet; a sheet over a pane this small
+/// would cover the form it is explaining, so here the card opens in place and shows the details'
+/// two paragraphs under the summary. The strings are iOS's, translations included.
 ///
 /// `Learn more` opens it; once open, the link gives way to a chevron in the top-right corner that
 /// closes it again. Each card state has exactly one control. See `ProfilePrivacyDisclosure`.
@@ -91,15 +91,18 @@ struct ProfilePrivacyNote: View {
                     .stroke(WNColor.borderTertiary, lineWidth: 1)
             }
         } else {
-            // Settings: a note under the fields' group, in the footer's voice. The eye leads the
-            // summary inline, so the summary and `Learn more` start at the group's text edge and
-            // the summary runs the full width and wraps instead of breaking where the card does.
+            // Settings: the content of a form card of its own, under the fields' group. The eye
+            // sits in its own column, and the summary is one paragraph that spans the card's
+            // width and wraps, instead of breaking where the onboarding card does.
             HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: "eye")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(WNColor.backgroundContentPrimary)
+                    .accessibilityHidden(true)
+
                 VStack(alignment: .leading, spacing: 4) {
-                    let summary = Self.singleParagraph(L10n.string(Self.summaryKey, locale: locale))
-                    Text("\(Image(systemName: "eye")) \(summary)")
+                    Text(Self.singleParagraph(L10n.string(Self.summaryKey, locale: locale)))
                         .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityLabel(summary)
 
                     if disclosure.isExpanded {
                         ForEach(Array(Self.detailKeys.enumerated()), id: \.element) { index, key in
@@ -125,7 +128,7 @@ struct ProfilePrivacyNote: View {
                         .accessibilityIdentifier("profile.privacy-learn-more")
                     }
                 }
-                .font(.caption)
+                .font(.callout)
                 .foregroundStyle(WNColor.backgroundContentSecondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -139,8 +142,9 @@ struct ProfilePrivacyNote: View {
         }
     }
 
-    /// The summary as one paragraph: the card breaks it into two lines, a footer lets it wrap. A
-    /// break after a full-width stop (Chinese) closes up; any other becomes a space.
+    /// The summary as one paragraph: the onboarding card breaks it into two lines, the Settings
+    /// card lets it wrap. A break after a full-width stop (Chinese) closes up; any other becomes a
+    /// space.
     static func singleParagraph(_ text: String) -> String {
         text.replacingOccurrences(of: "。\n", with: "。")
             .replacingOccurrences(of: "\n", with: " ")
