@@ -131,7 +131,7 @@ final class ChatListFilterMorphPresenter {
         guard let model, !isClosing else { return }
         isClosing = true
         removeMonitors()
-        withAnimation(animation, completionCriteria: .logicallyComplete) {
+        withAnimation(animation, completionCriteria: .removed) {
             model.isExpanded = false
         } completion: { [weak self] in
             self?.teardown()
@@ -139,10 +139,15 @@ final class ChatListFilterMorphPresenter {
     }
 
     private func teardown() {
+        // The toolbar draws its controls again on its next frame; the stand-ins stay on top of them
+        // until then, so the hand-back never shows an empty toolbar.
         host?.isHandedOff = false
         if let panel {
-            parent?.removeChildWindow(panel)
-            panel.orderOut(nil)
+            let parent = self.parent
+            DispatchQueue.main.asyncAfter(deadline: .now() + ChatListFilterMorphMetrics.handBackDelay) {
+                parent?.removeChildWindow(panel)
+                panel.orderOut(nil)
+            }
         }
         panel = nil
         model = nil
@@ -288,6 +293,9 @@ final class ChatListFilterMorphModel {
 private enum ChatListFilterMorphMetrics {
     /// Room around the glass in the child window for its rim and shadow (16 pt blur, 4 pt drop).
     static let margin: CGFloat = 48
+    /// How long the stand-ins stay over the toolbar after it shows its controls again: a few
+    /// frames, so the toolbar has drawn before they go.
+    static let handBackDelay: TimeInterval = 0.1
     /// The chat list column's leading inset (the rows' and the traffic lights' edge), which the open
     /// menu never crosses.
     static let columnInset: CGFloat = 16
