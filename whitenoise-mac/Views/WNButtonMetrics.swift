@@ -120,13 +120,15 @@ enum WNButtonMetrics {
 }
 
 extension View {
-    /// Native primary push button (`.borderedProminent`) with scoped monochrome tint (C01).
+    /// Native primary push button (`.borderedProminent`) with scoped monochrome tint (C01). Disabled,
+    /// it draws the secondary tier's neutral bezel with a dimmed label, never full ink.
     func wnPrimaryButtonStyle() -> some View {
         modifier(WNPrimaryButtonChrome())
     }
 
     /// Native neutral secondary push button (`.bordered`), letting AppKit own hover, pressed,
-    /// disabled, focus ring, and non-key window appearance (C02).
+    /// focus ring, and non-key window appearance (C02). Disabled, its label takes
+    /// `WNColor.fillContentDisabled` so it reads dimmed yet legible in both appearances.
     func wnSecondaryButtonStyle() -> some View {
         modifier(WNSecondaryButtonChrome())
     }
@@ -146,13 +148,12 @@ private struct WNPrimaryButtonChrome: ViewModifier {
     func body(content: Content) -> some View {
         content
             .buttonBorderShape(WNButtonMetrics.borderShape(shape, for: controlSize))
-            .tint(WNColor.fillPrimary)
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(WNPushButtonStyle(tier: .primary))
     }
 }
 
 /// Applies native neutral `.bordered` chrome, matching `\.wnButtonShape` when a pane requests
-/// capsules (e.g. onboarding) while letting macOS own all control states.
+/// capsules (e.g. onboarding) while letting macOS own hover, pressed, focus and non-key states.
 private struct WNSecondaryButtonChrome: ViewModifier {
     @Environment(\.controlSize) private var controlSize
     @Environment(\.wnButtonShape) private var shape
@@ -160,7 +161,57 @@ private struct WNSecondaryButtonChrome: ViewModifier {
     func body(content: Content) -> some View {
         content
             .buttonBorderShape(WNButtonMetrics.borderShape(shape, for: controlSize))
-            .buttonStyle(.bordered)
+            .buttonStyle(WNPushButtonStyle(tier: .secondary))
+    }
+}
+
+/// The primary and secondary tiers, decided per button rather than per container.
+///
+/// A style rather than a modifier because the tiers are often set on a container (a footer's row
+/// of actions, a sheet's button bar) while `.disabled` sits on one button inside it. Only a
+/// button style's body sees that button's own `isEnabled`.
+private struct WNPushButtonStyle: PrimitiveButtonStyle {
+    enum Tier {
+        case primary
+        case secondary
+    }
+
+    let tier: Tier
+
+    func makeBody(configuration: Configuration) -> some View {
+        WNPushButtonBody(configuration: configuration, tier: tier)
+    }
+}
+
+/// One push button of either tier.
+///
+/// Enabled, each tier is the plain native style it always was. Disabled, both draw the neutral
+/// `.bordered` bezel with the disabled label colour: a disabled primary never keeps full ink
+/// (`.borderedProminent` greys a white Dark-appearance fill to a light capsule that out-contrasts
+/// an enabled secondary beside it), and the disabled label is dimmed but stays legible, which the
+/// native Dark disabled label is not.
+private struct WNPushButtonBody: View {
+    let configuration: PrimitiveButtonStyleConfiguration
+    let tier: WNPushButtonStyle.Tier
+
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        if !isEnabled {
+            Button(configuration)
+                .foregroundStyle(WNColor.fillContentDisabled)
+                .buttonStyle(.bordered)
+        } else {
+            switch tier {
+            case .primary:
+                Button(configuration)
+                    .tint(WNColor.fillPrimary)
+                    .buttonStyle(.borderedProminent)
+            case .secondary:
+                Button(configuration)
+                    .buttonStyle(.bordered)
+            }
+        }
     }
 }
 
