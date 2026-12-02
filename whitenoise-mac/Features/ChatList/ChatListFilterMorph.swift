@@ -318,6 +318,11 @@ private final class ChatListFilterMorphPanel: NSPanel {
 
     override var canBecomeKey: Bool { false }
     override var canBecomeMain: Bool { false }
+
+    /// Keeps the frame it is given. The shadow margin reaches above the toolbar, so with the window
+    /// at the top of the screen AppKit would push the panel down below the menu bar, and the menu
+    /// with it, off the capsule it grows from.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
 /// The child window's content: stand-ins for the toolbar controls, and the capsule's glass growing
