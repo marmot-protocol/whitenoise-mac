@@ -331,10 +331,10 @@ build.
 - Outgoing attachments may reach MDK's 512 MiB blob limit (`Core/MediaFileUpload.swift`). Read
   picked files through `PickedMediaFile` (an unlinked, mapped clone), never into resident memory;
   images keep the 50 MB `maxImageSourceBytes` because they are decoded. The composer refuses an
-  attachment that would take one send past `maxFileMediaCiphertextBytes()`. Attachments over the
-  50 MB `maxInlineAttachmentBytes` are not uploaded ahead of Send, skip the host media cache, and
-  their message goes through `uploadMediaFilesWithClientToken` (anything smaller keeps the byte
-  upload).
+  attachment that would take one send past `maxFileMediaCiphertextBytes()`. No attachment is
+  uploaded to Blossom ahead of Send (Send runs one atomic `uploadMedia*WithClientToken(send: true)`
+  call). Attachments over the 50 MB `maxInlineAttachmentBytes` skip the host media cache, and their
+  message goes through `uploadMediaFilesWithClientToken` (anything smaller keeps the byte upload).
 - Composer drafts go through `ComposerDraftStore` (`Core/ComposerDraftStore.swift`). An
   attachment's bytes cross the FFI once: a small one inline on its first save, one over the inline
   cap as a file MDK copies into the draft (`stageMessageDraftAttachmentFile`, run as the

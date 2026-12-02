@@ -515,19 +515,6 @@
         }
         private var _sendMediaAttachmentsCallCount = 0
         var sendMediaAttachmentsError: Error?
-        /// File names whose *next* upload attempt throws, so a test can drive the failed → retry path.
-        var uploadMediaFailingFileNames: Set<String> {
-            get { recordedStateLock.withLock { _uploadMediaFailingFileNames } }
-            set { recordedStateLock.withLock { _uploadMediaFailingFileNames = newValue } }
-        }
-        private var _uploadMediaFailingFileNames: Set<String> = []
-        /// File names whose upload returns success but no attachment, so a test can drive the
-        /// reference-less result the composer has to treat as a failure rather than as still in flight.
-        var uploadMediaEmptyResultFileNames: Set<String> {
-            get { recordedStateLock.withLock { _uploadMediaEmptyResultFileNames } }
-            set { recordedStateLock.withLock { _uploadMediaEmptyResultFileNames = newValue } }
-        }
-        private var _uploadMediaEmptyResultFileNames: Set<String> = []
         let uploadReleaseGate = UploadReleaseGate()
         private var _uploadedAttachmentSequence = 0
         private var storedMessageDraftsByAccountRef: [String: [String: MessageDraftFfi]] = [:]
@@ -4282,26 +4269,6 @@
             }
             for attachment in request.attachments {
                 await uploadReleaseGate.waitIfHeld(attachment.fileName)
-            }
-            // Claiming the failure inside the lock keeps two concurrent uploads of the same file name
-            // from both consuming the one-shot entry and both throwing.
-            let shouldFail = recordedStateLock.withLock { () -> Bool in
-                guard
-                    let failing = request.attachments.first(where: {
-                        _uploadMediaFailingFileNames.contains($0.fileName)
-                    })
-                else { return false }
-                _uploadMediaFailingFileNames.remove(failing.fileName)
-                return true
-            }
-            if shouldFail {
-                throw FakeMarmotRuntimeError.mediaUploadFailed
-            }
-            let returnsEmptyResult = recordedStateLock.withLock {
-                request.attachments.contains { _uploadMediaEmptyResultFileNames.contains($0.fileName) }
-            }
-            if returnsEmptyResult {
-                return MediaUploadResultFfi(attachments: [], sent: nil)
             }
             let attachments = request.attachments.map { attachment in
                 let sequence = recordedStateLock.withLock { () -> Int in

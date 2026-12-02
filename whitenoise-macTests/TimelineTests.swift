@@ -6349,7 +6349,6 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.replyDraftContext?.targetMessageId == "parent")
         #expect(state.pendingMediaAttachments.count == 1)
 
-        await Self.settleComposerMediaUploads(state)
         await state.sendDraft()
         await Self.settlePendingOutgoingMediaSends(state)
 
@@ -6417,7 +6416,6 @@ struct TimelineTests: WorkspaceTestSupport {
         }
 
         state.appendPendingMediaAttachment(attachment, for: draftKey)
-        await Self.settleComposerMediaUploads(state)
         await state.sendDraft()
         await Self.settlePendingOutgoingMediaSends(state)
 
@@ -6477,7 +6475,6 @@ struct TimelineTests: WorkspaceTestSupport {
         runtime.sendMediaAttachmentsError = MarmotKitError.Publish(details: "relay down")
         state.startReply(to: parent)
         state.appendPendingMediaAttachment(attachment, for: draftKey)
-        await Self.settleComposerMediaUploads(state)
         await state.sendDraft()
         await Self.settlePendingOutgoingMediaSends(state)
 
@@ -6588,29 +6585,21 @@ struct TimelineTests: WorkspaceTestSupport {
         state.draftText = "Project notes"
 
         #expect(state.pendingMediaAttachments.count == 1)
-
-        // Staging uploads the plaintext without publishing anything, and Send is live from the
-        // moment the attachment is staged rather than from the moment the upload lands.
+        // Staging keeps the attachment locally without uploading to Blossom; Send performs the
+        // single atomic upload-and-admit call.
         #expect(state.canSend)
-
-        await Self.yieldUntil { runtime.uploadMediaCallCount == 1 }
-        #expect(runtime.uploadMediaCallCount == 1)
-        #expect(runtime.uploadedMedia?.groupIdHex == "direct-group")
-        #expect(runtime.uploadedMedia?.request.send == false)
-        #expect(runtime.uploadedMedia?.request.caption == nil)
-        #expect(runtime.uploadedMedia?.request.attachments.first?.fileName == "notes.txt")
-        #expect(runtime.uploadedMedia?.request.attachments.first?.mediaType == "text/plain")
-        #expect(runtime.uploadedMedia?.request.attachments.first?.plaintext == Data("hello media".utf8))
-
-        await Self.settleComposerMediaUploads(state)
-        #expect(state.canSend)
+        #expect(runtime.uploadMediaCallCount == 0)
 
         await state.sendDraft()
         await Self.settlePendingOutgoingMediaSends(state)
 
-        // Send uses MarmotKit's atomic retained upload and durable admission rather than adopting
-        // the preview upload as a second ownership path.
-        #expect(runtime.uploadMediaCallCount == 2)
+        #expect(runtime.uploadMediaCallCount == 1)
+        #expect(runtime.uploadedMedia?.groupIdHex == "direct-group")
+        #expect(runtime.uploadedMedia?.request.send == true)
+        #expect(runtime.uploadedMedia?.request.caption == "Project notes")
+        #expect(runtime.uploadedMedia?.request.attachments.first?.fileName == "notes.txt")
+        #expect(runtime.uploadedMedia?.request.attachments.first?.mediaType == "text/plain")
+        #expect(runtime.uploadedMedia?.request.attachments.first?.plaintext == Data("hello media".utf8))
         #expect(runtime.sendTextCallCount == 0)
         #expect(runtime.sendMediaAttachmentsCallCount == 1)
         #expect(runtime.sentMediaAttachments.last?.groupIdHex == "direct-group")
@@ -6618,115 +6607,6 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(runtime.sentMediaAttachments.last?.fileNames == ["notes.txt"])
         #expect(state.pendingMediaAttachments.isEmpty)
         #expect(state.draftText.isEmpty)
-    }
-
-    @MainActor
-    @Test func stagedImageTracksUploadStateUntilComposerClears() async throws {
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installDirectGroup(
-            directGroup(),
-            selfAccountIdHex: account.accountIdHex,
-            otherAccountIdHex: "alice1234567890alice1234567890alice1234567890alice1234567890",
-            otherDisplayName: "Alice",
-            otherProfile: UserProfileMetadataFfi(
-                name: "alice",
-                displayName: "Alice",
-                about: nil,
-                picture: nil,
-                nip05: nil,
-                lud16: nil
-            )
-        )
-        let state = WorkspaceState(clientFactory: { runtime })
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let imageURL = directory.appendingPathComponent("screenshot.png")
-        try Self.testPNGData(width: 40, height: 28).write(to: imageURL)
-
-        await state.bootstrap()
-        // Hold the upload so the in-flight state is observable rather than a race.
-        await runtime.uploadReleaseGate.hold("screenshot.png")
-        await state.addMediaAttachments(from: [imageURL])
-        let attachment = try #require(state.pendingMediaAttachments.first)
-        #expect(attachment.kind == .image)
-
-        #expect(state.pendingMediaUploadStates[attachment.id] == .uploading)
-        // An unfinished upload no longer disables Send: it only decides whether the message spends
-        // its first moments as a loading bubble.
-        #expect(state.canSend)
-
-        await runtime.uploadReleaseGate.release("screenshot.png")
-        await Self.settleComposerMediaUploads(state)
-
-        #expect(state.pendingMediaUploadStates[attachment.id]?.isUploaded == true)
-        #expect(state.canSend)
-
-        await state.sendDraft()
-        #expect(state.pendingMediaUploadStates.isEmpty)
-        #expect(state.pendingMediaAttachments.isEmpty)
-        await Self.settlePendingOutgoingMediaSends(state)
-        #expect(state.pendingOutgoingMediaMessagesByConversation.isEmpty)
-    }
-
-    @MainActor
-    @Test func stagedAttachmentsUploadIndependentlyAndPublishInComposerOrder() async throws {
-        // Uploads finish in whatever order Blossom returns them, but the published `imeta` order is
-        // the message's reading order — it must come from the composer, never from completion
-        // order. Release the second attachment first to prove the two are decoupled.
-        let account = desktopAccount()
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installGroup(messageGroup())
-        let state = WorkspaceState(clientFactory: { runtime })
-        await state.bootstrap()
-        let draftKey = try #require(state.selectedComposerDraftKey)
-
-        await runtime.uploadReleaseGate.hold("first.txt", "second.txt")
-        for fileName in ["first.txt", "second.txt"] {
-            state.appendPendingMediaAttachment(
-                PendingMediaAttachment(
-                    fileName: fileName,
-                    mediaType: "text/plain",
-                    data: Data(fileName.utf8),
-                    dim: nil
-                ),
-                for: draftKey
-            )
-        }
-
-        // One upload call per attachment, each carrying exactly its own file.
-        await Self.yieldUntil { runtime.uploadMediaCallCount == 2 }
-        #expect(runtime.uploadMediaCallCount == 2)
-        #expect(runtime.uploadedMediaRequests.allSatisfy { $0.request.attachments.count == 1 })
-        #expect(runtime.uploadedMediaRequests.allSatisfy { $0.request.send == false })
-
-        // Let the *second* attachment land first. One of the two is now uploaded, and Send stays
-        // available either way.
-        await runtime.uploadReleaseGate.release("second.txt")
-        await Self.yieldUntil { state.pendingMediaUploadStates.values.contains(where: \.isUploaded) }
-        #expect(state.pendingMediaUploadStates.values.count(where: \.isUploaded) == 1)
-        #expect(state.canSend)
-
-        await runtime.uploadReleaseGate.release("first.txt")
-        await Self.settleComposerMediaUploads(state)
-        #expect(state.canSend)
-
-        await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
-
-        #expect(runtime.sendMediaAttachmentsCallCount == 1)
-        #expect(runtime.sentMediaAttachments.last?.fileNames == ["first.txt", "second.txt"])
-        #expect(runtime.sentMediaAttachments.last?.caption == nil)
     }
 
     /// A finished recording as `finishVoiceRecording()` stages it.
@@ -6773,7 +6653,6 @@ struct TimelineTests: WorkspaceTestSupport {
 
         #expect(state.stagedVoiceMessage?.id == recording.id)
         #expect(state.pendingMediaAttachments.map(\.id) == [recording.id])
-        #expect(state.pendingMediaUploadStates[photo.id] == nil)
 
         // Every other staging path is refused while the recording is staged.
         #expect(!state.canBeginMediaAttachmentSelection())
@@ -6813,7 +6692,6 @@ struct TimelineTests: WorkspaceTestSupport {
         let draftKey = try #require(state.selectedComposerDraftKey)
 
         state.appendPendingMediaAttachment(recordedVoiceMessage(), for: draftKey)
-        await Self.settleComposerMediaUploads(state)
         #expect(state.canSend)
 
         await state.sendDraft()
@@ -6847,7 +6725,6 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.outgoingSendScrollGeneration == beforeAnySend)
 
         state.appendPendingMediaAttachment(recordedVoiceMessage(), for: draftKey)
-        await Self.settleComposerMediaUploads(state)
         await state.sendDraft()
         let afterRecording = state.outgoingSendScrollGeneration
         #expect(afterRecording == beforeAnySend &+ 1)
@@ -6901,7 +6778,6 @@ struct TimelineTests: WorkspaceTestSupport {
 
         await runtime.uploadReleaseGate.hold("voice-note.m4a")
         state.appendPendingMediaAttachment(recordedVoiceMessage(), for: draftKey)
-        #expect(state.pendingMediaUploadStates.values.contains(.uploading))
         #expect(state.canSend)
 
         await state.sendDraft()
@@ -6943,7 +6819,6 @@ struct TimelineTests: WorkspaceTestSupport {
 
         let recording = recordedVoiceMessage()
         state.appendPendingMediaAttachment(recording, for: draftKey)
-        await Self.settleComposerMediaUploads(state)
 
         // Arm the gate only now, so it holds the publish rather than the upload.
         runtime.messageActionGateEnabled = true
@@ -7039,7 +6914,6 @@ struct TimelineTests: WorkspaceTestSupport {
             dim: "120x80"
         )
         state.appendPendingMediaAttachment(photo, for: draftKey)
-        await Self.settleComposerMediaUploads(state)
 
         // Arm the gate only now, so it holds the publish rather than the upload.
         runtime.messageActionGateEnabled = true
@@ -7120,7 +6994,6 @@ struct TimelineTests: WorkspaceTestSupport {
             dim: "120x80"
         )
         state.appendPendingMediaAttachment(photo, for: draftKey)
-        await Self.settleComposerMediaUploads(state)
         await state.sendDraft()
         await Self.settlePendingOutgoingMediaSends(state)
 
@@ -7152,7 +7025,6 @@ struct TimelineTests: WorkspaceTestSupport {
             ),
             for: draftKey
         )
-        await Self.settleComposerMediaUploads(state)
         runtime.messageActionGateEnabled = true
         await state.sendDraft()
         await Self.waitUntil { runtime.didReachMessageActionGate }
@@ -7209,7 +7081,6 @@ struct TimelineTests: WorkspaceTestSupport {
         let draftKey = try #require(state.selectedComposerDraftKey)
 
         state.appendPendingMediaAttachment(recordedVoiceMessage(), for: draftKey)
-        await Self.settleComposerMediaUploads(state)
         runtime.messageActionGateEnabled = true
         await state.sendDraft()
         await Self.waitUntil { runtime.didReachMessageActionGate }
@@ -7286,9 +7157,7 @@ struct TimelineTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func discardingAStagedRecordingCancelsItsUpload() async throws {
-        // The trash can has to reach the in-flight upload too, or the blob keeps climbing to
-        // Blossom for a recording the user just threw away.
+    @Test func discardingAStagedRecordingClearsTheComposerWithoutUploading() async throws {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.installGroup(messageGroup())
@@ -7297,23 +7166,14 @@ struct TimelineTests: WorkspaceTestSupport {
         let draftKey = try #require(state.selectedComposerDraftKey)
 
         let recording = recordedVoiceMessage()
-        await runtime.uploadReleaseGate.hold("voice-note.m4a")
         state.appendPendingMediaAttachment(recording, for: draftKey)
-        #expect(state.pendingMediaUploadStates[recording.id] == .uploading)
 
         state.discardStagedVoiceMessage()
 
         #expect(state.stagedVoiceMessage == nil)
         #expect(state.pendingMediaAttachments.isEmpty)
-        #expect(state.pendingMediaUploadStates[recording.id] == nil)
         #expect(!state.canSend)
-
-        await runtime.uploadReleaseGate.release("voice-note.m4a")
-        await Self.settleComposerMediaUploads(state)
-
-        // The released upload has nowhere to land: the composer stays empty.
-        #expect(state.pendingMediaAttachments.isEmpty)
-        #expect(state.pendingMediaUploadStates.isEmpty)
+        #expect(runtime.uploadMediaCallCount == 0)
 
         await state.sendDraft()
         #expect(runtime.sendMediaAttachmentsCallCount == 0)
@@ -7347,7 +7207,6 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.stagedVoiceMessage != nil)
         #expect(state.replyDraftContext?.targetMessageId == "parent")
 
-        await Self.settleComposerMediaUploads(state)
         await state.sendDraft()
         await Self.settlePendingOutgoingMediaSends(state)
 
@@ -7356,169 +7215,6 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(runtime.sentMediaAttachments.last?.fileNames == ["voice-note.m4a"])
         let sent = try #require(runtime.tokenizedMediaSubmissions.last { $0.request.send })
         #expect(sent.request.messageTags == [["e", "parent"], ["q", "parent"]])
-    }
-
-    @MainActor
-    @Test func stagedVoiceNoteUploadsLikeAnyOtherAttachment() async throws {
-        // Upload feedback used to be image-only, so a voice note or a document showed no progress
-        // at all. Every attachment kind now reports one, which is what lets a Send pressed
-        // mid-upload know what it still has to wait for.
-        let account = desktopAccount()
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installGroup(messageGroup())
-        let state = WorkspaceState(clientFactory: { runtime })
-        await state.bootstrap()
-        let draftKey = try #require(state.selectedComposerDraftKey)
-
-        let voiceNote = PendingMediaAttachment(
-            fileName: "voice.m4a",
-            mediaType: "audio/mp4",
-            data: Data("voice".utf8),
-            dim: nil,
-            durationSeconds: 3
-        )
-        #expect(voiceNote.kind == .audio)
-
-        await runtime.uploadReleaseGate.hold("voice.m4a")
-        state.appendPendingMediaAttachment(voiceNote, for: draftKey)
-
-        #expect(state.pendingMediaUploadStates[voiceNote.id] == .uploading)
-        #expect(state.canSend)
-
-        await runtime.uploadReleaseGate.release("voice.m4a")
-        await Self.settleComposerMediaUploads(state)
-
-        #expect(state.pendingMediaUploadStates[voiceNote.id]?.isUploaded == true)
-        #expect(state.canSend)
-    }
-
-    @MainActor
-    @Test func failedStagedUploadIsRetryableWithoutLosingTheDraft() async throws {
-        let account = desktopAccount()
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installGroup(messageGroup())
-        let state = WorkspaceState(clientFactory: { runtime })
-        await state.bootstrap()
-        let draftKey = try #require(state.selectedComposerDraftKey)
-
-        runtime.uploadMediaFailingFileNames = ["notes.txt"]
-        let attachment = PendingMediaAttachment(
-            fileName: "notes.txt",
-            mediaType: "text/plain",
-            data: Data("hello media".utf8),
-            dim: nil
-        )
-        state.appendPendingMediaAttachment(attachment, for: draftKey)
-        state.draftText = "Project notes"
-
-        for _ in 0..<1_000 where state.pendingMediaUploadStates[attachment.id] != .failed {
-            await Task.yield()
-        }
-
-        // A failed upload keeps the attachment and the text: the user retries, they do not retype.
-        #expect(state.pendingMediaUploadStates[attachment.id] == .failed)
-        #expect(state.pendingMediaAttachments.count == 1)
-        #expect(state.draftText == "Project notes")
-        // The failure belongs to the attachment, not to the composer: Send stays available and
-        // would re-upload it as part of sending.
-        #expect(state.canSend)
-
-        state.retryPendingMediaUpload(attachment.id)
-        await Self.settleComposerMediaUploads(state)
-
-        #expect(runtime.uploadMediaCallCount == 2)
-        #expect(state.canSend)
-
-        await state.sendDraft()
-        await Self.settlePendingOutgoingMediaSends(state)
-        #expect(runtime.sentMediaAttachments.last?.fileNames == ["notes.txt"])
-        #expect(state.pendingMediaAttachments.isEmpty)
-    }
-
-    @MainActor
-    @Test func stagedUploadWithoutAReferenceFailsInsteadOfSpinningForever() async throws {
-        // A result that reports success but carries no attachment used to hit the same silent
-        // `return` as cancellation, so the tile stayed `.uploading` with no retry — and a send
-        // that adopted it would now wait on a reference that never arrives.
-        let account = desktopAccount()
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installGroup(messageGroup())
-        let state = WorkspaceState(clientFactory: { runtime })
-        await state.bootstrap()
-        let draftKey = try #require(state.selectedComposerDraftKey)
-
-        runtime.uploadMediaEmptyResultFileNames = ["notes.txt"]
-        let attachment = PendingMediaAttachment(
-            fileName: "notes.txt",
-            mediaType: "text/plain",
-            data: Data("hello media".utf8),
-            dim: nil
-        )
-        state.appendPendingMediaAttachment(attachment, for: draftKey)
-        state.draftText = "Project notes"
-
-        await Self.yieldUntil { state.pendingMediaUploadStates[attachment.id] == .failed }
-
-        #expect(state.pendingMediaUploadStates[attachment.id] == .failed)
-        // The attachment and the text survive, so the failure is recoverable by retrying.
-        #expect(state.pendingMediaAttachments.count == 1)
-        #expect(state.draftText == "Project notes")
-
-        runtime.uploadMediaEmptyResultFileNames = []
-        state.retryPendingMediaUpload(attachment.id)
-        await Self.settleComposerMediaUploads(state)
-
-        #expect(state.pendingMediaUploadStates[attachment.id]?.isUploaded == true)
-        #expect(state.canSend)
-    }
-
-    @MainActor
-    @Test func uploadFinishingAfterRemovalDoesNotResurrectTheAttachment() async throws {
-        // Issue #245 discipline applied to the upload result: the user can remove a tile (or leave
-        // the conversation) while its upload is in flight, and the late result must not write back.
-        let account = desktopAccount()
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installGroups([messageGroup(), directGroup()])
-        let state = WorkspaceState(clientFactory: { runtime })
-        await state.bootstrap()
-        // Pin the staging chat explicitly: the default selection is the other one, and switching
-        // to a chat that is already selected would prove nothing.
-        state.selectChat(try #require(state.activeChats.first { $0.id == "group" }))
-        let draftKey = try #require(state.selectedComposerDraftKey)
-        #expect(draftKey.chatId == "group")
-
-        await runtime.uploadReleaseGate.hold("removed.txt", "abandoned.txt")
-        let removed = PendingMediaAttachment(
-            fileName: "removed.txt",
-            mediaType: "text/plain",
-            data: Data("removed".utf8),
-            dim: nil
-        )
-        state.appendPendingMediaAttachment(removed, for: draftKey)
-        state.removePendingMediaAttachment(removed.id)
-
-        let abandoned = PendingMediaAttachment(
-            fileName: "abandoned.txt",
-            mediaType: "text/plain",
-            data: Data("abandoned".utf8),
-            dim: nil
-        )
-        state.appendPendingMediaAttachment(abandoned, for: draftKey)
-        let otherChat = try #require(state.activeChats.first { $0.id == "direct-group" })
-        state.selectChat(otherChat)
-
-        await runtime.uploadReleaseGate.release("removed.txt")
-        await runtime.uploadReleaseGate.release("abandoned.txt")
-        for _ in 0..<1_000 {
-            await Task.yield()
-        }
-
-        #expect(state.pendingMediaUploadStatesByConversation[draftKey]?[removed.id] == nil)
-        #expect(state.pendingMediaAttachmentsByConversation[draftKey]?.contains(removed) != true)
-        // The abandoned attachment is still staged in the chat it was staged in — switching away
-        // does not discard a draft — but nothing leaked into the newly selected conversation.
-        #expect(state.pendingMediaAttachments.isEmpty)
-        #expect(state.pendingMediaUploadStates.isEmpty)
     }
 
     @MainActor
@@ -7539,7 +7235,6 @@ struct TimelineTests: WorkspaceTestSupport {
             dim: nil
         )
         state.appendPendingMediaAttachment(attachment, for: draftKey)
-        await Self.settleComposerMediaUploads(state)
 
         state.draftText = "Project notes"
         runtime.sendMediaAttachmentsError = FakeMarmotRuntimeError.mediaUploadFailed
@@ -7560,10 +7255,87 @@ struct TimelineTests: WorkspaceTestSupport {
         state.retryPendingOutgoingMediaMessage(failed.id)
         await Self.settlePendingOutgoingMediaSends(state)
 
-        // The retry re-uploads rather than trusting a reference whose failure it cannot see.
-        #expect(runtime.uploadMediaCallCount == 3)
+        // One upload on the failed send, one on the retry — no wasted stage-time pre-upload.
+        #expect(runtime.uploadMediaCallCount == 2)
         #expect(runtime.sendMediaAttachmentsCallCount == 2)
         #expect(runtime.tokenizedMediaSubmissions.map(\.clientToken) == [clientToken, clientToken])
+        #expect(state.selectedPendingOutgoingMediaMessages.isEmpty)
+    }
+
+    @MainActor
+    @Test func stagingAndSendingMultipleImagesUploadsEachImageOnce() async throws {
+        // Staging must not pre-upload inline attachments with `send: false` when Send performs the
+        // authoritative `uploadMediaWithClientToken(send: true)` upload itself; otherwise every
+        // image is uploaded to Blossom twice with fresh nonces.
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let draftKey = try #require(state.selectedComposerDraftKey)
+
+        for fileName in ["first.jpg", "second.jpg"] {
+            state.appendPendingMediaAttachment(
+                PendingMediaAttachment(
+                    fileName: fileName,
+                    mediaType: "image/jpeg",
+                    data: Data(fileName.utf8),
+                    dim: "100x100"
+                ),
+                for: draftKey
+            )
+        }
+        await Task.yield()
+
+        #expect(runtime.uploadMediaCallCount == 0)
+        #expect(runtime.uploadedMediaRequests.isEmpty)
+
+        await state.sendDraft()
+        await Self.settlePendingOutgoingMediaSends(state)
+
+        #expect(runtime.uploadMediaCallCount == 1)
+        #expect(runtime.sendMediaAttachmentsCallCount == 1)
+        #expect(runtime.sentMediaAttachments.last?.fileNames == ["first.jpg", "second.jpg"])
+    }
+
+    @MainActor
+    @Test func retryingAnInFlightMediaSendIsSingleFlight() async throws {
+        // A rapid double-click on Retry must not start a second concurrent upload for the same
+        // pending message: MDK uploads to Blossom with fresh nonces before checking `client_token`.
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let draftKey = try #require(state.selectedComposerDraftKey)
+
+        let attachment = PendingMediaAttachment(
+            fileName: "photo.png",
+            mediaType: "image/png",
+            data: Data("photo".utf8),
+            dim: "40x40"
+        )
+        state.appendPendingMediaAttachment(attachment, for: draftKey)
+
+        runtime.sendMediaAttachmentsError = FakeMarmotRuntimeError.mediaUploadFailed
+        await state.sendDraft()
+        await Self.settlePendingOutgoingMediaSends(state)
+
+        let failed = try #require(state.selectedPendingOutgoingMediaMessages.first)
+        #expect(failed.state == .failed)
+
+        runtime.sendMediaAttachmentsError = nil
+        await runtime.uploadReleaseGate.hold("photo.png")
+        state.retryPendingOutgoingMediaMessage(failed.id)
+        // Second press before the UI hides Retry (or from the overflow menu) must be ignored.
+        state.retryPendingOutgoingMediaMessage(failed.id)
+
+        await Self.waitUntil { runtime.sendMediaAttachmentsCallCount >= 2 }
+        await runtime.uploadReleaseGate.release("photo.png")
+        await Self.settlePendingOutgoingMediaSends(state)
+
+        #expect(runtime.sendMediaAttachmentsCallCount == 2)
+        #expect(runtime.uploadMediaCallCount == 2)
         #expect(state.selectedPendingOutgoingMediaMessages.isEmpty)
     }
 
@@ -7588,7 +7360,6 @@ struct TimelineTests: WorkspaceTestSupport {
             ),
             for: draftKey
         )
-        await Self.settleComposerMediaUploads(state)
 
         runtime.sendMediaAttachmentsError = FakeMarmotRuntimeError.mediaUploadFailed
         await state.sendDraft()
@@ -7653,7 +7424,6 @@ struct TimelineTests: WorkspaceTestSupport {
             ),
             for: draftKey
         )
-        await Self.settleComposerMediaUploads(state)
 
         runtime.sendMediaAttachmentsError = FakeMarmotRuntimeError.mediaUploadFailed
         await state.sendDraft()
@@ -8009,7 +7779,6 @@ struct TimelineTests: WorkspaceTestSupport {
             ),
             for: draftKey
         )
-        await Self.settleComposerMediaUploads(state)
 
         runtime.sendMediaAttachmentsError = FakeMarmotRuntimeError.mediaUploadFailed
         await state.sendDraft()
@@ -8054,7 +7823,6 @@ struct TimelineTests: WorkspaceTestSupport {
             ),
             for: draftKey
         )
-        await Self.settleComposerMediaUploads(state)
 
         runtime.sendMediaAttachmentsError = FakeMarmotRuntimeError.mediaUploadFailed
         await state.sendDraft()
@@ -8088,7 +7856,6 @@ struct TimelineTests: WorkspaceTestSupport {
             for: draftKey
         )
         state.draftText = "Project notes"
-        await Self.settleComposerMediaUploads(state)
 
         // Arm the gate only now: staging would otherwise block on it too.
         runtime.messageActionGateEnabled = true
@@ -8096,7 +7863,6 @@ struct TimelineTests: WorkspaceTestSupport {
 
         // The composer is already empty and Send is usable again, with the publish still gated.
         #expect(state.pendingMediaAttachments.isEmpty)
-        #expect(state.pendingMediaUploadStates.isEmpty)
         #expect(state.draftText.isEmpty)
         #expect(!state.isSending)
         await Self.waitUntil { runtime.didReachMessageActionGate }
@@ -8543,7 +8309,7 @@ struct TimelineTests: WorkspaceTestSupport {
         await runtime.uploadReleaseGate.release("slow.txt")
         await Self.settlePendingOutgoingMediaSends(state)
 
-        #expect(runtime.uploadMediaCallCount == 2)
+        #expect(runtime.uploadMediaCallCount == 1)
         #expect(runtime.sentMediaAttachments.last?.fileNames == ["slow.txt"])
         #expect(runtime.sentMediaAttachments.last?.caption == "Look at this")
         #expect(state.selectedPendingOutgoingMediaMessages.isEmpty)
@@ -8585,47 +8351,45 @@ struct TimelineTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func clearingComposerDraftsCancelsStagedUploads() async throws {
-        // Chat deletion, account removal and logout all drop drafts wholesale. The stage-time
-        // uploads used to keep running against a composer that no longer exists, and their entries
-        // were never reclaimed from `pendingMediaUploadTasks`.
+    @Test func clearingComposerDraftsCancelsStagedFileCopies() async throws {
+        // Chat deletion, account removal and logout all drop drafts wholesale. In-flight draft
+        // file copies for large attachments must be cancelled and reclaimed from
+        // `pendingMediaUploadTasks` instead of running against a composer that no longer exists.
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.installGroup(messageGroup())
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         let draftKey = try #require(state.selectedComposerDraftKey)
+        runtime.stageDraftAttachmentFileGate.isEnabled = true
 
-        func stageHeldAttachment(_ fileName: String) async -> PendingMediaAttachment {
-            await runtime.uploadReleaseGate.hold(fileName)
+        func stageHeldLargeAttachment(_ fileName: String) -> PendingMediaAttachment {
             let attachment = PendingMediaAttachment(
                 fileName: fileName,
-                mediaType: "text/plain",
-                data: Data(fileName.utf8),
+                mediaType: "video/quicktime",
+                data: Data(count: OutgoingMediaDraftProcessor.maxInlineAttachmentBytes + 1),
                 dim: nil
             )
             state.appendPendingMediaAttachment(attachment, for: draftKey)
             return attachment
         }
 
-        let perChat = await stageHeldAttachment("per-chat.txt")
+        let perChat = stageHeldLargeAttachment("per-chat.mov")
         #expect(state.pendingMediaUploadTasks[perChat.id] != nil)
         state.clearComposerDrafts(for: [draftKey.chatId], accountId: draftKey.accountId)
         #expect(state.pendingMediaUploadTasks.isEmpty)
 
-        let perAccount = await stageHeldAttachment("per-account.txt")
+        let perAccount = stageHeldLargeAttachment("per-account.mov")
         #expect(state.pendingMediaUploadTasks[perAccount.id] != nil)
         state.clearComposerDrafts(forAccountId: draftKey.accountId)
         #expect(state.pendingMediaUploadTasks.isEmpty)
 
-        let all = await stageHeldAttachment("all.txt")
+        let all = stageHeldLargeAttachment("all.mov")
         #expect(state.pendingMediaUploadTasks[all.id] != nil)
         state.clearAllComposerDrafts()
         #expect(state.pendingMediaUploadTasks.isEmpty)
 
-        for fileName in ["per-chat.txt", "per-account.txt", "all.txt"] {
-            await runtime.uploadReleaseGate.release(fileName)
-        }
+        runtime.stageDraftAttachmentFileGate.release()
     }
 
     @MainActor
@@ -8650,7 +8414,6 @@ struct TimelineTests: WorkspaceTestSupport {
             ),
             for: draftKey
         )
-        await Self.settleComposerMediaUploads(state)
 
         // Arm the gate only now: staging would otherwise block on it too.
         runtime.messageActionGateEnabled = true
@@ -8673,7 +8436,6 @@ struct TimelineTests: WorkspaceTestSupport {
         // The publish carried only what Send snapshotted, and the late arrival is still staged.
         #expect(runtime.sentMediaAttachments.last?.fileNames == ["sent.txt"])
         #expect(state.pendingMediaAttachments.map(\.fileName) == ["staged.txt"])
-        #expect(state.pendingMediaUploadStates[staged.id] != nil)
     }
 
     @MainActor
@@ -8696,7 +8458,6 @@ struct TimelineTests: WorkspaceTestSupport {
         )
         state.appendPendingMediaAttachment(sent, for: draftKey)
         state.draftText = "Project notes"
-        await Self.settleComposerMediaUploads(state)
 
         runtime.sendMediaAttachmentsError = FakeMarmotRuntimeError.mediaUploadFailed
         runtime.messageActionGateEnabled = true
@@ -8718,7 +8479,6 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.selectedPendingOutgoingMediaMessages.map(\.state) == [.failed])
         #expect(state.selectedPendingOutgoingMediaMessages.first?.attachments == [sent])
         #expect(state.pendingMediaAttachments.map(\.fileName) == ["staged.txt"])
-        #expect(state.pendingMediaUploadStates[staged.id] != nil)
         #expect(state.draftText == "Second draft")
     }
 
@@ -8783,7 +8543,6 @@ struct TimelineTests: WorkspaceTestSupport {
             for: draftKey
         )
         state.draftText = "Project notes"
-        await Self.settleComposerMediaUploads(state)
         await state.sendDraft()
         await Self.settlePendingOutgoingMediaSends(state)
 
@@ -8848,7 +8607,6 @@ struct TimelineTests: WorkspaceTestSupport {
 
         // A pasted image is sendable straight away; its upload catches up in the bubble.
         #expect(state.canSend)
-        await Self.settleComposerMediaUploads(state)
         #expect(state.canSend)
     }
 
@@ -9083,11 +8841,10 @@ struct TimelineTests: WorkspaceTestSupport {
         await state.bootstrap()
         await state.addMediaAttachments(from: [attachmentURL])
         state.draftText = "Project notes"
-        await Self.settleComposerMediaUploads(state)
         await state.sendDraft()
         await Self.settlePendingOutgoingMediaSends(state)
 
-        #expect(runtime.uploadMediaCallCount == 2)
+        #expect(runtime.uploadMediaCallCount == 1)
         #expect(runtime.sendMediaAttachmentsCallCount == 1)
         #expect(runtime.timelineMessageQueries.last?.groupIdHex == "direct-group")
         #expect(state.messagesByChat["direct-group"]?.map(\.id) == ["media"])
@@ -11174,12 +10931,10 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(restoredState.composerMentionSelections.first?.npub == "npub1alyce")
         #expect(restoredState.pendingMediaAttachments == [attachment])
 
-        // Drafts persist plaintext, not Blossom references, so restore has to re-upload before the
-        // composer becomes sendable again — one upload for the original staging, one for the
-        // restore.
-        await Self.settleComposerMediaUploads(restoredState)
-        #expect(runtime.uploadMediaCallCount == 2)
-        #expect(restoredState.pendingMediaUploadStates[attachment.id]?.isUploaded == true)
+        // Drafts persist plaintext, not Blossom references, and neither staging nor restore
+        // pre-uploads to Blossom ahead of Send.
+        await Task.yield()
+        #expect(runtime.uploadMediaCallCount == 0)
         #expect(restoredState.canSend)
     }
 

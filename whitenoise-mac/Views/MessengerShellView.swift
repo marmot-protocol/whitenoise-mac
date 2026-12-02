@@ -1387,10 +1387,8 @@ private struct ConversationView: View {
         {
             PendingMediaDraftStrip(
                 attachments: workspace.pendingMediaAttachments,
-                uploadStates: workspace.pendingMediaUploadStates,
                 isSending: workspace.isSending,
                 onRemove: workspace.removePendingMediaAttachment,
-                onRetryUpload: workspace.retryPendingMediaUpload,
                 rejections: rejectedItems,
                 onDismissRejection: { id in
                     attachmentRejections?.remove(id)
@@ -1447,14 +1445,10 @@ private struct ConversationView: View {
         } else if let stagedVoiceMessage = workspace.stagedVoiceMessage {
             VoiceMessageDraftComposerView(
                 attachment: stagedVoiceMessage,
-                uploadState: workspace.pendingMediaUploadStates[stagedVoiceMessage.id],
                 isSending: workspace.isSending,
                 canSend: workspace.canSend,
                 sendHelp: L10n.string("Send"),
                 onDiscard: workspace.discardStagedVoiceMessage,
-                onRetryUpload: {
-                    workspace.retryPendingMediaUpload(stagedVoiceMessage.id)
-                },
                 onSend: {
                     Task { await workspace.sendDraft() }
                 }
