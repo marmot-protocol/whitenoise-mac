@@ -87,12 +87,10 @@ extension WorkspaceState {
             cancelPendingOutgoingTextSends(for: key)
         }
         pendingOutgoingTextMessagesByConversation.removeAll()
-        admittedPendingOutgoingTextIds.removeAll()
     }
 
     func cancelPendingOutgoingTextSends(for draftKey: ComposerDraftKey) {
         for message in pendingOutgoingTextMessagesByConversation[draftKey] ?? [] {
-            admittedPendingOutgoingTextIds.remove(message.id)
             pendingOutgoingTextSendTasks.removeValue(forKey: message.id)?.cancel()
         }
         pendingOutgoingTextMessagesByConversation[draftKey] = nil
@@ -105,23 +103,18 @@ extension WorkspaceState {
         }
     }
 
-    /// Retires text placeholders that MDK has already durably admitted when the user leaves the
-    /// conversation before the final projection snapshot arrives. Queued, in-flight, and failed
-    /// sends stay untouched.
+    /// Retires text placeholders that MDK has already durably admitted (`.admitted`) when the
+    /// user leaves the conversation before the final projection snapshot arrives. Queued,
+    /// in-flight, and failed sends stay untouched.
     func retireAdmittedPendingOutgoingTextMessages(for draftKey: ComposerDraftKey) {
-        guard let messages = pendingOutgoingTextMessagesByConversation[draftKey] else { return }
-        var remaining: [PendingOutgoingTextMessage] = []
-        var didRemove = false
-        for message in messages {
-            if admittedPendingOutgoingTextIds.remove(message.id) != nil {
-                pendingOutgoingTextSendTasks.removeValue(forKey: message.id)?.cancel()
-                didRemove = true
-            } else {
-                remaining.append(message)
-            }
+        guard var messages = pendingOutgoingTextMessagesByConversation[draftKey],
+            messages.contains(where: { $0.state == .admitted })
+        else { return }
+        for message in messages where message.state == .admitted {
+            pendingOutgoingTextSendTasks.removeValue(forKey: message.id)?.cancel()
         }
-        guard didRemove else { return }
-        pendingOutgoingTextMessagesByConversation[draftKey] = remaining.isEmpty ? nil : remaining
+        messages.removeAll { $0.state == .admitted }
+        pendingOutgoingTextMessagesByConversation[draftKey] = messages.isEmpty ? nil : messages
     }
 
     private func completePendingOutgoingTextSend(
@@ -163,8 +156,8 @@ extension WorkspaceState {
                 case .queued, .engineOwned, .completed:
                     if selectedComposerDraftKey != draftKey {
                         removePendingOutgoingTextMessage(id, in: draftKey)
-                    } else if pendingOutgoingTextMessage(id, in: draftKey) != nil {
-                        admittedPendingOutgoingTextIds.insert(id)
+                    } else {
+                        setPendingOutgoingTextMessageState(.admitted, for: id, in: draftKey)
                     }
                     return
                 case .rejected, .refusedNewMembers:
@@ -180,8 +173,8 @@ extension WorkspaceState {
         // conversation, retire it now so it cannot linger if the chat reopens away from the tail.
         if selectedComposerDraftKey != draftKey {
             removePendingOutgoingTextMessage(id, in: draftKey)
-        } else if pendingOutgoingTextMessage(id, in: draftKey) != nil {
-            admittedPendingOutgoingTextIds.insert(id)
+        } else {
+            setPendingOutgoingTextMessageState(.admitted, for: id, in: draftKey)
         }
     }
 
@@ -206,7 +199,6 @@ extension WorkspaceState {
         _ id: PendingOutgoingTextMessage.ID,
         in draftKey: ComposerDraftKey
     ) {
-        admittedPendingOutgoingTextIds.remove(id)
         pendingOutgoingTextSendTasks.removeValue(forKey: id)
         var messages = pendingOutgoingTextMessagesByConversation[draftKey] ?? []
         messages.removeAll { $0.id == id }

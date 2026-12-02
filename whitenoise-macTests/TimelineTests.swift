@@ -6987,10 +6987,20 @@ struct TimelineTests: WorkspaceTestSupport {
         // flash; keeping an admitted placeholder parked makes it linger as a ghost bubble if the
         // chat later reopens away from the tail.
         let account = desktopAccount()
-        let runtime = FakeMarmotRuntime(accounts: [account])
+        let secondaryAccount = AccountSummaryFfi(
+            label: "Second Account",
+            accountIdHex: "2222222222222222222222222222222222222222222222222222222222222222",
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+        let runtime = FakeMarmotRuntime(accounts: [account, secondaryAccount])
         runtime.installGroups([messageGroup(), directGroup()])
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
+        let secondAccountItem = try #require(state.accounts.first { $0.id == secondaryAccount.label })
         let chatA = try #require(state.activeChats.first { $0.id == "group" })
         let chatB = try #require(state.activeChats.first { $0.id == "direct-group" })
         state.selectChat(chatA)
@@ -7068,8 +7078,20 @@ struct TimelineTests: WorkspaceTestSupport {
         state.draftText = "admitted text"
         await state.sendDraft()
         await Self.settleOutgoingTextSends(state)
-        #expect(state.pendingOutgoingTextMessagesByConversation[chatAKey]?.map(\.text) == ["admitted text"])
+        #expect(state.pendingOutgoingTextMessagesByConversation[chatAKey]?.map(\.state) == [.admitted])
         state.selectChat(chatB)
+        #expect(state.pendingOutgoingTextMessagesByConversation[chatAKey] == nil)
+
+        // Case 4: Switching accounts retires admitted placeholders for the departed conversation
+        // through `leaveActiveConversation()`, even when both accounts share a group id.
+        state.selectChat(chatA)
+        state.pendingOutgoingMediaMessagesByConversation[chatAKey] = [publishing]
+        state.draftText = "admitted before account switch"
+        await state.sendDraft()
+        await Self.settleOutgoingTextSends(state)
+        #expect(state.pendingOutgoingTextMessagesByConversation[chatAKey]?.map(\.state) == [.admitted])
+        state.selectAccount(secondAccountItem)
+        #expect(state.pendingOutgoingMediaMessagesByConversation[chatAKey] == nil)
         #expect(state.pendingOutgoingTextMessagesByConversation[chatAKey] == nil)
     }
 
@@ -8212,7 +8234,7 @@ struct TimelineTests: WorkspaceTestSupport {
         runtime.replyToMessageError = nil
         state.retryPendingOutgoingTextMessage(failed.id)
         await Self.settlePendingOutgoingTextSends(state)
-        #expect(state.selectedPendingOutgoingTextMessages.first?.state == .publishing)
+        #expect(state.selectedPendingOutgoingTextMessages.first?.state == .admitted)
         #expect(state.selectedPendingOutgoingTextMessages.first?.clientToken == failed.clientToken)
         #expect(runtime.repliedMessage?.text == "@npub1alyce ping")
     }
@@ -8253,7 +8275,7 @@ struct TimelineTests: WorkspaceTestSupport {
         // The failed attempt plus one retry. Counted at the top of the fake's `sendText`, ahead of
         // its own error, so a second retry that got as far as the core would be visible here.
         #expect(runtime.sendTextCallCount == 2)
-        #expect(state.selectedPendingOutgoingTextMessages.first?.state == .publishing)
+        #expect(state.selectedPendingOutgoingTextMessages.first?.state == .admitted)
         #expect(state.selectedPendingOutgoingTextMessages.first?.clientToken == failed.clientToken)
     }
 
@@ -8416,8 +8438,7 @@ struct TimelineTests: WorkspaceTestSupport {
             account: accountItem,
             client: runtime,
             owner: nil,
-            preparedSenderProfiles: [:],
-            projectedClientTokens: ["some-other-send"]
+            preparedSenderProfiles: [:]
         )
         #expect(state.selectedPendingOutgoingTextMessages.map(\.clientToken) == [pending.clientToken])
 
@@ -8436,8 +8457,7 @@ struct TimelineTests: WorkspaceTestSupport {
             account: accountItem,
             client: runtime,
             owner: nil,
-            preparedSenderProfiles: [:],
-            projectedClientTokens: ["some-other-send", pending.clientToken]
+            preparedSenderProfiles: [:]
         )
         #expect(state.selectedPendingOutgoingTextMessages.isEmpty)
 

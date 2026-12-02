@@ -97,19 +97,14 @@ extension WorkspaceState {
     /// user leaves the conversation before the final projection snapshot arrives. In-flight
     /// `.uploading` sends and `.failed` retries stay untouched.
     func retireAdmittedPendingOutgoingMediaMessages(for draftKey: ComposerDraftKey) {
-        guard let messages = pendingOutgoingMediaMessagesByConversation[draftKey] else { return }
-        var remaining: [PendingOutgoingMediaMessage] = []
-        var didRemove = false
-        for message in messages {
-            if message.state == .publishing {
-                pendingOutgoingMediaSendTasks.removeValue(forKey: message.id)?.cancel()
-                didRemove = true
-            } else {
-                remaining.append(message)
-            }
+        guard var messages = pendingOutgoingMediaMessagesByConversation[draftKey],
+            messages.contains(where: { $0.state == .publishing })
+        else { return }
+        for message in messages where message.state == .publishing {
+            pendingOutgoingMediaSendTasks.removeValue(forKey: message.id)?.cancel()
         }
-        guard didRemove else { return }
-        pendingOutgoingMediaMessagesByConversation[draftKey] = remaining.isEmpty ? nil : remaining
+        messages.removeAll { $0.state == .publishing }
+        pendingOutgoingMediaMessagesByConversation[draftKey] = messages.isEmpty ? nil : messages
     }
 
     private func completePendingOutgoingMediaSend(

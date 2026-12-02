@@ -327,7 +327,6 @@ extension WorkspaceState {
         preparedSenderProfiles: [String: ChatPeerProfile]? = nil,
         preparedMentionNames: MarkdownMentionNames? = nil,
         preparedReactions: [String: PreparedMessageReactions]? = nil,
-        projectedClientTokens: Set<String>? = nil,
         marksLatestRowRead: Bool = true
     ) async {
         guard
@@ -430,7 +429,6 @@ extension WorkspaceState {
         reconcilePendingOutgoingMessages(
             from: page.messages,
             visibleMessagesById: ensureMessageTimelineStore(for: groupIdHex).lookup,
-            projectedClientTokens: projectedClientTokens,
             accountId: account.id,
             groupIdHex: groupIdHex
         )
@@ -441,11 +439,10 @@ extension WorkspaceState {
     private func reconcilePendingOutgoingMessages(
         from records: [TimelineMessageRecordFfi],
         visibleMessagesById: [String: MessageItem],
-        projectedClientTokens: Set<String>?,
         accountId: String,
         groupIdHex: String
     ) {
-        let resolvedTokens = projectedClientTokens ?? Set(records.compactMap(\.clientToken))
+        let resolvedTokens = Set(records.compactMap(\.clientToken))
         guard
             !resolvedTokens.isEmpty,
             let draftKey = selectedComposerDraftKey,
@@ -460,7 +457,6 @@ extension WorkspaceState {
             })
         if !reconciledIds.isEmpty {
             for id in reconciledIds {
-                admittedPendingOutgoingTextIds.remove(id)
                 pendingOutgoingTextSendTasks.removeValue(forKey: id)?.cancel()
             }
             let remaining = pending.filter { !reconciledIds.contains($0.id) }
@@ -714,7 +710,6 @@ extension WorkspaceState {
         reconcilePendingOutgoingMessages(
             from: presentRecords,
             visibleMessagesById: timelineStore.lookup,
-            projectedClientTokens: nil,
             accountId: account.id,
             groupIdHex: groupIdHex
         )
@@ -1542,8 +1537,7 @@ extension WorkspaceState {
                 groupIdHex: groupIdHex,
                 account: account,
                 client: client,
-                owner: owner,
-                projectedClientTokens: Set(page.messages.compactMap(\.clientToken))
+                owner: owner
             )
         } catch {
             guard
