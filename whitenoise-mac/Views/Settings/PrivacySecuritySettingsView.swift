@@ -137,7 +137,7 @@ struct RemoteContentSection: View {
                 )
             ) {
                 SettingsToggleLabel(
-                    title: L10n.string("Automatically Load Remote GIFs"),
+                    title: L10n.string("Automatically load remote GIFs"),
                     subtitle: L10n.string(
                         "When enabled, opening a conversation can tell GIPHY your IP address and which GIF was requested. Otherwise, received GIFs load only when you click them."
                     )
@@ -151,7 +151,7 @@ struct RemoteContentSection: View {
                 )
             ) {
                 SettingsToggleLabel(
-                    title: L10n.string("Automatically Load Stickers"),
+                    title: L10n.string("Automatically load stickers"),
                     subtitle: L10n.string(
                         "When enabled, opening a conversation can tell a sticker pack’s server your IP address and which sticker was requested. Otherwise, stickers from packs you haven’t installed load only when you click them."
                     )
@@ -165,7 +165,7 @@ struct RemoteContentSection: View {
                 )
             ) {
                 SettingsToggleLabel(
-                    title: L10n.string("Show Link Previews"),
+                    title: L10n.string("Show link previews"),
                     subtitle: L10n.string(
                         "Shows the title and image of links in chats, and the Nostr posts they point to. Loading a preview tells your IP address to the linked website, the sites hosting its images, and the relays and lookup services a post is fetched from."
                     )
@@ -273,7 +273,7 @@ private struct StoredDiagnosticLogsSection: View {
             ) {
                 if hasLogs {
                     SettingsValueRow(
-                        title: L10n.string("On This Mac"),
+                        title: L10n.string("On this Mac"),
                         value: AuditLogByteCount.string(storedByteCount),
                         monospaced: true
                     )
@@ -342,7 +342,7 @@ struct DiagnosticLogRetentionSection: View {
         ) {
             if let retention = model.retention {
                 Picker(
-                    L10n.string("Keep Logs For"),
+                    L10n.string("Keep logs for"),
                     selection: Binding(
                         get: { retention.maxAgeDays },
                         set: { days in model.setMaxAgeDays(days) }
@@ -356,7 +356,7 @@ struct DiagnosticLogRetentionSection: View {
                 .disabled(!isEnabled || model.isBusy)
 
                 Picker(
-                    L10n.string("Storage Limit per Account"),
+                    L10n.string("Storage limit per account"),
                     selection: Binding(
                         get: { retention.maxBytesPerAccount },
                         set: { bytes in model.setMaxBytesPerAccount(bytes) }

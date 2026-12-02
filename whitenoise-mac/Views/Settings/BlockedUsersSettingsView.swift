@@ -4,6 +4,20 @@ import SwiftUI
 struct BlockedUsersSettingsView: View {
     let model: BlockedUsersViewModel?
 
+    /// The explanation the page gives for blocking: the empty state's description, and the list's
+    /// footer once there is someone on it.
+    private var explanation: String {
+        L10n.string(
+            "Blocking hides someone’s messages and prevents sending to them in direct chats. Existing history is retained."
+        )
+    }
+
+    /// Empty only after a read has said so: a load in flight or a failed first read is not "no one".
+    private var isKnownEmpty: Bool {
+        guard let model else { return false }
+        return model.isLoaded && model.users.isEmpty
+    }
+
     var body: some View {
         SettingsScaffold(
             title: L10n.string("Blocked Users"),
@@ -12,32 +26,26 @@ struct BlockedUsersSettingsView: View {
                 help: "Back to settings"
             )
         ) {
-            SettingsSection(
-                footer: L10n.string(
-                    "Blocking hides someone’s messages and prevents sending to them in direct chats. Existing history is retained."
-                )
-            ) {
-                // One state at a time. The list is called empty only after a read has said so:
-                // until then a spinner, and a failed first read shows its error here instead.
-                if let model, !model.users.isEmpty {
-                    ForEach(model.users, id: \.publicKey) { user in
-                        BlockedUserSettingsRow(
-                            user: user,
-                            isSaving: model.mutatingUserIDs.contains(user.publicKey.lowercased()),
-                            onUnblock: {
-                                Task { await model.setBlocked(false, accountID: user.publicKey) }
-                            }
-                        )
+            if !isKnownEmpty {
+                SettingsSection(footer: explanation) {
+                    // One state at a time: the list, a failed first read, or a spinner until a
+                    // read has answered.
+                    if let model, !model.users.isEmpty {
+                        ForEach(model.users, id: \.publicKey) { user in
+                            BlockedUserSettingsRow(
+                                user: user,
+                                isSaving: model.mutatingUserIDs.contains(user.publicKey.lowercased()),
+                                onUnblock: {
+                                    Task { await model.setBlocked(false, accountID: user.publicKey) }
+                                }
+                            )
+                        }
+                    } else if let error = model?.error {
+                        SettingsErrorView(error: error)
+                    } else {
+                        ProgressView()
+                            .controlSize(.small)
                     }
-                } else if model?.isLoaded == true {
-                    // One line and no art (M-33); there is nothing to add from here, so no button.
-                    Text(L10n.string("No blocked users"))
-                        .foregroundStyle(WNColor.backgroundContentSecondary)
-                } else if let error = model?.error {
-                    SettingsErrorView(error: error)
-                } else {
-                    ProgressView()
-                        .controlSize(.small)
                 }
             }
 
@@ -46,6 +54,17 @@ struct BlockedUsersSettingsView: View {
                 SettingsSection {
                     SettingsErrorView(error: error)
                 }
+            }
+        }
+        // Nothing to list and nothing to add from here, so the pane's own empty state, centred
+        // in the pane (E01) rather than a lone row in a card; no button.
+        .overlay {
+            if isKnownEmpty {
+                WNEmptyStateView(
+                    title: L10n.string("No Blocked Users"),
+                    description: explanation,
+                    systemImage: "hand.raised"
+                )
             }
         }
     }

@@ -25,11 +25,11 @@ struct NotificationsSettingsView: View {
             // meets the one button that changes that before the switches it would enable.
             NotificationPermissionSection()
 
-            // No footer: the switch names itself, and Native push carries the one explanation the
-            // group needs, under its own switch (M-33).
+            // No footer: the switch names itself, and the background check carries the one
+            // explanation the group needs, under its own switch (M-33).
             SettingsSection {
-                // Shows the saved preference even while the permission is missing, like Native
-                // push below: the banner above says why it cannot deliver, and the disabled
+                // Shows the saved preference even while the permission is missing, like the
+                // background check below: the banner above says why it cannot deliver, and the disabled
                 // switch should not claim the preference itself is off.
                 WNToggle(
                     isOn: Binding(
@@ -147,9 +147,9 @@ struct NativePushRow: View {
             )
         ) {
             SettingsToggleLabel(
-                title: L10n.string("Native push"),
+                title: L10n.string("Check for messages in the background"),
                 subtitle: L10n.string(
-                    "Sends a generic wake-up so White Noise can check for new messages in the background. Without it, notifications may wait until White Noise is running. The wake-up contains no message details."
+                    "Sends a generic wake-up so White Noise can check for new messages. Without it, notifications may wait until White Noise is running. A wake-up contains no message details."
                 )
             )
         }
@@ -160,9 +160,11 @@ struct NativePushRow: View {
 /// How much of a message an alert may repeat, and the alert that choice produces.
 ///
 /// The example is the point of the group: "Sender only" names what is withheld, while
-/// `Alice · New message` shows what a person standing behind you would actually read. It sits
-/// under the card rather than in it, so it cannot be read as a fourth choice, followed by what the
-/// choice means for the message's contents, which is the privacy statement this page makes.
+/// `Alice · New message` shows what a person standing behind you would actually read. It is the
+/// group's last row, after the choices and divided from them by the form's own separator, as on
+/// iOS (`NotificationPreviewRows`); it carries no control, so it cannot be taken for a fourth
+/// choice. What the choice means for the message's contents, the privacy statement this page
+/// makes, stays under the group as its footer.
 struct NotificationPreviewSection: View {
     @Environment(WorkspaceState.self) private var workspace
 
@@ -174,13 +176,18 @@ struct NotificationPreviewSection: View {
             // column, each radio before its text, on the trailing side, like System Settings. The
             // row label names the group, so the section carries no header repeating it.
             NotificationPreviewPicker(selection: $workspace.notificationPreviewMode)
+                .disabled(!isEnabled)
+
+            NotificationPreviewExample(text: workspace.notificationPreviewMode.example)
         } footer: {
             NotificationPreviewFooter(mode: workspace.notificationPreviewMode)
+                .disabled(!isEnabled)
         }
-        .disabled(
-            !workspace.notificationAuthorizationStatus.canPostNotifications
-                || !workspace.notificationSettings.localNotificationsEnabled
-        )
+    }
+
+    private var isEnabled: Bool {
+        workspace.notificationAuthorizationStatus.canPostNotifications
+            && workspace.notificationSettings.localNotificationsEnabled
     }
 }
 
@@ -205,61 +212,52 @@ struct NotificationPreviewPicker: View {
     }
 }
 
-/// The example alert and what the chosen mode means for a message's contents.
+/// What the chosen mode means for a message's contents, under the group.
 ///
-/// Both recede together while the group is off, which is why `isEnabled` is read here and not by
-/// the section that disables it: a footer is not a control, so the form leaves its ink alone.
+/// It recedes while the group is off, which is why `isEnabled` is read here: a footer is not a
+/// control, so the form leaves its ink alone.
 struct NotificationPreviewFooter: View {
     @Environment(\.isEnabled) private var isEnabled
 
     let mode: NotificationPreviewMode
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            NotificationPreviewExample(text: mode.example)
-            Text(mode.detail)
-                .font(.caption)
-                .foregroundStyle(isEnabled ? WNColor.backgroundContentSecondary : WNColor.backgroundContentTertiary)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
+        Text(mode.detail)
+            .font(.caption)
+            .foregroundStyle(isEnabled ? WNColor.backgroundContentSecondary : WNColor.backgroundContentTertiary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-/// The notification the chosen mode would post.
+/// The notification the chosen mode would post: the group's last row, read-only.
 ///
-/// The chosen option said back, under the group's card. It recedes with the rest of the group
-/// when the group is off, which is why `isEnabled` is read here and not by the section that
-/// disables it.
+/// Always secondary, never dimmed further: it describes the stored choice, which stays worth
+/// reading while the permission is missing and the radios above are disabled.
 struct NotificationPreviewExample: View {
-    @Environment(\.isEnabled) private var isEnabled
-
     let text: String
 
     var body: some View {
         Label(text, systemImage: "bell.badge")
             .font(.callout)
-            .foregroundStyle(isEnabled ? WNColor.backgroundContentSecondary : WNColor.backgroundContentTertiary)
+            .foregroundStyle(WNColor.backgroundContentSecondary)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
-#Preview("Preview picker, disabled") {
+#Preview("Preview group, disabled") {
     Form {
         Section {
             NotificationPreviewPicker(selection: .constant(.senderOnly))
+                .disabled(true)
+            NotificationPreviewExample(text: NotificationPreviewMode.senderOnly.example)
+        } footer: {
+            NotificationPreviewFooter(mode: .senderOnly)
+                .disabled(true)
         }
-        .disabled(true)
     }
     .formStyle(.grouped)
     .frame(width: 480)
-}
-
-#Preview("Preview footer, disabled") {
-    NotificationPreviewFooter(mode: .senderOnly)
-        .disabled(true)
-        .padding()
-        .frame(width: 480)
 }
 
 #Preview("Notifications settings") {
