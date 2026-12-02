@@ -77,12 +77,19 @@ extension View {
     /// it to the control, never to a window or pane root, so focus rings, selection and links keep
     /// their system colors.
     ///
-    /// Never on a segmented picker: untinted, AppKit draws its selected segment as a neutral raised
-    /// thumb on a grey track (`NSSegmentedControl.selectedSegmentBezelColor` left `nil`), which is
-    /// already monochrome whatever the system accent is. A tint sets that bezel colour and turns
-    /// the selected segment into a solid black block.
+    /// Never on a segmented picker: use `wnSegmentedThumb()`, whose neutral thumb a solid ink
+    /// segment would replace.
     func wnStateControlTint() -> some View {
         modifier(WNStateControlTint())
+    }
+
+    /// The segmented picker's selected segment as the native macOS 26 neutral thumb: white on the
+    /// grey track in Light, the raised control grey in Dark (M-101). Untinted, the selected segment
+    /// takes the app's black `AccentColor` whenever the system accent is Multicolor, so it is set
+    /// to the system's own control colour instead (SwiftUI's tint is the segmented control's
+    /// selected bezel colour); AppKit picks the label colour for contrast.
+    func wnSegmentedThumb() -> some View {
+        tint(Color(nsColor: .controlColor))
     }
 }
 

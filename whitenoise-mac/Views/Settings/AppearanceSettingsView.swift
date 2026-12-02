@@ -30,9 +30,10 @@ struct AppearanceSettingsView: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                // Untinted (M-22): AppKit draws the selected segment as a neutral raised thumb
-                // on a grey track; a tint would fill it black. Capsule as in the macOS 26 reference (C15).
+                // Neutral thumb (M-22, M-101): AppKit draws the selected segment as a raised thumb
+                // on a grey track; the app's black accent would fill it. Capsule as in the macOS 26 reference (C15).
                 .buttonBorderShape(.capsule)
+                .wnSegmentedThumb()
                 .accessibilityIdentifier("settings.appearance.mode")
             }
 
