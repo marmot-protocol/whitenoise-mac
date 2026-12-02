@@ -131,7 +131,10 @@ final class ChatListFilterMorphPresenter {
         guard let model, !isClosing else { return }
         isClosing = true
         removeMonitors()
-        withAnimation(animation, completionCriteria: .logicallyComplete) {
+        // A timed curve, not a spring: it ends exactly on the capsule, with no tail still moving
+        // when the toolbar takes over.
+        let closing: Animation = reduceMotion ? .easeInOut(duration: 0.15) : .easeInOut(duration: 0.25)
+        withAnimation(closing, completionCriteria: .removed) {
             model.isExpanded = false
         } completion: { [weak self] in
             self?.teardown()
@@ -143,10 +146,14 @@ final class ChatListFilterMorphPresenter {
         // until then, so the hand-back never shows an empty toolbar.
         host?.isHandedOff = false
         if let panel {
-            // Clicks go through to the toolbar while the stand-ins finish.
+            // Clicks go through to the toolbar while the stand-ins fade out over it, so the two glass
+            // layers cross-fade instead of the capsule jumping denser and back.
             panel.ignoresMouseEvents = true
             let parent = self.parent
-            DispatchQueue.main.asyncAfter(deadline: .now() + ChatListFilterMorphMetrics.handBackDelay) {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = ChatListFilterMorphMetrics.handBackDelay
+                panel.animator().alphaValue = 0
+            } completionHandler: {
                 parent?.removeChildWindow(panel)
                 panel.orderOut(nil)
             }
@@ -313,9 +320,9 @@ private enum ChatListFilterMorphMetrics {
     static let margin: CGFloat = 48
     /// The rows' own coordinates (origin at their top left), for their frames.
     static let coordinateSpace = "chatListFilterMorph"
-    /// How long the stand-ins stay over the toolbar after it shows its controls again: a few
-    /// frames, so the toolbar has drawn before they go.
-    static let handBackDelay: TimeInterval = 0.1
+    /// How long the stand-ins take to fade out over the toolbar once it shows its controls again:
+    /// long enough for the toolbar to have drawn, short enough not to read as a second animation.
+    static let handBackDelay: TimeInterval = 0.12
     /// The chat list column's leading inset (the rows' and the traffic lights' edge), which the open
     /// menu never crosses.
     static let columnInset: CGFloat = 16
