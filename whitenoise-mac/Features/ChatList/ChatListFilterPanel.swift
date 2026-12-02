@@ -1,19 +1,31 @@
 import AppKit
 import SwiftUI
 
-/// Whether the chat-list filter panel is open, shared by the Filter control, which opens it, and
-/// the view that draws the panel. The chat list owns one and hands it to the control through the
-/// environment.
+/// Whether the chat-list filter panel is open, shared by the Filter control in the toolbar, which
+/// opens it, and the sidebar, which draws it (`chatListFilterPanelHost(selection:)`).
+///
+/// The two sit in different hosting views: a toolbar item cannot draw or take clicks past the
+/// toolbar, so the panel is drawn by the sidebar under the control, placed from both views' window
+/// frames. For the same reason the panel cannot share a Liquid Glass identity with the control (the
+/// profile switcher's bar and panel share one because both live in the sidebar); it materializes
+/// out of the control's position instead.
 @MainActor @Observable
 final class ChatListFilterPanelViewModel {
     private(set) var isOpen = false
-    /// Set when the panel closes in a way that hands keyboard focus back to the Filter control, as a
-    /// pop-up button gets focus back when its menu closes; the control clears it once focused. A flag
-    /// rather than an event, because the control may only come back on screen as the panel goes.
-    private(set) var isControlFocusPending = false
+    /// The Filter control's frame in window coordinates (AppKit's, origin at the bottom left), taken
+    /// when the panel opened.
+    private(set) var controlFrame: CGRect = .zero
+    /// Changes each time the panel closes in a way that hands keyboard focus back to the Filter
+    /// control, as a pop-up button gets focus back when its menu closes.
+    private(set) var controlFocusRequest = 0
+    /// The top of the window's content area below the toolbar (`contentLayoutRect.maxY`), in the
+    /// same coordinates: where the sidebar's content, and so the panel's host, begins. Used when the
+    /// host's own frame cannot be read; the sidebar is the window's leading column.
+    private(set) var contentTop: CGFloat?
 
-    func open() {
-        isControlFocusPending = false
+    func open(from controlFrame: CGRect, contentTop: CGFloat? = nil) {
+        self.controlFrame = controlFrame
+        self.contentTop = contentTop
         isOpen = true
     }
 
@@ -23,22 +35,16 @@ final class ChatListFilterPanelViewModel {
     func close(returningFocus: Bool) {
         guard isOpen else { return }
         isOpen = false
-        if returningFocus { isControlFocusPending = true }
-    }
-
-    /// The Filter control has taken focus back.
-    func controlDidTakeFocus() {
-        isControlFocusPending = false
+        if returningFocus { controlFocusRequest &+= 1 }
     }
 }
 
 extension View {
-    /// Draws the chat-list filter panel over this view, just under its top edge on the rows'
-    /// trailing inset, and hands the panel's state to the Filter control through the environment.
-    /// `selection` is the chat-list filter the panel shows and sets, unchanged from the menu it
-    /// replaces.
-    func chatListFilterPanelHost(model: ChatListFilterPanelViewModel, selection: Binding<ChatListFilter>) -> some View {
-        modifier(ChatListFilterPanelHost(model: model, selection: selection))
+    /// Draws the chat-list filter panel over this view, under the Filter control in its toolbar,
+    /// and hands the panel's state to that control through the environment. `selection` is the
+    /// chat-list filter the panel shows and sets, unchanged from the menu it replaces.
+    func chatListFilterPanelHost(selection: Binding<ChatListFilter>) -> some View {
+        modifier(ChatListFilterPanelHost(selection: selection))
     }
 }
 
@@ -47,75 +53,104 @@ extension View {
 private enum ChatListFilterPanelMetrics {
     static let cornerRadius: CGFloat = 20
     static let inset: CGFloat = 4
-    /// Between the toolbar and the panel, as a toolbar pull-down leaves under its control.
+    /// Between the Filter control's bottom edge and the panel, as a toolbar pull-down leaves.
     static let gap: CGFloat = 4
     /// One column for the filters' symbols, which differ in width, so every name starts together.
     static let symbolColumnWidth: CGFloat = 20
 }
 
 private struct ChatListFilterPanelHost: ViewModifier {
-    let model: ChatListFilterPanelViewModel
     @Binding var selection: ChatListFilter
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var model = ChatListFilterPanelViewModel()
+    /// This view's AppKit frame, to place the panel under the control.
+    @State private var container = ChatListFilterFrameAnchor()
+    /// The panel's natural size, from a hidden copy, so it is placed right on its first frame.
+    @State private var panelSize: CGSize = .zero
 
     func body(content: Content) -> some View {
         content
             .environment(model)
-            .overlay(alignment: .topTrailing) {
+            .background(ChatListFilterFrameAnchorView(anchor: container))
+            .overlay(alignment: .topLeading) {
                 ChatListFilterPanelGlassContainer {
-                    if model.isOpen {
-                        ChatListOpenFilterPanel(model: model, selection: $selection)
+                    ZStack(alignment: .topLeading) {
+                        ChatListFilterPanelContent(
+                            selection: selection,
+                            highlighted: nil,
+                            onHover: { _, _ in },
+                            onChoose: { _ in }
+                        )
+                        .fixedSize()
+                        .hidden()
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .onGeometryChange(for: CGSize.self) {
+                            $0.size
+                        } action: {
+                            panelSize = $0
+                        }
+
+                        if model.isOpen {
+                            let placement = panelPlacement
+                            ChatListFilterPanel(
+                                selection: selection,
+                                onChoose: { filter in
+                                    selection = filter
+                                    model.close(returningFocus: true)
+                                },
+                                onDismiss: { model.close(returningFocus: true) },
+                                onResign: { model.close(returningFocus: false) }
+                            )
                             .chatListFilterPanelSurface()
                             .fixedSize()
                             // Lifted off the list like the profile switcher's panel, so its edge
                             // reads over the rows rather than as a cut through them.
                             .shadow(color: Color(nsColor: .shadowColor).opacity(0.18), radius: 16, y: 4)
-                            // Drops from the toolbar's trailing controls, as a menu from its control.
+                            // Grows out of the Filter control, as a menu drops from its control.
                             .transition(
                                 reduceMotion
                                     ? .opacity
-                                    : .scale(scale: 0.6, anchor: .topTrailing).combined(with: .opacity)
+                                    : .scale(scale: 0.6, anchor: placement.anchor).combined(with: .opacity)
                             )
-                            .padding(.top, ChatListFilterPanelMetrics.gap)
-                            .padding(.trailing, MessagesLayout.sidebarListRowInset)
+                            .offset(x: placement.origin.x, y: placement.origin.y)
+                        }
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
                 .animation(reduceMotion ? nil : .smooth(duration: 0.3), value: model.isOpen)
+                // Closed, the overlay never stands between the pointer and the list.
+                .allowsHitTesting(model.isOpen)
             }
     }
-}
 
-/// The open panel wired to its model: choosing a filter sets it and closes the panel, and every way
-/// of closing hands focus back to the Filter control or not, as a menu does. Draws no surface of its
-/// own, so a host can give it the glass of the control it opens from.
-struct ChatListOpenFilterPanel: View {
-    let model: ChatListFilterPanelViewModel
-    @Binding var selection: ChatListFilter
-
-    var body: some View {
-        ChatListFilterPanel(
-            selection: selection,
-            onChoose: { filter in
-                selection = filter
-                model.close(returningFocus: true)
-            },
-            onDismiss: { model.close(returningFocus: true) },
-            onResign: { model.close(returningFocus: false) }
-        )
-        // The list it belongs to going away (a compose pane in its place) closes it.
-        .onDisappear { model.close(returningFocus: false) }
+    /// Where the panel goes in this view: its leading edge on the control's, clamped inside the
+    /// sidebar's row insets, its top just under the control; and the point it grows from, the
+    /// control's centre on the panel's top edge.
+    private var panelPlacement: (origin: CGPoint, anchor: UnitPoint) {
+        let control = model.controlFrame
+        // The host's frame; failing that, the sidebar column under the toolbar, from the window's
+        // content area (the column starts at the window's leading edge).
+        guard
+            let frame = container.frameInWindow
+                ?? model.contentTop.map({
+                    CGRect(x: 0, y: 0, width: MessagesLayout.chatListColumnWidth, height: $0)
+                })
+        else { return (.zero, .top) }
+        let inset = MessagesLayout.sidebarListRowInset
+        var x = control.minX - frame.minX
+        if panelSize.width > 0 {
+            x = min(x, frame.width - panelSize.width - inset)
+        }
+        x = max(inset, x)
+        // AppKit's window coordinates grow upward: this view's top is `maxY`, the control's bottom
+        // edge `minY`. Never above this view's top, where the toolbar takes the clicks.
+        let y = max(0, frame.maxY - control.minY + ChatListFilterPanelMetrics.gap)
+        let anchorX =
+            panelSize.width > 0 ? min(1, max(0, (control.midX - frame.minX - x) / panelSize.width)) : 0.5
+        return (CGPoint(x: x, y: y), UnitPoint(x: anchorX, y: 0))
     }
-}
-
-#Preview("Open filter panel") {
-    @Previewable @State var selection = ChatListFilter.active
-    @Previewable @State var model = ChatListFilterPanelViewModel()
-
-    ChatListOpenFilterPanel(model: model, selection: $selection)
-        .chatListFilterPanelSurface()
-        .fixedSize()
-        .padding()
 }
 
 /// The open filter panel: a menu of the five chat-list filters drawn as a glass panel. It keeps a
@@ -302,7 +337,7 @@ private struct ChatListFilterPanelRow: View {
     }
 }
 
-/// Groups the panel's glass so it materializes on macOS 26 and later; a plain stack before.
+/// Groups the panel's glass so it materializes on macOS 26 and later; a plain container before.
 private struct ChatListFilterPanelGlassContainer<Content: View>: View {
     @ViewBuilder let content: Content
 
@@ -328,6 +363,34 @@ private extension View {
         } else {
             background(.thickMaterial, in: shape)
         }
+    }
+}
+
+/// A view's AppKit frame in its window, read when needed: the Filter control's in the toolbar and
+/// the sidebar's, so the panel can be placed under the control across their hosting views.
+@MainActor
+final class ChatListFilterFrameAnchor {
+    weak var view: NSView?
+
+    /// In window coordinates (origin at the bottom left); `nil` until the view is in a window.
+    var frameInWindow: CGRect? {
+        guard let view, view.window != nil else { return nil }
+        return view.convert(view.bounds, to: nil)
+    }
+}
+
+/// A zero-content view that hands its AppKit view to an anchor.
+struct ChatListFilterFrameAnchorView: NSViewRepresentable {
+    let anchor: ChatListFilterFrameAnchor
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        anchor.view = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        anchor.view = view
     }
 }
 
