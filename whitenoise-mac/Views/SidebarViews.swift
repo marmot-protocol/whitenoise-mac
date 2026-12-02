@@ -479,7 +479,7 @@ private struct ChatListFilterMenu: View {
             if panel.isOpen {
                 panel.close(returningFocus: true)
             } else if let frame = anchor.frameInWindow {
-                panel.open(from: frame, contentTop: anchor.view?.window?.contentLayoutRect.maxY)
+                panel.open(from: frame)
             }
         } label: {
             ChatListFilterLabel(filter: workspace.chatListFilter)

@@ -18,14 +18,9 @@ final class ChatListFilterPanelViewModel {
     /// Changes each time the panel closes in a way that hands keyboard focus back to the Filter
     /// control, as a pop-up button gets focus back when its menu closes.
     private(set) var controlFocusRequest = 0
-    /// The top of the window's content area below the toolbar (`contentLayoutRect.maxY`), in the
-    /// same coordinates: where the sidebar's content, and so the panel's host, begins. Used when the
-    /// host's own frame cannot be read; the sidebar is the window's leading column.
-    private(set) var contentTop: CGFloat?
 
-    func open(from controlFrame: CGRect, contentTop: CGFloat? = nil) {
+    func open(from controlFrame: CGRect) {
         self.controlFrame = controlFrame
-        self.contentTop = contentTop
         isOpen = true
     }
 
@@ -129,15 +124,8 @@ private struct ChatListFilterPanelHost: ViewModifier {
     /// sidebar's row insets, its top just under the control; and the point it grows from, the
     /// control's centre on the panel's top edge.
     private var panelPlacement: (origin: CGPoint, anchor: UnitPoint) {
+        guard let frame = container.frameInWindow else { return (.zero, .top) }
         let control = model.controlFrame
-        // The host's frame; failing that, the sidebar column under the toolbar, from the window's
-        // content area (the column starts at the window's leading edge).
-        guard
-            let frame = container.frameInWindow
-                ?? model.contentTop.map({
-                    CGRect(x: 0, y: 0, width: MessagesLayout.chatListColumnWidth, height: $0)
-                })
-        else { return (.zero, .top) }
         let inset = MessagesLayout.sidebarListRowInset
         var x = control.minX - frame.minX
         if panelSize.width > 0 {
