@@ -425,6 +425,7 @@ private struct AgentChoiceButtons: View {
                         .lineLimit(2)
                 }
                 .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
                 .controlSize(.regular)
                 .disabled(isDisabled || actions.isSending(request))
             }
@@ -546,6 +547,7 @@ private struct AgentQuestionForm: View {
                                 }
                                 .toggleStyle(.button)
                                 .buttonStyle(.bordered)
+                                .buttonBorderShape(.capsule)
                                 .help(option.description ?? "")
                                 .accessibilityValue(isOn ? L10n.string("Selected") : "")
                             }
@@ -555,12 +557,13 @@ private struct AgentQuestionForm: View {
                         Group {
                             if asked.isSecret {
                                 SecureField(L10n.string("Answer"), text: textBinding(asked.id))
+                                    .textFieldStyle(.roundedBorder)
                             } else {
                                 TextField(L10n.string("Answer"), text: textBinding(asked.id), axis: .vertical)
                                     .lineLimit(1...5)
+                                    .textFieldStyle(.roundedBorder)
                             }
                         }
-                        .textFieldStyle(.roundedBorder)
                     }
                 }
             }
@@ -568,6 +571,7 @@ private struct AgentQuestionForm: View {
                 actions.send(request)
             }
             .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
             .disabled(isDisabled || replies.isEmpty || actions.isSending(request))
         }
     }
