@@ -724,8 +724,8 @@ private struct LinkedDeviceSheetForm: View {
                         prompt: Text(L10n.string("e.g. iPhone"))
                     )
                     .labelsHidden()
-                    // A pill across the row, so it reads as editable rather than as a value (C15).
-                    .wnPillField()
+                    // A field across the row, so it reads as editable rather than as a value (C15).
+                    .textFieldStyle(.roundedBorder)
                     .frame(maxWidth: .infinity)
                     .disabled(busy)
                     .onSubmit {
