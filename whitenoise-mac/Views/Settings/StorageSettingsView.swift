@@ -134,7 +134,7 @@ private struct StorageLimitsSection: View {
     @State private var isApplying = false
 
     private var storedLimits: StorageLimits? {
-        model.policy.map(StorageLimits.init(policy:))
+        model.policy.map { StorageLimits(policy: $0) }
     }
 
     var body: some View {
