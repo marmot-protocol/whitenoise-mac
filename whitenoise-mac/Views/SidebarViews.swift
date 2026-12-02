@@ -49,6 +49,8 @@ struct ChatListDrawerView: View {
     /// the composer leaves the group flow: closed (on Create, on cancel, on the account switch that
     /// closes it) or back on its first pane, which is also where New Chat restarts a draft.
     @State private var groupDraftImage: GroupDraftImage?
+    /// The filter panel the Filter control opens over the list.
+    @State private var filterPanel = ChatListFilterPanelViewModel()
     @State private var sidebarSearchFocusRequest: UUID?
 
     init(
@@ -326,7 +328,10 @@ struct ChatListDrawerView: View {
         .onChange(of: showsSelectableList) { _, shows in
             // Selection belongs to the list on screen: settings or the composer
             // replacing it ends selection mode rather than leaving it armed out of sight.
-            if !shows { selection?.end() }
+            if !shows {
+                selection?.end()
+                filterPanel.close(returningFocus: false)
+            }
         }
         // Hiding the chat list unmounts this drawer, so the `onChange` above never sees it go.
         // Selection would stay armed with no Done button on screen, and the conversation toolbar
@@ -344,8 +349,8 @@ struct ChatListDrawerView: View {
         }
         .modifier(ChatListSelectionDialogs(model: selection))
         // The filter panel opens from the Filter control in the list's toolbar and is drawn over
-        // the sidebar, which can show it below the toolbar.
-        .chatListFilterPanelHost(selection: $workspace.chatListFilter)
+        // the sidebar, just below the toolbar.
+        .chatListFilterPanelHost(model: filterPanel, selection: $workspace.chatListFilter)
     }
 
     private func openGlobalMessageSearch() {
@@ -459,16 +464,14 @@ extension ChatListDrawerView {
 }
 
 /// The five chat-list filters (Chats, Unread, Invites, Archived, Left Chats; N08, C07, #1037). The
-/// toolbar button opens a Liquid Glass panel that grows out of the control, just below it
-/// (`ChatListFilterPanel`, drawn by the sidebar), with a menu's keyboard; each row carries the
-/// filter's monochrome symbol, as on iOS, and the one in use its checkmark. A filter other than
-/// Chats turns the control itself into an ink capsule naming it, as iOS does; choosing Chats goes
-/// back to all chats.
+/// control opens a Liquid Glass panel just below it (`ChatListFilterPanel`, drawn by the sidebar),
+/// with a menu's keyboard; each row carries the filter's monochrome symbol, as on iOS, and the one
+/// in use its checkmark. A filter other than Chats turns the control itself into an ink capsule
+/// naming it, as iOS does; choosing Chats goes back to all chats.
 private struct ChatListFilterMenu: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(ChatListFilterPanelViewModel.self) private var panel: ChatListFilterPanelViewModel?
     @Environment(\.locale) private var locale
-    @State private var anchor = ChatListFilterFrameAnchor()
     /// Taken back when the panel closes from a choice, Escape or a click outside, as a pop-up
     /// button takes focus back from its menu.
     @FocusState private var isFocused: Bool
@@ -478,8 +481,8 @@ private struct ChatListFilterMenu: View {
             guard let panel else { return }
             if panel.isOpen {
                 panel.close(returningFocus: true)
-            } else if let frame = anchor.frameInWindow {
-                panel.open(from: frame, contentTop: anchor.view?.window?.contentLayoutRect.maxY)
+            } else {
+                panel.open()
             }
         } label: {
             ChatListFilterLabel(filter: workspace.chatListFilter)
@@ -488,12 +491,14 @@ private struct ChatListFilterMenu: View {
         // interactive glass gives the press feedback.
         .buttonStyle(.plain)
         .focused($isFocused)
-        .background(ChatListFilterFrameAnchorView(anchor: anchor))
-        .onChange(of: panel?.controlFocusRequest) { _, _ in
-            isFocused = true
+        // Also on appearing: where the panel takes the control's place, the control comes back as
+        // the panel closes.
+        .onChange(of: panel?.isControlFocusPending == true, initial: true) { _, pending in
+            guard pending else { return }
+            panel?.controlDidTakeFocus()
+            // After the update that puts the control back on screen.
+            DispatchQueue.main.async { isFocused = true }
         }
-        // The compose pane takes the list's place, and its toolbar with it: the panel goes too.
-        .onDisappear { panel?.close(returningFocus: false) }
         .help(L10n.string("Filter chats", locale: locale))
         .accessibilityLabel(L10n.string("Filter chats", locale: locale))
         .accessibilityValue(workspace.chatListFilter.title)
