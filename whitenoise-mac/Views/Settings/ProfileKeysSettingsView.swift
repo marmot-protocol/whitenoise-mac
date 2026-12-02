@@ -192,7 +192,7 @@ private struct PrivateKeyRow: View {
     @Environment(\.controlSize) private var controlSize
 
     var body: some View {
-        let radius = WNPillFieldMetrics.boxCornerRadius(for: controlSize)
+        let radius = WNPillFieldMetrics.height(for: controlSize) / 2
         HStack(spacing: 8) {
             PrivateKeyValue(revealedNsec: model.revealedNsec)
 
