@@ -93,7 +93,7 @@ struct ChatListDrawerView: View {
         VStack(spacing: 0) {
             // `⇧⌘F` from the composer brings the list and its search in front of the draft, which
             // returns once the search is cleared and put away.
-            if workspace.isNewChatComposerVisible, globalSearch?.coversComposer != true {
+            if !showsChatList {
                 switch workspace.composePane {
                 case .newChat:
                     NewChatPanelView()
@@ -118,8 +118,8 @@ struct ChatListDrawerView: View {
                     showsMessageSection && visibleChats.isEmpty && search?.phase == .failed
 
                 if showsSearchField {
-                    // Its own full-width row at the top of the sidebar, under the toolbar, as in
-                    // Mail and Notes; the toolbar keeps Filter and New Chat beside it.
+                    // Its own full-width row at the top of the sidebar, under the titlebar strip,
+                    // as in Mail and Notes; the strip keeps Filter and New Chat above it.
                     SidebarSearchField(
                         text: $workspace.searchText,
                         isFocused: $isSearchFocused,
@@ -274,27 +274,11 @@ struct ChatListDrawerView: View {
                         )
                     }
                     .toolbar {
-                        // Filter and Search in one glass capsule, then New Chat (in every filter,
-                        // Archived included) on its own glass circle, on the column's trailing
-                        // edge; Search opens the one search field for chats and messages in its
-                        // row under the toolbar (M-10, M-16, M-26). The pill draws its own glass.
+                        // The sidebar draws Filter, Search and New Chat in the titlebar strip itself
+                        // (`SidebarToolbarPill`); the window keeps a toolbar so the traffic lights
+                        // and the strip stay where they are.
                         ToolbarItem(placement: .automatic) {
-                            SidebarToolbarPill(
-                                isSearchShown: showsSearchField,
-                                onSearch: openSearch,
-                                onNewChat: {
-                                    if globalSearch?.coversComposer == true, workspace.isNewChatComposerVisible {
-                                        // The draft is already open behind the search: go back to
-                                        // it rather than starting a new one over it.
-                                        SidebarGlobalSearchViewModel.uncoverComposer(
-                                            in: workspace, globalSearch: globalSearch)
-                                    } else {
-                                        workspace.showNewChat()
-                                    }
-                                }
-                            ) {
-                                ChatListFilterMenu()
-                            }
+                            SidebarToolbarAnchor()
                         }
                         .sharedBackgroundVisibilityIfAvailable(.hidden)
                     }
@@ -401,6 +385,21 @@ struct ChatListDrawerView: View {
                 }
             }
         }
+        .overlay(alignment: .top) {
+            // Filter and Search in one glass capsule, then New Chat (in every filter, Archived
+            // included) on its own glass circle, in the titlebar strip on the column's trailing
+            // edge; Search opens the one search field for chats and messages in its row under the
+            // strip (M-10, M-16, M-26). Only over the list: the compose panes replace it.
+            if showsChatList {
+                SidebarToolbarPill(
+                    isSearchShown: showsSearchField,
+                    onSearch: openSearch,
+                    onNewChat: startNewChat
+                ) {
+                    ChatListFilterMenu()
+                }
+            }
+        }
         .focusedSceneValue(
             \.sidebarSearchFocus,
             SidebarSearchFocus {
@@ -476,17 +475,34 @@ struct ChatListDrawerView: View {
         .modifier(ChatListSelectionDialogs(model: selection))
     }
 
+    /// Whether the chat list is on screen rather than a compose pane. `⇧⌘F` from the composer
+    /// brings the list and its search in front of the draft.
+    private var showsChatList: Bool {
+        !workspace.isNewChatComposerVisible || globalSearch?.coversComposer == true
+    }
+
+    /// New Chat over the list.
+    private func startNewChat() {
+        if globalSearch?.coversComposer == true, workspace.isNewChatComposerVisible {
+            // The draft is already open behind the search: go back to it rather than starting a
+            // new one over it.
+            SidebarGlobalSearchViewModel.uncoverComposer(in: workspace, globalSearch: globalSearch)
+        } else {
+            workspace.showNewChat()
+        }
+    }
+
     /// Whether the search field's row is under the toolbar: opened, or holding a query.
     private var showsSearchField: Bool {
         isSearchExpanded || !workspace.searchText.isEmpty
     }
 
-    /// The search field's row coming in and going, with the toolbar capsule's loupe.
+    /// The search field's row coming in and going, with the strip capsule's loupe.
     private var searchFieldAnimation: Animation? {
         reduceMotion ? nil : .smooth(duration: 0.25)
     }
 
-    /// The toolbar's Search: opens the field's row. The field takes focus itself once it is on
+    /// The strip's Search: opens the field's row. The field takes focus itself once it is on
     /// screen, through its first-responder bridge; focusing it from here would land before the field
     /// exists and leave the caret elsewhere.
     private func openSearch() {

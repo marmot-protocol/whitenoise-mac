@@ -417,18 +417,9 @@ enum MessagesLayout {
     static let sidebarToolbarPillHeight: CGFloat = 36
     /// Between the Filter and Search capsule and the New Chat circle.
     static let sidebarToolbarControlSpacing: CGFloat = 8
-    /// Between the traffic lights' strip and the first toolbar item, where the toolbar places it
-    /// (measured at about 15 pt).
-    static let sidebarToolbarLeadingGap: CGFloat = 16
-    /// The chat list's toolbar item before its real leading edge has been measured: from where the
-    /// toolbar starts it to the chat rows' trailing inset. Once laid out, the item sizes itself from
-    /// its measured window position instead (`SidebarToolbarPill`).
-    static let sidebarToolbarWidth: CGFloat =
-        chatListColumnWidth - windowTrafficLightZoneWidth - sidebarToolbarLeadingGap - sidebarListRowInset
-    /// Where the chat list's toolbar controls end in the window: the chat rows' trailing inset in the
-    /// pinned column (M-19), so they, the search field, the selection fills and the foot share one
-    /// trailing edge.
-    static let sidebarToolbarTrailingX: CGFloat = chatListColumnWidth - sidebarListRowInset
+    /// The filter panel the Filter and Search capsule morphs into: the profile switcher panel's
+    /// radius, so the sidebar's glass panels read as one family.
+    static let sidebarFilterPanelCornerRadius: CGFloat = 20
     /// The capsule search fields' focus line, a 1 pt line just outside the capsule
     /// (`capsuleFocusHalo`).
     static let focusHaloWidth: CGFloat = 1
