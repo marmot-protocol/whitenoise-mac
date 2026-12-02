@@ -286,8 +286,8 @@ final class ChatListFilterMorphModel {
 }
 
 private enum ChatListFilterMorphMetrics {
-    /// Room around the glass in the child window for its rim and shadow.
-    static let margin: CGFloat = 24
+    /// Room around the glass in the child window for its rim and shadow (16 pt blur, 4 pt drop).
+    static let margin: CGFloat = 48
     /// The chat list column's leading inset (the rows' and the traffic lights' edge), which the open
     /// menu never crosses.
     static let columnInset: CGFloat = 16
