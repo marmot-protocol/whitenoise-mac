@@ -207,9 +207,19 @@ private struct SettingsSectionFooter<Actions: View>: View {
                 .wnSecondaryButtonStyle()
                 .wnSettingsRowButton()
                 .frame(maxWidth: .infinity, alignment: .trailing)
+                // The form insets its footers to the rows' text edge; System Settings ends a
+                // list's buttons on the card's edge instead, so they reach past that inset.
+                .padding(.trailing, -SettingsSectionFooterMetrics.groupedFormFooterInset)
             }
         }
     }
+}
+
+/// The grouped form's own geometry, which SwiftUI does not expose.
+private enum SettingsSectionFooterMetrics {
+    /// How far a grouped form insets a section footer from the card's edges, matching the rows'
+    /// text edge (about 10 pt, measured). Not a spacing choice, so it sits outside the 0–24 scale.
+    static let groupedFormFooterInset: CGFloat = 10
 }
 
 /// The note under a group. The single place the footer's rung and colour are decided, so
