@@ -23,6 +23,7 @@ final class ChatListFilterMorphPresenter {
     private var reduceMotion = false
     private var monitor: Any?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+    private var parentAcceptedMouseMoves: Bool?
     private var isClosing = false
 
     /// Starts the morph. Returns `false`, having changed nothing, when it cannot run here (before
@@ -42,7 +43,7 @@ final class ChatListFilterMorphPresenter {
 
         // The rows' natural size, so the glass knows where it is going on its first frame.
         let rowsSize = NSHostingView(
-            rootView: ChatListFilterMorphRows(selection: selection, highlighted: nil, onHover: { _, _ in }, onChoose: { _ in })
+            rootView: ChatListFilterMorphRows(selection: selection, highlighted: nil, onRowFrame: { _, _ in })
                 .environment(\.locale, locale)
                 .fixedSize()
         ).fittingSize
@@ -74,8 +75,7 @@ final class ChatListFilterMorphPresenter {
         let hosting = NSHostingView(
             rootView: ChatListFilterMorphView(
                 model: model,
-                reduceMotion: reduceMotion,
-                onChoose: { [weak self] in self?.choose($0) }
+                reduceMotion: reduceMotion
             )
             .environment(\.locale, locale)
             .frame(width: frame.width, height: frame.height, alignment: .topLeading)
@@ -159,12 +159,16 @@ final class ChatListFilterMorphPresenter {
 
     private func installMonitors() {
         monitor = NSEvent.addLocalMonitorForEvents(
-            matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+            matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown, .mouseMoved]
         ) { [weak self] event in
             guard let self else { return event }
             return self.handle(event) ? nil : event
         }
         guard let parent else { return }
+        // Mouse moves go to the key window, which stays the main window, so it reports them while
+        // the menu is open; they drive the rows' highlight.
+        parentAcceptedMouseMoves = parent.acceptsMouseMovedEvents
+        parent.acceptsMouseMovedEvents = true
         let center = NotificationCenter.default
         for name in [
             NSWindow.didResignKeyNotification, NSWindow.didResizeNotification,
@@ -190,6 +194,8 @@ final class ChatListFilterMorphPresenter {
         monitor = nil
         for (center, token) in observers { center.removeObserver(token) }
         observers = []
+        if let parentAcceptedMouseMoves { parent?.acceptsMouseMovedEvents = parentAcceptedMouseMoves }
+        parentAcceptedMouseMoves = nil
     }
 
     /// Returns `true` when the event was the menu's and is consumed.
@@ -199,15 +205,18 @@ final class ChatListFilterMorphPresenter {
         case .keyDown:
             guard event.window === parent || event.window === panel else { return false }
             return handleKey(event, model: model)
+        case .mouseMoved:
+            let point = Self.pointerPoint(in: panel)
+            if model.isExpanded { model.highlighted = model.row(at: point) }
+            return false
         default:
-            if event.window === panel {
-                // A click on a row chooses it (the window never becomes key, so the row's own button
-                // would first need a click to activate it); anywhere else in the glass is ignored.
-                if event.type == .leftMouseDown, model.isExpanded, let row = model.highlighted {
-                    choose(row)
-                    return true
-                }
-                if model.menu.contains(Self.localPoint(of: event, in: panel)) { return true }
+            // Found from where the pointer is, whichever window the event went to: the menu window
+            // never becomes key, and a click on it may reach the main window first.
+            let point = Self.pointerPoint(in: panel)
+            if model.menu.contains(point) {
+                // A click on a row chooses it; anywhere else in the glass does nothing.
+                if event.type == .leftMouseDown, let row = model.row(at: point) { choose(row) }
+                return true
             }
             // A click outside closes the menu; in its own window it is consumed, as a menu consumes
             // it, so it doesn't also act on what it landed on.
@@ -216,9 +225,10 @@ final class ChatListFilterMorphPresenter {
         }
     }
 
-    private static func localPoint(of event: NSEvent, in panel: NSPanel) -> CGPoint {
-        let point = event.locationInWindow
-        return CGPoint(x: point.x, y: panel.frame.height - point.y)
+    /// The pointer in the child window's content coordinates (origin at the top left).
+    private static func pointerPoint(in panel: NSPanel) -> CGPoint {
+        let location = NSEvent.mouseLocation
+        return CGPoint(x: location.x - panel.frame.minX, y: panel.frame.maxY - location.y)
     }
 
     private func handleKey(_ event: NSEvent, model: ChatListFilterMorphModel) -> Bool {
@@ -254,6 +264,12 @@ final class ChatListFilterMorphModel {
     var capsule: CGRect
     let newChat: CGRect?
     let menu: CGRect
+    /// Where each row is once the menu is open. Not observed: only events read it.
+    @ObservationIgnored var rowFrames: [ChatListFilter: CGRect] = [:]
+
+    func row(at point: CGPoint) -> ChatListFilter? {
+        rowFrames.first { $0.value.contains(point) }?.key
+    }
 
     init(selection: ChatListFilter, showsSearch: Bool, capsule: CGRect, newChat: CGRect?, menu: CGRect) {
         self.selection = selection
@@ -293,6 +309,8 @@ final class ChatListFilterMorphModel {
 private enum ChatListFilterMorphMetrics {
     /// Room around the glass in the child window for its rim and shadow (16 pt blur, 4 pt drop).
     static let margin: CGFloat = 48
+    /// The child window's content coordinates (origin at the top left), shared by the rows' frames.
+    static let coordinateSpace = "chatListFilterMorph"
     /// How long the stand-ins stay over the toolbar after it shows its controls again: a few
     /// frames, so the toolbar has drawn before they go.
     static let handBackDelay: TimeInterval = 0.1
@@ -339,7 +357,6 @@ private final class ChatListFilterMorphPanel: NSPanel {
 private struct ChatListFilterMorphView: View {
     let model: ChatListFilterMorphModel
     let reduceMotion: Bool
-    let onChoose: (ChatListFilter) -> Void
 
     var body: some View {
         let expanded = model.isExpanded
@@ -376,15 +393,7 @@ private struct ChatListFilterMorphView: View {
                 ChatListFilterMorphRows(
                     selection: model.selection,
                     highlighted: model.highlighted,
-                    onHover: { filter, hovering in
-                        guard model.isExpanded else { return }
-                        if hovering {
-                            model.highlighted = filter
-                        } else if model.highlighted == filter {
-                            model.highlighted = nil
-                        }
-                    },
-                    onChoose: onChoose
+                    onRowFrame: { filter, frame in model.rowFrames[filter] = frame }
                 )
                 .frame(width: model.menu.width, height: model.menu.height, alignment: .topLeading)
                 .opacity(expanded ? 1 : 0)
@@ -403,6 +412,7 @@ private struct ChatListFilterMorphView: View {
             .opacity(reduceMotion && !expanded ? 0 : 1)
             .offset(x: surface.minX, y: surface.minY)
         }
+        .coordinateSpace(.named(ChatListFilterMorphMetrics.coordinateSpace))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("chat.list.filter.panel")
     }
@@ -450,19 +460,16 @@ private struct ChatListFilterMorphNewChatStandIn: View {
 private struct ChatListFilterMorphRows: View {
     let selection: ChatListFilter
     let highlighted: ChatListFilter?
-    let onHover: (ChatListFilter, Bool) -> Void
-    let onChoose: (ChatListFilter) -> Void
+    /// Each row's frame in the child window, where the presenter finds the row under the pointer.
+    let onRowFrame: (ChatListFilter, CGRect) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(ChatListFilter.allCases, id: \.self) { filter in
-                ChatListFilterMorphRow(
-                    filter: filter,
-                    isSelected: filter == selection,
-                    isHighlighted: filter == highlighted,
-                    onHover: { onHover(filter, $0) },
-                    action: { onChoose(filter) }
-                )
+                ChatListFilterMorphRow(filter: filter, isSelected: filter == selection, isHighlighted: filter == highlighted)
+                    .onGeometryChange(for: CGRect.self) {
+                        $0.frame(in: .named(ChatListFilterMorphMetrics.coordinateSpace))
+                    } action: { onRowFrame(filter, $0) }
                 if filter == .invites {
                     Divider()
                         .padding(.vertical, 4)
@@ -480,51 +487,49 @@ private struct ChatListFilterMorphRow: View {
     let filter: ChatListFilter
     let isSelected: Bool
     let isHighlighted: Bool
-    let onHover: (Bool) -> Void
-    let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 8) {
-                // Kept in place but hidden on other rows, so every symbol and name shares a column.
-                Image(systemName: "checkmark")
-                    .fontWeight(.semibold)
-                    .opacity(isSelected ? 1 : 0)
-                    .accessibilityHidden(true)
-                Image(systemName: filter.systemImage)
-                    .symbolRenderingMode(.monochrome)
-                    .frame(width: ChatListFilterMorphMetrics.symbolColumnWidth)
-                    .accessibilityHidden(true)
-                Text(filter.title)
-                    .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .font(.body)
-            .foregroundStyle(.primary)
-            .padding(.leading, 8)
-            .padding(.trailing, 16)
-            .padding(.vertical, 4)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
-            .background {
-                if isHighlighted {
-                    RoundedRectangle(
-                        cornerRadius: ChatListFilterMorphMetrics.menuCornerRadius - ChatListFilterMorphMetrics.inset,
-                        style: .continuous
-                    )
-                    .fill(Color(nsColor: .unemphasizedSelectedContentBackgroundColor))
-                }
+        // Not a button: the window never becomes key, so the presenter takes the click and finds
+        // the row from where it landed, as a menu does.
+        HStack(spacing: 8) {
+            // Kept in place but hidden on other rows, so every symbol and name shares a column.
+            Image(systemName: "checkmark")
+                .fontWeight(.semibold)
+                .opacity(isSelected ? 1 : 0)
+                .accessibilityHidden(true)
+            Image(systemName: filter.systemImage)
+                .symbolRenderingMode(.monochrome)
+                .frame(width: ChatListFilterMorphMetrics.symbolColumnWidth)
+                .accessibilityHidden(true)
+            Text(filter.title)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+        }
+        .font(.body)
+        .foregroundStyle(.primary)
+        .padding(.leading, 8)
+        .padding(.trailing, 16)
+        .padding(.vertical, 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .background {
+            if isHighlighted {
+                RoundedRectangle(
+                    cornerRadius: ChatListFilterMorphMetrics.menuCornerRadius - ChatListFilterMorphMetrics.inset,
+                    style: .continuous
+                )
+                .fill(Color(nsColor: .unemphasizedSelectedContentBackgroundColor))
             }
         }
-        .buttonStyle(.plain)
-        .onHover(perform: onHover)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isButton)
         .accessibilityLabel(filter.title)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
 
 #Preview("Filter menu rows") {
-    ChatListFilterMorphRows(selection: .unread, highlighted: .invites, onHover: { _, _ in }, onChoose: { _ in })
+    ChatListFilterMorphRows(selection: .unread, highlighted: .invites, onRowFrame: { _, _ in })
         .fixedSize()
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
         .padding()
