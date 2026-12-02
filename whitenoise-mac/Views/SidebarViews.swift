@@ -343,6 +343,9 @@ struct ChatListDrawerView: View {
             if pane == .newChat { groupDraftImage = nil }
         }
         .modifier(ChatListSelectionDialogs(model: selection))
+        // The filter panel opens from the Filter control in the list's toolbar and is drawn over
+        // the sidebar, which can show it below the toolbar.
+        .chatListFilterPanelHost(selection: $workspace.chatListFilter)
     }
 
     private func openGlobalMessageSearch() {
@@ -455,90 +458,46 @@ extension ChatListDrawerView {
     }
 }
 
-/// The five chat-list filters (Chats, Unread, Invites, Archived, Left Chats; N08, C07, #1037) as a
-/// native pull-down. The toolbar button pops an AppKit `NSMenu` whose top-left sits just below the
-/// control's bottom edge, at its leading edge, so the menu drops from the control instead of opening
-/// over it and its neighbours. Each item carries its monochrome template symbol, as on iOS, and the
-/// one in use its checkmark. A filter other than Chats turns the control itself into an ink capsule
-/// naming it, as iOS does; choosing Chats in the menu goes back to all chats.
+/// The five chat-list filters (Chats, Unread, Invites, Archived, Left Chats; N08, C07, #1037). The
+/// toolbar button opens a Liquid Glass panel that grows out of the control, just below it
+/// (`ChatListFilterPanel`, drawn by the sidebar), with a menu's keyboard; each row carries the
+/// filter's monochrome symbol, as on iOS, and the one in use its checkmark. A filter other than
+/// Chats turns the control itself into an ink capsule naming it, as iOS does; choosing Chats goes
+/// back to all chats.
 private struct ChatListFilterMenu: View {
     @Environment(WorkspaceState.self) private var workspace
+    @Environment(ChatListFilterPanelViewModel.self) private var panel: ChatListFilterPanelViewModel?
     @Environment(\.locale) private var locale
-    @State private var anchor = ChatListFilterMenuAnchor()
+    @State private var anchor = ChatListFilterFrameAnchor()
+    /// Taken back when the panel closes from a choice, Escape or a click outside, as a pop-up
+    /// button takes focus back from its menu.
+    @FocusState private var isFocused: Bool
 
     var body: some View {
         Button {
-            anchor.popUp(current: workspace.chatListFilter) { workspace.chatListFilter = $0 }
+            guard let panel else { return }
+            if panel.isOpen {
+                panel.close(returningFocus: true)
+            } else if let frame = anchor.frameInWindow {
+                panel.open(from: frame)
+            }
         } label: {
             ChatListFilterLabel(filter: workspace.chatListFilter)
         }
         // Plain, so the label draws exactly its glyph cell or its ink capsule; the toolbar pill's
         // interactive glass gives the press feedback.
         .buttonStyle(.plain)
-        .background(ChatListFilterMenuAnchorView(anchor: anchor))
+        .focused($isFocused)
+        .background(ChatListFilterFrameAnchorView(anchor: anchor))
+        .onChange(of: panel?.controlFocusRequest) { _, _ in
+            isFocused = true
+        }
+        // The compose pane takes the list's place, and its toolbar with it: the panel goes too.
+        .onDisappear { panel?.close(returningFocus: false) }
         .help(L10n.string("Filter chats", locale: locale))
         .accessibilityLabel(L10n.string("Filter chats", locale: locale))
         .accessibilityValue(workspace.chatListFilter.title)
         .accessibilityIdentifier("chat.list.filter")
-    }
-}
-
-/// Holds the AppKit view the filter menu is positioned from, and builds and runs the menu.
-@MainActor
-private final class ChatListFilterMenuAnchor {
-    weak var view: NSView?
-
-    /// The gap between the control's bottom edge and the menu, as a toolbar pull-down leaves.
-    private static let gap: CGFloat = 4
-
-    func popUp(current: ChatListFilter, onSelect: @escaping (ChatListFilter) -> Void) {
-        guard let view else { return }
-        let target = ChatListFilterMenuTarget(onSelect: onSelect)
-        let menu = NSMenu()
-        menu.autoenablesItems = false
-        for filter in ChatListFilter.allCases {
-            let item = NSMenuItem(
-                title: filter.title,
-                action: #selector(ChatListFilterMenuTarget.choose(_:)),
-                keyEquivalent: ""
-            )
-            item.target = target
-            item.representedObject = filter.rawValue
-            // System symbols are template images: the menu draws them monochrome, in its own ink.
-            item.image = NSImage(systemSymbolName: filter.systemImage, accessibilityDescription: nil)
-            item.state = filter == current ? .on : .off
-            menu.addItem(item)
-            // Chats, Unread and Invites narrow the main list; Archived and Left Chats are buckets
-            // of their own, so a separator keeps the two kinds apart.
-            if filter == .invites { menu.addItem(.separator()) }
-        }
-        // Top-left of the menu, in the anchor view's own coordinates: below the control's bottom
-        // edge, at its leading edge.
-        let location = NSPoint(
-            x: view.bounds.minX,
-            y: view.isFlipped ? view.bounds.maxY + Self.gap : view.bounds.minY - Self.gap
-        )
-        // Tracking is synchronous, so `target` stays alive for the whole menu.
-        withExtendedLifetime(target) {
-            _ = menu.popUp(positioning: nil, at: location, in: view)
-        }
-    }
-}
-
-/// The menu items' target: hands the chosen filter back to SwiftUI.
-@MainActor
-private final class ChatListFilterMenuTarget: NSObject {
-    let onSelect: (ChatListFilter) -> Void
-
-    init(onSelect: @escaping (ChatListFilter) -> Void) {
-        self.onSelect = onSelect
-    }
-
-    @objc func choose(_ item: NSMenuItem) {
-        guard let raw = item.representedObject as? String, let filter = ChatListFilter(rawValue: raw) else {
-            return
-        }
-        onSelect(filter)
     }
 }
 
@@ -585,21 +544,6 @@ private struct ChatListFilterLabel: View {
         }
     }
     .padding()
-}
-
-/// A zero-content view behind the filter button, so the menu can be positioned from its frame.
-private struct ChatListFilterMenuAnchorView: NSViewRepresentable {
-    let anchor: ChatListFilterMenuAnchor
-
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView(frame: .zero)
-        anchor.view = view
-        return view
-    }
-
-    func updateNSView(_ view: NSView, context: Context) {
-        anchor.view = view
-    }
 }
 
 private struct ArchivedEmptyDrawerState: View {
