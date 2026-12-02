@@ -50,7 +50,7 @@ final class ChatListFilterMorphPresenter {
         // nor the column's leading inset; the top edge stays the capsule's.
         let width = max(rowsSize.width, capsule.width)
         let trailingLimit = (newChat ?? capsule).maxX
-        let leadingLimit = parent.frame.minX + MessagesLayout.sidebarListRowInset
+        let leadingLimit = parent.frame.minX + ChatListFilterMorphMetrics.columnInset
         let minX = max(leadingLimit, min(capsule.midX - width / 2, trailingLimit - width))
         let menu = CGRect(x: minX, y: capsule.maxY - rowsSize.height, width: width, height: rowsSize.height)
 
@@ -288,6 +288,9 @@ final class ChatListFilterMorphModel {
 private enum ChatListFilterMorphMetrics {
     /// Room around the glass in the child window for its rim and shadow.
     static let margin: CGFloat = 24
+    /// The chat list column's leading inset (the rows' and the traffic lights' edge), which the open
+    /// menu never crosses.
+    static let columnInset: CGFloat = 16
     /// The open menu's corners: the profile switcher panel's, so the sidebar's glass panels match.
     static let menuCornerRadius: CGFloat = 20
     /// Between the menu's edge and its rows' highlight, which stays concentric with the corners.
