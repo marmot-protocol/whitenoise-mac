@@ -12,22 +12,30 @@ import SwiftUI
 
 /// The outline a push button's ground is cut to.
 ///
-/// Every control is one pill family (C15, M-80): push buttons are capsules unless a subtree asks
-/// for something else. `rounded` is kept only for the few places that still request it explicitly
-/// while their owning screens move to the pill family; new code never asks for it.
+/// Two shapes rather than a free radius, because the choice is not per-button taste: it is which
+/// *screen* a button is standing on. Everything inside the app's chrome draws `rounded` — a
+/// sheet's confirm, an invite's `Accept`, a row's action — because that is `WnButton`
+/// (`lib/widgets/wn_button.dart`), and those buttons sit among cards and fields that are all cut
+/// the same way.
+///
+/// `capsule` is the onboarding shape, and it comes from `wn-ios-prototype`'s `WelcomeView`, which
+/// reaches for `.buttonStyle(.glass)` and `.glassProminent` and then names **no**
+/// `buttonBorderShape` at all. That omission is the design: Liquid Glass's own default border
+/// shape is a capsule, so the prototype's two welcome actions are pills. The mac pane used to
+/// override that back to a 12pt rounded rectangle, which is the whole of the mismatch.
 ///
 /// Not `nonisolated` on purpose — see `WNButtonMetrics` below.
 enum WNButtonShape: Sendable {
-    /// A rounded rectangle at `WNButtonMetrics.cornerRadius(for:)`. Legacy; not the default.
+    /// The app's default: a rounded rectangle at `WNButtonMetrics.cornerRadius(for:)`.
     case rounded
-    /// A pill: the default for every push button (C15, M-80).
+    /// A pill. The onboarding pane, and anywhere else a button stands alone on a bare surface.
     case capsule
     /// A circle. Icon-only controls in the composer, voice recording, and dictation bars.
     case circle
 }
 
 private struct WNButtonShapeKey: EnvironmentKey {
-    static let defaultValue: WNButtonShape = .capsule
+    static let defaultValue: WNButtonShape = .capsule  // C15, M-80: every push button is a pill.
 }
 
 extension EnvironmentValues {
