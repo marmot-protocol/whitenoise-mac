@@ -21,6 +21,12 @@ struct NewChatPanelView: View {
 
     private var chooserSource: DirectChatChooserSource { .workspace(workspace) }
 
+    /// Nobody to list on an empty start: no query, no contacts, and none still loading.
+    private var showsStartHint: Bool {
+        !workspace.isLoadingComposeContacts
+            && !workspace.composeContacts.contains { isAllowed(accountID: $0.accountIdHex) }
+    }
+
     private var trimmedQuery: String {
         workspace.newChatQuery.trimmingCharacters(in: .whitespacesAndNewlines)
     }
@@ -42,8 +48,10 @@ struct NewChatPanelView: View {
             .composeKeyboardKeys { key in
                 ComposeKeyboardNavigation.handle(key, entries: keyboardEntries, highlighted: &keyboardHighlightID)
             }
+            // The large field (6.1), 12 pt under the pane's header row.
+            .controlSize(.large)
             .padding(.horizontal, MessagesLayout.sidebarListRowInset)
-            .padding(.top, 8)
+            .padding(.top, 12)
             .padding(.bottom, 12)
             .debouncedNewChatQueryResolution(for: workspace.newChatQuery)
             .userDiscovery(for: workspace.newChatQuery)
@@ -62,6 +70,9 @@ struct NewChatPanelView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 2) {
                         if trimmedQuery.isEmpty {
+                            if showsStartHint {
+                                ComposeStartHint(text: L10n.string("Search by name or paste an npub to start a chat."))
+                            }
                             ComposeActionRow(
                                 symbol: "person.2",
                                 title: L10n.string("New Group"),
@@ -112,7 +123,7 @@ struct NewChatPanelView: View {
                                 .padding(.top, 6)
                         }
                     }
-                    .padding(.horizontal, MessagesLayout.sidebarListRowInset)
+                    .padding(.horizontal, ComposeLayout.listInset)
                     .padding(.vertical, 8)
                 }
                 .accessibilityIdentifier("compose.list")
@@ -125,7 +136,7 @@ struct NewChatPanelView: View {
         .onChange(of: workspace.newChatQuery) { _, _ in
             keyboardHighlightID = nil
         }
-        .composePaneToolbar(title: L10n.string("New Chat")) {
+        .composePaneHeader(title: L10n.string("New Chat")) {
             workspace.composeGoBack()
         }
         .onExitCommand {
@@ -198,7 +209,8 @@ struct NewChatPanelView: View {
                     .font(.subheadline)
                     .foregroundStyle(Color(nsColor: .secondaryLabelColor))
             }
-            .padding(12)
+            .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
+            .padding(.vertical, 12)
         }
     }
 
@@ -257,8 +269,11 @@ struct ChooseMembersPanelView: View {
         VStack(spacing: 0) {
             // One chip row sits 8 pt under the search field.
             VStack(spacing: 8) {
+                // The large field (6.1), 12 pt under the pane's header row, as in New Chat.
                 MemberSearchField(
-                    accessibilityIdentifier: "compose.members.search", keyboard: keyboard, showsPaste: true)
+                    accessibilityIdentifier: "compose.members.search", keyboard: keyboard, showsPaste: true
+                )
+                .controlSize(.large)
 
                 if !workspace.newChatRecipients.isEmpty {
                     SelectedMemberChips(members: workspace.newChatRecipients) { member in
@@ -267,43 +282,40 @@ struct ChooseMembersPanelView: View {
                 }
             }
             .padding(.horizontal, MessagesLayout.sidebarListRowInset)
-            .padding(.top, 8)
+            .padding(.top, 12)
             .padding(.bottom, 4)
 
             MemberSearchResults(
                 listAccessibilityIdentifier: "compose.members.list",
                 keyboard: keyboard,
                 isSelected: { hex in workspace.newChatRecipients.contains { $0.accountIdHex == hex } },
-                fadesAboveFooter: true
+                fadesAboveFooter: true,
+                listInset: ComposeLayout.listInset,
+                emptyStartHint: workspace.newChatRecipients.isEmpty
+                    ? L10n.string("Search by name or paste an npub to add someone.") : nil
             ) { recipient in
                 workspace.toggleComposeMember(recipient)
             }
 
-            // No rule above the footer and no member count: the chips already show who is picked.
-            HStack {
-                Spacer()
-                Button(L10n.string("Cancel")) {
-                    workspace.closeNewChatComposer()
-                }
-                .wnSecondaryButtonStyle()
-                .disabled(workspace.isCreatingChat)
-                .accessibilityIdentifier("compose.members.cancel")
-                // No Return shortcut: the conversation beside this pane stays mounted, and a
-                // window-level default action would win over its focused message field.
-                Button(L10n.string("Continue")) {
-                    workspace.composeShowNameGroup()
-                }
-                .wnPrimaryButtonStyle()
-                .disabled(workspace.newChatRecipients.isEmpty)
-                .accessibilityIdentifier("compose.next")
+            // One way forward (7.1): Back and Escape are the way out. No rule above the footer and
+            // no member count: the chips already show who is picked.
+            // No Return shortcut: the conversation beside this pane stays mounted, and a
+            // window-level default action would win over its focused message field.
+            Button {
+                workspace.composeShowNameGroup()
+            } label: {
+                Text(L10n.string("Continue"))
+                    .frame(maxWidth: .infinity)
             }
-            // Footer capsules at the regular size (M-4, M-23), aligned to the rows' inset.
+            .wnPrimaryButtonStyle()
+            .disabled(workspace.newChatRecipients.isEmpty)
+            .accessibilityIdentifier("compose.next")
             .wnButtonShape(.capsule)
-            .controlSize(.regular)
+            .controlSize(.large)
             .padding(.horizontal, MessagesLayout.sidebarListRowInset)
             .padding(.vertical, 12)
         }
-        .composePaneToolbar(title: L10n.string("New Group")) {
+        .composePaneHeader(title: L10n.string("New Group")) {
             workspace.composeGoBack()
         }
         .onExitCommand {
@@ -398,9 +410,14 @@ struct MemberSearchResults: View {
     let keyboard: ComposePickerKeyboard
     let isSelected: (String) -> Bool
     var isLocked: (String) -> Bool = { _ in false }
-    /// Fades the results out above a footer drawn right under them (New Group's Cancel / Continue)
+    /// Fades the results out above a footer drawn right under them (New Group's Continue)
     /// instead of cutting them off at its edge.
     var fadesAboveFooter = false
+    /// The list's inset from the column edge to a row's fill. New Group passes
+    /// `ComposeLayout.listInset` so artwork lines up with its field (6.2).
+    var listInset = MessagesLayout.sidebarListRowInset
+    /// One quiet line shown while the query is empty and there is nobody to list.
+    var emptyStartHint: String?
     let onToggle: (NewChatRecipient) -> Void
     /// How far above the footer the rows fade out.
     private let footerFadeHeight: CGFloat = 24
@@ -417,6 +434,11 @@ struct MemberSearchResults: View {
                         if !workspace.composeContacts.isEmpty {
                             ComposeSectionHeader(title: L10n.string("Contacts"))
                             contactRows(workspace.composeContacts)
+                        }
+                        if let emptyStartHint, !workspace.isLoadingComposeContacts,
+                            !workspace.composeContacts.contains(where: { isAllowed(accountID: $0.accountIdHex) })
+                        {
+                            ComposeStartHint(text: emptyStartHint)
                         }
                     } else if workspace.looksLikeMemberRef(trimmedQuery) {
                         let resolvedIsLocked =
@@ -446,7 +468,7 @@ struct MemberSearchResults: View {
                         ComposeDiscoveryStatusRow()
                     }
                 }
-                .padding(.horizontal, MessagesLayout.sidebarListRowInset)
+                .padding(.horizontal, listInset)
                 .padding(.vertical, 8)
             }
             // The last row comes to rest clear of the fade.
@@ -759,7 +781,7 @@ struct NameGroupPanelView: View {
             .padding(.horizontal, MessagesLayout.sidebarListRowInset)
             .padding(.vertical, 12)
         }
-        .composePaneToolbar(title: L10n.string("Set Up Group")) {
+        .composePaneHeader(title: L10n.string("Set Up Group")) {
             workspace.composeGoBack()
         }
         // Focus-scoped rather than window-wide `.keyboardShortcut(.cancelAction)`: the adjacent
@@ -1045,44 +1067,83 @@ private struct ComposeIdentifierResults: View {
     }
 }
 
-/// The pane's back route and title, in the sidebar's toolbar where the chat list's own controls sit,
-/// so the band beside the traffic lights is never left empty above a second header (M-32). Back is a
-/// glass button of its own; the title sits beside it on no glass, as the conversation's title does.
-private struct ComposePaneToolbar: ViewModifier {
+/// The pane's back route and title on a row of their own under the titlebar, aligned to the field's
+/// leading edge (6.3): beside the traffic lights they were cramped and a small target. Back is the
+/// outline circle every back-beside-a-title control uses, at the full circle-control size.
+private struct ComposePaneHeader: View {
+    let title: String
+    let onBack: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            GlassCircleCloseButton(symbol: "chevron.backward", help: "Back", appearance: .outline, action: onBack)
+                .accessibilityLabel(L10n.string("Back"))
+                .accessibilityIdentifier("compose.back")
+            Text(title)
+                .font(.headline)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, MessagesLayout.sidebarListRowInset)
+        .padding(.top, 8)
+    }
+}
+
+#Preview("Compose pane header") {
+    VStack(spacing: 0) {
+        ComposePaneHeader(title: L10n.string("New Group")) {}
+        Spacer()
+    }
+    .frame(width: 300, height: 80)
+}
+
+/// Puts `ComposePaneHeader` above the pane's content.
+private struct ComposePaneHeaderModifier: ViewModifier {
     let title: String
     let onBack: () -> Void
 
     func body(content: Content) -> some View {
-        content
-            .toolbar {
-                ToolbarItem(placement: .automatic) {
-                    Button(action: onBack) {
-                        Label(L10n.string("Back"), systemImage: "chevron.backward")
-                            .labelStyle(.iconOnly)
-                            // Primary, not the system accent (M-22): the window supplies no
-                            // monochrome tint.
-                            .foregroundStyle(.primary)
-                    }
-                    .help(L10n.string("Back"))
-                    .accessibilityLabel(L10n.string("Back"))
-                    .accessibilityIdentifier("compose.back")
-                }
-                ToolbarItem(placement: .automatic) {
-                    Text(title)
-                        .font(.headline)
-                        .lineLimit(1)
-                        .accessibilityAddTraits(.isHeader)
-                }
-                .sharedBackgroundVisibilityIfAvailable(.hidden)
-            }
+        VStack(spacing: 0) {
+            ComposePaneHeader(title: title, onBack: onBack)
+            content
+        }
     }
 }
 
 extension View {
-    /// Back and the pane's title in the sidebar toolbar.
-    fileprivate func composePaneToolbar(title: String, onBack: @escaping () -> Void) -> some View {
-        modifier(ComposePaneToolbar(title: title, onBack: onBack))
+    /// Back and the pane's title on their own row above the pane.
+    fileprivate func composePaneHeader(title: String, onBack: @escaping () -> Void) -> some View {
+        modifier(ComposePaneHeaderModifier(title: title, onBack: onBack))
     }
+}
+
+/// Compose list geometry (6.2): the list sits 8 pt in, so with a row's own 8 pt inside its fill the
+/// artwork and section titles land on the field's 16 pt leading edge, and hover, selection and the
+/// keyboard outline reach out to 8 pt.
+private enum ComposeLayout {
+    static let listInset = MessagesLayout.sidebarListRowInset - MessagesLayout.chatRowSelectionPadding
+}
+
+/// One quiet line on an empty start, when there is nobody to list yet.
+private struct ComposeStartHint: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.subheadline)
+            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
+            .padding(.vertical, 4)
+    }
+}
+
+#Preview("Compose start hint") {
+    ComposeStartHint(text: L10n.string("Search by name or paste an npub to add someone."))
+        .frame(width: 300)
+        .padding(8)
 }
 
 private struct ComposeSectionHeader: View {
@@ -1374,7 +1435,8 @@ private struct ComposeDiscoveryStatusRow: View {
                     .font(.subheadline)
                     .foregroundStyle(Color(nsColor: .secondaryLabelColor))
             }
-            .padding(12)
+            .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
+            .padding(.vertical, 12)
         case .failed:
             HStack(spacing: 8) {
                 Image(systemName: "exclamationmark.triangle")
@@ -1387,7 +1449,8 @@ private struct ComposeDiscoveryStatusRow: View {
                 }
                 .buttonStyle(.link)
             }
-            .padding(12)
+            .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
+            .padding(.vertical, 12)
         case .partial:
             HStack(spacing: 8) {
                 Image(systemName: "exclamationmark.triangle")
@@ -1396,7 +1459,8 @@ private struct ComposeDiscoveryStatusRow: View {
                     .font(.subheadline)
                     .foregroundStyle(Color(nsColor: .secondaryLabelColor))
             }
-            .padding(12)
+            .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
+            .padding(.vertical, 12)
         }
     }
 }
@@ -1410,7 +1474,8 @@ private struct ComposeResolvingRow: View {
                 .font(.subheadline)
                 .foregroundStyle(Color(nsColor: .secondaryLabelColor))
         }
-        .padding(12)
+        .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
+        .padding(.vertical, 12)
     }
 }
 

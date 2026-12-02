@@ -463,6 +463,9 @@ struct MessagesSearchField: View {
     /// Whether AppKit has reported this field as being edited at least once (see the bridge below).
     @State private var hasAppKitEdited = false
     @Environment(\.isEnabled) private var isEnabled
+    /// `.large` draws the big field (New Chat and New Group's "Name or npub"): the large pill
+    /// height and inset. Every other size keeps the field's compact measures.
+    @Environment(\.controlSize) private var controlSize
     /// The field had focus when a `.disabled` ancestor took it. AppKit resigns a disabled field's
     /// editor and SwiftUI never hands it back, so without this the user has to click back in after
     /// every disable (the add-members sheet disables the field while Invite resolves a paste).
@@ -528,8 +531,9 @@ struct MessagesSearchField: View {
                 .accessibilityIdentifier("\(accessibilityIdentifier ?? "search.field").paste")
             }
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, controlSize == .large ? WNPillFieldMetrics.horizontalPadding : 10)
         .padding(.vertical, 6)
+        .frame(minHeight: controlSize == .large ? WNPillFieldMetrics.height(for: .large) : nil)
         .background {
             MessagesSearchFieldBackground()
         }
