@@ -322,7 +322,7 @@ private enum ChatListFilterMorphMetrics {
     static let coordinateSpace = "chatListFilterMorph"
     /// How long the stand-ins take to fade out over the toolbar once it shows its controls again:
     /// long enough for the toolbar to have drawn, short enough not to read as a second animation.
-    static let handBackDelay: TimeInterval = 0.12
+    static let handBackDelay: TimeInterval = 0.08
     /// The chat list column's leading inset (the rows' and the traffic lights' edge), which the open
     /// menu never crosses.
     static let columnInset: CGFloat = 16
@@ -397,6 +397,9 @@ private struct ChatListFilterMorphView: View {
                     ChatListFilterMorphCapsuleFace(selection: model.selection, showsSearch: model.showsSearch)
                         .frame(height: model.capsule.height)
                         .opacity(expanded ? 0 : 1)
+                        // Out at once when opening; back only near the end of closing, once the rows
+                        // are gone, so the two never draw over each other.
+                        .animation(expanded ? .easeOut(duration: 0.08) : .easeIn(duration: 0.1).delay(0.14), value: expanded)
                         .offset(x: model.capsule.minX - surface.minX)
                 }
                 ChatListFilterMorphRows(
@@ -409,6 +412,9 @@ private struct ChatListFilterMorphView: View {
                 )
                 .frame(width: model.menu.width, height: model.menu.height, alignment: .topLeading)
                 .opacity(expanded ? 1 : 0)
+                // In once the glass has room for them; out first when closing, before it shrinks
+                // past them.
+                .animation(expanded ? .easeIn(duration: 0.15).delay(0.1) : .easeOut(duration: 0.1), value: expanded)
                 .offset(x: model.menu.minX - surface.minX)
                 .allowsHitTesting(expanded)
             }
