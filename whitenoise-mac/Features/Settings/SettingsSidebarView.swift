@@ -39,59 +39,59 @@ struct SettingsSidebarView: View {
     }
 
     var body: some View {
-        // The version sits under the list, not in its bottom inset: with App Store–sized rows the
-        // list outgrows the window, and an inset let the last rows (Delete Profile, Sign Out…) sit
-        // under the version at rest. Here the list ends above it and scrolls inside its own frame.
-        VStack(spacing: 0) {
-            List(selection: selection) {
-                Section {
-                    SettingsSidebarProfileCard(
-                        account: account,
-                        signedInAccounts: signedInAccounts,
-                        isAccountMutationInProgress: isAccountMutationInProgress,
-                        preferredLocale: preferredLocale,
-                        onSelectAccount: onSelectAccount,
-                        onAddProfile: coordinator.beginAddProfile
-                    )
-                }
-
-                ForEach(
-                    Array(
-                        SettingsPage.sidebarGroups.map {
-                            Self.visiblePages(in: $0, devicesAvailable: devicesAvailable)
-                        }.enumerated()
-                    ),
-                    id: \.offset
-                ) { _, group in
-                    Section {
-                        ForEach(group) { page in
-                            SettingsSidebarCategoryRow(
-                                page: page,
-                                isSelected: coordinator.parentPage == page,
-                                hasOpenChild: coordinator.parentPage == page
-                                    && (coordinator.page != page || coordinator.step != nil),
-                                onReselect: {
-                                    coordinator.navigate(to: page)
-                                }
-                            )
-                            .tag(page)
-                        }
-                    }
-                }
-
-                SettingsSidebarDestructiveSection(
-                    isDeleteProfileSelected: coordinator.parentPage == .deleteProfile,
-                    isDisabled: isAccountMutationInProgress,
-                    onSignOut: { isSigningOut = true }
+        List(selection: selection) {
+            Section {
+                SettingsSidebarProfileCard(
+                    account: account,
+                    signedInAccounts: signedInAccounts,
+                    isAccountMutationInProgress: isAccountMutationInProgress,
+                    preferredLocale: preferredLocale,
+                    onSelectAccount: onSelectAccount,
+                    onAddProfile: coordinator.beginAddProfile
                 )
             }
-            .listStyle(.sidebar)
-            .textSelection(.disabled)
-            .accessibilityIdentifier("settings.sidebar")
-            .settingsSidebarScrollEdges()
 
-            SettingsSidebarVersionFoot()
+            ForEach(
+                Array(
+                    SettingsPage.sidebarGroups.map {
+                        Self.visiblePages(in: $0, devicesAvailable: devicesAvailable)
+                    }.enumerated()
+                ),
+                id: \.offset
+            ) { _, group in
+                Section {
+                    ForEach(group) { page in
+                        SettingsSidebarCategoryRow(
+                            page: page,
+                            isSelected: coordinator.parentPage == page,
+                            hasOpenChild: coordinator.parentPage == page
+                                && (coordinator.page != page || coordinator.step != nil),
+                            onReselect: {
+                                coordinator.navigate(to: page)
+                            }
+                        )
+                        .tag(page)
+                    }
+                }
+            }
+
+            SettingsSidebarDestructiveSection(
+                isDeleteProfileSelected: coordinator.parentPage == .deleteProfile,
+                isDisabled: isAccountMutationInProgress,
+                onSignOut: { isSigningOut = true }
+            )
+
+            // The version is the list's last item, after Delete Profile and Sign Out…, in a
+            // section of its own so it keeps the gap that separates two groups of rows. It
+            // scrolls with the list, so no row ever sits under it.
+            Section {
+                SettingsSidebarVersionFoot()
+            }
         }
+        .listStyle(.sidebar)
+        .textSelection(.disabled)
+        .accessibilityIdentifier("settings.sidebar")
+        .settingsSidebarScrollEdges()
         .sheet(isPresented: $isSigningOut) {
             SignOutSheet(account: account)
                 .environment(\.locale, preferredLocale)
@@ -459,27 +459,16 @@ private struct SettingsSidebarDestructiveSection: View {
     }
 }
 
-/// The app version under the list, which ends above it.
+/// The app version, the sidebar list's last item. It is not a destination: no tag, no selection
+/// and no hover fill, just the caption on the sidebar's own background.
 private struct SettingsSidebarVersionFoot: View {
     var body: some View {
         SettingsVersionFooter()
-            .padding(.horizontal, 14)
-            .padding(.top, 6)
             .padding(.bottom, 12)
             .frame(maxWidth: .infinity)
-            .background { SettingsSidebarFootBackground() }
-    }
-}
-
-/// On macOS 26 the foot sits on the sidebar's own glass, and the list's soft bottom edge fades
-/// rows where they end above it, so it needs no backing. Earlier releases take the bar material.
-private struct SettingsSidebarFootBackground: View {
-    var body: some View {
-        if #available(macOS 26.0, *) {
-            Color.clear
-        } else {
-            Rectangle().fill(.bar)
-        }
+            .listRowInsets(EdgeInsets())
+            .listRowBackground(Color.clear)
+            .selectionDisabled()
     }
 }
 
@@ -573,8 +562,8 @@ extension View {
     }
 
     /// The top edge keeps the sidebar's default effect: a hard edge would draw a hairline and a
-    /// shaded band under the window controls. The bottom edge is soft, so rows fade under the
-    /// version. macOS 26 and later only.
+    /// shaded band under the window controls. The bottom edge is soft, so rows fade where the
+    /// sidebar ends. macOS 26 and later only.
     @ViewBuilder
     fileprivate func settingsSidebarScrollEdges() -> some View {
         if #available(macOS 26.0, *) {
