@@ -538,7 +538,10 @@ private struct ChatListFilterMorphRow: View {
                     cornerRadius: ChatListFilterMorphMetrics.menuCornerRadius - ChatListFilterMorphMetrics.inset,
                     style: .continuous
                 )
-                .fill(Color(nsColor: .unemphasizedSelectedContentBackgroundColor))
+                // A wash of the text colour rather than the switcher's opaque grey: this glass is
+                // grey itself (its window is never key) and would swallow that grey. Same contrast
+                // as the switcher's hover on its lighter glass, in light and dark.
+                .fill(Color.primary.opacity(0.15))
             }
         }
         .accessibilityElement(children: .ignore)
