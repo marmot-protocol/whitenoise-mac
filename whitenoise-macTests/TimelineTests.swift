@@ -4877,7 +4877,7 @@ struct TimelineTests: WorkspaceTestSupport {
         await state.loadMessages(groupIdHex: "direct-group")
         await state.loadOlderMessages(groupIdHex: "direct-group")
         // Drain deterministically instead of racing the queue task against the assertions.
-        await state.settlePeerProfileRefreshQueueForTesting()
+        await state.settlePeerProfileRefreshQueue()
 
         // Bob has no published profile, so he is fetched — once in total, across the initial
         // open and both page loads, because the gate dedupes and then backs off.
@@ -5020,7 +5020,7 @@ struct TimelineTests: WorkspaceTestSupport {
 
         await state.bootstrap()
         await state.loadMessages(groupIdHex: "direct-group")
-        await state.settlePeerProfileRefreshQueueForTesting()
+        await state.settlePeerProfileRefreshQueue()
 
         // Nothing was published yet, so the whole transcript is stuck on the npub fallback.
         let beforeMetadata = state.messagesByChat["direct-group"] ?? []
@@ -5045,7 +5045,7 @@ struct TimelineTests: WorkspaceTestSupport {
         )
         clock.now = clock.now.addingTimeInterval(PeerProfileRefreshGate.retryCooldown + 1)
         state.requestPeerProfileRefresh([aliceId])
-        await state.settlePeerProfileRefreshQueueForTesting()
+        await state.settlePeerProfileRefreshQueue()
         await state.runPeerProfileReprojectionForTesting()
 
         // Every message relabels in place — including the oldest, which no delta would revisit.
@@ -5364,12 +5364,12 @@ struct TimelineTests: WorkspaceTestSupport {
 
         await state.bootstrap()
         await state.loadMessages(groupIdHex: "direct-group")
-        await state.settlePeerProfileRefreshQueueForTesting()
+        await state.settlePeerProfileRefreshQueue()
 
         let settledRequestCount = state.peerProfileRefreshRequestCount
         await state.loadOlderMessages(groupIdHex: "direct-group")
         await state.loadMessages(groupIdHex: "direct-group")
-        await state.settlePeerProfileRefreshQueueForTesting()
+        await state.settlePeerProfileRefreshQueue()
 
         #expect(state.peerProfileRefreshRequestCount == settledRequestCount)
         #expect(!runtime.refreshedProfileIds.contains(aliceId))
@@ -5437,7 +5437,7 @@ struct TimelineTests: WorkspaceTestSupport {
 
         await state.bootstrap()
         await state.loadMessages(groupIdHex: "direct-group")
-        await state.settlePeerProfileRefreshQueueForTesting()
+        await state.settlePeerProfileRefreshQueue()
 
         // The projection path asked for the reactor.
         #expect(runtime.refreshedProfileIds.contains(reactorId))
@@ -5494,7 +5494,7 @@ struct TimelineTests: WorkspaceTestSupport {
 
         await state.bootstrap()
         await state.loadMessages(groupIdHex: "direct-group")
-        await state.settlePeerProfileRefreshQueueForTesting()
+        await state.settlePeerProfileRefreshQueue()
         #expect(!runtime.refreshedProfileIds.contains(reactorId))
         let accountItem = try #require(state.activeAccount)
 
@@ -5525,7 +5525,7 @@ struct TimelineTests: WorkspaceTestSupport {
                 )
             ]
         )
-        await state.settlePeerProfileRefreshQueueForTesting()
+        await state.settlePeerProfileRefreshQueue()
 
         #expect(runtime.refreshedProfileIds.contains(reactorId))
         #expect(state.messagesByChat["direct-group"]?.first?.reactions.first?.senders == [reactorId])
@@ -5608,7 +5608,7 @@ struct TimelineTests: WorkspaceTestSupport {
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         await state.loadMessages(groupIdHex: "direct-group")
-        await state.settlePeerProfileRefreshQueueForTesting()
+        await state.settlePeerProfileRefreshQueue()
         // The roster enrichment inside `loadMessages` requests alice before anything has cached
         // her, and the queue drains on its own task. Whether that drain still sees her as
         // unnamed depends on whether it runs before the timeline projection resolves her: if it
@@ -5671,7 +5671,7 @@ struct TimelineTests: WorkspaceTestSupport {
         runtime.accountIdsMissingProfiles.insert(aliceId)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
-        await state.settlePeerProfileRefreshQueueForTesting()
+        await state.settlePeerProfileRefreshQueue()
 
         state.setContactNickname("Ali", forContactAccountIdHex: aliceId)
         #expect(state.activeChats.first?.title == "Ali")
@@ -5694,7 +5694,7 @@ struct TimelineTests: WorkspaceTestSupport {
         state.setContactNickname(nil, forContactAccountIdHex: aliceId)
         #expect(state.peerProfileRefreshRequestCount > requestsBefore)
 
-        await state.settlePeerProfileRefreshQueueForTesting()
+        await state.settlePeerProfileRefreshQueue()
         await state.runPeerProfileReprojectionForTesting()
 
         // The row lands on the published name rather than sitting on the fallback.
@@ -5721,7 +5721,7 @@ struct TimelineTests: WorkspaceTestSupport {
 
         await state.bootstrap()
         state.requestPeerProfileRefresh([bobId])
-        await state.settlePeerProfileRefreshQueueForTesting()
+        await state.settlePeerProfileRefreshQueue()
 
         let relays = runtime.lastProfileRefreshRelays
         #expect(relays.contains("wss://alice.relay.example"))
@@ -5754,7 +5754,7 @@ struct TimelineTests: WorkspaceTestSupport {
 
         await state.bootstrap()
         state.requestPeerProfileRefresh([bobId])
-        await state.settlePeerProfileRefreshQueueForTesting()
+        await state.settlePeerProfileRefreshQueue()
         #expect(runtime.lastProfileRefreshRelays.contains("wss://old.relay.example"))
 
         // The account-scoped settings model edits the profile relay set and its app-shell
@@ -5767,7 +5767,7 @@ struct TimelineTests: WorkspaceTestSupport {
         await relayModel.setRole(.profile, isEnabled: false, forRelay: "wss://old.relay.example")
 
         state.requestPeerProfileRefresh([carolId])
-        await state.settlePeerProfileRefreshQueueForTesting()
+        await state.settlePeerProfileRefreshQueue()
 
         let relays = runtime.lastProfileRefreshRelays
         #expect(relays.contains("wss://new.relay.example"))
@@ -5823,7 +5823,7 @@ struct TimelineTests: WorkspaceTestSupport {
         let otherAccountId = try #require(state.accounts.first { $0.id != startingAccountId }?.id)
         state.activeAccountId = otherAccountId
 
-        await state.settlePeerProfileRefreshQueueForTesting()
+        await state.settlePeerProfileRefreshQueue()
 
         // The aborted attempt handed its slot back rather than stranding the peer.
         #expect(state.peerProfileRefreshGate.inFlightCountForTesting == 0)
@@ -5834,7 +5834,7 @@ struct TimelineTests: WorkspaceTestSupport {
         runtime.clearRefreshedProfileIds()
         runtime.profileRefreshDelaysByAccountId[bobId] = nil
         state.requestPeerProfileRefresh([bobId])
-        await state.settlePeerProfileRefreshQueueForTesting()
+        await state.settlePeerProfileRefreshQueue()
 
         #expect(runtime.refreshedProfileIds.contains(bobId))
     }

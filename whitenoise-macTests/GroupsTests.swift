@@ -2344,7 +2344,7 @@ struct GroupsTests: WorkspaceTestSupport {
             account: try #require(state.activeAccount),
             client: runtime
         )
-        await state.settlePeerProfileRefreshQueueForTesting()
+        await state.settlePeerProfileRefreshQueue()
 
         let inviter = try #require(state.pendingInviteInviterIdentity(for: groupChat))
         #expect(inviter.accountIdHex == aliceIdHex)

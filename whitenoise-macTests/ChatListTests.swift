@@ -4284,7 +4284,7 @@ struct ChatListTests: WorkspaceTestSupport {
         )
 
         await state.applyPresentedChatListSnapshot(snapshot, account: accountItem)
-        await state.settlePeerProfileRefreshQueueForTesting()
+        await state.settlePeerProfileRefreshQueue()
 
         #expect(runtime.refreshedProfileIds.contains(unresolvedPeer))
         #expect(runtime.refreshedProfileIds.contains(unnamedGroupSender))

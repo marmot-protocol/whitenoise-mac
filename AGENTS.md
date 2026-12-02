@@ -183,6 +183,19 @@ per test and per process by default — see `whitenoise-macTests/Support/TestSto
 - Do not reintroduce a fixed shared path. Isolation that has to be remembered is
   isolation that gets forgotten; `StorageRootIsolationTests` guards these properties.
 
+## No test hooks in app code
+
+- No new `…ForTesting` / `testing…` members, and no `#if DEBUG` blocks that exist only so tests
+  can pause, replace or inspect something. Take the dependency as an `init` parameter with the
+  production default (a `Hooks` struct of no-op closures, a clock, a transport), and inject a test
+  double from the test. A Debug-only hook means the test checks code that does not ship, and a
+  Debug-only `await` gives Debug and Release different concurrency.
+- Previews, `DebugSupport/` (the fake runtime and UI fixture), intentional build flags
+  (`TelemetryBuildConfig`) and the test-process storage isolation above are fine. A value a test
+  must scope across code it cannot reach through an initialiser is a `@TaskLocal`, never a mutable
+  static (`AppLanguage.systemLocaleOverride`, a task-local that only tests set, is the
+  documented exception to the first rule).
+
 ## Localization
 
 All user-facing strings live in the single String Catalog

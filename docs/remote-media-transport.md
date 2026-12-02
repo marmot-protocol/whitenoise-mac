@@ -82,8 +82,8 @@ These fail closed — the image simply does not load:
 
 ## Testing
 
-Transport behavior is tested deterministically with fakes injected through `#if DEBUG`
-seams (`RemoteMediaTransport(testingResolver:connectionFactory:clock:dnsSlots:)`,
+Transport behavior is tested deterministically with fakes injected through the
+initialisers production also uses (`RemoteMediaTransport(resolver:connectionFactory:clock:dnsSlots:fetchSlots:)`,
 `RemoteImageLoader(transport:)`): a virtual clock, a holdable resolver and scripted
 connections. No test sleeps or opens a socket. See `RemoteMediaHTTPParserTests`,
 `RemoteMediaResolutionTests`, `RemoteMediaTransportTests` and the `remoteImageLoader…` tests in

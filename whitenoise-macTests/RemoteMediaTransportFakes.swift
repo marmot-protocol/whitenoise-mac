@@ -414,7 +414,7 @@ struct RemoteMediaFakeHarness {
         self.slots = slots
         self.fetchSlots = fetchSlots
         self.transport = RemoteMediaTransport(
-            testingResolver: network,
+            resolver: network,
             connectionFactory: network,
             clock: clock,
             dnsSlots: slots,

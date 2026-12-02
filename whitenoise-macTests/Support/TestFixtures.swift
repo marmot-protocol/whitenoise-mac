@@ -1080,7 +1080,8 @@ func messageMediaDiskCache(
     evictionPolicy: MessageMediaDiskCache.EvictionPolicy = .standard,
     timestampProvider: @escaping MessageMediaDiskCache.TimestampProvider = { Date().timeIntervalSince1970 },
     sessionStartedAtUnixSeconds: TimeInterval = Date().timeIntervalSince1970,
-    keyDeleter: @escaping @Sendable () -> Void = {}
+    keyDeleter: @escaping @Sendable () -> Void = {},
+    hooks: MessageMediaDiskCache.Hooks = .none
 ) -> MessageMediaDiskCache {
     MessageMediaDiskCache(
         directoryResolver: { root },
@@ -1088,7 +1089,8 @@ func messageMediaDiskCache(
         keyDeleter: keyDeleter,
         timestampProvider: timestampProvider,
         evictionPolicy: evictionPolicy,
-        sessionStartedAtUnixSeconds: sessionStartedAtUnixSeconds
+        sessionStartedAtUnixSeconds: sessionStartedAtUnixSeconds,
+        hooks: hooks
     )
 }
 

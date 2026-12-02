@@ -162,23 +162,17 @@ nonisolated final class RemoteMediaFetchSlots: @unchecked Sendable {
     let limitPerHost: Int
     private let lock = NSLock()
     private var hosts: [RemoteMediaRequestTarget.Origin: HostState] = [:]
-    #if DEBUG
-        private let onStateChange: (@Sendable () -> Void)?
+    private let onStateChange: @Sendable () -> Void
 
-        init(limitPerHost: Int, onStateChange: (@Sendable () -> Void)? = nil) {
-            self.limitPerHost = max(1, limitPerHost)
-            self.onStateChange = onStateChange
-        }
-    #else
-        init(limitPerHost: Int) {
-            self.limitPerHost = max(1, limitPerHost)
-        }
-    #endif
+    /// `onStateChange` runs outside the lock whenever a slot is taken, queued or handed back.
+    /// Production passes nothing; tests observe slot traffic through it.
+    init(limitPerHost: Int, onStateChange: @escaping @Sendable () -> Void = {}) {
+        self.limitPerHost = max(1, limitPerHost)
+        self.onStateChange = onStateChange
+    }
 
     private func notifyStateChange() {
-        #if DEBUG
-            onStateChange?()
-        #endif
+        onStateChange()
     }
 
     func inUseCount(for origin: RemoteMediaRequestTarget.Origin) -> Int {
@@ -356,7 +350,9 @@ nonisolated struct RemoteMediaTransport: Sendable {
     private let dnsSlots: RemoteMediaDNSSlots
     private let fetchSlots: RemoteMediaFetchSlots
 
-    private init(
+    /// Production uses `.live`; tests substitute the resolver, the socket layer, and time.
+    /// Admission, answer validation, framing and every bound still run unchanged.
+    init(
         resolver: any RemoteMediaResolving,
         connectionFactory: any RemoteMediaConnectionFactory,
         clock: any RemoteMediaClock,
@@ -369,27 +365,6 @@ nonisolated struct RemoteMediaTransport: Sendable {
         self.dnsSlots = dnsSlots
         self.fetchSlots = fetchSlots
     }
-
-    #if DEBUG
-        /// Test seam: substitutes the resolver, the socket layer, and time. Admission, answer
-        /// validation, framing and every bound still run unchanged.
-        init(
-            testingResolver resolver: any RemoteMediaResolving,
-            connectionFactory: any RemoteMediaConnectionFactory,
-            clock: any RemoteMediaClock,
-            dnsSlots: RemoteMediaDNSSlots,
-            fetchSlots: RemoteMediaFetchSlots = RemoteMediaFetchSlots(
-                limitPerHost: RemoteMediaFetchSlots.maximumConcurrentFetchesPerHost)
-        ) {
-            self.init(
-                resolver: resolver,
-                connectionFactory: connectionFactory,
-                clock: clock,
-                dnsSlots: dnsSlots,
-                fetchSlots: fetchSlots
-            )
-        }
-    #endif
 
     /// Fetches `url`, following at most `maximumRedirects` redirects. Every hop — including a
     /// same-host one — is re-admitted by `RemoteImageURLPolicy`, re-resolved, and re-admitted
