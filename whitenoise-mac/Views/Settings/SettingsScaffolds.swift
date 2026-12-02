@@ -108,7 +108,8 @@ struct SettingsScaffold<Content: View>: View {
     /// One already-localized paragraph on what the page is for, drawn at the top of the form
     /// (`SettingsPurposeHeader`), for a page whose first group has no title. M-33 allows a purpose
     /// only on Relays, Profile Keys and Developer Tools; Profile Keys, whose first group is titled,
-    /// puts it in that group's header with `SettingsPurposeTitleHeader` instead.
+    /// puts it in that group's header with `SettingsPurposeTitleHeader` instead, and Relays gives it
+    /// as the "Account Relays" group's description.
     var purpose: String?
     var errorSectionTitle: String?
     /// Shown as a chevron before the title, for a page that is a step inside another page

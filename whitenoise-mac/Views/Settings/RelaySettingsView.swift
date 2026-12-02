@@ -73,19 +73,21 @@ struct RelayListSettingsView: View {
     }
 
     var body: some View {
-        SettingsScaffold(
-            title: L10n.string("Relays"),
-            purpose: L10n.string(
-                "Relays let this account publish its profile and receive invitations to new chats.")
-        ) {
+        SettingsScaffold(title: L10n.string("Relays")) {
             if model.settings.relaysNeedAttention {
                 SettingsSection {
                     RelayAttentionRow(summary: model.settings.relayAttentionSummary)
                 }
             }
 
-            // The list and the two actions that change it, which sit trailing under it (M-33).
-            SettingsSection {
+            // The list, named and explained the way System Settings introduces a group, and the
+            // two actions that change it, which sit trailing under it (M-33). The explanation is
+            // the page's only one, so the page has no purpose line of its own.
+            SettingsSection(
+                title: L10n.string("Account Relays"),
+                description: L10n.string(
+                    "Relays let this account publish its profile and receive invitations to new chats.")
+            ) {
                 if endpoints.isEmpty {
                     Text(L10n.string("No relays"))
                         .font(.subheadline)
