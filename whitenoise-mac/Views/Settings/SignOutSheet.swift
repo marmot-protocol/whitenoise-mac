@@ -213,7 +213,7 @@ private struct SignOutWipeConfirmationField: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             TextField(challenge, text: $confirmationInput)
-                .wnPillField()
+                .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()
                 .disabled(isDisabled)
                 .accessibilityLabel(Text(L10n.string("Wipe Data From This Device")))
