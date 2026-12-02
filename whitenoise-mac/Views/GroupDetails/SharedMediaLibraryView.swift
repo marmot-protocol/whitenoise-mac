@@ -115,10 +115,9 @@ private struct SharedMediaCategoryPicker: View {
             }
         }
         .pickerStyle(.segmented)
-        // Untinted (M-22): AppKit draws the selected segment as a neutral raised thumb
-        // on a grey track; a tint would fill it black. Capsule as in the macOS 26 reference (C15).
-        .buttonBorderShape(.capsule)
+        .buttonBorderShape(.capsule)  // C15: a capsule, not the native rounded track.
         .labelsHidden()
+        .wnStateControlTint()
     }
 }
 
