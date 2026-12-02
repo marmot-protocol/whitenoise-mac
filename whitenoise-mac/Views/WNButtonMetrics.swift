@@ -121,7 +121,8 @@ enum WNButtonMetrics {
 
 extension View {
     /// Native primary push button (`.borderedProminent`) with scoped monochrome tint (C01). Disabled,
-    /// it draws the secondary tier's neutral bezel with a dimmed label, never full ink.
+    /// it draws the secondary tier's neutral bezel with a dimmed label, never full ink; in a window
+    /// that is not key, the neutral bezel with the primary label, like Apple's default button.
     func wnPrimaryButtonStyle() -> some View {
         modifier(WNPrimaryButtonChrome())
     }
@@ -190,11 +191,17 @@ private struct WNPushButtonStyle: PrimitiveButtonStyle {
 /// (`.borderedProminent` greys a white Dark-appearance fill to a light capsule that out-contrasts
 /// an enabled secondary beside it), and the disabled label is dimmed but stays legible, which the
 /// native Dark disabled label is not.
+///
+/// In a window that is not key, an enabled primary also draws the neutral `.bordered` bezel with
+/// the primary label, the way Apple's default button stops being accent-filled in an inactive
+/// window. Left to itself, `.borderedProminent` tinted ink fades to a light grey capsule with a
+/// white label there, which is barely legible. It turns ink again as soon as the window is key.
 private struct WNPushButtonBody: View {
     let configuration: PrimitiveButtonStyleConfiguration
     let tier: WNPushButtonStyle.Tier
 
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.appearsActive) private var appearsActive
 
     var body: some View {
         if !isEnabled {
@@ -203,11 +210,11 @@ private struct WNPushButtonBody: View {
                 .buttonStyle(.bordered)
         } else {
             switch tier {
-            case .primary:
+            case .primary where appearsActive:
                 Button(configuration)
                     .tint(WNColor.fillPrimary)
                     .buttonStyle(.borderedProminent)
-            case .secondary:
+            case .primary, .secondary:
                 Button(configuration)
                     .buttonStyle(.bordered)
             }
