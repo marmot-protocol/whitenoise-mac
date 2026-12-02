@@ -13,13 +13,8 @@ import MarmotKit
 @MainActor
 extension WorkspaceState {
     /// Parks a just-sent media message and starts the work that will publish it.
-    ///
-    /// `adoptedUploads` are stage-time previews that must be cancelled once Send transfers
-    /// ownership to MarmotKit's atomic upload-and-admit operation. They cannot be reused as the
-    /// authoritative send because doing so would split retained-file ownership from admission.
     func beginPendingOutgoingMediaSend(
         _ message: PendingOutgoingMediaMessage,
-        adoptedUploads: [PendingMediaAttachment.ID: Task<MediaAttachmentReferenceFfi?, Never>],
         for draftKey: ComposerDraftKey,
         account: AccountItem,
         client: any MarmotRuntime
@@ -37,7 +32,6 @@ extension WorkspaceState {
             guard !Task.isCancelled else { return }
             await self?.completePendingOutgoingMediaSend(
                 message.id,
-                adoptedUploads: adoptedUploads,
                 for: draftKey,
                 account: account,
                 client: client
@@ -50,16 +44,20 @@ extension WorkspaceState {
     func retryPendingOutgoingMediaMessage(_ id: PendingOutgoingMediaMessage.ID) {
         guard let draftKey = selectedComposerDraftKey,
             let index = pendingOutgoingMediaMessagesByConversation[draftKey]?.firstIndex(where: { $0.id == id }),
+            pendingOutgoingMediaMessagesByConversation[draftKey]?[index].state == .failed,
             let account = activeAccount,
             account.id == draftKey.accountId,
             let client
         else { return }
+        // Off `.failed` synchronously, so the guard above makes retries single-flight: MDK uploads
+        // to Blossom with fresh nonces before checking `client_token`, so a second click before the
+        // UI hides Retry must not launch a concurrent upload for the same message.
         pendingOutgoingMediaMessagesByConversation[draftKey]?[index].state = .uploading
         pendingOutgoingMediaSendTasks[id]?.cancel()
         pendingOutgoingMediaSendTasks[id] = Task { [weak self] in
+            guard !Task.isCancelled else { return }
             await self?.completePendingOutgoingMediaSend(
                 id,
-                adoptedUploads: [:],
                 for: draftKey,
                 account: account,
                 client: client
@@ -84,9 +82,6 @@ extension WorkspaceState {
     func cancelPendingOutgoingMediaSends(for draftKey: ComposerDraftKey) {
         for message in pendingOutgoingMediaMessagesByConversation[draftKey] ?? [] {
             pendingOutgoingMediaSendTasks.removeValue(forKey: message.id)?.cancel()
-            for upload in pendingOutgoingMediaUploadTasks.removeValue(forKey: message.id) ?? [] {
-                upload.cancel()
-            }
         }
         pendingOutgoingMediaMessagesByConversation[draftKey] = nil
     }
@@ -100,20 +95,12 @@ extension WorkspaceState {
 
     private func completePendingOutgoingMediaSend(
         _ id: PendingOutgoingMediaMessage.ID,
-        adoptedUploads: [PendingMediaAttachment.ID: Task<MediaAttachmentReferenceFfi?, Never>],
         for draftKey: ComposerDraftKey,
         account: AccountItem,
         client: any MarmotRuntime
     ) async {
         guard let message = pendingOutgoingMediaMessage(id, in: draftKey) else { return }
 
-        // Stage-time uploads exist only to make the composer responsive. Once the user presses
-        // Send, one MarmotKit call must own both retained bytes and durable admission. Letting the
-        // preview uploads finish would create two independent retained-file lifetimes.
-        for upload in adoptedUploads.values {
-            upload.cancel()
-        }
-        pendingOutgoingMediaUploadTasks[id] = nil
         setPendingOutgoingMediaMessageState(.uploading, for: id, in: draftKey)
 
         let caption = message.caption.isEmpty ? nil : message.caption
@@ -244,9 +231,6 @@ extension WorkspaceState {
         in draftKey: ComposerDraftKey
     ) {
         pendingOutgoingMediaSendTasks.removeValue(forKey: id)
-        for upload in pendingOutgoingMediaUploadTasks.removeValue(forKey: id) ?? [] {
-            upload.cancel()
-        }
         var messages = pendingOutgoingMediaMessagesByConversation[draftKey] ?? []
         messages.removeAll { $0.id == id }
         pendingOutgoingMediaMessagesByConversation[draftKey] = messages.isEmpty ? nil : messages

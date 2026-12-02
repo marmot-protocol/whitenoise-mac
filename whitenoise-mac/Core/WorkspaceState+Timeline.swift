@@ -472,7 +472,6 @@ extension WorkspaceState {
                 }
                 for id in reconciledMediaIds {
                     pendingOutgoingMediaSendTasks.removeValue(forKey: id)?.cancel()
-                    pendingOutgoingMediaUploadTasks.removeValue(forKey: id)?.forEach { $0.cancel() }
                 }
                 let remaining = pendingMedia.filter { !reconciledMediaIds.contains($0.id) }
                 pendingOutgoingMediaMessagesByConversation[draftKey] = remaining.isEmpty ? nil : remaining
@@ -719,12 +718,10 @@ extension WorkspaceState {
             preservedDraft: preservedDraft,
             preservedMentionSelections: composerMentionSelectionsByConversation[draftKey] ?? [],
             preservedReplyContext: replyDraftContextByConversation[draftKey],
-            preservedMediaAttachments: pendingMediaAttachmentsByConversation[draftKey] ?? [],
-            preservedMediaUploadStates: pendingMediaUploadStatesByConversation[draftKey] ?? [:]
+            preservedMediaAttachments: pendingMediaAttachmentsByConversation[draftKey] ?? []
         )
         replyDraftContextByConversation[draftKey] = nil
         pendingMediaAttachmentsByConversation[draftKey] = nil
-        pendingMediaUploadStatesByConversation[draftKey] = nil
         draftTextByConversation[draftKey] = message.wireBody
         composerMentionSelectionsByConversation[draftKey] = nil
     }
@@ -739,8 +736,6 @@ extension WorkspaceState {
         replyDraftContextByConversation[draftKey] = edit.preservedReplyContext
         pendingMediaAttachmentsByConversation[draftKey] =
             edit.preservedMediaAttachments.isEmpty ? nil : edit.preservedMediaAttachments
-        pendingMediaUploadStatesByConversation[draftKey] =
-            edit.preservedMediaUploadStates.isEmpty ? nil : edit.preservedMediaUploadStates
     }
 
     func copyText(of message: MessageItem) {
@@ -1063,8 +1058,6 @@ extension WorkspaceState {
             replyDraftContextByConversation[draftKey] = edit.preservedReplyContext
             pendingMediaAttachmentsByConversation[draftKey] =
                 edit.preservedMediaAttachments.isEmpty ? nil : edit.preservedMediaAttachments
-            pendingMediaUploadStatesByConversation[draftKey] =
-                edit.preservedMediaUploadStates.isEmpty ? nil : edit.preservedMediaUploadStates
         }
         if didChangeDraft {
             composerDraftDidChange(for: draftKey)
@@ -1112,8 +1105,6 @@ extension WorkspaceState {
             replyDraftContextByConversation[draftKey] = editContext.preservedReplyContext
             pendingMediaAttachmentsByConversation[draftKey] =
                 editContext.preservedMediaAttachments.isEmpty ? nil : editContext.preservedMediaAttachments
-            pendingMediaUploadStatesByConversation[draftKey] =
-                editContext.preservedMediaUploadStates.isEmpty ? nil : editContext.preservedMediaUploadStates
             await refreshSelectedTimelineAfterSend(groupIdHex: selectedChat.id, account: activeAccount, client: client)
         } catch {
             lastError = UserFacingError.message(for: error)
@@ -1138,10 +1129,8 @@ extension WorkspaceState {
         outgoingSendScrollGeneration &+= 1
 
         if !mediaAttachments.isEmpty {
-            // Hand the send off and return. Staging started every upload the moment the file
-            // was attached, so most of the time the blobs are already on Blossom — but when
-            // they are not, the wait belongs to the message's bubble, not to the Send button
-            // (#710 blocked the button; this is the hybrid that does not).
+            // Hand the send off and return: the composer empties immediately and the upload wait
+            // belongs to the pending outgoing bubble, not to the Send button.
             handOffMediaSend(
                 mediaAttachments,
                 caption: text,
@@ -1212,9 +1201,8 @@ extension WorkspaceState {
 
     /// Moves a media draft out of the composer and into a pending outgoing message, then returns.
     ///
-    /// The uploads staging started are detached long enough to transfer their cancellation
-    /// ownership to the pending send. That send cancels them when MarmotKit's atomic retained-media
-    /// operation starts, so preview work cannot become a second authoritative upload.
+    /// Clearing the composer cancels any in-flight large-file draft copies so Send hands the whole
+    /// batch to MarmotKit's atomic upload-and-admit operation.
     private func handOffMediaSend(
         _ mediaAttachments: [PendingMediaAttachment],
         caption: String,
@@ -1222,17 +1210,6 @@ extension WorkspaceState {
         account: AccountItem,
         client: any MarmotRuntime
     ) {
-        let uploadStates = pendingMediaUploadStatesByConversation[draftKey] ?? [:]
-        var adoptedUploads: [PendingMediaAttachment.ID: Task<MediaAttachmentReferenceFfi?, Never>] = [:]
-        for attachment in mediaAttachments {
-            if let reference = uploadStates[attachment.id]?.reference {
-                // Wrapping a finished reference as a task keeps the send routine on one code path
-                // instead of branching on whether staging beat the user to it.
-                adoptedUploads[attachment.id] = Task { reference }
-            } else if let inFlight = detachPendingMediaUpload(attachment.id) {
-                adoptedUploads[attachment.id] = inFlight
-            }
-        }
         // A recording goes out as audio and nothing else. Staging one already empties the composer
         // and blocks every other staging path, so this is the last line of that invariant rather
         // than a case the UI can reach. Dropping the caption here rather than at publish time also
@@ -1247,7 +1224,6 @@ extension WorkspaceState {
                 caption: carriesVoiceMessage ? "" : caption,
                 replyContext: replyContext
             ),
-            adoptedUploads: adoptedUploads,
             for: draftKey,
             account: account,
             client: client
@@ -1273,9 +1249,6 @@ extension WorkspaceState {
         let remainingAttachments = (pendingMediaAttachmentsByConversation[draftKey] ?? [])
             .filter { !sentIds.contains($0.id) }
         pendingMediaAttachmentsByConversation[draftKey] = remainingAttachments.isEmpty ? nil : remainingAttachments
-        var remainingUploadStates = pendingMediaUploadStatesByConversation[draftKey] ?? [:]
-        sentIds.forEach { remainingUploadStates[$0] = nil }
-        pendingMediaUploadStatesByConversation[draftKey] = remainingUploadStates.isEmpty ? nil : remainingUploadStates
     }
 
     /// Files the plaintext we just published under the same cache key the bubble will look it up

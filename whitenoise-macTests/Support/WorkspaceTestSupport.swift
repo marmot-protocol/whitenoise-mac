@@ -36,19 +36,6 @@ enum ImageFixtureError: Error {
 protocol WorkspaceTestSupport {}
 
 extension WorkspaceTestSupport {
-    /// Attachments upload in a detached task as soon as they are staged, so tests that want every
-    /// staged blob on Blossom before pressing Send have to let those tasks run. Yields until no
-    /// attachment is still `.uploading` or the budget runs out, so a hang fails the assertion that
-    /// follows rather than the whole suite.
-    @MainActor
-    static func settleComposerMediaUploads(_ state: WorkspaceState, yields: Int = 1_000) async {
-        await yieldUntil(yields: yields) {
-            state.pendingMediaUploadStatesByConversation.values.allSatisfy { states in
-                states.values.allSatisfy { $0 != .uploading }
-            }
-        }
-    }
-
     /// Send never waits for media: it hands the message to a detached upload-then-publish task and
     /// returns. Anything asserting on the runtime, the transcript, or the disk cache therefore has
     /// to let that task finish. A failed message stays parked as a `.failed` bubble, which counts
@@ -103,8 +90,7 @@ extension WorkspaceTestSupport {
         }
     }
 
-    /// `beginPendingMediaUpload` marks the attachment `.uploading` synchronously but reaches the
-    /// FFI inside a `Task`, so anything asserting on the runtime has to let that task start.
+    /// Yields until `condition` holds or `yields` cooperative hops pass.
     @MainActor
     static func yieldUntil(yields: Int = 1_000, _ condition: () -> Bool) async {
         for _ in 0..<yields where !condition() {

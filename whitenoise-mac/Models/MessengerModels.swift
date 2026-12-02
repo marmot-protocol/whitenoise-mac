@@ -1112,7 +1112,6 @@ nonisolated struct MessageEditContext: Hashable {
     let preservedMentionSelections: [ComposerMentionSelection]
     let preservedReplyContext: MessageReplyContext?
     let preservedMediaAttachments: [PendingMediaAttachment]
-    let preservedMediaUploadStates: [PendingMediaAttachment.ID: PendingMediaUploadState]
 }
 
 nonisolated enum MessageMediaKind: Hashable, Sendable {
@@ -1496,25 +1495,6 @@ enum MediaDownloadState: Equatable {
         case .failed: "failed"
         }
     }
-}
-
-/// Blossom upload status for one composer attachment. Attachments upload as soon as they are
-/// staged so the blob is usually already up by the time Send is pressed — but the upload never
-/// gates Send: an unfinished one is handed to the outgoing message and awaited there
-/// (`PendingOutgoingMediaMessage`).
-nonisolated enum PendingMediaUploadState: Hashable, Sendable {
-    case uploading
-    case uploaded(MediaAttachmentReferenceFfi)
-    case failed
-
-    /// The published reference, once the blob is on Blossom. `nil` while in flight or after a
-    /// failure, which is exactly the "not sendable yet" condition the composer gates on.
-    var reference: MediaAttachmentReferenceFfi? {
-        guard case .uploaded(let reference) = self else { return nil }
-        return reference
-    }
-
-    var isUploaded: Bool { reference != nil }
 }
 
 /// Where a sent-but-not-yet-published media message has got to.
@@ -2197,10 +2177,9 @@ nonisolated enum OutgoingMediaDraftProcessor {
     /// MDK's largest encrypted media blob (512 MiB) less the AEAD tag encryption adds to it.
     static let maxAttachmentBytes = 512 * 1024 * 1024 - Int(MediaFileUploadLimit.aeadTagBytes)
     /// The largest attachment whose bytes cross the FFI as one array: it is saved into the draft
-    /// inline, uploaded ahead of Send, sent through the byte upload and kept in the host media
-    /// cache. A larger one is held in the draft as a file MDK copies (`ComposerDraftStore`), is
-    /// uploaded only by Send, and streams to MDK from files. It is also the old attachment cap, so
-    /// everything it admits keeps the paths it always had.
+    /// inline, sent through the byte upload and kept in the host media cache. A larger one is held
+    /// in the draft as a file MDK copies (`ComposerDraftStore`) and streams to MDK from files on
+    /// Send. It is also the old attachment cap, so everything it admits keeps the byte path.
     static let maxInlineAttachmentBytes = 50 * 1024 * 1024
 
     /// Whether a picked file of `kind` is sent as its own bytes. Images are decoded and re-encoded,
