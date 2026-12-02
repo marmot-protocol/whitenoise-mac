@@ -24,6 +24,11 @@ import SwiftUI
 
 /// A group of settings rows, with an optional name above it and an optional note below it.
 ///
+/// Where an explanation goes (owner rule, after System Settings' Notification Center): a titled
+/// group carries it as `description`, directly under the title and above the card; a group with
+/// no title carries it as `footer`, under the card. A `description` given without a `title` is
+/// drawn as the footer, so the rule holds whichever a caller passes.
+///
 /// The note is the reason this exists: `Section`'s own `footer` renders outside the group's
 /// card, which is where an explanation belongs. Prefer one `SettingsSection` per decision
 /// so each one can be explained on its own.
@@ -40,6 +45,8 @@ import SwiftUI
 /// `showsFooterActions` false, no footer is built at all.
 struct SettingsSection<Content: View, FooterActions: View>: View {
     var title: String?
+    /// Explains the whole group, under its title. Only meaningful with a `title`.
+    var description: String?
     var footer: String?
     /// Passed through to the footer — see `SettingsFooterText.isSelectable`.
     var isFooterSelectable = false
@@ -50,6 +57,7 @@ struct SettingsSection<Content: View, FooterActions: View>: View {
 
     init(
         title: String? = nil,
+        description: String? = nil,
         footer: String? = nil,
         isFooterSelectable: Bool = false,
         showsFooterActions: Bool = true,
@@ -57,7 +65,9 @@ struct SettingsSection<Content: View, FooterActions: View>: View {
         @ViewBuilder footerActions: () -> FooterActions
     ) {
         self.title = title
-        self.footer = footer
+        // Untitled, the explanation belongs under the card.
+        self.description = title == nil ? nil : description
+        self.footer = title == nil ? (footer ?? description) : footer
         self.isFooterSelectable = isFooterSelectable
         self.showsFooterActions = showsFooterActions
         self.content = content()
@@ -81,7 +91,7 @@ struct SettingsSection<Content: View, FooterActions: View>: View {
             Section {
                 content
             } header: {
-                Text(title)
+                SettingsSectionHeader(title: title, description: description)
             } footer: {
                 SettingsSectionFooter(
                     text: footer,
@@ -95,7 +105,7 @@ struct SettingsSection<Content: View, FooterActions: View>: View {
             Section {
                 content
             } header: {
-                Text(title)
+                SettingsSectionHeader(title: title, description: description)
             }
 
         case (nil, true):
@@ -121,18 +131,56 @@ struct SettingsSection<Content: View, FooterActions: View>: View {
 extension SettingsSection where FooterActions == EmptyView {
     init(
         title: String? = nil,
+        description: String? = nil,
         footer: String? = nil,
         isFooterSelectable: Bool = false,
         @ViewBuilder content: () -> Content
     ) {
         self.init(
             title: title,
+            description: description,
             footer: footer,
             isFooterSelectable: isFooterSelectable,
             showsFooterActions: false,
             content: content,
             footerActions: { EmptyView() }
         )
+    }
+}
+
+/// A group's title, and under it the optional description of the whole group, the way System
+/// Settings introduces a group (Notification Center). The title stays unstyled so it takes the
+/// form's header style like every other group title.
+private struct SettingsSectionHeader: View {
+    let title: String
+    let description: String?
+
+    var body: some View {
+        if let description {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                SettingsSectionDescriptionText(text: description)
+            }
+        } else {
+            Text(title)
+        }
+    }
+}
+
+/// The description under a group's title: System Settings' explanatory size (subheadline, one
+/// step under the title it follows), in the system secondary label colour at regular weight, the
+/// same voice as the footer note under a card.
+struct SettingsSectionDescriptionText: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.subheadline)
+            .fontWeight(.regular)
+            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+            .textCase(nil)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -167,8 +215,9 @@ private struct SettingsSectionFooter<Actions: View>: View {
 /// The note under a group. The single place the footer's rung and colour are decided, so
 /// the pages cannot drift apart again.
 ///
-/// `.medium10` is the rung the sidebar row's subtitle already sits at, which makes the note
-/// under a group and the subtitle beside its name read as the same voice.
+/// Caption at regular weight in the system secondary label colour (translucent, so it reads
+/// lighter than an opaque gray, as in System Settings). It adds no padding of its own: the
+/// grouped form owns the gap between the card and the note.
 struct SettingsFooterText: View {
     let text: String
     /// For a note that is a value rather than a sentence — a storage path under the button that
@@ -186,7 +235,8 @@ struct SettingsFooterText: View {
         let note =
             Text(text)
             .font(.caption)
-            .foregroundStyle(WNColor.backgroundContentSecondary)
+            .fontWeight(.regular)
+            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
             // A note is prose, so it wraps rather than truncating, and it stays left-aligned
             // against the group above it however wide the pane gets.
             .fixedSize(horizontal: false, vertical: true)
@@ -454,6 +504,31 @@ struct SettingsVersionFooter: View {
     }
     .formStyle(.grouped)
     .frame(width: 520, height: 360)
+}
+
+#Preview("Settings section description and footer") {
+    Form {
+        // Titled: the explanation sits under the title, above the card.
+        SettingsSection(
+            title: "Notification Center",
+            description: "Notification Center shows your notifications in the top-right corner of your screen."
+        ) {
+            SettingsValueRow(title: "Show previews", value: "When Unlocked")
+        }
+
+        // Untitled: the explanation sits under the card, as the footer.
+        SettingsSection(footer: "Limits apply to this profile. When storage is full, downloads pause.") {
+            SettingsValueRow(title: "Download storage limit", value: "4 GB")
+        }
+    }
+    .formStyle(.grouped)
+    .frame(width: 520, height: 320)
+}
+
+#Preview("Settings section description text") {
+    SettingsSectionDescriptionText(text: "Explains the whole group, under its title.")
+        .padding()
+        .frame(width: 320)
 }
 
 #Preview("Settings navigation rows") {
