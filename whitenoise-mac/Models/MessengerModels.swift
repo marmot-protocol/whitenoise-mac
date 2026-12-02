@@ -1266,6 +1266,16 @@ nonisolated struct MessageMediaDownload: Hashable, Sendable {
     let mediaType: String
     let sizeBytes: UInt64
     let sizeLabel: String
+    /// Whether this download's own type and name are both set, so they alone decide the kind
+    /// and the caller's fallbacks never apply.
+    private let ownValuesDecideKind: Bool
+    /// The file extension this download's own type and name resolve to, worked out once like
+    /// `sizeLabel`: `detailText` runs on every render of a document card, and a `UTType` lookup
+    /// per call costs more than the formatter it replaced. Only the extension is kept, not the
+    /// localized generic word, so the card picks up a language change the next time it renders;
+    /// `L10n.string` is not something SwiftUI tracks, so that render has to come from elsewhere,
+    /// as it does for the row's other `L10n.string` labels.
+    private let ownFileExtensionKind: String?
 
     init(
         payload: DownloadedMediaPayload,
@@ -1278,6 +1288,10 @@ nonisolated struct MessageMediaDownload: Hashable, Sendable {
         self.mediaType = mediaType
         self.sizeBytes = sizeBytes
         self.sizeLabel = Self.sizeLabel(for: sizeBytes)
+        self.ownValuesDecideKind = mediaType.nilIfBlank != nil && fileName.nilIfBlank != nil
+        self.ownFileExtensionKind =
+            ownValuesDecideKind
+            ? AttachmentContentType.fileExtensionKind(mediaType: mediaType, fileName: fileName) : nil
     }
 
     init(
@@ -1299,12 +1313,82 @@ nonisolated struct MessageMediaDownload: Hashable, Sendable {
         payload.data
     }
 
-    func detailText(fallbackMediaType: String) -> String {
-        "\(mediaType.nilIfBlank ?? fallbackMediaType) - \(sizeLabel)"
+    /// The document card's second line. The fallbacks are the attachment's own type and name,
+    /// the same ones the card's title and icon fall back to, so the label never describes a
+    /// different file than the title names.
+    func detailText(fallbackMediaType: String, fallbackFileName: String) -> String {
+        let fileExtensionKind =
+            ownValuesDecideKind
+            ? ownFileExtensionKind
+            : AttachmentContentType.fileExtensionKind(
+                mediaType: mediaType.nilIfBlank ?? fallbackMediaType,
+                fileName: fileName.nilIfBlank ?? fallbackFileName
+            )
+        let kind = fileExtensionKind ?? AttachmentContentType.genericKindLabel
+        return "\(kind) - \(sizeLabel)"
     }
 
     private static func sizeLabel(for sizeBytes: UInt64) -> String {
         ByteCountFormatter.string(fromByteCount: Int64(clamping: sizeBytes), countStyle: .file)
+    }
+}
+
+/// What kind of file an attachment is: its MIME type when the system knows it (never a dynamic
+/// type), then its file name's extension, then `.data`. The one resolution behind both a
+/// document card's icon and its kind label.
+nonisolated enum AttachmentContentType {
+    static func resolve(mediaType: String, fileName: String) -> UTType {
+        let trimmedMediaType = mediaType.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedMediaType.isEmpty,
+            let mimeType = UTType(mimeType: trimmedMediaType),
+            !mimeType.isDynamic
+        {
+            return mimeType
+        }
+        let ext = URL(fileURLWithPath: fileName).pathExtension.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !ext.isEmpty, let extType = UTType(filenameExtension: ext) {
+            return extType
+        }
+        return .data
+    }
+
+    /// A short, human-readable kind for a document: the file name's own extension when it is a
+    /// more specific name for the declared type ("SWIFT" for `main.swift` sent as `text/plain`),
+    /// else the type's preferred file extension ("PDF" for `application/pdf`), then the file
+    /// name's own extension, then the generic
+    /// "File", so a card never reads a MIME type such as `application/octet-stream`. Shared by
+    /// the loaded and the still-downloading document card, so the label does not change when
+    /// the bytes land.
+    static func kindLabel(mediaType: String, fileName: String) -> String {
+        fileExtensionKind(mediaType: mediaType, fileName: fileName) ?? genericKindLabel
+    }
+
+    /// Longer than this and an extension stops reading as a kind ("VERYLONGCUSTOMEXTENSION"),
+    /// so the card says "File" instead.
+    private static let maxKindLabelLength = 8
+
+    static var genericKindLabel: String {
+        L10n.string("File")
+    }
+
+    /// The upper-cased extension naming the file's kind, or nil when neither the type nor the
+    /// name gives one. Reads the same resolved type as the card's icon. The name's extension
+    /// wins only when its type conforms to that resolved type, since it is then the same kind
+    /// said more precisely (`photo.jpg` reads "JPG", not "JPEG"); a name that contradicts the
+    /// declared type (`x.bin` sent as `application/pdf`) never overrides it. The name's
+    /// extension also covers a type with no preferred one (`public.data` for
+    /// `application/octet-stream`).
+    static func fileExtensionKind(mediaType: String, fileName: String) -> String? {
+        let contentType = resolve(mediaType: mediaType, fileName: fileName)
+        let nameExtension = (fileName as NSString).pathExtension.nilIfBlank
+        let nameRefinesType =
+            nameExtension.flatMap { UTType(filenameExtension: $0) }?.conforms(to: contentType) ?? false
+        let ext =
+            nameRefinesType
+            ? nameExtension
+            : contentType.preferredFilenameExtension?.nilIfBlank ?? nameExtension
+        guard let ext, ext.count <= maxKindLabelLength else { return nil }
+        return ext.uppercased()
     }
 }
 

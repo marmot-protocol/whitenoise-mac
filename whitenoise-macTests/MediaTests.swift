@@ -5450,10 +5450,11 @@ struct MediaTests: WorkspaceTestSupport {
         )
         var cachedTotal = 0
         var repeatedFormatterTotal = 0
+        let kind = AttachmentContentType.kindLabel(mediaType: download.mediaType, fileName: download.fileName)
 
         let cachedMilliseconds = measuredMilliseconds {
             for _ in 0..<100_000 {
-                cachedTotal += download.detailText(fallbackMediaType: "image/png").count
+                cachedTotal += download.detailText(fallbackMediaType: "image/png", fallbackFileName: "image.png").count
             }
         }
 
@@ -5463,7 +5464,7 @@ struct MediaTests: WorkspaceTestSupport {
                     fromByteCount: Int64(clamping: download.sizeBytes),
                     countStyle: .file
                 )
-                repeatedFormatterTotal += "\(download.mediaType) - \(size)".count
+                repeatedFormatterTotal += "\(kind) - \(size)".count
             }
         }
 
