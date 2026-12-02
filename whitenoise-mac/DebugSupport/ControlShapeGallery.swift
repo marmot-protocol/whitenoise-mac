@@ -68,12 +68,6 @@
                 }
                 LabeledContent {
                     GalleryButtonTrio()
-                        .wnButtonShape(.rounded)
-                } label: {
-                    Text(verbatim: "Now: default .rounded · Regular")
-                }
-                LabeledContent {
-                    GalleryButtonTrio()
                         .wnButtonShape(.capsule)
                         .disabled(true)
                 } label: {
@@ -184,31 +178,17 @@
 
         var body: some View {
             Section {
-                LabeledContent {
-                    GallerySegmentedPicker(selection: $selection)
-                } label: {
-                    Text(verbatim: "Native, regular (now)")
-                }
-                LabeledContent {
-                    GallerySegmentedPicker(selection: $selection)
-                        .buttonBorderShape(.capsule)
-                } label: {
-                    Text(verbatim: "+ buttonBorderShape(.capsule)")
-                }
-                LabeledContent {
-                    GallerySegmentedPicker(selection: $selection)
-                        .controlSize(.large)
-                } label: {
-                    Text(verbatim: "+ controlSize(.large)")
-                }
-                LabeledContent {
-                    GalleryAppKitCapsuleSegments(selection: $selection)
-                        .fixedSize()
-                } label: {
-                    Text(verbatim: "AppKit borderShape .capsule (26+)")
+                ForEach(GallerySize.allCases) { size in
+                    LabeledContent {
+                        GallerySegmentedPicker(selection: $selection)
+                            .buttonBorderShape(.capsule)
+                            .controlSize(size.controlSize)
+                    } label: {
+                        Text(verbatim: "Capsule · \(size.name)")
+                    }
                 }
             } header: {
-                Text(verbatim: "Segmented pickers: which one draws a capsule?")
+                Text(verbatim: "Segmented pickers")
             }
         }
     }
@@ -228,41 +208,6 @@
             .pickerStyle(.segmented)
             .tint(WNColor.switchOnTint)
             .fixedSize()
-        }
-    }
-
-    private struct GalleryAppKitCapsuleSegments: NSViewRepresentable {
-        @Binding var selection: Int
-
-        func makeCoordinator() -> Coordinator { Coordinator(selection: $selection) }
-
-        func makeNSView(context: Context) -> NSSegmentedControl {
-            let control = NSSegmentedControl(
-                labels: GalleryAppearance.allCases.map(\.rawValue),
-                trackingMode: .selectOne,
-                target: context.coordinator,
-                action: #selector(Coordinator.changed(_:))
-            )
-            control.selectedSegmentBezelColor = WNNSColor.switchOnTint
-            if #available(macOS 26.0, *) {
-                control.borderShape = .capsule
-            }
-            return control
-        }
-
-        func updateNSView(_ control: NSSegmentedControl, context: Context) {
-            context.coordinator.selection = $selection
-            control.selectedSegment = selection
-        }
-
-        final class Coordinator: NSObject {
-            var selection: Binding<Int>
-
-            init(selection: Binding<Int>) { self.selection = selection }
-
-            @objc func changed(_ sender: NSSegmentedControl) {
-                selection.wrappedValue = sender.selectedSegment
-            }
         }
     }
 
@@ -364,12 +309,6 @@
                     }
                 } label: {
                     Text(verbatim: "Number + stepper (Data Usage)")
-                }
-                LabeledContent {
-                    TextField(text: $name) { Text(verbatim: "Name") }
-                        .textFieldStyle(.roundedBorder)
-                } label: {
-                    Text(verbatim: "Now: .roundedBorder")
                 }
             } header: {
                 Text(verbatim: "Single-line fields")
