@@ -192,6 +192,14 @@ final class WorkspaceState {
             // `onChange(of: chat.id)` never sees a switch that remounts the conversation (Settings
             // and back, or a chat whose model is not ready yet), so it ends here.
             if oldValue != selection {
+                if case .chat(let previousChatId) = oldValue, let activeAccountId {
+                    let previousDraftKey = ComposerDraftKey(
+                        accountId: activeAccountId,
+                        chatId: previousChatId
+                    )
+                    retireAdmittedPendingOutgoingMediaMessages(for: previousDraftKey)
+                    retireAdmittedPendingOutgoingTextMessages(for: previousDraftKey)
+                }
                 messagePendingDeletion = nil
                 messagePendingEditHistory = nil
                 cancelMessageSelection()

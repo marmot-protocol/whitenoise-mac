@@ -1602,9 +1602,12 @@ nonisolated enum PendingOutgoingTextMessageState: Hashable, Sendable {
     /// the message — a relay that takes the predecessor thirty seconds to give up on used to be
     /// thirty seconds with the message nowhere at all.
     case queued
-    /// Handed to the core, which commits and projects an own send locally *before* it publishes,
-    /// so the real row normally takes this one's place within a frame or two.
+    /// Handed to the core and still awaiting durable local admission.
     case publishing
+    /// Durably admitted locally by MDK and waiting for the authoritative projection to return the
+    /// row carrying this client token. Renders like `.publishing`, but can retire immediately if
+    /// the user leaves the conversation before the projection arrives.
+    case admitted
     /// The publish failed and the core retracted its local projection, leaving this row the only
     /// copy of what the user wrote. It keeps the text and owns the retry.
     case failed

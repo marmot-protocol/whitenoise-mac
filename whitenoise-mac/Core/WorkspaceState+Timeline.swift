@@ -327,7 +327,6 @@ extension WorkspaceState {
         preparedSenderProfiles: [String: ChatPeerProfile]? = nil,
         preparedMentionNames: MarkdownMentionNames? = nil,
         preparedReactions: [String: PreparedMessageReactions]? = nil,
-        projectedClientTokens: Set<String>? = nil,
         marksLatestRowRead: Bool = true
     ) async {
         guard
@@ -427,58 +426,72 @@ extension WorkspaceState {
         if didChangeMediaAttachments {
             clearMediaReferenceResolutionCache(forAccountId: account.id, groupIdHex: groupIdHex)
         }
-        if let projectedClientTokens,
-            !projectedClientTokens.isEmpty,
-            let draftKey = selectedComposerDraftKey,
-            draftKey.accountId == account.id,
-            draftKey.chatId == groupIdHex
-        {
-            let pending = pendingOutgoingTextMessagesByConversation[draftKey] ?? []
-            let reconciledIds = pending.compactMap { message in
-                projectedClientTokens.contains(message.clientToken) ? message.id : nil
-            }
-            if !reconciledIds.isEmpty {
-                let reconciled = Set(reconciledIds)
-                for id in reconciled {
-                    pendingOutgoingTextSendTasks.removeValue(forKey: id)?.cancel()
-                }
-                let remaining = pending.filter { !reconciled.contains($0.id) }
-                pendingOutgoingTextMessagesByConversation[draftKey] = remaining.isEmpty ? nil : remaining
-            }
-            let pendingMedia = pendingOutgoingMediaMessagesByConversation[draftKey] ?? []
-            let reconciledMediaIds = Set(
-                pendingMedia.compactMap { message in
-                    projectedClientTokens.contains(message.clientToken) ? message.id : nil
-                })
-            if !reconciledMediaIds.isEmpty {
-                // Prime the projected row from the plaintext still owned by its optimistic
-                // message before removing that message. The encrypted disk cache is durable but
-                // asynchronous; without this handoff, the first frame would regress to a spinner.
-                for pendingMessage in pendingMedia where reconciledMediaIds.contains(pendingMessage.id) {
-                    guard
-                        let record = page.messages.first(where: {
-                            $0.clientToken == pendingMessage.clientToken
-                        }),
-                        let projectedMessage = visibleMessages.first(where: {
-                            $0.id == record.messageIdHex
-                        })
-                    else { continue }
-                    for attachment in projectedMessage.mediaAttachments where attachment.rejectionKind == nil {
-                        _ = mediaDownloadStateStore(
-                            for: projectedMessage,
-                            attachment: attachment
-                        )
-                    }
-                }
-                for id in reconciledMediaIds {
-                    pendingOutgoingMediaSendTasks.removeValue(forKey: id)?.cancel()
-                }
-                let remaining = pendingMedia.filter { !reconciledMediaIds.contains($0.id) }
-                pendingOutgoingMediaMessagesByConversation[draftKey] = remaining.isEmpty ? nil : remaining
-            }
-        }
+        reconcilePendingOutgoingMessages(
+            from: page.messages,
+            visibleMessagesById: ensureMessageTimelineStore(for: groupIdHex).lookup,
+            accountId: account.id,
+            groupIdHex: groupIdHex
+        )
         guard marksLatestRowRead else { return }
         await markLatestVisibleMessageRead(groupIdHex: groupIdHex, account: account, client: client)
+    }
+
+    private func reconcilePendingOutgoingMessages(
+        from records: [TimelineMessageRecordFfi],
+        visibleMessagesById: [String: MessageItem],
+        accountId: String,
+        groupIdHex: String
+    ) {
+        let resolvedTokens = Set(records.compactMap(\.clientToken))
+        guard
+            !resolvedTokens.isEmpty,
+            let draftKey = selectedComposerDraftKey,
+            draftKey.accountId == accountId,
+            draftKey.chatId == groupIdHex
+        else { return }
+
+        let pending = pendingOutgoingTextMessagesByConversation[draftKey] ?? []
+        let reconciledIds = Set(
+            pending.compactMap { message in
+                resolvedTokens.contains(message.clientToken) ? message.id : nil
+            })
+        if !reconciledIds.isEmpty {
+            for id in reconciledIds {
+                pendingOutgoingTextSendTasks.removeValue(forKey: id)?.cancel()
+            }
+            let remaining = pending.filter { !reconciledIds.contains($0.id) }
+            pendingOutgoingTextMessagesByConversation[draftKey] = remaining.isEmpty ? nil : remaining
+        }
+
+        let pendingMedia = pendingOutgoingMediaMessagesByConversation[draftKey] ?? []
+        let reconciledMediaIds = Set(
+            pendingMedia.compactMap { message in
+                resolvedTokens.contains(message.clientToken) ? message.id : nil
+            })
+        if !reconciledMediaIds.isEmpty {
+            // Prime the projected row from the plaintext still owned by its optimistic
+            // message before removing that message. The encrypted disk cache is durable but
+            // asynchronous; without this handoff, the first frame would regress to a spinner.
+            for pendingMessage in pendingMedia where reconciledMediaIds.contains(pendingMessage.id) {
+                guard
+                    let record = records.first(where: {
+                        $0.clientToken == pendingMessage.clientToken
+                    }),
+                    let projectedMessage = visibleMessagesById[record.messageIdHex]
+                else { continue }
+                for attachment in projectedMessage.mediaAttachments where attachment.rejectionKind == nil {
+                    _ = mediaDownloadStateStore(
+                        for: projectedMessage,
+                        attachment: attachment
+                    )
+                }
+            }
+            for id in reconciledMediaIds {
+                pendingOutgoingMediaSendTasks.removeValue(forKey: id)?.cancel()
+            }
+            let remaining = pendingMedia.filter { !reconciledMediaIds.contains($0.id) }
+            pendingOutgoingMediaMessagesByConversation[draftKey] = remaining.isEmpty ? nil : remaining
+        }
     }
 
     private func canApplyTimelineWindow(
@@ -671,24 +684,36 @@ extension WorkspaceState {
                 windowLimit: Self.timelineWindowLimit
             )
         }
-        guard result.didChange else { return }
+        if result.didChange {
+            if result.didChangeMediaAttachments {
+                clearMediaReferenceResolutionCache(forAccountId: account.id, groupIdHex: groupIdHex)
+            }
 
-        if result.didChangeMediaAttachments {
-            clearMediaReferenceResolutionCache(forAccountId: account.id, groupIdHex: groupIdHex)
+            finalizeTimelineStoreMutation(
+                groupIdHex: groupIdHex,
+                paging: TimelinePagingState(
+                    hasMoreBefore: paging.hasMoreBefore || result.didTrimOlderMessages,
+                    hasMoreAfter: paging.hasMoreAfter,
+                    isLoadingBefore: paging.isLoadingBefore,
+                    isLoadingAfter: paging.isLoadingAfter
+                ),
+                pruneMediaDownloads: result.didRemoveMessages
+                    || result.didTrimOlderMessages
+                    || result.didChangeMediaAttachments
+            )
         }
-
-        finalizeTimelineStoreMutation(
-            groupIdHex: groupIdHex,
-            paging: TimelinePagingState(
-                hasMoreBefore: paging.hasMoreBefore || result.didTrimOlderMessages,
-                hasMoreAfter: paging.hasMoreAfter,
-                isLoadingBefore: paging.isLoadingBefore,
-                isLoadingAfter: paging.isLoadingAfter
-            ),
-            pruneMediaDownloads: result.didRemoveMessages
-                || result.didTrimOlderMessages
-                || result.didChangeMediaAttachments
+        // Reconcile pending bubbles for any upserted row currently in the rendered window, even
+        // when the projection did not mutate `timelineStore` (e.g. a re-upsert of an already
+        // present row). Filtering by `timelineStore.lookup` ensures a detached-window suppressed
+        // message does not retire its placeholder prematurely.
+        let presentRecords = upsertRecords.filter { timelineStore.lookup[$0.messageIdHex] != nil }
+        reconcilePendingOutgoingMessages(
+            from: presentRecords,
+            visibleMessagesById: timelineStore.lookup,
+            accountId: account.id,
+            groupIdHex: groupIdHex
         )
+        guard result.didChange else { return }
         await markLatestVisibleMessageRead(groupIdHex: groupIdHex, account: account, client: client)
     }
 
@@ -1512,8 +1537,7 @@ extension WorkspaceState {
                 groupIdHex: groupIdHex,
                 account: account,
                 client: client,
-                owner: owner,
-                projectedClientTokens: Set(page.messages.compactMap(\.clientToken))
+                owner: owner
             )
         } catch {
             guard
