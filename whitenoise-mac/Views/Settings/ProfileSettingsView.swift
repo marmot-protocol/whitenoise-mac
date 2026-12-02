@@ -37,7 +37,7 @@ struct ProfileSettingsView: View {
                     text: $workspace.profileDraft.displayName,
                     prompt: Text(L10n.string("Enter your name"))
                 )
-                .wnPillField()
+                .textFieldStyle(.roundedBorder)
                 .disabled(!workspace.isProfileFormEnabled)
                 .accessibilityIdentifier("settings.profile.name")
 
