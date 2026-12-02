@@ -465,9 +465,25 @@ private struct ChatListFilterMenu: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.locale) private var locale
     @State private var anchor = ChatListFilterMenuAnchor()
+    @Environment(\.sidebarToolbarMorphHost) private var morphHost
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var morph = ChatListFilterMorphPresenter()
 
     var body: some View {
         Button {
+            // In the toolbar pill on macOS 26 and later the capsule's glass grows into the menu
+            // (M-106); anywhere else the native pull-down drops from the control.
+            if let morphHost,
+                morph.open(
+                    host: morphHost,
+                    selection: workspace.chatListFilter,
+                    locale: locale,
+                    reduceMotion: reduceMotion,
+                    onSelect: { workspace.chatListFilter = $0 }
+                )
+            {
+                return
+            }
             anchor.popUp(current: workspace.chatListFilter) { workspace.chatListFilter = $0 }
         } label: {
             ChatListFilterLabel(filter: workspace.chatListFilter)
@@ -549,7 +565,7 @@ private final class ChatListFilterMenuTarget: NSObject {
 /// On any other filter, an inverted capsule (ink fill, background-coloured glyph and name) the same
 /// height as the cell, like the iOS chat list's filter: the filter in use is named on the control
 /// that changes it, so no row above the list is needed.
-private struct ChatListFilterLabel: View {
+struct ChatListFilterLabel: View {
     let filter: ChatListFilter
 
     @Environment(\.locale) private var locale

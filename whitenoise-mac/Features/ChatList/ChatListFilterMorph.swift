@@ -1,0 +1,522 @@
+import AppKit
+import SwiftUI
+
+/// The filter menu as the Filter control's own glass growing into a panel (M-106): New Chat and the
+/// loupe fade out, and the capsule's glass grows from where it sits into the menu, keeping its top
+/// edge, widening to either side as far as its rows need and growing down. Closing runs it back.
+///
+/// A toolbar item cannot draw past the toolbar, so the morph runs in a borderless child window laid
+/// exactly over the toolbar controls (`SidebarToolbarMorphHost`): the toolbar hides its controls
+/// while the window draws stand-ins in the same place, and shows them again once the glass is back.
+/// The window never becomes key, so the main window keeps its active look and its first responder;
+/// the menu's keys and clicks come through a local event monitor, as a menu's do.
+///
+/// macOS 26 and later only; earlier systems, and a control outside the toolbar pill, keep the
+/// native pull-down.
+@MainActor
+final class ChatListFilterMorphPresenter {
+    private var panel: NSPanel?
+    private var model: ChatListFilterMorphModel?
+    private weak var host: SidebarToolbarMorphHost?
+    private weak var parent: NSWindow?
+    private var onSelect: ((ChatListFilter) -> Void)?
+    private var reduceMotion = false
+    private var monitor: Any?
+    private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+    private var isClosing = false
+
+    /// Starts the morph. Returns `false`, having changed nothing, when it cannot run here (before
+    /// macOS 26, or the toolbar controls are not laid out in a window).
+    func open(
+        host: SidebarToolbarMorphHost,
+        selection: ChatListFilter,
+        locale: Locale,
+        reduceMotion: Bool,
+        onSelect: @escaping (ChatListFilter) -> Void
+    ) -> Bool {
+        guard #available(macOS 26.0, *), panel == nil, !isClosing,
+            let parent = host.capsuleView?.window,
+            let capsule = SidebarToolbarMorphHost.screenFrame(of: host.capsuleView)
+        else { return false }
+        let newChat = SidebarToolbarMorphHost.screenFrame(of: host.newChatView)
+
+        // The rows' natural size, so the glass knows where it is going on its first frame.
+        let rowsSize = NSHostingView(
+            rootView: ChatListFilterMorphRows(selection: selection, highlighted: nil, onHover: { _, _ in }, onChoose: { _ in })
+                .environment(\.locale, locale)
+                .fixedSize()
+        ).fittingSize
+        // Centred on the capsule, never past New Chat's trailing edge (the column's trailing inset)
+        // nor the column's leading inset; the top edge stays the capsule's.
+        let width = max(rowsSize.width, capsule.width)
+        let trailingLimit = (newChat ?? capsule).maxX
+        let leadingLimit = parent.frame.minX + MessagesLayout.sidebarListRowInset
+        let minX = max(leadingLimit, min(capsule.midX - width / 2, trailingLimit - width))
+        let menu = CGRect(x: minX, y: capsule.maxY - rowsSize.height, width: width, height: rowsSize.height)
+
+        var union = capsule.union(menu)
+        if let newChat { union = union.union(newChat) }
+        let frame = union.insetBy(dx: -ChatListFilterMorphMetrics.margin, dy: -ChatListFilterMorphMetrics.margin).integral
+        // SwiftUI's coordinates in the window: origin at the top left.
+        func local(_ rect: CGRect) -> CGRect {
+            CGRect(x: rect.minX - frame.minX, y: frame.maxY - rect.maxY, width: rect.width, height: rect.height)
+        }
+
+        let model = ChatListFilterMorphModel(
+            selection: selection,
+            showsSearch: host.showsSearch,
+            capsule: local(capsule),
+            newChat: newChat.map(local),
+            menu: local(menu)
+        )
+        let panel = ChatListFilterMorphPanel(contentRect: frame)
+        panel.appearance = parent.effectiveAppearance
+        let hosting = NSHostingView(
+            rootView: ChatListFilterMorphView(
+                model: model,
+                reduceMotion: reduceMotion,
+                onChoose: { [weak self] in self?.choose($0) }
+            )
+            .environment(\.locale, locale)
+            .frame(width: frame.width, height: frame.height, alignment: .topLeading)
+        )
+        hosting.frame = NSRect(origin: .zero, size: frame.size)
+        panel.contentView = hosting
+        hosting.layoutSubtreeIfNeeded()
+
+        self.panel = panel
+        self.model = model
+        self.host = host
+        self.parent = parent
+        self.onSelect = onSelect
+        self.reduceMotion = reduceMotion
+
+        // The stand-ins are drawn before the toolbar hides, so the swap shows no gap.
+        parent.addChildWindow(panel, ordered: .above)
+        host.isHandedOff = true
+        installMonitors()
+        // On the next pass, once the stand-ins are on screen, grow the glass.
+        DispatchQueue.main.async { [weak self, weak model] in
+            guard let self, let model, !self.isClosing else { return }
+            withAnimation(self.animation) { model.isExpanded = true }
+        }
+        return true
+    }
+
+    private var animation: Animation {
+        reduceMotion ? .easeInOut(duration: 0.15) : .smooth(duration: 0.3)
+    }
+
+    private func choose(_ filter: ChatListFilter) {
+        guard let model, !isClosing else { return }
+        model.selection = filter
+        onSelect?(filter)
+        // A filter other than Chats names itself on the control, which changes the capsule's width:
+        // let the hidden toolbar lay out, then fold the glass back to where the capsule now is.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let model = self.model, let panel = self.panel else { return }
+            if let capsule = SidebarToolbarMorphHost.screenFrame(of: self.host?.capsuleView) {
+                model.capsule = Self.local(capsule, in: panel.frame)
+            }
+            self.close()
+        }
+    }
+
+    private static func local(_ rect: CGRect, in frame: CGRect) -> CGRect {
+        CGRect(x: rect.minX - frame.minX, y: frame.maxY - rect.maxY, width: rect.width, height: rect.height)
+    }
+
+    /// Folds the glass back into the capsule, then hands the controls back to the toolbar.
+    func close() {
+        guard let model, !isClosing else { return }
+        isClosing = true
+        removeMonitors()
+        withAnimation(animation, completionCriteria: .logicallyComplete) {
+            model.isExpanded = false
+        } completion: { [weak self] in
+            self?.teardown()
+        }
+    }
+
+    private func teardown() {
+        host?.isHandedOff = false
+        if let panel {
+            parent?.removeChildWindow(panel)
+            panel.orderOut(nil)
+        }
+        panel = nil
+        model = nil
+        onSelect = nil
+        isClosing = false
+    }
+
+    // MARK: Menu keys and clicks
+
+    private func installMonitors() {
+        monitor = NSEvent.addLocalMonitorForEvents(
+            matching: [.keyDown, .leftMouseDown, .rightMouseDown, .otherMouseDown]
+        ) { [weak self] event in
+            guard let self else { return event }
+            return self.handle(event) ? nil : event
+        }
+        guard let parent else { return }
+        let center = NotificationCenter.default
+        for name in [
+            NSWindow.didResignKeyNotification, NSWindow.didResizeNotification,
+            NSWindow.willEnterFullScreenNotification, NSWindow.willExitFullScreenNotification,
+            NSWindow.didChangeScreenNotification, NSWindow.willCloseNotification,
+        ] {
+            let token = center.addObserver(forName: name, object: parent, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.close() }
+            }
+            observers.append((center, token))
+        }
+        let workspaceCenter = NSWorkspace.shared.notificationCenter
+        let token = workspaceCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.close() }
+        }
+        observers.append((workspaceCenter, token))
+    }
+
+    private func removeMonitors() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        for (center, token) in observers { center.removeObserver(token) }
+        observers = []
+    }
+
+    /// Returns `true` when the event was the menu's and is consumed.
+    private func handle(_ event: NSEvent) -> Bool {
+        guard let model, let panel else { return false }
+        switch event.type {
+        case .keyDown:
+            guard event.window === parent || event.window === panel else { return false }
+            return handleKey(event, model: model)
+        default:
+            if event.window === panel {
+                // A click on a row chooses it (the window never becomes key, so the row's own button
+                // would first need a click to activate it); anywhere else in the glass is ignored.
+                if event.type == .leftMouseDown, model.isExpanded, let row = model.highlighted {
+                    choose(row)
+                    return true
+                }
+                if model.menu.contains(Self.localPoint(of: event, in: panel)) { return true }
+            }
+            // A click outside closes the menu; in its own window it is consumed, as a menu consumes
+            // it, so it doesn't also act on what it landed on.
+            close()
+            return event.window === parent || event.window === panel
+        }
+    }
+
+    private static func localPoint(of event: NSEvent, in panel: NSPanel) -> CGPoint {
+        let point = event.locationInWindow
+        return CGPoint(x: point.x, y: panel.frame.height - point.y)
+    }
+
+    private func handleKey(_ event: NSEvent, model: ChatListFilterMorphModel) -> Bool {
+        // Command shortcuts close the menu and go on to the app, as with a menu.
+        if !event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+            close()
+            return false
+        }
+        switch event.keyCode {
+        case 125: model.moveHighlight(by: 1)  // ↓
+        case 126: model.moveHighlight(by: -1)  // ↑
+        case 36, 76, 49:  // Return, Enter, Space
+            if let row = model.highlighted { choose(row) }
+        case 53: close()  // Escape
+        default:
+            if let characters = event.charactersIgnoringModifiers, !characters.isEmpty {
+                model.typeSelect(characters, locale: Locale.current)
+            }
+        }
+        return true
+    }
+}
+
+/// The morph's state, in the child window's coordinates (origin at the top left).
+@MainActor @Observable
+final class ChatListFilterMorphModel {
+    var isExpanded = false
+    var selection: ChatListFilter
+    /// The row under the pointer or the arrow keys; the filter in use when the menu opens.
+    var highlighted: ChatListFilter?
+    let showsSearch: Bool
+    /// Where the capsule's glass sits in the toolbar; updated after a choice renames the control.
+    var capsule: CGRect
+    let newChat: CGRect?
+    let menu: CGRect
+
+    init(selection: ChatListFilter, showsSearch: Bool, capsule: CGRect, newChat: CGRect?, menu: CGRect) {
+        self.selection = selection
+        self.highlighted = selection
+        self.showsSearch = showsSearch
+        self.capsule = capsule
+        self.newChat = newChat
+        self.menu = menu
+    }
+
+    func moveHighlight(by step: Int) {
+        let filters = ChatListFilter.allCases
+        guard let highlighted, let index = filters.firstIndex(of: highlighted) else {
+            self.highlighted = step > 0 ? filters.first : filters.last
+            return
+        }
+        self.highlighted = filters[(index + step + filters.count) % filters.count]
+    }
+
+    /// Type-select, as in a menu: the next filter after the highlighted one whose name starts with
+    /// the typed text, ignoring case and accents.
+    func typeSelect(_ characters: String, locale: Locale) {
+        let filters = ChatListFilter.allCases
+        let start = highlighted.flatMap { filters.firstIndex(of: $0) }.map { $0 + 1 } ?? 0
+        let ordered = Array(filters[start...]) + Array(filters[..<start])
+        let match = ordered.first { filter in
+            filter.title.range(
+                of: characters,
+                options: [.anchored, .caseInsensitive, .diacriticInsensitive],
+                locale: locale
+            ) != nil
+        }
+        if let match { highlighted = match }
+    }
+}
+
+private enum ChatListFilterMorphMetrics {
+    /// Room around the glass in the child window for its rim and shadow.
+    static let margin: CGFloat = 24
+    /// The open menu's corners: the profile switcher panel's, so the sidebar's glass panels match.
+    static let menuCornerRadius: CGFloat = 20
+    /// Between the menu's edge and its rows' highlight, which stays concentric with the corners.
+    static let inset: CGFloat = 4
+    /// One column for the filters' symbols, which differ in width, so every name starts together.
+    static let symbolColumnWidth: CGFloat = 20
+    /// The capsule's glyph cells and their gap, as the toolbar pill lays them out.
+    static let glyphCell: CGFloat = 28
+    static let glyphSpacing: CGFloat = 8
+}
+
+/// Never key or main: the main window keeps its active look and its first responder.
+private final class ChatListFilterMorphPanel: NSPanel {
+    init(contentRect: CGRect) {
+        super.init(contentRect: contentRect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        isOpaque = false
+        backgroundColor = .clear
+        // The glass draws its own shadow; a window shadow would lag the animation.
+        hasShadow = false
+        animationBehavior = .none
+        isReleasedWhenClosed = false
+        hidesOnDeactivate = true
+        collectionBehavior = [.fullScreenAuxiliary, .transient, .ignoresCycle]
+    }
+
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+/// The child window's content: stand-ins for the toolbar controls, and the capsule's glass growing
+/// into the menu. One glass surface changes its frame and corners, so its top edge never moves.
+@available(macOS 26.0, *)
+private struct ChatListFilterMorphView: View {
+    let model: ChatListFilterMorphModel
+    let reduceMotion: Bool
+    let onChoose: (ChatListFilter) -> Void
+
+    var body: some View {
+        let expanded = model.isExpanded
+        // Reduce Motion: the glass doesn't travel; the menu fades in over the capsule's place.
+        let surface = expanded || reduceMotion ? model.menu : model.capsule
+        let radius = expanded || reduceMotion ? ChatListFilterMorphMetrics.menuCornerRadius : model.capsule.height / 2
+        let shape = RoundedRectangle(cornerRadius: radius, style: .circular)
+
+        ZStack(alignment: .topLeading) {
+            if let newChat = model.newChat {
+                ChatListFilterMorphNewChatStandIn()
+                    .frame(width: newChat.width, height: newChat.height)
+                    .glassEffect(.regular, in: Circle())
+                    .opacity(expanded ? 0 : 1)
+                    .offset(x: newChat.minX, y: newChat.minY)
+            }
+
+            if reduceMotion {
+                ChatListFilterMorphCapsuleFace(selection: model.selection, showsSearch: model.showsSearch)
+                    .frame(width: model.capsule.width, height: model.capsule.height, alignment: .leading)
+                    .glassEffect(.regular, in: Capsule())
+                    .opacity(expanded ? 0 : 1)
+                    .offset(x: model.capsule.minX, y: model.capsule.minY)
+            }
+
+            ZStack(alignment: .topLeading) {
+                if !reduceMotion {
+                    // The capsule's face stays where the capsule is while the glass grows past it.
+                    ChatListFilterMorphCapsuleFace(selection: model.selection, showsSearch: model.showsSearch)
+                        .frame(height: model.capsule.height)
+                        .opacity(expanded ? 0 : 1)
+                        .offset(x: model.capsule.minX - surface.minX)
+                }
+                ChatListFilterMorphRows(
+                    selection: model.selection,
+                    highlighted: model.highlighted,
+                    onHover: { filter, hovering in
+                        guard model.isExpanded else { return }
+                        if hovering {
+                            model.highlighted = filter
+                        } else if model.highlighted == filter {
+                            model.highlighted = nil
+                        }
+                    },
+                    onChoose: onChoose
+                )
+                .frame(width: model.menu.width, height: model.menu.height, alignment: .topLeading)
+                .opacity(expanded ? 1 : 0)
+                .offset(x: model.menu.minX - surface.minX)
+                .allowsHitTesting(expanded)
+            }
+            .frame(width: surface.width, height: surface.height, alignment: .topLeading)
+            .clipShape(shape)
+            // Denser once open, as the profile switcher's panel is, so the rows under it don't read
+            // through the names.
+            .glassEffect(
+                expanded ? .regular.tint(Color(nsColor: .windowBackgroundColor).opacity(0.6)) : .regular,
+                in: shape
+            )
+            .shadow(color: Color(nsColor: .shadowColor).opacity(expanded ? 0.18 : 0), radius: 16, y: 4)
+            .opacity(reduceMotion && !expanded ? 0 : 1)
+            .offset(x: surface.minX, y: surface.minY)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("chat.list.filter.panel")
+    }
+}
+
+/// The toolbar capsule's content, drawn as the toolbar pill draws it: the filter control's face in
+/// its cell, then the loupe while search is closed.
+private struct ChatListFilterMorphCapsuleFace: View {
+    let selection: ChatListFilter
+    let showsSearch: Bool
+
+    var body: some View {
+        HStack(spacing: ChatListFilterMorphMetrics.glyphSpacing) {
+            ChatListFilterLabel(filter: selection)
+                .frame(minWidth: ChatListFilterMorphMetrics.glyphCell)
+            if showsSearch {
+                Image(systemName: "magnifyingglass")
+                    .frame(width: ChatListFilterMorphMetrics.glyphCell, height: ChatListFilterMorphMetrics.glyphCell)
+            }
+        }
+        .imageScale(.large)
+        .fontWeight(.regular)
+        .symbolRenderingMode(.monochrome)
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 4)
+        .fixedSize()
+        .accessibilityHidden(true)
+    }
+}
+
+/// New Chat's glyph, as the toolbar draws it, while its glass fades out.
+private struct ChatListFilterMorphNewChatStandIn: View {
+    var body: some View {
+        Image(systemName: "plus.bubble")
+            .imageScale(.large)
+            .fontWeight(.regular)
+            .symbolRenderingMode(.monochrome)
+            .foregroundStyle(.primary)
+            .accessibilityHidden(true)
+    }
+}
+
+/// The menu's rows: Chats, Unread and Invites narrow the main list; Archived and Left Chats are
+/// buckets of their own, so a separator keeps the two kinds apart.
+private struct ChatListFilterMorphRows: View {
+    let selection: ChatListFilter
+    let highlighted: ChatListFilter?
+    let onHover: (ChatListFilter, Bool) -> Void
+    let onChoose: (ChatListFilter) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(ChatListFilter.allCases, id: \.self) { filter in
+                ChatListFilterMorphRow(
+                    filter: filter,
+                    isSelected: filter == selection,
+                    isHighlighted: filter == highlighted,
+                    onHover: { onHover(filter, $0) },
+                    action: { onChoose(filter) }
+                )
+                if filter == .invites {
+                    Divider()
+                        .padding(.vertical, 4)
+                        .padding(.horizontal, 8)
+                }
+            }
+        }
+        .padding(ChatListFilterMorphMetrics.inset)
+    }
+}
+
+/// One filter: a checkmark column (the filter in use), the filter's monochrome symbol, its name, and
+/// the profile switcher rows' quiet fill while the pointer or the arrow keys are on it.
+private struct ChatListFilterMorphRow: View {
+    let filter: ChatListFilter
+    let isSelected: Bool
+    let isHighlighted: Bool
+    let onHover: (Bool) -> Void
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                // Kept in place but hidden on other rows, so every symbol and name shares a column.
+                Image(systemName: "checkmark")
+                    .fontWeight(.semibold)
+                    .opacity(isSelected ? 1 : 0)
+                    .accessibilityHidden(true)
+                Image(systemName: filter.systemImage)
+                    .symbolRenderingMode(.monochrome)
+                    .frame(width: ChatListFilterMorphMetrics.symbolColumnWidth)
+                    .accessibilityHidden(true)
+                Text(filter.title)
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .font(.body)
+            .foregroundStyle(.primary)
+            .padding(.leading, 8)
+            .padding(.trailing, 16)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
+            .background {
+                if isHighlighted {
+                    RoundedRectangle(
+                        cornerRadius: ChatListFilterMorphMetrics.menuCornerRadius - ChatListFilterMorphMetrics.inset,
+                        style: .continuous
+                    )
+                    .fill(Color(nsColor: .unemphasizedSelectedContentBackgroundColor))
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .onHover(perform: onHover)
+        .accessibilityLabel(filter.title)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+#Preview("Filter menu rows") {
+    ChatListFilterMorphRows(selection: .unread, highlighted: .invites, onHover: { _, _ in }, onChoose: { _ in })
+        .fixedSize()
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20))
+        .padding()
+}
+
+#Preview("Capsule face") {
+    ChatListFilterMorphCapsuleFace(selection: .active, showsSearch: true)
+        .frame(height: 36)
+        .background(.regularMaterial, in: Capsule())
+        .padding()
+}
