@@ -66,8 +66,8 @@ private struct WNDisabledSwitchToggleStyle: ToggleStyle {
 }
 
 extension View {
-    /// Scoped monochrome tint for a native state control: switch, checkbox, radio group,
-    /// segmented picker or slider (M-22).
+    /// Scoped monochrome tint for a native state control: switch, checkbox, radio group or
+    /// slider (M-22).
     ///
     /// On macOS the app's `AccentColor` reaches controls only when the user's system accent is
     /// Multicolor; any other choice repaints every untinted control in that hue. Tinting the
@@ -76,6 +76,11 @@ extension View {
     /// dot are drawn white on top of the tint and would vanish on white in Dark appearance. Apply
     /// it to the control, never to a window or pane root, so focus rings, selection and links keep
     /// their system colors.
+    ///
+    /// Never on a segmented picker: untinted, AppKit draws its selected segment as a neutral raised
+    /// thumb on a grey track (`NSSegmentedControl.selectedSegmentBezelColor` left `nil`), which is
+    /// already monochrome whatever the system accent is. A tint sets that bezel colour and turns
+    /// the selected segment into a solid black block.
     func wnStateControlTint() -> some View {
         modifier(WNStateControlTint())
     }

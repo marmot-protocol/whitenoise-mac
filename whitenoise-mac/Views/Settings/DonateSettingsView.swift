@@ -42,9 +42,10 @@ struct DonateSettingsView: View {
                     }
                 }
                 .pickerStyle(.segmented)
-                .buttonBorderShape(.capsule)  // C15: a capsule, not the native rounded track.
+                // Untinted (M-22): AppKit draws the selected segment as a neutral raised thumb
+                // on a grey track; a tint would fill it black. Capsule as in the macOS 26 reference (C15).
+                .buttonBorderShape(.capsule)
                 .labelsHidden()
-                .wnStateControlTint()
                 .fixedSize()
 
                 Spacer(minLength: 0)
