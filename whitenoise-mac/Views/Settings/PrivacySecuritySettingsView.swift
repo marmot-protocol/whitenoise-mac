@@ -64,7 +64,7 @@ struct PrivacySecuritySettingsView: View {
             // alert this opens, which is still drawn in red; the ellipsis says one follows.
             SettingsSection(
                 title: L10n.string("Device Data"),
-                footer: L10n.string(
+                description: L10n.string(
                     "Signs out every account and permanently removes all White Noise data from this Mac."
                 )
             ) {
@@ -266,8 +266,8 @@ private struct StoredDiagnosticLogsSection: View {
         if hasLogs || knowsThereAreNone {
             SettingsSection(
                 title: L10n.string("Stored Diagnostic Logs"),
-                // The footer is about logs that exist; with none stored it has nothing to keep.
-                footer: hasLogs
+                // The description is about logs that exist; with none stored it has nothing to keep.
+                description: hasLogs
                     ? L10n.string("Turning logging off keeps existing logs until you clear them.") : nil,
                 showsFooterActions: hasLogs
             ) {
@@ -336,7 +336,7 @@ struct DiagnosticLogRetentionSection: View {
     var body: some View {
         SettingsSection(
             title: L10n.string("Log Retention"),
-            footer: L10n.string(
+            description: L10n.string(
                 "Older logs are deleted automatically. Over the storage limit, the oldest logs that were already sent, or have nowhere to be sent, are deleted; logs waiting to be sent are kept until they reach the age limit."
             )
         ) {
