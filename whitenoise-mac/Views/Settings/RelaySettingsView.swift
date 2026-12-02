@@ -224,7 +224,7 @@ struct RelayEndpointRow: View {
                     }
 
                     Text(relay.url)
-                        .font(.system(.caption, design: .monospaced))
+                        .font(.caption)
                         .foregroundStyle(WNColor.backgroundContentSecondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
