@@ -28,16 +28,40 @@ struct WNToggle<Label: View>: View {
     var presentation: WNTogglePresentation = .switch
     @ViewBuilder let label: Label
 
+    @Environment(\.isEnabled) private var isEnabled
+
     var body: some View {
         Group {
             switch presentation {
-            case .switch:
+            case .switch where isEnabled:
                 Toggle(isOn: $isOn) { label }.toggleStyle(.switch)
+            case .switch:
+                Toggle(isOn: $isOn) { label }.toggleStyle(WNDisabledSwitchToggleStyle())
             case .checkbox:
                 Toggle(isOn: $isOn) { label }.toggleStyle(.checkbox)
             }
         }
         .wnStateControlTint()
+    }
+}
+
+/// A disabled switch that dims as a whole.
+///
+/// The native switch keeps its thumb full white when disabled in Dark appearance, so a disabled
+/// row read as dimmed text beside a stark knob. This lays the row out as the grouped form lays out
+/// a switch (label leading, control trailing) and draws the native switch at half opacity. Only a
+/// disabled `WNToggle` uses it; an enabled one stays the plain native switch.
+private struct WNDisabledSwitchToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        LabeledContent {
+            Toggle(isOn: configuration.$isOn) { configuration.label }
+                .toggleStyle(.switch)
+                .labelsHidden()
+                .opacity(0.5)
+        } label: {
+            configuration.label
+                .accessibilityHidden(true)
+        }
     }
 }
 
@@ -94,6 +118,7 @@ extension WNToggle where Label == Text {
     @Previewable @State var withGlyph = true
     @Previewable @State var withoutGlyph = false
     @Previewable @State var checked = true
+    @Previewable @State var unavailable = false
 
     Form {
         Section {
@@ -101,6 +126,11 @@ extension WNToggle where Label == Text {
             WNToggle("Audit Logging", isOn: $withoutGlyph)
             WNToggle("Subordinate option", isOn: $checked, presentation: .checkbox)
         }
+        Section {
+            WNToggle("Local notifications", isOn: $unavailable)
+            WNToggle("Native push", isOn: $withGlyph)
+        }
+        .disabled(true)
     }
     .formStyle(.grouped)
     .frame(width: 420)
