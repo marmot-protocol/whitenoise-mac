@@ -510,8 +510,12 @@ private struct ArchivedEmptyDrawerState: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        WNEmptyStateView(title: L10n.string("No Archived Chats", locale: locale))
-            .padding()
+        WNEmptyStateView(
+            title: L10n.string("No Archived Chats", locale: locale),
+            description: L10n.string("Chats you archive will appear here.", locale: locale),
+            systemImage: "archivebox"
+        )
+        .padding()
     }
 }
 
@@ -519,8 +523,12 @@ private struct InvitesEmptyDrawerState: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        WNEmptyStateView(title: L10n.string("No Pending Invites", locale: locale))
-            .padding()
+        WNEmptyStateView(
+            title: L10n.string("No Pending Invites", locale: locale),
+            description: L10n.string("Invitations to new chats will appear here.", locale: locale),
+            systemImage: "envelope"
+        )
+        .padding()
     }
 }
 
@@ -533,8 +541,12 @@ private struct UnreadEmptyDrawerState: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        WNEmptyStateView(title: L10n.string("No Unread Chats", locale: locale))
-            .padding()
+        WNEmptyStateView(
+            title: L10n.string("No Unread Chats", locale: locale),
+            description: L10n.string("You’re all caught up.", locale: locale),
+            systemImage: "message.badge"
+        )
+        .padding()
     }
 }
 
@@ -542,8 +554,12 @@ private struct LeftEmptyDrawerState: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        WNEmptyStateView(title: L10n.string("No Left Chats", locale: locale))
-            .padding()
+        WNEmptyStateView(
+            title: L10n.string("No Left Chats", locale: locale),
+            description: L10n.string("Chats you leave or are removed from will appear here.", locale: locale),
+            systemImage: "rectangle.portrait.and.arrow.right"
+        )
+        .padding()
     }
 }
 

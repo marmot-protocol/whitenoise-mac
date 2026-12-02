@@ -2047,8 +2047,12 @@ struct EmptyDrawerState: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        WNEmptyStateView(title: L10n.string("No Chats", locale: locale))
-            .padding()
+        WNEmptyStateView(
+            title: L10n.string("No Chats", locale: locale),
+            description: L10n.string("Start a new chat to send a message.", locale: locale),
+            systemImage: "bubble.left.and.bubble.right"
+        )
+        .padding()
     }
 }
 
@@ -2073,25 +2077,20 @@ private struct EmptyConversationView: View {
 /// the window carries the message once instead of twice.
 private struct EmptyDetailView: View {
     @Environment(WorkspaceState.self) private var workspace
+    @Environment(SessionState.self) private var session
     @Environment(\.locale) private var locale
 
     var body: some View {
         Group {
-            // Text only, as Mail's "No Message Selected" (M-25): no glyph, and a button only
-            // where the action exists.
+            // "No Chat Selected" stays text only, as Mail's "No Message Selected" (M-25). Only an
+            // account with nothing to select gets the full empty state and its one action.
             if workspace.accounts.isEmpty {
                 ContentUnavailableView {
                     Text(L10n.string("No Profiles", locale: locale))
                 }
             } else if workspace.hasNoChats {
-                ContentUnavailableView {
-                    Text(L10n.string("No Chats", locale: locale))
-                } actions: {
-                    Button(L10n.string("New Chat", locale: locale)) {
-                        workspace.showNewChat()
-                    }
-                    .wnPrimaryButtonStyle()
-                    .disabled(workspace.isNewChatComposerVisible)
+                NoChatsDetailState(offersNewChat: offersNewChat) {
+                    workspace.showNewChat()
                 }
             } else {
                 ContentUnavailableView {
@@ -2103,6 +2102,70 @@ private struct EmptyDetailView: View {
         .navigationTitle("")
         .toolbar(removing: .title)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+    }
+
+    /// Whether the pane may offer New Chat. Not while the sidebar is already doing something
+    /// else with the user's attention — composing a chat or group, showing another filter, or
+    /// searching — so the window never holds two competing calls to action, or a dimmed one.
+    private var offersNewChat: Bool {
+        !workspace.isNewChatComposerVisible
+            && workspace.chatListFilter == .active
+            && workspace.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && session.accountScope?.globalMessageSearch.isActive != true
+    }
+}
+
+/// The detail pane for an account with no chats at all: the full Apple empty state, with a
+/// large prominent New Chat pill when the pane is allowed to offer it.
+private struct NoChatsDetailState: View {
+    @Environment(\.locale) private var locale
+    let offersNewChat: Bool
+    let onNewChat: () -> Void
+
+    var body: some View {
+        ContentUnavailableView {
+            Label(L10n.string("No Chats", locale: locale), systemImage: "bubble.left.and.bubble.right")
+        } description: {
+            Text(L10n.string("Start a new chat to send a message.", locale: locale))
+        } actions: {
+            if offersNewChat {
+                NewChatPillButton(action: onNewChat)
+            }
+        }
+    }
+}
+
+/// The empty state's one action: the largest prominent capsule the platform draws, in the app's
+/// monochrome ink. Liquid Glass on macOS 26; the existing prominent capsule on macOS 15.6.
+private struct NewChatPillButton: View {
+    @Environment(\.locale) private var locale
+    let action: () -> Void
+
+    var body: some View {
+        let title = L10n.string("New Chat", locale: locale)
+
+        // `.extraLarge` resolves to `.large` on the Mac, so `.large` is the largest pill. The
+        // size and shape wrap the style so the tier's own environment reads see them.
+        Group {
+            if #available(macOS 26, *) {
+                Button(action: action) {
+                    // Named, as the sent bubble's text is: the ink glass is `fillPrimary`, so its
+                    // content is the `fill` family's pairing token in both appearances.
+                    Label(title, systemImage: "plus.bubble")
+                        .foregroundStyle(WNColor.fillContentPrimary)
+                }
+                .buttonBorderShape(.capsule)
+                .tint(WNColor.fillPrimary)
+                .buttonStyle(.glassProminent)
+            } else {
+                Button(action: action) {
+                    Label(title, systemImage: "plus.bubble")
+                }
+                .wnPrimaryButtonStyle()
+            }
+        }
+        .controlSize(.large)
+        .wnButtonShape(.capsule)
     }
 }
 
@@ -2119,5 +2182,21 @@ private struct EmptyDetailView: View {
 #Preview("Empty detail") {
     EmptyDetailView()
         .environment(WorkspaceState.preview())
+        .environment(SessionState())
         .frame(width: 480, height: 360)
+}
+
+#Preview("No chats, New Chat offered") {
+    NoChatsDetailState(offersNewChat: true) {}
+        .frame(width: 480, height: 360)
+}
+
+#Preview("No chats, sidebar busy") {
+    NoChatsDetailState(offersNewChat: false) {}
+        .frame(width: 480, height: 360)
+}
+
+#Preview("New Chat pill") {
+    NewChatPillButton {}
+        .padding()
 }
