@@ -29,6 +29,13 @@ extension WorkspaceState {
     func handleNotificationUpdate(_ update: NotificationUpdateFfi) async {
         guard !update.isFromSelf else { return }
         guard !deliveredNotificationKeys.contains(update.notificationKey) else { return }
+        let startingAccount = AccountExit.notificationAccount(
+            accountIdHex: update.accountIdHex,
+            accountRef: update.accountRef,
+            in: self
+        )
+        guard startingAccount?.unlinked != true else { return }
+        let accountWasKnownAtStart = startingAccount != nil
         let activeNotificationAccountId =
             activeAccount?.accountIdHex == update.accountIdHex ? activeAccount?.id : nil
         // A same-account settings toggle/load that commits while the FFI read is
@@ -81,6 +88,14 @@ extension WorkspaceState {
             await refreshNotificationAuthorizationStatus()
         }
         guard notificationAuthorizationStatus.canPostNotifications else { return }
+        guard
+            !AccountExit.shouldSuppressNotification(
+                accountIdHex: update.accountIdHex,
+                accountRef: update.accountRef,
+                wasKnownAtStart: accountWasKnownAtStart,
+                in: self
+            )
+        else { return }
 
         do {
             let request = localNotificationRequest(
@@ -88,6 +103,18 @@ extension WorkspaceState {
                 withholdingContent: chatVerdict == .ringWithoutContent
             )
             try await localNotificationCenter.post(request)
+            if AccountExit.shouldSuppressNotification(
+                accountIdHex: update.accountIdHex,
+                accountRef: update.accountRef,
+                wasKnownAtStart: accountWasKnownAtStart,
+                in: self
+            ) {
+                await localNotificationCenter.removeNotifications(
+                    forAccountIdHexes: [update.accountIdHex],
+                    includingIdentifiers: [request.identifier]
+                )
+                return
+            }
             rememberDeliveredNotificationKey(update.notificationKey)
         } catch {
             setBackgroundStatus(UserFacingError.message(for: error))
@@ -298,11 +325,27 @@ extension WorkspaceState {
     ) -> LocalNotificationRequest {
         let nickname = contactNicknames(forOwnerAccountIdHex: update.accountIdHex)
             .nickname(forContactAccountIdHex: update.sender.accountIdHex)
-        let senderName =
-            nickname
-            ?? PeerDisplayText.sanitize(update.sender.displayName)
-            ?? PeerDisplayText.sanitize(update.sender.accountIdHex)
-            ?? L10n.string("Someone")
+        // The profile cache belongs to the account on screen, so it only names senders of
+        // notifications addressed to that account.
+        let cachedProfile: NotificationSenderName.CachedNames? =
+            if activeAccount?.accountIdHex.caseInsensitiveCompare(update.accountIdHex) == .orderedSame,
+                let resolved = peerProfileFFICache[update.sender.accountIdHex]?.resolved
+            {
+                NotificationSenderName.CachedNames(
+                    profileDisplayName: resolved.profileDisplayName,
+                    profileName: resolved.profileName,
+                    directoryDisplayName: resolved.directoryDisplayName
+                )
+            } else {
+                nil
+            }
+        let senderName = NotificationSenderName.resolve(
+            nickname: nickname,
+            publishedName: update.sender.displayName,
+            cachedProfile: cachedProfile,
+            senderAccountIdHex: update.sender.accountIdHex,
+            npub: { client?.npub(accountIdHex: update.sender.accountIdHex) }
+        )
         let senderTemplateName = PeerDisplayText.templateFragment(senderName)
         let groupName = PeerDisplayText.sanitize(update.groupName)
         // A GIF's envelope would otherwise put a GIPHY CDN URL on the banner and the lock screen.

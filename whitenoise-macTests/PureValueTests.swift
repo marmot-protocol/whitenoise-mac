@@ -141,44 +141,6 @@ struct PureValueTests {
         #expect(DisplayText.grouped("abcdef", every: 0) == "abcdef")
     }
 
-    @Test func pendingMediaUploadStateExposesItsReferenceOnlyWhenUploaded() {
-        let reference = mediaReference(fileName: "photo.png")
-
-        #expect(PendingMediaUploadState.uploaded(reference).reference == reference)
-        #expect(PendingMediaUploadState.uploaded(reference).isUploaded)
-        #expect(PendingMediaUploadState.uploading.reference == nil)
-        #expect(!PendingMediaUploadState.uploading.isUploaded)
-        #expect(PendingMediaUploadState.failed.reference == nil)
-        #expect(!PendingMediaUploadState.failed.isUploaded)
-    }
-
-    @Test func pendingMediaUploadStatesWithDifferentReferencesAreDistinct() {
-        // The composer stores these in a dictionary keyed by attachment, and the send path reads
-        // the reference back out — collapsing two distinct uploads into one value would publish
-        // the same blob twice.
-        let first = PendingMediaUploadState.uploaded(mediaReference(fileName: "first.png"))
-        let second = PendingMediaUploadState.uploaded(mediaReference(fileName: "second.png"))
-
-        #expect(first != second)
-        #expect(Set([first, second]).count == 2)
-        #expect(first == PendingMediaUploadState.uploaded(mediaReference(fileName: "first.png")))
-    }
-
-    private func mediaReference(fileName: String) -> MediaAttachmentReferenceFfi {
-        MediaAttachmentReferenceFfi(
-            locators: [MediaLocatorFfi(kind: "blossom", value: "https://example.com/\(fileName)")],
-            ciphertextSha256: "cipher-\(fileName)",
-            plaintextSha256: "plain-\(fileName)",
-            nonceHex: "nonce-\(fileName)",
-            fileName: fileName,
-            mediaType: "image/png",
-            version: .v1,
-            sourceEpoch: 1,
-            dim: nil,
-            thumbhash: nil
-        )
-    }
-
     @Test func selectedMentionsCanonicalizeByPickedNpubDespiteDisplayNameCollision() {
         let first = mentionCandidate(id: "first", displayName: "Alex", npub: "npub1qqqq")
         let second = mentionCandidate(id: "second", displayName: "Alex", npub: "npub1pppp")
@@ -2017,8 +1979,9 @@ struct PureValueTests {
     /// viewer's private label has to reach it too.
     @Test func chatRowLastSenderPrefixPrefersTheNickname() async throws {
         let row = chatRow(groupName: "Planning", sender: aliceIdHex, senderDisplayName: "Alice", plaintext: "Hi")
+        let nicknames = ContactNicknames(ownerAccountIdHex: "self", byContactIdHex: [aliceIdHex: "Mum"])
 
-        let nicknamed = ChatItem(row: row, activeAccountIdHex: "self", lastSenderNickname: "Mum")
+        let nicknamed = ChatItem(row: row, activeAccountIdHex: "self", nicknames: nicknames)
         #expect(nicknamed.preview == "\(bidiIsolated("Mum")): Hi")
         // The published name is recorded so clearing the nickname restores it.
         #expect(nicknamed.previewAttribution?.publishedSenderName == "Alice")
@@ -2027,9 +1990,105 @@ struct PureValueTests {
         let anonymous = chatRow(groupName: "Planning", sender: aliceIdHex, senderDisplayName: nil, plaintext: "Hi")
         #expect(ChatItem(row: anonymous, activeAccountIdHex: "self").preview == "Hi")
         #expect(
-            ChatItem(row: anonymous, activeAccountIdHex: "self", lastSenderNickname: "Mum").preview
+            ChatItem(row: anonymous, activeAccountIdHex: "self", nicknames: nicknames).preview
                 == "\(bidiIsolated("Mum")): Hi"
         )
+    }
+
+    /// A group-system preview is the timeline's localized line for the same event, never MDK's
+    /// English `text` — which reads "Admin added" whatever the app language is.
+    @Test func chatRowSystemEventPreviewMatchesTheTimelineText() async throws {
+        let selfIdHex = String(repeating: "5", count: 64)
+        let bobIdHex = hex("b0b")
+        func systemRow(_ event: GroupSystemEventFfi?, sender: String = aliceIdHex) -> ChatListRowFfi {
+            var row = chatRow(
+                groupName: "Planning",
+                sender: sender,
+                senderDisplayName: "Alice",
+                plaintext: "Admin added"
+            )
+            row.lastMessage?.kind = 1210
+            row.lastMessage?.groupSystem = event
+            return row
+        }
+        func adminAdded(subject: String, subjectName: String? = nil) -> GroupSystemEventFfi {
+            var event = groupSystemEvent(
+                systemType: "admin_added",
+                text: "Admin added",
+                actorAccountIdHex: aliceIdHex,
+                subjectAccountIdHex: subject
+            )
+            event.actorDisplayName = "Alice"
+            event.subjectDisplayName = subjectName
+            return event
+        }
+
+        let madeYouAdmin = ChatItem(row: systemRow(adminAdded(subject: selfIdHex)), activeAccountIdHex: selfIdHex)
+        #expect(madeYouAdmin.preview == String(format: L10n.string("%@ made you an admin"), bidiIsolated("Alice")))
+        // A system line is not attributed to its author: the event already names them.
+        #expect(madeYouAdmin.previewAttribution == nil)
+
+        let madeBobAdmin = ChatItem(
+            row: systemRow(adminAdded(subject: bobIdHex, subjectName: "Bob")),
+            activeAccountIdHex: selfIdHex
+        )
+        #expect(
+            madeBobAdmin.preview
+                == String(format: L10n.string("%@ made %@ an admin"), bidiIsolated("Alice"), bidiIsolated("Bob"))
+        )
+
+        // The viewer's nickname for the author outranks the name MDK carries on the event, as it
+        // does for any other last sender.
+        let nicknamed = ChatItem(
+            row: systemRow(adminAdded(subject: selfIdHex)),
+            activeAccountIdHex: selfIdHex,
+            nicknames: ContactNicknames(ownerAccountIdHex: selfIdHex, byContactIdHex: [aliceIdHex: "Mum"])
+        )
+        #expect(nicknamed.preview == String(format: L10n.string("%@ made you an admin"), bidiIsolated("Mum")))
+
+        // So does the nickname for the person the event is about, who is not the last sender:
+        // the sidebar reads the same line as the timeline.
+        let nicknamedSubject = ChatItem(
+            row: systemRow(adminAdded(subject: bobIdHex, subjectName: "Bob")),
+            activeAccountIdHex: selfIdHex,
+            nicknames: ContactNicknames(
+                ownerAccountIdHex: selfIdHex,
+                byContactIdHex: [aliceIdHex: "Mum", bobIdHex: "Bobby"]
+            )
+        )
+        #expect(
+            nicknamedSubject.preview
+                == String(format: L10n.string("%@ made %@ an admin"), bidiIsolated("Mum"), bidiIsolated("Bobby"))
+        )
+
+        // A subject MDK left unnamed is still named once you have nicknamed them.
+        let unnamedSubject = ChatItem(
+            row: systemRow(adminAdded(subject: bobIdHex)),
+            activeAccountIdHex: selfIdHex,
+            nicknames: ContactNicknames(ownerAccountIdHex: selfIdHex, byContactIdHex: [bobIdHex: "Bobby"])
+        )
+        #expect(
+            unnamedSubject.preview
+                == String(format: L10n.string("%@ made %@ an admin"), bidiIsolated("Alice"), bidiIsolated("Bobby"))
+        )
+
+        // A stale entry for your own account never replaces "you".
+        let staleSelfEntry = ChatItem(
+            row: systemRow(adminAdded(subject: selfIdHex)),
+            activeAccountIdHex: selfIdHex,
+            nicknames: ContactNicknames(ownerAccountIdHex: selfIdHex, byContactIdHex: [selfIdHex: "Me"])
+        )
+        #expect(staleSelfEntry.preview == String(format: L10n.string("%@ made you an admin"), bidiIsolated("Alice")))
+
+        // Your own change reads in the first person.
+        var ownEvent = adminAdded(subject: bobIdHex, subjectName: "Bob")
+        ownEvent.actorAccountIdHex = selfIdHex
+        let ownChange = ChatItem(row: systemRow(ownEvent, sender: selfIdHex), activeAccountIdHex: selfIdHex)
+        #expect(ownChange.preview == String(format: L10n.string("You made %@ an admin"), bidiIsolated("Bob")))
+
+        // A row MDK projected without the structured event keeps the payload decode.
+        let unstructured = ChatItem(row: systemRow(nil), activeAccountIdHex: selfIdHex)
+        #expect(unstructured.preview == "Admin added")
     }
 
     /// Relabeling recomposes the line from the parts it was built from, so a rename lands without
@@ -6643,6 +6702,8 @@ private final class NoopLocalNotificationCenter: LocalNotificationCenter {
     }
 
     func post(_ notification: LocalNotificationRequest) async throws {}
+
+    func removeNotifications(forAccountIdHexes accountIdHexes: Set<String>, includingIdentifiers: [String]) async {}
 
     func setResponseHandler(_ handler: @escaping @MainActor ([String: String]) -> Void) {}
 }

@@ -8,7 +8,7 @@ import Testing
 
 @testable import whitenoise_mac
 
-struct GroupImageSearchResultTests {
+@MainActor struct GroupImageSearchResultTests {
     private func record(_ fields: [String: Any]) throws -> OpenverseImageRecord {
         var json: [String: Any] = ["id": "img-1"]
         json.merge(fields) { _, new in new }
@@ -87,11 +87,55 @@ struct GroupImageSearchResultTests {
         #expect(dimension(1024, -1) == nil)
     }
 
-    @Test func creditLineCombinesCreatorAndUppercasedLicense() {
-        #expect(result(creator: " Ada ", license: " by-sa ").creditLine == "Ada · BY-SA")
+    @Test func creditLineCombinesCreatorAndLicenseName() {
+        #expect(result(creator: " Ada ", license: " by-sa ").creditLine == "Ada · CC BY-SA")
         #expect(result(creator: "Ada", license: "  ").creditLine == "Ada")
         #expect(result(creator: nil, license: "cc0").creditLine == "CC0")
         #expect(result(creator: "", license: nil).creditLine == L10n.string("Openverse"))
+    }
+
+    @Test func licenseLabelNamesTheLicenseWithItsVersion() {
+        func label(_ license: String?, _ version: String?) -> String? {
+            var item = result(creator: nil, license: license)
+            item.licenseVersion = version
+            return item.licenseLabel
+        }
+        #expect(label("by", "4.0") == "CC BY 4.0")
+        #expect(label("BY-NC-SA", " 2.0 ") == "CC BY-NC-SA 2.0")
+        #expect(label("cc0", "1.0") == "CC0 1.0")
+        #expect(label("pdm", "1.0") == "Public Domain Mark 1.0")
+        #expect(label("by", "  ") == "CC BY")
+        #expect(label(nil, "4.0") == nil)
+    }
+
+    @Test func recordKeepsLicenseDetailsAndOnlyWebLinks() throws {
+        let mapped = try #require(
+            try record([
+                "url": "https://cdn.example/a.png",
+                "license": "by",
+                "license_version": "4.0",
+                "license_url": "https://creativecommons.org/licenses/by/4.0/",
+                "foreign_landing_url": "javascript:alert(1)",
+            ]).groupImageSearchResult
+        )
+        #expect(mapped.licenseLabel == "CC BY 4.0")
+        #expect(mapped.licenseLink == URL(string: "https://creativecommons.org/licenses/by/4.0/"))
+        #expect(mapped.sourceURL == nil)
+        #expect(mapped.sourceLink == nil)
+
+        let unsafeLicense = try #require(
+            try record(["url": "https://cdn.example/a.png", "license_url": "file:///etc/passwd"])
+                .groupImageSearchResult
+        )
+        #expect(unsafeLicense.licenseLink == nil)
+    }
+
+    @Test func responseDecodesThePageCount() throws {
+        let data = Data(#"{"results": [], "page_count": 7}"#.utf8)
+        #expect(try JSONDecoder().decode(OpenverseImageSearchResponse.self, from: data).pageCount == 7)
+
+        let legacy = Data(#"{"results": []}"#.utf8)
+        #expect(try JSONDecoder().decode(OpenverseImageSearchResponse.self, from: legacy).pageCount == nil)
     }
 
     @Test func searchErrorsDescribeThemselves() throws {

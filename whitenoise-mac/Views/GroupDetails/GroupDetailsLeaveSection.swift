@@ -134,7 +134,7 @@ struct GroupDetailsLeaveSection: View {
             // with someone to promote is not blocked — they are one extra step from leaving, and
             // the footer says which step.
             VStack(alignment: .leading, spacing: 4) {
-                if let blocker = disband.blockerMessage {
+                if let blocker = disband.blockerMessage(members: snapshot.members) {
                     SettingsFooterText(blocker)
                 }
                 if disband.lifecycle == .ended {
