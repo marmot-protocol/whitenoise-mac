@@ -580,23 +580,12 @@ extension WorkspaceState {
     /// two have nothing in common beyond opening the same sheet.
     func presentProfileImagePicker(destination: ProfileImagePickerDestination) {
         setProfileImageError(nil, for: destination)
-        profileImageSearchGeneration &+= 1
-        profileImageSearchQuery = ""
-        profileImageResults = []
-        profileImageResultsQuery = nil
-        selectedProfileImageResult = nil
-        isSearchingProfileImages = false
         profileImagePickerDestination = destination
         isProfileImagePickerPresented = true
     }
 
     func closeProfileImagePicker() {
         isProfileImagePickerPresented = false
-        profileImageSearchGeneration &+= 1
-        profileImageResults = []
-        profileImageResultsQuery = nil
-        selectedProfileImageResult = nil
-        isSearchingProfileImages = false
     }
 
     /// Point the profile-image machinery at a destination without opening the web picker.
@@ -618,56 +607,6 @@ extension WorkspaceState {
         setProfileImageError(nil, for: destination)
         profileImagePickerDestination = destination
         return true
-    }
-
-    /// Take the selection, or drop it when the tile already holding it is pressed again.
-    ///
-    /// Nothing is downloaded here. The prototype's grid is a radio group whose commit is a
-    /// separate button, and a selection that fetched bytes on the way in would spend a round trip
-    /// on every glance.
-    func selectProfileImage(_ result: GroupImageSearchResult) {
-        guard !isUploadingProfileImage else { return }
-        setProfileImageError(nil, for: profileImagePickerDestination)
-        selectedProfileImageResult = selectedProfileImageResult == result ? nil : result
-    }
-
-    func searchProfileImages() async {
-        let query = profileImageSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else {
-            profileImageSearchGeneration &+= 1
-            profileImageResults = []
-            profileImageResultsQuery = nil
-            isSearchingProfileImages = false
-            return
-        }
-
-        let destination = profileImagePickerDestination
-        setProfileImageError(nil, for: destination)
-        profileImageSearchGeneration &+= 1
-        let generation = profileImageSearchGeneration
-        isSearchingProfileImages = true
-        defer {
-            if profileImageSearchGeneration == generation {
-                isSearchingProfileImages = false
-            }
-        }
-
-        do {
-            let results = try await groupImageSearchClient.searchImages(query: query)
-            guard profileImageSearchGeneration == generation,
-                isProfileImagePickerPresented,
-                profileImageSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines) == query
-            else { return }
-            profileImageResults = results
-            profileImageResultsQuery = query
-        } catch {
-            guard profileImageSearchGeneration == generation, isProfileImagePickerPresented else { return }
-            profileImageResults = []
-            // A search that failed answered nothing, so the empty state goes back to asking for
-            // one rather than blaming the spelling of a query that was never run.
-            profileImageResultsQuery = nil
-            setProfileImageError(UserFacingError.message(for: error), for: destination)
-        }
     }
 
     /// Commit a picture that has already been through `AvatarCropSheet`.

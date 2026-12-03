@@ -54,6 +54,7 @@ final class AccountScope {
     @ObservationIgnored private var groupSafety: [String: GroupSafetyViewModel] = [:]
     @ObservationIgnored private var groupDisband: [String: GroupDisbandViewModel] = [:]
     @ObservationIgnored private var groupAccountDevices: [String: GroupAccountDevicesViewModel] = [:]
+    @ObservationIgnored private let linkedDevicesNotices: LinkedDevicesNoticeFileStore
     @ObservationIgnored private let groupDisbandHooks: GroupDisbandHooks
 
     init(
@@ -131,10 +132,13 @@ final class AccountScope {
             accountIdHex: account.accountIdHex,
             runtime: runtime
         )
+        let linkedDevicesNotices = LinkedDevicesNoticeFileStore(storageRootPath: runtime.storageRootPath)
+        self.linkedDevicesNotices = linkedDevicesNotices
         self.deviceLinking = DeviceLinkingViewModel(
             accountRef: account.accountRef,
             accountIdHex: account.accountIdHex,
-            runtime: runtime
+            runtime: runtime,
+            noticeStore: linkedDevicesNotices
         )
         self.recoveryStatus = AccountRecoveryStatusViewModel(
             accountRef: account.accountRef,
@@ -161,6 +165,9 @@ final class AccountScope {
         )
         chatListSelection.isEnding = { [weak self] groupIdHex in
             self?.endingGroupIds.contains(groupIdHex) == true
+        }
+        deviceLinking.onDidEnableGroupAccountDevices = { [weak self] groupIdHex in
+            await self?.groupAccountDevices[groupIdHex]?.markEnabledAndRefresh()
         }
     }
 
@@ -348,8 +355,9 @@ final class AccountScope {
         return model
     }
 
-    /// Whether this group lets members' linked devices join, and the admin switch for it. Pane changes
-    /// ask through the account's shared advisory prompter, hosted in `ContentView`.
+    /// Whether this group lets members' linked devices join, and the optional admin shortcut to
+    /// turn it on immediately. Pane changes ask through the account's shared advisory prompter,
+    /// hosted in `ContentView`.
     func accountDevicesModel(groupIdHex: String) -> GroupAccountDevicesViewModel {
         if let existing = groupAccountDevices[groupIdHex] { return existing }
         let model = GroupAccountDevicesViewModel(
