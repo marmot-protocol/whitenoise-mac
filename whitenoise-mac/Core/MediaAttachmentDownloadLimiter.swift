@@ -16,16 +16,12 @@ nonisolated enum MediaAttachmentDownloadConcurrency {
     /// UI loading or occupy all download slots indefinitely.
     static let defaultFfiDownloadTimeoutNanoseconds: UInt64 = 60 * 1_000_000_000
 
-    #if DEBUG
-        /// Shortened by tests that need a stalled download to give up in milliseconds. Unguarded
-        /// on purpose — it is written from a test before the code under test runs, never
-        /// concurrently with it — and `nonisolated(unsafe)` is what says so, here and to the
-        /// Swift 6 language mode, where nonisolated mutable global state is otherwise an error.
-        nonisolated(unsafe) static var ffiDownloadTimeoutNanoseconds: UInt64 =
-            defaultFfiDownloadTimeoutNanoseconds
-    #else
-        static let ffiDownloadTimeoutNanoseconds: UInt64 = defaultFfiDownloadTimeoutNanoseconds
-    #endif
+    /// The ceiling `withMediaAttachmentDownloadTimeout` applies when its caller names none.
+    /// Task-local rather than a mutable static: a caller (in practice a test that needs a stalled
+    /// download to give up in milliseconds) shortens it for one task tree with
+    /// `$ffiDownloadTimeoutNanoseconds.withValue(_:operation:)`, so parallel tests can never see
+    /// each other's value, and Debug and Release run the same code.
+    @TaskLocal static var ffiDownloadTimeoutNanoseconds: UInt64 = defaultFfiDownloadTimeoutNanoseconds
 }
 
 nonisolated struct MediaAttachmentDownloadTimeoutError: LocalizedError {
