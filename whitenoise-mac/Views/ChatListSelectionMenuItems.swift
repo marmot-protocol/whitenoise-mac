@@ -70,13 +70,13 @@ struct ChatListSelectionMenuItems: View {
                 Button(role: .destructive) {
                     model.requestDelete(selected)
                 } label: {
-                    Label { Text(L10n.string("Delete…", locale: locale)) } icon: { Image(nsImage: ChatRowMenuAction.deleteLocally.menuIcon) }
+                    Text(L10n.string("Delete…", locale: locale))
                 }
             } else {
                 Button(role: .destructive) {
                     model.requestLeave(selected)
                 } label: {
-                    Label { Text(L10n.string("Leave…", locale: locale)) } icon: { Image(nsImage: ChatRowMenuAction.leave.menuIcon) }
+                    Text(L10n.string("Leave…", locale: locale))
                 }
                 .disabled(!canLeave)
             }
