@@ -239,6 +239,7 @@ struct AccountSetupActionColumn<Actions: View>: View {
 /// so it reads as a note about the screen, apart from the outlined lists the user acts on.
 struct AccountSetupCallout<Lines: View>: View {
     @Environment(\.locale) private var locale
+    @Environment(\.wnNoteFill) private var noteFill
     let titleKey: String
     let symbol: String
     var isError = false
@@ -277,8 +278,9 @@ struct AccountSetupCallout<Lines: View>: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
+        // A note box on the card takes the card's note fill (M-108); an error keeps its own.
         .background(
-            (isError ? WNCalloutIntent.error : WNCalloutIntent.primary).background,
+            isError ? WNCalloutIntent.error.background : noteFill,
             in: .rect(cornerRadius: 10, style: .continuous)
         )
         .accessibilityElement(children: .combine)

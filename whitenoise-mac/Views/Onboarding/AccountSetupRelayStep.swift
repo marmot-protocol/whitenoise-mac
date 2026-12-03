@@ -421,10 +421,15 @@ struct AccountSetupRelayAddressList: View {
                         }
                     }
                     // Each row carries the card's whole inset, so the top and bottom match the sides
-                    // of a row instead of adding the card's own padding to it.
+                    // of a row instead of adding the card's own padding to it. At least a field's
+                    // height, as System Settings' grouped rows are, so the list keeps the column's
+                    // rhythm rather than packing its addresses tight.
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(
+                        maxWidth: .infinity, minHeight: WNInputMetrics.singleLineHeight,
+                        alignment: .leading
+                    )
                     .accessibilityElement(children: .combine)
                 }
             }
