@@ -192,6 +192,14 @@ final class WorkspaceState {
             // `onChange(of: chat.id)` never sees a switch that remounts the conversation (Settings
             // and back, or a chat whose model is not ready yet), so it ends here.
             if oldValue != selection {
+                if case .chat(let previousChatId) = oldValue, let activeAccountId {
+                    let previousDraftKey = ComposerDraftKey(
+                        accountId: activeAccountId,
+                        chatId: previousChatId
+                    )
+                    retireAdmittedPendingOutgoingMediaMessages(for: previousDraftKey)
+                    retireAdmittedPendingOutgoingTextMessages(for: previousDraftKey)
+                }
                 messagePendingDeletion = nil
                 messagePendingEditHistory = nil
                 cancelMessageSelection()
@@ -280,10 +288,6 @@ final class WorkspaceState {
     var pendingMediaAttachments: [PendingMediaAttachment] {
         guard let selectedComposerDraftKey else { return [] }
         return pendingMediaAttachmentsByConversation[selectedComposerDraftKey] ?? []
-    }
-    var pendingMediaUploadStates: [PendingMediaAttachment.ID: PendingMediaUploadState] {
-        guard let selectedComposerDraftKey else { return [:] }
-        return pendingMediaUploadStatesByConversation[selectedComposerDraftKey] ?? [:]
     }
     /// The recording the user just finished, waiting to be sent or discarded. While one is staged
     /// the composer shows the voice-draft bar instead of the text field and the media strip: a
@@ -480,29 +484,9 @@ final class WorkspaceState {
     var isCreatingChat = false
     var isRefreshingAccountProfiles = false
     var isGroupImagePickerPresented = false
-    var groupImageSearchQuery = ""
-    var groupImageResults: [GroupImageSearchResult] = []
-    var isSearchingGroupImages = false
     var isSavingGroupImage = false
     var isProfileImagePickerPresented = false
     var profileImagePickerDestination: ProfileImagePickerDestination = .activeAccount
-    var profileImageSearchQuery = ""
-    var profileImageResults: [GroupImageSearchResult] = []
-    /// The query `profileImageResults` answers, or `nil` when no search has settled.
-    ///
-    /// What separates "nothing found" from "nothing searched for yet", which an empty result list
-    /// and a non-empty field cannot: that pair is also what is on screen while the first query is
-    /// still being typed. Without this the picker's empty state told a user who had just searched
-    /// to enter a search, and told a user mid-word that there are no images.
-    var profileImageResultsQuery: String?
-    /// The result the web picker is holding, before it is committed.
-    ///
-    /// `wn-ios-prototype`'s `AvatarWebImagePickerView` picks in two steps — a tile takes the
-    /// selection badge, and **Done** is what applies it — so a mis-click costs nothing but
-    /// another click. The mac picker used to download, re-encode, and upload on the tile press
-    /// itself, which made every press irreversible and closed the sheet.
-    var selectedProfileImageResult: GroupImageSearchResult?
-    var isSearchingProfileImages = false
     var isUploadingProfileImage = false
     /// Decrypted group avatars are account/group/content-addressed. Chat items retain the payload
     /// they render; this lookup avoids a Blossom fetch on every chat-list enrichment pass.
@@ -605,14 +589,9 @@ final class WorkspaceState {
     var replyDraftContextByConversation: [ComposerDraftKey: MessageReplyContext] = [:]
     var editingMessageContextByConversation: [ComposerDraftKey: MessageEditContext] = [:]
     var pendingMediaAttachmentsByConversation: [ComposerDraftKey: [PendingMediaAttachment]] = [:]
-    var pendingMediaUploadStatesByConversation:
-        [ComposerDraftKey: [PendingMediaAttachment.ID: PendingMediaUploadState]] = [:]
-    /// In-flight stage-time Blossom uploads, so removing an attachment (or tearing the composer
-    /// down) cancels the upload it started instead of letting it land on a tile that is gone.
-    /// The task carries the reference it produced, so a Send pressed mid-upload can adopt the
-    /// running upload and await it rather than starting a second one.
-    @ObservationIgnored var pendingMediaUploadTasks:
-        [PendingMediaAttachment.ID: Task<MediaAttachmentReferenceFfi?, Never>] = [:]
+    /// In-flight draft file-copy tasks (`ComposerDraftStore.stageFile`) for large attachments
+    /// (`> maxInlineAttachmentBytes`), so removing, sending, or dropping the draft cancels the copy.
+    @ObservationIgnored var pendingMediaUploadTasks: [PendingMediaAttachment.ID: Task<Void, Never>] = [:]
     /// Media messages the user has already sent whose blobs are still going up, keyed by the
     /// composer they left. Rendered as loading bubbles at the foot of the transcript until the
     /// publish lands and the real timeline row replaces them.
@@ -621,12 +600,6 @@ final class WorkspaceState {
     /// conversation, so two messages sent back to back publish in the order they were pressed even
     /// when the second one's uploads finish first.
     @ObservationIgnored var pendingOutgoingMediaSendTasks: [PendingOutgoingMediaMessage.ID: Task<Void, Never>] = [:]
-    /// The uploads one outgoing message is waiting on — adopted from the composer where staging
-    /// had already started them, freshly created where it had not. Held separately from the
-    /// publish task because they are unstructured: adopting a running upload is the whole point,
-    /// and an adopted task predates the message that now owns it.
-    @ObservationIgnored var pendingOutgoingMediaUploadTasks:
-        [PendingOutgoingMediaMessage.ID: [Task<MediaAttachmentReferenceFfi?, Never>]] = [:]
     /// The publish task for the last text message handed off from each conversation's composer.
     /// One entry per composer is enough: it is what the *next* send in that conversation chains
     /// behind, and what teardown drops.
@@ -771,17 +744,6 @@ final class WorkspaceState {
     /// Wrapping owner token for new-chat lookup. Stale-result guards only compare equality, so
     /// wraparound preserves ownership semantics while avoiding overflow traps (issues #2, #182).
     var newChatLookupGeneration: UInt64 = 0
-    /// Monotonic token identifying the most recently started group-image (Openverse) search.
-    /// `searchGroupImages` captures the value before its `await` and only commits results /
-    /// clears `isSearchingGroupImages` while it is still current — i.e. no newer search has
-    /// superseded it and the picker is still on screen for the same query. This makes the
-    /// search last-request-wins (a slow earlier search cannot overwrite a newer one) and
-    /// prevents a search resolving after the picker is dismissed/reopened from repopulating
-    /// `groupImageResults`. Mirrors the new-chat lookup / settings-load generation guards
-    /// (issues #2, #4) and uses the same wrapping-token overflow hardening (issue #182).
-    /// See `searchGroupImages` / issue #110.
-    var groupImageSearchGeneration: UInt64 = 0
-    var profileImageSearchGeneration: UInt64 = 0
     var profileImageUploadGeneration: UInt64 = 0
     /// Monotonic token identifying the most recently started group-details load. `loadGroupDetails`
     /// captures the value on entry and only applies the fetched snapshot, clears
@@ -792,7 +754,7 @@ final class WorkspaceState {
     /// `loadGroupDetails` is reachable concurrently for the same group from `showGroupDetails`,
     /// `reloadSelectedGroupDetails`, `saveGroupProfile`, member-mutation paths, and
     /// `acceptGroupInvite`, and `applyGroupDetails` is completion-ordered, not request-ordered.
-    /// Mirrors the settings-load / group-image-search generation guards (issues #2, #4, #110)
+    /// Mirrors the settings-load generation guards (issues #2, #4)
     /// and uses the same wrapping-token overflow hardening (issue #182).
     /// See `loadGroupDetails` / issue #135.
     var groupDetailsLoadGeneration: UInt64 = 0
@@ -906,19 +868,16 @@ final class WorkspaceState {
         /// Production code only compares owner tokens for equality, so wraparound is valid.
         func seedStaleResultGenerationsForTesting(_ generation: UInt64) {
             newChatLookupGeneration = generation
-            groupImageSearchGeneration = generation
             groupDetailsLoadGeneration = generation
         }
 
         /// Bumps the same counters through their production `begin*` paths so tests exercise `&+=`.
         func bumpStaleResultGenerationsForTesting() -> (
             newChatLookup: UInt64,
-            groupImageSearch: UInt64,
             groupDetailsLoad: UInt64
         ) {
             return (
                 beginNewChatLookup(),
-                beginGroupImageSearch(),
                 beginGroupDetailsLoad()
             )
         }
@@ -926,12 +885,10 @@ final class WorkspaceState {
         /// Evaluates the production generation-ownership guards for a captured token.
         func ownsStaleResultGenerationsForTesting(generation: UInt64) -> (
             newChatLookup: Bool,
-            groupImageSearch: Bool,
             groupDetailsLoad: Bool
         ) {
             return (
                 ownsNewChatLookup(generation: generation),
-                ownsGroupImageSearch(generation: generation),
                 ownsGroupDetailsLoad(generation: generation)
             )
         }
@@ -1677,10 +1634,6 @@ final class WorkspaceState {
             && selectedChat?.canUseComposer == true
             && (!draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 || !pendingMediaAttachments.isEmpty)
-            // Deliberately *not* gated on the staged uploads. Attachments start uploading the
-            // moment they are staged, but an unfinished one only means the message spends its
-            // first moments as a loading bubble — it never means the user has to sit and wait for
-            // a button to come back (#710 made Send wait; this is the hybrid that does not).
             && !isSending
     }
 
@@ -2059,9 +2012,10 @@ extension ProfileDraft {
     }
 
     init(profile: UserProfileMetadataFfi?, fallbackName: String) {
+        let resolvedName = firstNonBlank([profile?.displayName, profile?.name, fallbackName]) ?? fallbackName
         self.init(
             name: profile?.name ?? "",
-            displayName: profile?.displayName ?? fallbackName,
+            displayName: resolvedName,
             about: profile?.about ?? "",
             picture: profile?.picture ?? "",
             banner: profile?.banner ?? "",
@@ -2070,10 +2024,14 @@ extension ProfileDraft {
         )
     }
 
+    /// The single Name field is authoritative for both Nostr spellings (`name` and `display_name`)
+    /// whenever it is filled, matching `AccountSetupProfilePlan` / iOS so editing a profile never
+    /// leaves an old generated animal name behind in `name`.
     var metadata: UserProfileMetadataFfi {
-        UserProfileMetadataFfi(
-            name: name.nilIfBlank,
-            displayName: displayName.nilIfBlank,
+        let resolvedName = displayName.nilIfBlank
+        return UserProfileMetadataFfi(
+            name: resolvedName ?? name.nilIfBlank,
+            displayName: resolvedName,
             about: about.nilIfBlank,
             picture: picture.nilIfBlank,
             banner: banner.nilIfBlank,
@@ -2083,7 +2041,7 @@ extension ProfileDraft {
     }
 
     func primaryDisplayName(fallback: String) -> String {
-        firstNonBlank([displayName, fallback]) ?? fallback
+        firstNonBlank([displayName, name, fallback]) ?? fallback
     }
 }
 

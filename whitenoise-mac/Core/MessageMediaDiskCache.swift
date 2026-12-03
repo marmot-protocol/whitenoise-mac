@@ -195,6 +195,22 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
         }
     }
 
+    /// Points inside the cache's file work where a caller can run code: a test uses them to
+    /// pause a store or a staging sweep at an exact step, fail a move, or count footprint scans.
+    /// Production passes `.none`, whose closures do nothing, and runs the same code path.
+    struct Hooks: Sendable {
+        /// Runs once, before the first staging sweep removes directories a previous process left.
+        var beforeStagingSweep: @Sendable () -> Void = {}
+        /// Runs while a commit holds the file-mutation lock, just before the prepared entry is
+        /// moved into place. Throwing fails that commit as a failed move would.
+        var beforePreparedEntryMove: @Sendable () throws -> Void = {}
+        /// Runs after a commit had to rescan the committed footprint because it was not tracked.
+        /// Runs while the commit holds the file-mutation lock.
+        var didScanCommittedFootprint: @Sendable () -> Void = {}
+
+        static let none = Hooks()
+    }
+
     #if DEBUG
         /// The app-wide cache.
         ///
@@ -233,13 +249,14 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
                 keyDeleter: {}
             )
         }
-
-        /// The directory this cache reads and writes. Test-only, so a test can prove
-        /// `shared` is not pointed at the user's real Application Support directory.
-        var testingResolvedDirectoryURL: URL? { try? directoryResolver() }
     #else
         static let shared = MessageMediaDiskCache()
     #endif
+
+    /// The directory this cache reads and writes, or nil when it cannot be resolved: where the
+    /// cache's entries live on disk, for a caller that needs to know which root a cache was
+    /// given (for example, that `shared` is not the real Application Support directory).
+    var resolvedDirectoryURL: URL? { try? directoryResolver() }
 
     private static let directoryName = "WhiteNoiseMediaCache"
     private static let versionDirectoryName = "v1"
@@ -281,10 +298,7 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
     private var purgeSequence = 0
     private var purgeTasks: [Int: ActivePurge] = [:]
     private var didSweepStagingDirectories = false
-    #if DEBUG
-        private var testingBeforeRemoveStaleStagingDirectories: (@Sendable () -> Void)?
-        private var testingBeforePreparedEntryMove: (@Sendable () throws -> Void)?
-    #endif
+    private let hooks: Hooks
     // Updated under `fileMutationLock` on commit and eviction. Tracks committed entries only;
     // live staging bytes are sampled separately when enforcing the byte cap.
     // Invalidated when read-path deletions or account purges remove an unknown subset.
@@ -297,8 +311,10 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
         keyDeleter: @escaping KeyDeleter = MessageMediaDiskCacheKeychain.deleteKey,
         timestampProvider: @escaping TimestampProvider = { Date().timeIntervalSince1970 },
         evictionPolicy: EvictionPolicy = .standard,
-        sessionStartedAtUnixSeconds: TimeInterval = Date().timeIntervalSince1970
+        sessionStartedAtUnixSeconds: TimeInterval = Date().timeIntervalSince1970,
+        hooks: Hooks = .none
     ) {
+        self.hooks = hooks
         self.directoryResolver = directoryResolver
         self.keyProvider = keyProvider
         self.keyDeleter = keyDeleter
@@ -506,30 +522,6 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
         finishPurge(task)
     }
 
-    #if DEBUG
-        func entryDirectory(for key: MessageMediaDiskCacheKey) -> URL? {
-            try? Self.entryDirectory(for: key, root: directoryResolver())
-        }
-
-        func testingWithFileMutationLock(_ operation: () -> Void) {
-            fileMutationLock.lock()
-            defer { fileMutationLock.unlock() }
-            operation()
-        }
-
-        func testingSetBeforeStagingSweepHook(_ hook: @escaping @Sendable () -> Void) {
-            testingBeforeRemoveStaleStagingDirectories = hook
-        }
-
-        func testingSetBeforePreparedEntryMoveHook(_ hook: @escaping @Sendable () throws -> Void) {
-            testingBeforePreparedEntryMove = hook
-        }
-
-        func testingTrackedFootprintIsInitialized() -> Bool {
-            fileMutationLock.withLock { trackedFootprint != nil }
-        }
-    #endif
-
     private func encryptionKey() throws -> SymmetricKey {
         try keyLock.withLock {
             if let cachedSymmetricKey {
@@ -602,9 +594,7 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
         let cutoff = sessionStartedAtUnixSeconds
         lock.unlock()
 
-        #if DEBUG
-            testingBeforeRemoveStaleStagingDirectories?()
-        #endif
+        hooks.beforeStagingSweep()
         Self.removeStaleStagingDirectories(root: root, olderThanUnixSeconds: cutoff)
 
         lock.lock()
@@ -699,9 +689,7 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
                 try FileManager.default.moveItem(at: prepared.finalDirectory, to: backup)
                 replacementBackup = backup
             }
-            #if DEBUG
-                try testingBeforePreparedEntryMove?()
-            #endif
+            try hooks.beforePreparedEntryMove()
             try FileManager.default.moveItem(at: prepared.stagingDirectory, to: prepared.finalDirectory)
             if let replacementBackup {
                 try FileManager.default.removeItem(at: replacementBackup)
@@ -1127,6 +1115,7 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
     ) {
         if trackedFootprint == nil {
             trackedFootprint = Self.committedFootprint(root: root)
+            hooks.didScanCommittedFootprint()
             return
         }
 
@@ -1339,7 +1328,7 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
         try rootURL.setResourceValues(values)
     }
 
-    private static func entryDirectory(for key: MessageMediaDiskCacheKey, root: URL) -> URL {
+    static func entryDirectory(for key: MessageMediaDiskCacheKey, root: URL) -> URL {
         root
             .appendingPathComponent(String(key.cacheID.prefix(2)), isDirectory: true)
             .appendingPathComponent(key.cacheID, isDirectory: true)

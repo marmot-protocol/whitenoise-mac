@@ -1491,6 +1491,13 @@ struct ProjectionMigrationTests {
                 sizeBytes: 34,
                 modifiedAtMs: 2
             ),
+            AuditLogFileFfi(
+                accountRef: "account",
+                path: "/tmp/diagnostics-undated.jsonl",
+                fileName: "diagnostics-undated.jsonl",
+                sizeBytes: 56,
+                modifiedAtMs: nil
+            ),
         ]
         runtime.nextAuditLogTrackerUpdate = AuditLogTrackerUpdateResultV5Ffi(
             enabled: true,
@@ -1506,7 +1513,7 @@ struct ProjectionMigrationTests {
 
         await model.load()
         #expect(model.auditSettings?.enabled == false)
-        #expect(model.auditLogFiles.map(\.sizeBytes) == [12, 34])
+        #expect(model.auditLogFiles.map(\.sizeBytes) == [34, 12, 56])
 
         await model.setAuditEnabled(true)
         #expect(model.auditSettings?.enabled == true)
@@ -1518,7 +1525,7 @@ struct ProjectionMigrationTests {
 
         await model.deleteAllAuditLogs()
         #expect(model.auditLogFiles.isEmpty)
-        #expect(runtime.deletedAuditLogFilePaths.count == 2)
+        #expect(runtime.deletedAuditLogFilePaths.count == 3)
         #expect(model.error == nil)
     }
 
@@ -2207,7 +2214,11 @@ struct MarmotKitReleaseProvenanceTests {
         #expect(MarmotKitVersion.mdkSHA == stamp["mdk-sha"])
         #expect(MarmotKitVersion.channel == stamp["channel"])
         #expect(MarmotKitVersion.uniffiVersion == stamp["uniffi-version"])
-        #expect(MarmotKitVersion.features == "otlp-export,product-analytics-export")
+        #expect(MarmotKitVersion.features == stamp["features"])
+        #expect(
+            MarmotKitVersion.features
+                == "otlp-export,product-analytics-export,app-performance-telemetry"
+        )
         #expect(MarmotKitVersion.swiftPMChecksum == stamp["swiftpm-checksum"])
         #expect(MarmotKitVersion.vendoredSwiftSHA256 == stamp["swift-vendored-sha256"])
         #expect(MarmotKitVersion.distribution == "static-library-and-privacy-v1")

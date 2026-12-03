@@ -19,11 +19,13 @@ import MarmotKit
 nonisolated struct MemberResolutionReport: Equatable {
     /// Why MDK did not add someone, grouped by what the user can do about it.
     enum Reason: Equatable {
-        /// No usable messaging setup: no KeyPackage, an unusable or incompatible one, or no inbox
-        /// relay to deliver a Welcome to. The app's long-standing copy for this is "not on White
+        /// No usable messaging setup: no KeyPackage, an unusable one, or no inbox relay to deliver
+        /// a Welcome to. The app's long-standing copy for this is "not on White
         /// Noise yet", and the compose flow offers an invitation.
         case unreachable
-        /// On White Noise, but every KeyPackage they published is from an outdated app.
+        /// On White Noise, but every KeyPackage they published is from an outdated app, or lacks a
+        /// capability this group requires (a disappearing-message timer set at creation, say).
+        /// Not marked: the same person can be added once they update, or to a group without it.
         case needsAppUpdate
         /// MDK's relay reads for this account did not finish. Not a verdict on the person, so it
         /// is never marked as one; trying again can succeed.
@@ -51,9 +53,9 @@ nonisolated struct MemberResolutionReport: Equatable {
             switch outcome.status {
             case .selected:
                 return nil
-            case .missingKeyPackage, .invalidKeyPackage, .incompatibleKeyPackage, .missingInboxRoute:
+            case .missingKeyPackage, .invalidKeyPackage, .missingInboxRoute:
                 reason = .unreachable
-            case .obsoleteKeyPackage:
+            case .obsoleteKeyPackage, .incompatibleKeyPackage:
                 reason = .needsAppUpdate
             case .incomplete:
                 reason = .incomplete
