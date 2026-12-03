@@ -44,10 +44,8 @@ struct ChatListSelectionMenuItems: View {
             if mutes {
                 Menu {
                     ForEach(ChatMuteDuration.allCases) { duration in
-                        Button {
+                        Button(L10n.string(duration.titleKey, locale: locale)) {
                             model.setMuted(duration, groupIds: ids)
-                        } label: {
-                            Label(L10n.string(duration.titleKey, locale: locale), systemImage: duration.systemImage)
                         }
                     }
                 } label: {
