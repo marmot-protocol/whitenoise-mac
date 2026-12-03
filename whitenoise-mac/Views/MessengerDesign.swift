@@ -418,6 +418,10 @@ enum MessagesLayout {
     /// Deliberately the same value as `chatRowAvatarSize`: those are the app's identity rows, and
     /// an identity should not be a different size depending on which list it is standing in.
     static let settingsProfileAvatarSize: CGFloat = 38
+    /// The Settings window's fixed content size (M-33): it never resizes, and the detail scrolls.
+    static let settingsWindowSize = CGSize(width: 760, height: 620)
+    /// The Settings sidebar's fixed width (M-33): it cannot be resized or collapsed.
+    static let settingsSidebarWidth: CGFloat = 270
     /// Footprint of `GlassCircleCloseButton`. Named because a pane header has to reserve the
     /// same width on the opposite side to keep its title centred in the pane.
     static let circleControlSize: CGFloat = 28

@@ -6,50 +6,43 @@
 //  profile, largest first, and bulk removal. MDK owns the bytes; this page only reads and asks it
 //  to remove. Ported from whitenoise-ios's `ManageStorageView` (whitenoise-ios#1200).
 //
-//  The drawer has no navigation stack, so the two steps inside this page — every attachment
-//  largest first, and one chat's attachments — are this page swapping its own body, left by the
-//  chevron `SettingsScaffold` draws, the way Relays opens a relay.
+//  The two steps inside this page — every attachment largest first, and one chat's attachments —
+//  are this page swapping its own body for a `SettingsStep` of the Settings window, the way Relays
+//  opens a relay: the window title names the step and the toolbar's Back returns from it.
 //
 
 import MarmotKit
 import SwiftUI
 
 struct ManageStorageSettingsView: View {
-    enum Destination: Equatable {
-        case overview
-        case largestAttachments
-        case chat(String)
-    }
-
+    @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
     let model: ManageStorageViewModel
     let nicknames: ContactNicknames
-    @State private var destination = Destination.overview
 
     var body: some View {
         Group {
-            switch destination {
-            case .overview:
+            switch settings?.step {
+            case .largestAttachments?:
+                ManageStorageLargestAttachmentsView(model: model, nicknames: nicknames)
+            case .storageChat(let groupIdHex, _)?:
+                ManageStorageChatView(model: model, nicknames: nicknames, groupIdHex: groupIdHex)
+            case .relay?, nil:
                 ManageStorageOverviewView(
                     model: model,
                     nicknames: nicknames,
-                    openLargestAttachments: { destination = .largestAttachments },
-                    openChat: { destination = .chat($0) }
+                    openLargestAttachments: { settings?.show(.largestAttachments) },
+                    openChat: { groupIdHex in
+                        // The title the row showed names the window while the chat is open.
+                        let title =
+                            model.chat(for: groupIdHex, nicknames: nicknames)?.title
+                            ?? L10n.string("Conversation unavailable")
+                        settings?.show(.storageChat(groupIdHex: groupIdHex, title: title))
+                    }
                 )
-            case .largestAttachments:
-                ManageStorageLargestAttachmentsView(model: model, nicknames: nicknames) {
-                    destination = .overview
-                }
-            case .chat(let groupIdHex):
-                ManageStorageChatView(model: model, nicknames: nicknames, groupIdHex: groupIdHex) {
-                    destination = .overview
-                }
             }
         }
         .disabled(model.operation != nil)
         .task(id: ObjectIdentifier(model)) { await model.load() }
-        .onChange(of: ObjectIdentifier(model)) { _, _ in
-            destination = .overview
-        }
         // Usage has no observer; re-read it while a background move or compaction can still change
         // it on its own.
         .task(id: "\(ObjectIdentifier(model))/\(model.epoch)/\(model.usageRefresh.revision)") {
@@ -218,21 +211,14 @@ private struct ManageStorageChatsSection: View {
     }
 }
 
-/// Every retained attachment for this profile, largest first.
+/// Every retained attachment for this profile, largest first. The window title names it.
 struct ManageStorageLargestAttachmentsView: View {
     @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
     let model: ManageStorageViewModel
     let nicknames: ContactNicknames
-    let onBack: () -> Void
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingsHeader(
-                title: L10n.string("Largest Attachments"),
-                backAction: onBack,
-                backHelp: "Back to settings"
-            )
-            Divider()
             if let error = settings?.lastError {
                 SettingsErrorView(error: error)
                     .padding(.horizontal, 20)
@@ -249,13 +235,13 @@ struct ManageStorageLargestAttachmentsView: View {
     }
 }
 
-/// One chat's attachments, largest first, with bulk removal for that chat.
+/// One chat's attachments, largest first, with bulk removal for that chat. The window title
+/// names the chat.
 struct ManageStorageChatView: View {
     @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
     let model: ManageStorageViewModel
     let nicknames: ContactNicknames
     let groupIdHex: String
-    let onBack: () -> Void
     @State private var pendingRemoval: ManageStoragePresentation.RemovalCutoff?
     @State private var confirmsRemoveAll = false
 
@@ -264,12 +250,6 @@ struct ManageStorageChatView: View {
         let title = chat?.title ?? L10n.string("Conversation unavailable")
         let scope = ManageStorageViewModel.Scope.chat(groupIdHex)
         VStack(spacing: 0) {
-            SettingsHeader(
-                title: title,
-                backAction: onBack,
-                backHelp: "Back to settings"
-            )
-            Divider()
             if let error = settings?.lastError {
                 SettingsErrorView(error: error)
                     .padding(.horizontal, 20)
@@ -888,13 +868,13 @@ private struct ManageStorageRemoveOlderConfirmation: ViewModifier {
     }
 
     #Preview("Largest Attachments") {
-        ManageStorageLargestAttachmentsView(model: ManageStoragePreviewData.model(), nicknames: .none) {}
+        ManageStorageLargestAttachmentsView(model: ManageStoragePreviewData.model(), nicknames: .none)
             .environment(WorkspaceState.preview())
             .frame(width: 760, height: 520)
     }
 
     #Preview("One chat") {
-        ManageStorageChatView(model: ManageStoragePreviewData.model(), nicknames: .none, groupIdHex: "a1") {}
+        ManageStorageChatView(model: ManageStoragePreviewData.model(), nicknames: .none, groupIdHex: "a1")
             .environment(WorkspaceState.preview())
             .frame(width: 760, height: 620)
     }

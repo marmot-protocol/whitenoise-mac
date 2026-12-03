@@ -32,6 +32,8 @@ struct OnboardingActionLabel: View {
     /// Already resolved by the caller, in-flight wording included.
     let title: String
     let isLoading: Bool
+    /// Off in a footer row, where the button is as wide as its title.
+    var fillsWidth = true
 
     var body: some View {
         HStack(spacing: 8) {
@@ -43,7 +45,7 @@ struct OnboardingActionLabel: View {
 
             Text(title)
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: fillsWidth ? .infinity : nil)
         .animation(reduceMotion ? nil : .smooth(duration: 0.15), value: isLoading)
     }
 }

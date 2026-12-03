@@ -44,6 +44,7 @@ struct ChatListDrawerView: View {
     let attentionModel: AccountAttentionViewModel?
     let deviceLinking: DeviceLinkingViewModel?
     let onOpenSettings: () -> Void
+    let onAddProfile: () -> Void
     let onOpenDevicesSettings: () -> Void
     let onOpenGlobalSearchResult: (GlobalMessageSearchResult, String) -> Void
     /// The New group draft's picture. Kept between the members and name panes, and dropped once
@@ -62,6 +63,7 @@ struct ChatListDrawerView: View {
         attentionModel: AccountAttentionViewModel? = nil,
         deviceLinking: DeviceLinkingViewModel? = nil,
         onOpenSettings: @escaping () -> Void = {},
+        onAddProfile: @escaping () -> Void = {},
         onOpenDevicesSettings: @escaping () -> Void = {},
         onOpenGlobalSearchResult: @escaping (GlobalMessageSearchResult, String) -> Void = { _, _ in }
     ) {
@@ -74,6 +76,7 @@ struct ChatListDrawerView: View {
         self.attentionModel = attentionModel
         self.deviceLinking = deviceLinking
         self.onOpenSettings = onOpenSettings
+        self.onAddProfile = onAddProfile
         self.onOpenDevicesSettings = onOpenDevicesSettings
         self.onOpenGlobalSearchResult = onOpenGlobalSearchResult
     }
@@ -289,7 +292,7 @@ struct ChatListDrawerView: View {
                         isAccountMutationInProgress: workspace.isAccountMutationInProgress,
                         attentionModel: attentionModel,
                         onSelectAccount: { workspace.selectAccount($0) },
-                        onAddProfile: { workspace.showAccountOnboarding() },
+                        onAddProfile: onAddProfile,
                         onOpenSettings: onOpenSettings
                     )
                 }

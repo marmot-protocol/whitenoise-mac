@@ -42,6 +42,7 @@ import SwiftUI
 /// there rather than being invented here.
 struct OnboardingWelcomeView: View {
     @Environment(WorkspaceState.self) private var workspace
+    @Environment(\.onboardingPresentation) private var presentation
 
     /// Present only when this pane is not the end of the line — see
     /// `WorkspaceState.canLeaveAccountOnboarding`. Reached from Settings → Add Account there is an
@@ -55,7 +56,23 @@ struct OnboardingWelcomeView: View {
 
     var body: some View {
         OnboardingScaffold(exit: exit) {
-            OnboardingMessageLine(message: workspace.lastError)
+            // The sheet has no mark or welcome copy to set the two buttons in context, so one line
+            // under its title says which is which. The window's pane keeps its mark alone.
+            if presentation == .sheet {
+                Text(L10n.string("Sign in with a private key you already have, or sign up to create a new profile."))
+                    .font(.callout)
+                    .foregroundStyle(WNColor.backgroundContentSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            // The window reserves the line so the mark does not move when an error lands; the
+            // fitted sheet has nothing to hold still and keeps no empty gap (M-31).
+            if presentation == .window || workspace.lastError != nil {
+                OnboardingMessageLine(
+                    message: workspace.lastError,
+                    minimumHeight: presentation == .window ? OnboardingMessageLine.reservedHeight : 0
+                )
+            }
         } actions: {
             OnboardingActionButton(
                 title: L10n.string("Sign In"),
@@ -72,6 +89,8 @@ struct OnboardingWelcomeView: View {
             ) {
                 workspace.showSignUp()
             }
+            // The sheet's task verb is its default button (M-31).
+            .keyboardShortcut(presentation == .sheet ? .defaultAction : nil)
             .disabled(workspace.isAuthenticating)
             .accessibilityIdentifier("onboarding.create-identity")
         }
@@ -85,6 +104,12 @@ struct OnboardingWelcomeView: View {
             exit.action()
         }
     }
+}
+
+#Preview("Sheet") {
+    OnboardingWelcomeView()
+        .environment(\.onboardingPresentation, .sheet)
+        .environment(WorkspaceState.preview())
 }
 
 #Preview {
