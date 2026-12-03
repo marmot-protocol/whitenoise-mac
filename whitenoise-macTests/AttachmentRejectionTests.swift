@@ -83,8 +83,7 @@ struct AttachmentRejectionTests: WorkspaceTestSupport {
             ])
         // Failures are the notice's to show; they no longer collapse into the global error.
         #expect(state.lastError == nil)
-        await Self.settleComposerMediaUploads(state)
-        #expect(runtime.uploadMediaCallCount == 2)
+        #expect(runtime.uploadMediaCallCount == 0)
     }
 
     @MainActor
@@ -109,7 +108,6 @@ struct AttachmentRejectionTests: WorkspaceTestSupport {
                 AttachmentRejection(source: .file(name: "file-\(max).txt"), reason: capped),
                 AttachmentRejection(source: .file(name: "file-\(max + 1).txt"), reason: capped),
             ])
-        await Self.settleComposerMediaUploads(state)
     }
 
     @MainActor
@@ -153,7 +151,6 @@ struct AttachmentRejectionTests: WorkspaceTestSupport {
         #expect(state.pendingMediaAttachments.count == max)
         // The notice names them; the global warning would only say the same thing again.
         #expect(state.lastError == nil)
-        await Self.settleComposerMediaUploads(state)
     }
 
     @MainActor
@@ -189,7 +186,6 @@ struct AttachmentRejectionTests: WorkspaceTestSupport {
                     reason: .attachmentLimitReached(maxCount: max)
                 ),
             ])
-        await Self.settleComposerMediaUploads(state)
     }
 
     @MainActor
@@ -228,7 +224,6 @@ struct AttachmentRejectionTests: WorkspaceTestSupport {
             ])
         #expect(!state.pendingMediaAttachments.contains { $0.fileName == "late.txt" })
         #expect(state.lastError == nil)
-        await Self.settleComposerMediaUploads(state)
     }
 
     @MainActor

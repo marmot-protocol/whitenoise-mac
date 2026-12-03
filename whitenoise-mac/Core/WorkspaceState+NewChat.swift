@@ -814,10 +814,13 @@ extension WorkspaceState {
     }
 
     /// Create the group from the compose-flow draft (chosen members, required name, timer, and the
-    /// optional picture). A timer failure keeps the group and surfaces on the background banner.
+    /// optional picture) in one call.
     ///
-    /// `image` founds the group with it, so it is in the group's first metadata rather than a
-    /// later commit; the New group panel owns it, since `WorkspaceState` takes no new draft state.
+    /// The timer and `image` are founding options, so both are in the group's first state rather
+    /// than a later commit that could fail after the group exists; the New group panel owns the
+    /// image, since `WorkspaceState` takes no new draft state. A nonzero timer is a founding
+    /// capability requirement: a member whose app cannot honour it is left out and named like
+    /// anyone else MDK could not add, never let in without the timer.
     func createGroupFromDraft(image: GroupDraftImage? = nil) async {
         guard let client, let activeAccount, !isCreatingChat else { return }
         let name = newChatName.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -839,23 +842,16 @@ extension WorkspaceState {
         let groupIdHex: String
         let report: MemberResolutionReport
         do {
-            let result =
-                if let image {
-                    try await client.createGroupWithInitialImage(
-                        accountRef: activeAccount.accountRef,
-                        name: name,
-                        memberRefs: attempt.map(\.inviteRef),
-                        description: nil,
-                        initialImage: image.initialImage
-                    )
-                } else {
-                    try await client.createGroup(
-                        accountRef: activeAccount.accountRef,
-                        name: name,
-                        memberRefs: attempt.map(\.inviteRef),
-                        description: nil
-                    )
-                }
+            let result = try await client.createGroupWithOptions(
+                accountRef: activeAccount.accountRef,
+                name: name,
+                memberRefs: attempt.map(\.inviteRef),
+                options: CreateGroupOptionsFfi(
+                    description: nil,
+                    initialImage: image?.initialImage,
+                    disappearingMessageSecs: retentionSecs
+                )
+            )
             guard activeAccountId == accountId else { return }
             report = MemberResolutionReport(outcomes: result.memberOutcomes, recipients: attempt)
             guard let created = result.groupIdHex else {
@@ -870,21 +866,8 @@ extension WorkspaceState {
         }
         // MDK went ahead with whoever it could reach. The group opens, and the banner names the
         // people it left out, since the panel that would have listed them closes with the draft.
-        var notices = report.notAddedNotice.map { [$0] } ?? []
-        if retentionSecs > 0 {
-            do {
-                try await client.updateMessageRetention(
-                    accountRef: activeAccount.accountRef,
-                    groupIdHex: groupIdHex,
-                    disappearingMessageSecs: retentionSecs
-                )
-            } catch {
-                notices.append(
-                    L10n.string("The group was created, but disappearing messages could not be turned on."))
-            }
-        }
-        if !notices.isEmpty, activeAccountId == accountId {
-            backgroundStatus = notices.joined(separator: " ")
+        if let notice = report.notAddedNotice {
+            backgroundStatus = notice
         }
         await reloadChats(forceFreshSnapshot: true)
         guard activeAccountId == accountId else { return }
