@@ -289,20 +289,23 @@ import Testing
         defer { host.close() }
         _ = await host.steadyDrawing()
 
-        let fields = Self.textFields(in: host.window.contentView!)
-        let selectable = fields.filter(\.isSelectable)
-        let disabledSelectable = selectable.filter { !$0.isEnabled }.map(\.stringValue)
-        #expect(!selectable.isEmpty, "The page's text should stay selectable; fields: \(fields.map(\.stringValue))")
+        let texts = Self.renderedTexts(in: host.window.contentView!)
+        let selectable = texts.filter(\.isSelectable)
+        let disabledSelectable = selectable.filter { !$0.isEnabled }.map(\.text)
+        #expect(!selectable.isEmpty, "The page's text should stay selectable; texts: \(texts)")
         #expect(disabledSelectable.isEmpty, "Selectable text inside a disabled section: \(disabledSelectable)")
     }
 
     /// A switch's label is part of the control, never a selectable field beside it, even when an
-    /// ancestor turns text selection on for everything below it.
+    /// ancestor turns text selection on for everything below it. The plain `Text` is the positive
+    /// control: it proves the probe sees selectable text on this runtime, so an empty result can
+    /// never pass for a label that merely went unnoticed.
     @Test func toggleLabelIsNotSelectableUnderTheAppWideSelectionDefault() async {
         let host = HostedViewWindow(
             Form {
                 WNToggle("Local notifications", systemImage: "bell.badge", isOn: .constant(true))
                 WNToggle("Native push", isOn: .constant(false), presentation: .checkbox)
+                Text(verbatim: "Selectable control text")
             }
             .formStyle(.grouped)
             .textSelection(.enabled),
@@ -311,14 +314,17 @@ import Testing
         defer { host.close() }
         _ = await host.steadyDrawing()
 
-        let selectable = Self.textFields(in: host.window.contentView!).filter(\.isSelectable).map(\.stringValue)
-        #expect(selectable.isEmpty, "Selectable toggle labels: \(selectable)")
+        let texts = Self.renderedTexts(in: host.window.contentView!)
+        let selectable = texts.filter(\.isSelectable)
+        #expect(
+            selectable.count == 1,
+            "Only the control text should be selectable, not a toggle label; texts: \(texts)"
+        )
     }
 
-    // MARK: - Helpers
-
     /// The Settings menu is navigation, not text: no I-beam over a row, even under the app-wide
-    /// `.textSelection(.enabled)`. The version footer under the list stays copyable.
+    /// `.textSelection(.enabled)`. The version footer under the list stays copyable, and is the
+    /// positive control: the one selectable text on the page.
     @Test func settingsMenuRowsAreNotSelectable() async {
         let workspace = WorkspaceState.preview()
         let coordinator = SettingsWindowCoordinator(workspace: workspace)
@@ -337,10 +343,58 @@ import Testing
         defer { host.close() }
         _ = await host.steadyDrawing()
 
-        let titles = Set((SettingsPage.sidebarGroups.flatMap { $0 } + [.deleteProfile]).map { $0.title(in: .current) })
-        let fields = Self.textFields(in: host.window.contentView!)
-        let selectableRows = fields.filter { $0.isSelectable && titles.contains($0.stringValue) }.map(\.stringValue)
-        #expect(selectableRows.isEmpty, "Selectable Settings menu rows: \(selectableRows)")
+        let texts = Self.renderedTexts(in: host.window.contentView!)
+        let selectable = texts.filter(\.isSelectable)
+        #expect(selectable.count == 1, "Only the version footer should be selectable, not a menu row; texts: \(texts)")
+    }
+
+    // MARK: - Helpers
+
+    /// One run of text the hosted view draws, whichever AppKit view backs it.
+    private struct RenderedText: CustomStringConvertible {
+        let text: String
+        let isSelectable: Bool
+        let isEnabled: Bool
+
+        var description: String {
+            "\"\(text)\"\(isSelectable ? " selectable" : "")\(isEnabled ? "" : " disabled")"
+        }
+    }
+
+    /// Every rendered text under `view`. SwiftUI draws static `Text` as an `NSTextField` through
+    /// macOS 26, but macOS 27 backs selectable `Text` with `AppKitTextInteractionView`, a plain
+    /// `NSView` that exists only for selection, so a probe that knows only `NSTextField` finds
+    /// nothing there. A recognised text view is one record; its subviews are not walked.
+    private static func renderedTexts(in view: NSView) -> [RenderedText] {
+        if let field = view as? NSTextField {
+            return [RenderedText(text: field.stringValue, isSelectable: field.isSelectable, isEnabled: field.isEnabled)]
+        }
+        if let textView = view as? NSTextView {
+            return [
+                RenderedText(
+                    text: textView.string,
+                    isSelectable: textView.isSelectable,
+                    isEnabled: textView.isAccessibilityEnabled()
+                )
+            ]
+        }
+        if NSStringFromClass(type(of: view)).contains("TextInteraction") {
+            return [
+                RenderedText(
+                    text: accessibleText(of: view),
+                    isSelectable: true,
+                    isEnabled: view.isAccessibilityEnabled()
+                )
+            ]
+        }
+        return view.subviews.flatMap(renderedTexts(in:))
+    }
+
+    private static func accessibleText(of view: NSView) -> String {
+        if let value = view.accessibilityValue() as? String, !value.isEmpty { return value }
+        if let value = view.accessibilityValue() as? NSAttributedString, value.length > 0 { return value.string }
+        if let label = view.accessibilityLabel(), !label.isEmpty { return label }
+        return view.accessibilityTitle() ?? ""
     }
 
     private static func textFields(in view: NSView) -> [NSTextField] {
