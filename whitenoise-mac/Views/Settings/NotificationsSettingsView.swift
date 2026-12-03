@@ -175,11 +175,6 @@ struct NativePushRow: View {
 struct NotificationPreviewSection: View {
     @Environment(WorkspaceState.self) private var workspace
 
-    private var isEnabled: Bool {
-        workspace.notificationAuthorizationStatus.canPostNotifications
-            && workspace.notificationSettings.localNotificationsEnabled
-    }
-
     var body: some View {
         @Bindable var workspace = workspace
 
