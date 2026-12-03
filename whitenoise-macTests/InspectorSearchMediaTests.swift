@@ -604,6 +604,7 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         #expect(
             RetainedFileRowMetadata.subtitle(
                 mediaType: "application/pdf",
+                fileName: "spec.pdf",
                 isRejected: true,
                 retainedByteCount: 4_096
             ) == L10n.string("Attachment couldn’t be read")
@@ -612,17 +613,40 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         #expect(
             RetainedFileRowMetadata.subtitle(
                 mediaType: "application/pdf",
+                fileName: "spec.pdf",
                 isRejected: false,
                 retainedByteCount: nil
-            ) == "application/pdf"
+            ) == "PDF"
         )
 
         let retainedSubtitle = RetainedFileRowMetadata.subtitle(
             mediaType: "application/pdf",
+            fileName: "spec.pdf",
             isRejected: false,
             retainedByteCount: 12_345
         )
-        #expect(retainedSubtitle.hasPrefix("application/pdf · "))
+        #expect(retainedSubtitle.hasPrefix("PDF · "))
+    }
+
+    @Test func retainedFileRowMetadataNamesTheKindNotTheMIMEType() {
+        // The row's icon resolves the file's kind; the label must agree with it, never print
+        // `application/octet-stream` for a file the sender could not classify.
+        #expect(
+            RetainedFileRowMetadata.subtitle(
+                mediaType: "application/octet-stream",
+                fileName: "design.sketch",
+                isRejected: false,
+                retainedByteCount: nil
+            ) == "SKETCH"
+        )
+        #expect(
+            RetainedFileRowMetadata.subtitle(
+                mediaType: nil,
+                fileName: nil,
+                isRejected: false,
+                retainedByteCount: nil
+            ) == L10n.string("File")
+        )
     }
 
     // MARK: - Contrast helper (WCAG 2.1)
