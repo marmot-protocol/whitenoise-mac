@@ -26,6 +26,7 @@ import SwiftUI
 /// the scroll position staying put keeps it in view while it opens.
 struct ProfilePrivacyNote: View {
     @Environment(\.locale) private var locale
+    @Environment(\.wnNoteFill) private var noteFill
     @State private var disclosure: ProfilePrivacyDisclosure
     private let showsContainer: Bool
 
@@ -86,7 +87,7 @@ struct ProfilePrivacyNote: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
             // Fill only: a stroked box above two stroked fields reads as one more field.
-            .background(WNColor.backgroundSecondary, in: .rect(cornerRadius: 10, style: .continuous))
+            .background(noteFill, in: .rect(cornerRadius: 10, style: .continuous))
         } else {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Image(systemName: "eye")
@@ -175,4 +176,11 @@ struct ProfilePrivacyChevron: View {
     ProfilePrivacyNote(isExpanded: true)
         .frame(width: OnboardingLayout.contentWidth)
         .padding()
+}
+
+extension EnvironmentValues {
+    /// The fill of a note or status box. The secondary background by default; the onboarding card
+    /// names the fields' fill instead, because the secondary background is darker than the card
+    /// in Dark and the box read as a black hole there (M-108).
+    @Entry var wnNoteFill: Color = WNColor.backgroundSecondary
 }
