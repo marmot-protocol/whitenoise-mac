@@ -657,10 +657,14 @@ private struct SidebarSearchFocusRequest: Equatable {
 
 extension MessagesLayout {
     /// A sidebar section header's leading inset, so "Chats" and "Messages" start on the avatars'
-    /// leading edge. The sidebar List draws headers 2 pt left of its rows' content (measured at the
-    /// 300 pt column: header 22.4 pt, avatar 24.3 pt), so this is the rows' selection padding plus
-    /// that 2 pt.
-    static let sidebarSectionHeaderInset: CGFloat = chatRowSelectionPadding + 2
+    /// leading edge: a row's fill edge (`sidebarListRowInset`) plus its padding inside the fill,
+    /// less where the sidebar List draws a header on its own (`listHeaderLeading`). Derived rather
+    /// than fixed, so the headers follow the avatars wherever the rows' geometry puts them.
+    static let sidebarSectionHeaderInset: CGFloat =
+        sidebarListRowInset + chatRowSelectionPadding - listHeaderLeading
+    /// Where the sidebar List draws a section header's text with no padding of its own: 14 pt from
+    /// the column edge, its 16 pt row inset less 2 (measured in the 300 pt column).
+    private static let listHeaderLeading: CGFloat = 14
 }
 
 extension View {
