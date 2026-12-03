@@ -182,14 +182,19 @@ private enum TableContextMenuOutline {
 
     static func suppress(in tableView: NSTableView) {
         guard !handled.contains(tableView) else { return }
-        handled.add(tableView)
         guard let current = object_getClass(tableView) else { return }
         let currentName = NSStringFromClass(current)
-        guard !currentName.hasPrefix(prefix), !currentName.hasPrefix("NSKVONotifying_"),
-            let method = class_getInstanceMethod(current, selector)
+        if currentName.hasPrefix(prefix) {
+            handled.add(tableView)
+            return
+        }
+        // Under key-value observing the table is not marked handled, so a later pass tries again
+        // once observation ends.
+        guard !currentName.hasPrefix("NSKVONotifying_"), let method = class_getInstanceMethod(current, selector)
         else { return }
         guard let subclass = subclass(of: current, named: prefix + currentName, method: method) else { return }
         object_setClass(tableView, subclass)
+        handled.add(tableView)
     }
 
     private static func subclass(of base: AnyClass, named name: String, method: Method) -> AnyClass? {
