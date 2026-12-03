@@ -125,10 +125,12 @@ private struct OnboardingCardWindowStyle: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // Measured before it runs under the title bar: measured after, the size would include
+            // the title bar's safe area, and the window would grow by it.
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { cardSize = $0 }
             // Under the hidden title bar too: the card starts at the window's top edge, with no
             // strip of title bar above it.
             .ignoresSafeArea()
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { cardSize = $0 }
             .toolbar(removing: .title)
             .toolbarVisibility(.hidden, for: .windowToolbar)
             .background { OnboardingCardWindowAccessor(cardSize: cardSize) }
