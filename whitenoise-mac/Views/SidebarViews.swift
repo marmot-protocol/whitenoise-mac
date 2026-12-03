@@ -154,6 +154,13 @@ struct ChatListDrawerView: View {
                     AccountCatchingUpRow(model: recoveryStatus)
                 }
 
+                if let deviceLinking, !workspace.hasNoChats {
+                    PostLinkChatsNoticeBanner(
+                        model: deviceLinking,
+                        onOpenDevicesSettings: onOpenDevicesSettings
+                    )
+                }
+
                 List(selection: openChatSelection(in: visibleChats)) {
                     ChatListRows(
                         chats: visibleChats,

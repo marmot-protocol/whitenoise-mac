@@ -7,6 +7,8 @@ struct OpenverseImageRecord: Decodable {
     let thumbnail: String?
     let creator: String?
     let license: String?
+    let licenseVersion: String?
+    let licenseURL: String?
     let attribution: String?
     let foreignLandingURL: String?
     let width: Int?
@@ -19,6 +21,8 @@ struct OpenverseImageRecord: Decodable {
         case thumbnail
         case creator
         case license
+        case licenseVersion = "license_version"
+        case licenseURL = "license_url"
         case attribution
         case foreignLandingURL = "foreign_landing_url"
         case width
@@ -41,9 +45,21 @@ struct OpenverseImageRecord: Decodable {
             creator: creator?.nilIfBlank,
             license: license?.nilIfBlank,
             attribution: attribution?.nilIfBlank,
-            sourceURL: foreignLandingURL?.nilIfBlank,
+            sourceURL: Self.webURL(foreignLandingURL),
             width: width,
-            height: height
+            height: height,
+            licenseVersion: licenseVersion?.nilIfBlank,
+            licenseURL: Self.webURL(licenseURL)
         )
+    }
+
+    /// A link the picker may open in the browser: trimmed, and only `http` or `https`. Anything
+    /// else in a third-party record is dropped rather than handed to `NSWorkspace`.
+    private static func webURL(_ value: String?) -> String? {
+        guard let trimmed = value?.nilIfBlank,
+            let url = URL(string: trimmed),
+            ["http", "https"].contains(url.scheme?.lowercased() ?? "")
+        else { return nil }
+        return trimmed
     }
 }

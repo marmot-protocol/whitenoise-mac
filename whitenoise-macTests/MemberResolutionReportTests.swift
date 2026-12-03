@@ -29,9 +29,11 @@ struct MemberResolutionReportTests {
             (.selected, nil),
             (.missingKeyPackage, .unreachable),
             (.invalidKeyPackage, .unreachable),
-            (.incompatibleKeyPackage, .unreachable),
             (.missingInboxRoute, .unreachable),
             (.obsoleteKeyPackage, .needsAppUpdate),
+            // A KeyPackage missing a capability the group requires (a founding timer, say) is an
+            // app that needs updating, never "not on White Noise yet".
+            (.incompatibleKeyPackage, .needsAppUpdate),
             (.incomplete, .incomplete),
         ]
         for (status, reason) in statuses {

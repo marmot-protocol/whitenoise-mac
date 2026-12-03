@@ -22,9 +22,12 @@ connects.
    special-purpose address (IPv4 or IPv6, including IPv4 embedded in IPv6).
    `RemoteMediaRequestTarget` then refuses anything it cannot represent exactly: zone ids,
    non-canonical numeric hosts (`134744072`, `8.8.8.010`), non-ASCII or malformed names.
-2. **Deadline.** One 60 s deadline starts before DNS and covers every address and every
-   redirect hop. A 15 s idle limit applies to each network step and is reset only by real
-   progress.
+2. **Slot and deadline.** At most 6 fetches per host are in flight; the rest queue in order,
+   and every redirect hop queues again. One 60 s budget covers DNS, every address and every
+   redirect hop, and runs only while the fetch holds a slot, so a fetch queued behind slow ones
+   does not time out before it connects. The queue itself has no time limit: each holder ahead
+   of it is bounded by its own budget, and a caller that gives up cancels. A 15 s idle limit
+   applies to each network step and is reset only by real progress.
 3. **Resolution.** A numeric literal is dialed directly. A name is resolved once with
    `getaddrinfo` on a background worker, with at most 6 resolutions in flight process-wide
    (a slot is freed only when the worker returns) and at most 128 callers queued.
@@ -63,22 +66,38 @@ These fail closed — the image simply does not load:
   cannot tell a complete image from a cut one.
 - **Content encodings** other than `identity`; we ask for `identity`.
 - **`206 Partial Content`**; no range was requested.
+- **Fake-IP DNS proxies and VPNs.** Clients running in fake-IP DNS mode (such as Clash/ClashX,
+  Surge enhanced mode, sing-box, or Stash) answer hostnames with synthetic addresses in
+  `198.18.0.0/15` or an IPv6 ULA (`fc00::/7`). Because answer admission applies the same
+  non-public address policy to every resolved address to block DNS rebinding, those resolutions
+  are rejected with `unsafeResolution` and remote media fails to load.
 
 ## Known limits
 
-- One fresh DNS + TCP + TLS handshake per fetch: no connection reuse, HTTP/2 or Happy
+- One fresh DNS + TCP + TLS handshake per uncached fetch: no connection reuse, HTTP/2 or Happy
   Eyeballs. Addresses are tried in order, so a black-holed first address can spend the 15 s
   idle budget before the next one is tried.
-- No source-byte cache. Concurrent loads of one URL share one fetch whatever their pixel
-  sizes, but a size requested after that fetch finished downloads the image again.
+- Image source bytes that decoded are cached in memory per URL up to 16 MiB
+  (`RemoteImageLoader`) and dropped on `clearCache()`, so another pixel size, or a re-decode
+  after decoded-cache eviction, reuses them while they stay cached. `data(for:)` and
+  `page(for:)` results are never cached.
 - VPN or router remapping of public destinations, NAT64 prefixes other than the well-known
   one, tracking by the image host, and image-decoder hardening are out of scope.
 - `NIP05Resolver` still uses `URLSession` on peer-controlled domains.
 
+## Diagnostics
+
+When `RemoteImageLoader.download(_:)` (backing `image(for:maxPixelSize:)` and `data(for:)`) or
+`RemoteImageLoader.page(for:)` catches a transport failure other than cancellation, it emits a
+unified log warning under subsystem `com.whitenoise.media`, category `RemoteImageLoader` in the
+form `remote_media_fetch_failed operation=<download|page> reason=<reason>` (for example
+`unsafeResolution`, `unsupportedFraming`, or `httpStatus(404)`). The log never includes the URL,
+hostname, resolved IP address, or account metadata.
+
 ## Testing
 
-Transport behavior is tested deterministically with fakes injected through `#if DEBUG`
-seams (`RemoteMediaTransport(testingResolver:connectionFactory:clock:dnsSlots:)`,
+Transport behavior is tested deterministically with fakes injected through the
+initialisers production also uses (`RemoteMediaTransport(resolver:connectionFactory:clock:dnsSlots:fetchSlots:)`,
 `RemoteImageLoader(transport:)`): a virtual clock, a holdable resolver and scripted
 connections. No test sleeps or opens a socket. See `RemoteMediaHTTPParserTests`,
 `RemoteMediaResolutionTests`, `RemoteMediaTransportTests` and the `remoteImageLoader…` tests in

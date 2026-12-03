@@ -30,6 +30,13 @@ enum DeviceLinkSheet: Hashable, Identifiable {
 @MainActor
 @Observable
 final class DeviceLinkingViewModel {
+    enum LinkedEmptyState: Equatable {
+        /// This Mac was linked from another device with automatic chat additions enabled.
+        case syncingOrWaiting
+        /// This Mac was linked from another device with "Add to all my chats" turned off.
+        case addToAllChatsDisabled
+    }
+
     enum Action: Hashable {
         case startLink, confirmMatch, cancelLink, reset, checkSignIns, startFresh, dismissCompromise
         case link(promptId: String)
@@ -45,9 +52,11 @@ final class DeviceLinkingViewModel {
     private(set) var signIns: [UnrecognizedSignInFfi] = []
     private(set) var compromiseItems: [CompromiseWarningItemFfi] = []
     private(set) var keyPackageRefreshOverdue = false
-    private(set) var chatsClosedToLinkedDevices: UInt32 = 0
+    private(set) var closedLinkedDeviceChats: [ChatClosedToLinkedDevicesFfi] = []
     private(set) var removedDeviceLeftoverChats: UInt32 = 0
     private(set) var startedFresh = false
+
+    var chatsClosedToLinkedDevices: UInt32 { UInt32(closedLinkedDeviceChats.count) }
     /// Each held chat's history from another of the account's devices, by group id.
     private(set) var historyImports: [String: ChatHistoryImportStateFfi] = [:]
     private(set) var inFlight: Set<Action> = []
@@ -55,10 +64,27 @@ final class DeviceLinkingViewModel {
     private(set) var actionError: String?
     /// Which sheet the shell presents. Set by the user's actions and by a prompt that needs them.
     var presentedSheet: DeviceLinkSheet?
+    /// Per-chat breakdown of chats on this device that cannot yet take linked devices.
+    @ObservationIgnored lazy var closedChats: ClosedChatsViewModel = ClosedChatsViewModel(
+        accountRef: accountRef,
+        accountIdHex: accountIdHex,
+        runtime: runtime,
+        isAvailable: isAvailable,
+        onDidEnable: { [weak self] groupIdHex in
+            await self?.refresh(.devices)
+            await self?.onDidEnableGroupAccountDevices?(groupIdHex)
+        }
+    )
+    /// Observed: dismissing the post-link sidebar callout hides it immediately and persists per slot.
+    private var dismissedPostLinkSlotIds: Set<String> = []
 
     @ObservationIgnored private let accountRef: String
     @ObservationIgnored private let accountIdHex: String
     @ObservationIgnored private let runtime: (any MarmotRuntime)?
+    @ObservationIgnored private let noticeStore: LinkedDevicesNoticeFileStore?
+    /// Invoked after Settings → Devices enables linked devices for a group so any cached per-group
+    /// model updates immediately. Set by `AccountScope` after `init`.
+    @ObservationIgnored var onDidEnableGroupAccountDevices: (@MainActor (String) async -> Void)?
     @ObservationIgnored private var eventsTask: Task<Void, Never>?
     @ObservationIgnored private var refreshers: [Part: CoalescingRead] = [:]
     /// Prompts the user closed or finished with. A prompt id is local to this runtime and MDK keeps
@@ -90,12 +116,15 @@ final class DeviceLinkingViewModel {
     /// `nameRetries` bounds how often a held name is retried while the device group is busy, at
     /// `nameRetryDelay` apart.
     init(
-        accountRef: String, accountIdHex: String, runtime: (any MarmotRuntime)?, isAvailable: Bool? = nil,
+        accountRef: String, accountIdHex: String, runtime: (any MarmotRuntime)?,
+        noticeStore: LinkedDevicesNoticeFileStore? = nil,
+        isAvailable: Bool? = nil,
         nameRetries: Int = 20, nameRetryDelay: Duration = .seconds(3)
     ) {
         self.accountRef = accountRef
         self.accountIdHex = accountIdHex.lowercased()
         self.runtime = runtime
+        self.noticeStore = noticeStore
         self.isAvailable = isAvailable ?? (runtime?.deviceGroupsEnabled == true)
         self.nameRetries = nameRetries
         self.nameRetryDelay = nameRetryDelay
@@ -105,6 +134,63 @@ final class DeviceLinkingViewModel {
 
     /// The account's devices other than this one.
     var otherDevices: [LinkedDeviceFfi] { devices.filter { !$0.isThisDevice } }
+
+    /// This Mac's roster entry when it was linked in from another device (never the founding
+    /// device, whose `linkedBySlotIdHex` is nil).
+    private var linkedThisDevice: LinkedDeviceFfi? {
+        guard isAvailable, !startedFresh, !otherDevices.isEmpty,
+            let me = thisDevice, me.linkedBySlotIdHex != nil, !me.slotIdHex.isEmpty
+        else { return nil }
+        return me
+    }
+
+    /// Empty-state framing for a Mac that was linked in from another device and currently has no
+    /// local chats. Nil on an unlinked or founding device so it keeps the standard "No chats yet"
+    /// screen.
+    var linkedEmptyState: LinkedEmptyState? {
+        guard let me = linkedThisDevice else { return nil }
+        return me.addToAllChats ? .syncingOrWaiting : .addToAllChatsDisabled
+    }
+
+    /// Post-link chat sync progress reported by the approving device for this Mac, when available.
+    var newDeviceChatProgress: LinkChatProgressFfi? {
+        if let slot = thisDevice?.slotIdHex.lowercased(), !slot.isEmpty,
+            let matching = snapshot.chatProgress.first(where: {
+                $0.onNewDevice && $0.slotIdHex.lowercased() == slot
+            })
+        {
+            return matching
+        }
+        return snapshot.chatProgress.first(where: \.onNewDevice)
+    }
+
+    /// Post-link chat add progress on the approving Mac for a newly linked sibling device.
+    func chatProgress(forSlotIdHex slotIdHex: String) -> LinkChatProgressFfi? {
+        let normalized = slotIdHex.lowercased()
+        return snapshot.chatProgress.first {
+            !$0.onNewDevice && $0.slotIdHex.lowercased() == normalized
+        }
+    }
+
+    /// True on a device linked in from another device with "Add to all my chats" enabled until the
+    /// user explicitly dismisses the post-link sidebar callout — or MDK reports that every eligible
+    /// chat has arrived with zero closed chats left behind.
+    var showsPostLinkChatsNotice: Bool {
+        guard let me = linkedThisDevice, me.addToAllChats else { return false }
+        if let progress = newDeviceChatProgress, progress.remaining == 0 && progress.closed == 0 {
+            return false
+        }
+        let slotKey = me.slotIdHex.lowercased()
+        if dismissedPostLinkSlotIds.contains(slotKey) { return false }
+        return !(noticeStore?.isPostLinkNoticeDismissed(accountIdHex: accountIdHex, slotIdHex: slotKey) ?? false)
+    }
+
+    func dismissPostLinkChatsNotice() {
+        guard let me = linkedThisDevice else { return }
+        let slotKey = me.slotIdHex.lowercased()
+        dismissedPostLinkSlotIds.insert(slotKey)
+        noticeStore?.dismissPostLinkNotice(accountIdHex: accountIdHex, slotIdHex: slotKey)
+    }
 
     /// Prompts still worth listing: everything MDK lists that the user has not closed.
     var openPrompts: [DeviceLinkPromptFfi] {
@@ -192,6 +278,12 @@ final class DeviceLinkingViewModel {
                 group.addTask { await self.refresh(part) }
             }
         }
+    }
+
+    /// Re-reads the device list and its un-evented `chatsClosedToLinkedDevices` count (e.g. when
+    /// opening a link prompt after joining an older chat).
+    func refreshDevices() async {
+        await refresh(.devices)
     }
 
     // MARK: This device asks to be linked
@@ -586,7 +678,7 @@ final class DeviceLinkingViewModel {
                 let fresh = try await runtime.startedFresh(accountRef: accountRef)
                 try Task.checkCancellation()
                 devices = next
-                chatsClosedToLinkedDevices = closed
+                closedLinkedDeviceChats = closed
                 removedDeviceLeftoverChats = leftover
                 startedFresh = fresh
                 // A name held for this device gets written once the roster lists it.
