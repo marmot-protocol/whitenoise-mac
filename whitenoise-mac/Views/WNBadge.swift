@@ -36,8 +36,9 @@ struct WNBadge: View {
         /// Around a count wider than one digit, so "12" and "99+" stay a short capsule.
         static let countHorizontalPadding: CGFloat = 4
         /// A single digit and a glyph both render as a circle of this diameter: small, as in
-        /// Messages and Signal, so the mark sits under the row's time instead of competing with it.
-        static let circleDiameter: CGFloat = 14
+        /// Messages and Signal, so the mark sits under the row's time instead of competing with it,
+        /// with room around the digits and the `@` so neither presses on the edge.
+        static let circleDiameter: CGFloat = 16
         static let dotDiameter: CGFloat = 8
         /// The hairline that keeps a neutral capsule visible on the light sidebar.
         static let neutralBorderWidth: CGFloat = 1
@@ -74,14 +75,14 @@ struct WNBadge: View {
     var body: some View {
         switch content {
         case .dot:
-            // Centred in a count circle's box, so the dot sits on the same line as the 14 pt counts
+            // Centred in a count circle's box, so the dot sits on the same line as the counts
             // and `+` beside it instead of riding at the top of the preview row.
             Circle()
                 .fill(fill)
                 .frame(width: Metrics.dotDiameter, height: Metrics.dotDiameter)
                 .frame(width: circleDiameter, height: circleDiameter)
         case .text, .symbol:
-            label
+            WNBadgeGlyph(content: content)
                 .lineLimit(1)
                 .fixedSize()
                 .foregroundStyle(foreground)
@@ -105,7 +106,7 @@ struct WNBadge: View {
         case (.quiet, .text(let value)) where value.count <= 1: 0
         case (.quiet, .text): Metrics.countHorizontalPadding
         case (.quiet, _): 0
-        // A single digit is the same 14 pt circle as the mention and invite glyphs beside it; padding
+        // A single digit is the same circle as the mention and invite glyphs beside it; padding
         // would make "2" 1 pt wider than "@". Two digits and "99+" widen into a capsule.
         case (.prominent, .text(let value)) where value.count <= 1: 0
         case (.prominent, .text): Metrics.countHorizontalPadding
@@ -114,23 +115,6 @@ struct WNBadge: View {
     }
 
     private var minimumDiameter: CGFloat? { emphasis == .neutral ? nil : circleDiameter }
-
-    /// The glyph or words, in the caption style; a count's digits are monospaced so the capsule
-    /// does not change width as the number ticks.
-    private var label: Text {
-        let glyph: Text =
-            switch content {
-            case .text(let value): Text(verbatim: value)
-            case .symbol(let name): Text(Image(systemName: name))
-            case .dot: Text(verbatim: "")
-            }
-        switch emphasis {
-        case .prominent, .quiet:
-            return glyph.font(.caption2.weight(.bold)).monospacedDigit()
-        case .neutral:
-            return glyph.font(.caption2.weight(.semibold))
-        }
-    }
 
     private var fill: AnyShapeStyle {
         switch emphasis {
@@ -143,6 +127,28 @@ struct WNBadge: View {
         switch emphasis {
         case .prominent: AnyShapeStyle(WNColor.fillContentPrimary)
         case .neutral, .quiet: AnyShapeStyle(WNColor.fillContentTertiary)
+        }
+    }
+}
+
+/// The badge's glyph or words in the caption style. A count's digits are semibold and monospaced,
+/// so the capsule does not change width as the number ticks; a glyph is drawn a size smaller, so
+/// the `@` and `+` sit inside their circle with the same room around them as a digit.
+private struct WNBadgeGlyph: View {
+    let content: WNBadge.Content
+
+    var body: some View {
+        switch content {
+        case .text(let value):
+            Text(verbatim: value)
+                .font(.caption2.weight(.semibold))
+                .monospacedDigit()
+        case .symbol(let name):
+            Image(systemName: name)
+                .font(.caption2.weight(.semibold))
+                .imageScale(.small)
+        case .dot:
+            EmptyView()
         }
     }
 }

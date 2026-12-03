@@ -14,7 +14,7 @@ import SwiftUI
 /// the chat was marked unread by hand and there is nothing to count (M-24).
 struct UnreadCountBadge: View {
     let count: Int
-    /// A muted chat's count is quiet: the same 14 pt circle in the neutral fill, so muting quiets
+    /// A muted chat's count is quiet: the same circle in the neutral fill, so muting quiets
     /// the list as it quiets notifications. A mention mark beside it stays prominent (M-24).
     var isMuted = false
 
@@ -932,7 +932,7 @@ private struct ChatDeliveryStateIcon: View {
     private var markStyle: AnyShapeStyle { AnyShapeStyle(WNColor.backgroundContentSecondary) }
 
     var body: some View {
-        // At the 14 pt badges' scale, quieter than them: it describes the line, it asks for nothing.
+        // At the badges' scale, quieter than them: it describes the line, it asks for nothing.
         Group {
             switch state {
             case .notApplicable:
@@ -941,10 +941,10 @@ private struct ChatDeliveryStateIcon: View {
                 Image(systemName: "clock")
                     .foregroundStyle(markStyle)
                     .help(L10n.string("Sending"))
+            // A delivered message needs no mark in the list: only a send still going out or one
+            // that failed says anything here.
             case .delivered:
-                Image(systemName: "checkmark")
-                    .foregroundStyle(markStyle)
-                    .help(L10n.string("Delivered"))
+                EmptyView()
             case .failed:
                 Image(systemName: "exclamationmark.circle.fill")
                     .foregroundStyle(WNColor.intentionErrorContent)
@@ -952,7 +952,7 @@ private struct ChatDeliveryStateIcon: View {
             }
         }
         .font(.caption.weight(.medium))
-        // In a badge-high box, so the mark sits on the 14 pt badges' centerline in the top-aligned
+        // In a badge-high box, so the mark sits on the badges' centerline in the top-aligned
         // preview row rather than riding above it.
         .frame(minHeight: WNBadge.Metrics.circleDiameter)
     }

@@ -134,7 +134,8 @@ nonisolated enum AvatarPalette {
     /// `WnAvatar` does with `AvatarColor.neutral`.
     static let neutral = AvatarColorSet(
         fill: WNColor.fillSecondary,
-        border: WNColor.borderSecondary,
+        // The palette's resting hairline: a gray avatar's ring is as quiet as a picture's.
+        border: WNColor.borderTertiary,
         content: WNColor.fillContentSecondary)
 
     static var accentCount: Int { accents.count }
@@ -400,8 +401,15 @@ enum MessagesLayout {
     /// slides the text right rather than under the buttons.
     static let windowTrafficLightZoneWidth: CGFloat = 78
     static let chatRowAvatarSize: CGFloat = 38
-    /// The pin disc on a pinned chat's avatar, small enough to sit on its edge clear of the initials.
-    static let chatAvatarPinBadgeSize: CGFloat = 16
+    /// The pin disc on a pinned chat's avatar: the unread badge's circle, so the two marks on a
+    /// row are one size.
+    static let chatAvatarPinBadgeSize: CGFloat = WNBadge.Metrics.circleDiameter
+    /// How far the pin disc moves out from the avatar's bottom-trailing corner box so its centre
+    /// lands on the avatar's edge, at the 45° point of the circle, rather than past it.
+    static var chatAvatarPinBadgeOffset: CGFloat {
+        let radius = chatRowAvatarSize / 2
+        return radius + radius * cos(.pi / 4) - (chatRowAvatarSize - chatAvatarPinBadgeSize / 2)
+    }
     /// The active profile's avatar in Settings' sidebar.
     ///
     /// Deliberately the same value as `chatRowAvatarSize`: those are the app's identity rows, and
@@ -420,6 +428,10 @@ enum MessagesLayout {
     static let chatRowSelectionPadding: CGFloat = 8
     /// The open chat's selection fill, the rounded rectangle the system sidebar draws (M-22).
     static let chatRowSelectionCornerRadius: CGFloat = 10
+    /// How far a chat row's fill reaches past the sidebar list's own 16 pt row inset, on both
+    /// sides: the fill runs 12 pt from each column edge, so the avatar, 8 pt inside it, starts
+    /// 20 pt in, on the traffic lights' leading edge, with the same margin on the right.
+    static let chatRowFillOutset: CGFloat = 4
 
     /// Top padding for a header on the window's top edge, given whether a window-level notice
     /// band is already there holding the traffic lights.
@@ -727,9 +739,9 @@ struct MessageBubbleShape: Shape {
     }
 }
 
-/// The pin marker on a pinned chat's avatar: the glyph on a `backgroundPrimary` disc inside a
-/// `borderTertiary` hairline, sitting on the avatar's edge past its bottom-trailing corner so it
-/// never covers the initials.
+/// The pin marker on a pinned chat's avatar: the outline pin on a `backgroundPrimary` disc inside a
+/// `borderTertiary` hairline, the unread badge's size, centred on the avatar's edge at its
+/// bottom-trailing point so it never covers the initials.
 ///
 /// It sits on the avatar rather than beside the title — the prototype's placement — for two
 /// reasons. The title line is where a chat's *name* competes with its timestamp and its status
@@ -742,7 +754,7 @@ struct MessageBubbleShape: Shape {
 /// reading as chrome.
 struct ChatAvatarPinBadge: View {
     var body: some View {
-        Image(systemName: "pin.fill")
+        Image(systemName: "pin")
             .font(.caption2.weight(.semibold))
             .imageScale(.small)
             .foregroundStyle(WNColor.backgroundContentPrimary)
@@ -758,7 +770,7 @@ struct ChatAvatarPinBadge: View {
                             .strokeBorder(WNColor.borderTertiary, lineWidth: 1)
                     }
             }
-            .offset(x: 4, y: 4)
+            .offset(x: MessagesLayout.chatAvatarPinBadgeOffset, y: MessagesLayout.chatAvatarPinBadgeOffset)
             .accessibilityLabel(L10n.string("Pinned"))
     }
 }
