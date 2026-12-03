@@ -103,6 +103,20 @@ extension WorkspaceState {
         }
     }
 
+    /// Retires text placeholders that MDK has already durably admitted (`.admitted`) when the
+    /// user leaves the conversation before the final projection snapshot arrives. Queued,
+    /// in-flight, and failed sends stay untouched.
+    func retireAdmittedPendingOutgoingTextMessages(for draftKey: ComposerDraftKey) {
+        guard var messages = pendingOutgoingTextMessagesByConversation[draftKey],
+            messages.contains(where: { $0.state == .admitted })
+        else { return }
+        for message in messages where message.state == .admitted {
+            pendingOutgoingTextSendTasks.removeValue(forKey: message.id)?.cancel()
+        }
+        messages.removeAll { $0.state == .admitted }
+        pendingOutgoingTextMessagesByConversation[draftKey] = messages.isEmpty ? nil : messages
+    }
+
     private func completePendingOutgoingTextSend(
         _ id: PendingOutgoingTextMessage.ID,
         for draftKey: ComposerDraftKey,
@@ -140,6 +154,11 @@ extension WorkspaceState {
             ) {
                 switch status {
                 case .queued, .engineOwned, .completed:
+                    if selectedComposerDraftKey != draftKey {
+                        removePendingOutgoingTextMessage(id, in: draftKey)
+                    } else {
+                        setPendingOutgoingTextMessageState(.admitted, for: id, in: draftKey)
+                    }
                     return
                 case .rejected, .refusedNewMembers:
                     break
@@ -149,8 +168,14 @@ extension WorkspaceState {
             setPendingOutgoingTextMessageState(.failed, for: id, in: draftKey)
             return
         }
-        // Durable local admission is success, but not the reconciliation signal. Keep the pending
-        // row until a complete conversation snapshot carries this exact client token.
+        // Durable local admission is success, but while this chat stays selected only a projected
+        // row carrying this exact token retires the bubble. If the user has already left the
+        // conversation, retire it now so it cannot linger if the chat reopens away from the tail.
+        if selectedComposerDraftKey != draftKey {
+            removePendingOutgoingTextMessage(id, in: draftKey)
+        } else {
+            setPendingOutgoingTextMessageState(.admitted, for: id, in: draftKey)
+        }
     }
 
     private func pendingOutgoingTextMessage(

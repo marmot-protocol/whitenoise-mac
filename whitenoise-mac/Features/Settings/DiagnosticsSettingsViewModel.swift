@@ -205,7 +205,7 @@ final class DiagnosticsSettingsViewModel {
         do {
             let files = try await FFIExecutor.run { [runtime] in try runtime.auditLogFiles() }
             try Task.checkCancellation()
-            auditLogFiles = files
+            auditLogFiles = Self.sortedAuditLogFiles(files)
             hasLoadedAuditLogs = true
             error = nil
         } catch is CancellationError {
@@ -214,6 +214,18 @@ final class DiagnosticsSettingsViewModel {
             auditLogFiles = []
             hasLoadedAuditLogs = false
             self.error = .unavailable(UserFacingError.message(for: error))
+        }
+    }
+
+    /// Orders audit log files reverse chronologically (newest first), falling back to filename
+    /// and path descending when timestamps match or are absent.
+    nonisolated static func sortedAuditLogFiles(_ files: [AuditLogFileFfi]) -> [AuditLogFileFfi] {
+        files.sorted { lhs, rhs in
+            let lhsTime = lhs.modifiedAtMs ?? 0
+            let rhsTime = rhs.modifiedAtMs ?? 0
+            if lhsTime != rhsTime { return lhsTime > rhsTime }
+            if lhs.fileName != rhs.fileName { return lhs.fileName > rhs.fileName }
+            return lhs.path > rhs.path
         }
     }
 

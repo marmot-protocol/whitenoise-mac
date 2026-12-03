@@ -88,10 +88,13 @@ struct WNCallout: View {
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(intent.accent)
 
+                // Avoid vertical `fixedSize`: `NavigationSplitView` probes column min-height at
+                // zero width, where vertical `fixedSize` wraps one character per line and expands
+                // the entire split view past the window bounds.
                 Text(message)
                     .font(.subheadline)
                     .foregroundStyle(intent.detail)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
