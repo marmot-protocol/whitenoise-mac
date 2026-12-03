@@ -327,7 +327,7 @@ struct SettingsDevicesStorageRelaysViewTests {
 
         let windowHeight: CGFloat = 640
         let host = HostedViewWindow(
-            MessengerShellView(settings: SettingsWindowCoordinator(workspace: workspace))
+            MessengerShellView(settings: SettingsWindowCoordinator(workspace: workspace), addProfile: AddProfileSheetModel())
                 .environment(workspace)
                 .environment(session)
                 .frame(width: 1040, height: windowHeight),
@@ -554,7 +554,7 @@ struct SettingsDevicesStorageRelaysViewTests {
         await model.load()
 
         let host = HostedViewWindow(
-            ManageStorageLargestAttachmentsView(model: model, nicknames: .none) {}
+            ManageStorageLargestAttachmentsView(model: model, nicknames: .none)
                 .environment(WorkspaceState.preview())
                 .frame(width: 760, height: 520),
             size: CGSize(width: 760, height: 520)

@@ -269,11 +269,12 @@ struct ProfileKeysSourceContractTests {
     /// The sidebar's Sign Out row is the only way out of an account, and it opens the sheet rather
     /// than the dialog it used to raise.
     @Test func theDrawerSignOutRowOpensTheSheet() throws {
-        let section = try SourceContract.declaration("SettingsSidebarDestructiveSection")
+        // The sheet is hosted on the sidebar rather than the row, so opening it never scrolls the list.
+        let sidebar = try SourceContract.declaration("SettingsSidebarView")
 
-        #expect(section.contains("SignOutSheet(account: account)"))
-        #expect(!section.contains("signOutConfirmation"))
-        #expect(!section.contains("workspace.signOutAccount"), "the sheet decides which teardown runs")
+        #expect(sidebar.contains("SignOutSheet(account: account)"))
+        #expect(!sidebar.contains("signOutConfirmation"))
+        #expect(!sidebar.contains("workspace.signOutAccount"), "the sheet decides which teardown runs")
     }
 
     /// Destructive push buttons use native `.borderedProminent` tinted `statusError` through

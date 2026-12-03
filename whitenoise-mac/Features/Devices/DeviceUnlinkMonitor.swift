@@ -108,20 +108,22 @@ nonisolated enum DeviceUnlinkPresentation {
 
 extension View {
     /// The "This Mac was unlinked" alert. `onRemove` removes that account from this Mac; `onLater`
-    /// leaves it, signed out, and moves the app off it.
+    /// leaves it, signed out, and moves the app off it. `isEnabled` false leaves the alert to
+    /// another host, such as a sheet over this view.
     func deviceUnlinkAlert(
         _ monitor: DeviceUnlinkMonitor,
+        isEnabled: Bool = true,
         accountName: @escaping (DeviceUnlinkMonitor.Notice) -> String?,
         onRemove: @escaping (DeviceUnlinkMonitor.Notice) -> Void,
         onLater: @escaping (DeviceUnlinkMonitor.Notice) -> Void
     ) -> some View {
-        let notice = monitor.notice
+        let notice = isEnabled ? monitor.notice : nil
         return alert(
             L10n.string("This Mac Was Unlinked"),
             isPresented: Binding(
-                get: { monitor.notice != nil },
+                get: { isEnabled && monitor.notice != nil },
                 set: { presented in
-                    if !presented, monitor.notice == notice { monitor.dismiss() }
+                    if isEnabled, !presented, monitor.notice == notice { monitor.dismiss() }
                 }
             ),
             presenting: notice

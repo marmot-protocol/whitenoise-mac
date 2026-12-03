@@ -22,60 +22,51 @@ extension EnvironmentValues {
 struct ContentView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(SessionState.self) private var session
+    @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
     let settings: SettingsWindowCoordinator
+    let addProfile: AddProfileSheetModel
     @State private var timestampReferenceDate = Date()
+
+    /// Add Profile from a signed-in workspace: a sheet over the chats, which stay as they were
+    /// underneath (M-13).
+    private var showsAddProfileSheet: Bool {
+        addProfile.isPresented(in: workspace, onboarding: session.accountScope?.onboarding)
+    }
 
     var body: some View {
         @Bindable var workspace = workspace
 
-        MessengerShellView(settings: settings)
-            .environment(settings)
+        MessengerShellView(settings: settings, addProfile: addProfile)
             .background { MainWindowRegistration() }
             // Attached here, not on the conversation pane: a chat-list delete is most likely with
             // no chat selected, and the sidebar row menu cannot host its own dialog.
             .chatDestructiveActionsConfirmation()
             // Group changes made from the panes ask here. Sheets that make one host their own.
-            .groupChangeAdvisoryAlert(session.accountScope?.groupChangeAdvisory)
+            // Held while Add Profile covers the window, which cannot alert from under a sheet; the
+            // prompt stays pending and asks once the sheet closes.
+            .groupChangeAdvisoryAlert(showsAddProfileSheet ? nil : session.accountScope?.groupChangeAdvisory)
             // A device-link request can arrive whatever the user is looking at, and wants an answer
-            // while both screens show the code.
+            // while both screens show the code. Held, not closed, while Add Profile is up.
             .deviceLinkSheet(
-                currentAccountScope?.deviceLinking,
+                settings.hostsDeviceLinkSheet || showsAddProfileSheet ? nil : currentAccountScope?.deviceLinking,
                 profileName: workspace.activeAccount?.displayName,
                 locale: workspace.preferredLocale,
                 suggestionAllowed: currentAccountScope.map {
                     $0.onboarding.canEnterChats && $0.onboarding.hasShownIncompleteSetup
                 } == true
             )
-            .deviceUnlinkAlert(
-                session.deviceUnlinks,
-                accountName: { account(forUnlinked: $0)?.displayName },
-                onRemove: { notice in
-                    Task {
-                        await session.deviceUnlinks.finishLeaving(notice.accountIdHex)
-                        let removal = await AccountExit.removeUnlinkedAccount(
-                            accountIdHex: notice.accountIdHex, in: workspace)
-                        // Didn't go: the notice comes back, so Delete Everything can be tried again.
-                        // Otherwise it went, and the report says if anything was left undone.
-                        if let account = removal.leftBehind {
-                            session.deviceUnlinks.present(account)
-                        } else {
-                            session.reportWipe(removal.outcome)
-                        }
-                    }
-                },
-                onLater: { notice in
-                    // The app left the account when the event arrived; this only retries that if it
-                    // failed then.
-                    if let account = account(forUnlinked: notice), !account.signedOut {
-                        Task {
-                            await AccountExit.leaveSignedOutAccount(accountIdHex: notice.accountIdHex, in: workspace)
-                        }
-                    }
-                }
-            )
-            .accountWipeReportAlert(session)
-            .profileLinkRequestAlert(session.linkRequests) { request in
+            // While Add Profile is a sheet, the sheet hosts this alert: the window cannot show one
+            // from under it, and the sign-in pane raises it for a key whose profile was unlinked.
+            .modifier(DeviceUnlinkAlertHost(isEnabled: !showsAddProfileSheet))
+            // Driven by the onboarding state alone: Cancel and finishing both end it there.
+            .sheet(isPresented: .constant(showsAddProfileSheet)) {
+                AddProfileSheet()
+                    .environment(\.locale, workspace.preferredLocale)
+            }
+            .accountWipeReportAlert(session, isEnabled: !showsAddProfileSheet)
+            // Held while Add Profile is up, neither shown nor put off, and asked once it closes.
+            .profileLinkRequestAlert(session.linkRequests, isEnabled: !showsAddProfileSheet) { request in
                 reviewLinkRequest(request)
             }
             // App-wide default: static text is selectable, so anything on screen — a startup
@@ -111,10 +102,19 @@ struct ContentView: View {
             }
             .onAppear {
                 settings.installPresentationActions(
-                    showSettings: { openWindow(id: whitenoise_macApp.mainWindowID) },
+                    showSettings: { openSettings() },
                     showMain: { openWindow(id: whitenoise_macApp.mainWindowID) }
                 )
                 applyAppearance(workspace.appearancePreference)
+            }
+            // Closing Settings returns the reader to the chat, which is marked read as it was when
+            // Settings sat in this window. A no-op unless the chat window is key by then; if it
+            // becomes key afterwards, the didBecomeKey handler below marks it instead.
+            .onChange(of: settings.isPresented) { _, presented in
+                guard !presented else { return }
+                Task {
+                    await workspace.handleConversationVisibilityChange(visibleMessageIds: visibleConversationMessageIds)
+                }
             }
             .onChange(of: session.accountScope?.deviceLinking.presentedSheet) {
                 settings.updateDeviceLinkHost(
@@ -156,11 +156,10 @@ struct ContentView: View {
                 // The app just regained focus. Flush any read-marking that was deferred
                 // while it was in the background so the selected chat clears its unread
                 // state now that the user may be looking at it again.
+                // No Settings guard: marking read already requires the chat window to be key
+                // (`selectedConversationIsVisible`), so nothing is marked while Settings is in front.
                 Task {
-                    if !settings.isPresented {
-                        await workspace.handleConversationVisibilityChange(
-                            visibleMessageIds: visibleConversationMessageIds)
-                    }
+                    await workspace.handleConversationVisibilityChange(visibleMessageIds: visibleConversationMessageIds)
                     workspace.recordForegroundLocalReady(since: foregroundStartedAt)
                     await workspace.refreshAccountProfiles()
                 }
@@ -172,7 +171,7 @@ struct ContentView: View {
             ) { notification in
                 settings.updateDeviceLinkHost(
                     sheetIsPresented: session.accountScope?.deviceLinking.presentedSheet != nil)
-                guard ConversationWindowIdentity.matches(notification.object), !settings.isPresented else { return }
+                guard ConversationWindowIdentity.matches(notification.object) else { return }
                 Task {
                     await workspace.handleConversationVisibilityChange(visibleMessageIds: visibleConversationMessageIds)
                 }
@@ -192,7 +191,7 @@ struct ContentView: View {
                     for: NSWindow.didDeminiaturizeNotification
                 )
             ) { notification in
-                guard ConversationWindowIdentity.matches(notification.object), !settings.isPresented else { return }
+                guard ConversationWindowIdentity.matches(notification.object) else { return }
                 Task {
                     await workspace.handleConversationVisibilityChange(visibleMessageIds: visibleConversationMessageIds)
                 }
@@ -223,10 +222,6 @@ struct ContentView: View {
         workspace.selectAccount(account)
     }
 
-    private func account(forUnlinked notice: DeviceUnlinkMonitor.Notice) -> AccountItem? {
-        workspace.accounts.first { $0.accountIdHex.lowercased() == notice.accountIdHex }
-    }
-
     private func applyAppearance(_ preference: AppearancePreference) {
         NativeAppearanceController.apply(preference)
     }
@@ -244,7 +239,7 @@ struct ContentView: View {
 
 #Preview {
     let workspace = WorkspaceState.preview()
-    ContentView(settings: SettingsWindowCoordinator(workspace: workspace))
+    ContentView(settings: SettingsWindowCoordinator(workspace: workspace), addProfile: AddProfileSheetModel())
         .environment(workspace)
         .environment(SessionState())
 }
@@ -266,4 +261,76 @@ private struct MainWindowRegistration: NSViewRepresentable {
 
 #Preview("Main window registration") {
     Color.clear.background { MainWindowRegistration() }
+}
+
+/// Add Profile over a signed-in workspace (M-13, M-14, M-31): the same onboarding panes and
+/// decisions as the full-window welcome, laid out as a content-sized sheet.
+private struct AddProfileSheet: View {
+    var body: some View {
+        OnboardingView(model: nil)
+            .environment(\.onboardingPresentation, .sheet)
+            .modifier(DeviceUnlinkAlertHost(isEnabled: true))
+            .modifier(AccountWipeReportAlertHost())
+            .presentationSizing(.fitted)
+            .interactiveDismissDisabled()
+    }
+}
+
+#Preview("Add Profile sheet") {
+    AddProfileSheet()
+        .environment(WorkspaceState.preview())
+        .environment(SessionState())
+}
+
+/// The account wipe report while the Add Profile sheet hosts it: deleting an unlinked profile
+/// from the sheet's unlink alert reports here.
+private struct AccountWipeReportAlertHost: ViewModifier {
+    @Environment(SessionState.self) private var session
+
+    func body(content: Content) -> some View {
+        content.accountWipeReportAlert(session, isEnabled: true)
+    }
+}
+
+/// The "This Mac was unlinked" alert and what its two answers do. One host at a time: the window,
+/// or the Add Profile sheet while it is up.
+private struct DeviceUnlinkAlertHost: ViewModifier {
+    @Environment(WorkspaceState.self) private var workspace
+    @Environment(SessionState.self) private var session
+    let isEnabled: Bool
+
+    func body(content: Content) -> some View {
+        content.deviceUnlinkAlert(
+            session.deviceUnlinks,
+            isEnabled: isEnabled,
+            accountName: { account(forUnlinked: $0)?.displayName },
+            onRemove: { notice in
+                Task {
+                    await session.deviceUnlinks.finishLeaving(notice.accountIdHex)
+                    let removal = await AccountExit.removeUnlinkedAccount(
+                        accountIdHex: notice.accountIdHex, in: workspace)
+                    // Didn't go: the notice comes back, so Delete Everything can be tried again.
+                    // Otherwise it went, and the report says if anything was left undone.
+                    if let account = removal.leftBehind {
+                        session.deviceUnlinks.present(account)
+                    } else {
+                        session.reportWipe(removal.outcome)
+                    }
+                }
+            },
+            onLater: { notice in
+                // The app left the account when the event arrived; this only retries that if it
+                // failed then.
+                if let account = account(forUnlinked: notice), !account.signedOut {
+                    Task {
+                        await AccountExit.leaveSignedOutAccount(accountIdHex: notice.accountIdHex, in: workspace)
+                    }
+                }
+            }
+        )
+    }
+
+    private func account(forUnlinked notice: DeviceUnlinkMonitor.Notice) -> AccountItem? {
+        workspace.accounts.first { $0.accountIdHex.lowercased() == notice.accountIdHex }
+    }
 }
