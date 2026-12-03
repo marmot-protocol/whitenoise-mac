@@ -32,6 +32,8 @@ import SwiftUI
 /// AppKit secure field's editor — three things that would each be a flag here for one caller.
 struct WNInput<Accessory: View>: View {
     let label: String
+    /// A word after the label, in parentheses, lighter than it ("Name (Required)").
+    var labelNote: String?
     /// What the field shows when it is empty.
     let prompt: String
     @Binding var text: String
@@ -53,6 +55,7 @@ struct WNInput<Accessory: View>: View {
     @ViewBuilder var accessory: Accessory
 
     @Environment(\.wnButtonShape) private var buttonShape
+    @Environment(\.wnInputLabelsAlignToText) private var labelsAlignToText
     @FocusState private var isFocused: Bool
     /// Whether AppKit has reported the field being edited yet. Until it has, a "not editing" report
     /// is the bridge's first look, not focus leaving, and must not undo the arrival focus.
@@ -60,9 +63,17 @@ struct WNInput<Accessory: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: WNInputMetrics.labelSpacing) {
-            Text(label)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(WNColor.textPrimary)
+            HStack(spacing: 4) {
+                Text(label)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(WNColor.textPrimary)
+                if let labelNote {
+                    Text(verbatim: "(\(labelNote))")
+                        .font(.subheadline)
+                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                }
+            }
+            .padding(.leading, textInset)
 
             HStack(spacing: WNInputMetrics.accessorySpacing) {
                 content
@@ -83,8 +94,14 @@ struct WNInput<Accessory: View>: View {
                     .font(.caption)
                     .foregroundStyle(WNColor.intentionErrorContent)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, textInset)
             }
         }
+    }
+
+    /// Where the label and the message start: at the box's edge, or over the typed text.
+    private var textInset: CGFloat {
+        labelsAlignToText ? WNInputMetrics.horizontalPadding : 0
     }
 
     private var content: some View {
@@ -150,6 +167,7 @@ extension WNInput where Accessory == EmptyView {
     /// The common case: a field with nothing in its trailing edge.
     init(
         label: String,
+        labelNote: String? = nil,
         prompt: String,
         text: Binding<String>,
         lineLimit: Int = 1,
@@ -161,6 +179,7 @@ extension WNInput where Accessory == EmptyView {
     ) {
         self.init(
             label: label,
+            labelNote: labelNote,
             prompt: prompt,
             text: text,
             lineLimit: lineLimit,
@@ -296,4 +315,10 @@ enum WNInputMetrics {
         guard lineLimit > 1 else { return singleLineHeight }
         return CGFloat(lineLimit) * multilineLineHeight + 2 * verticalPadding
     }
+}
+
+extension EnvironmentValues {
+    /// Starts every `WNInput` label and message over the typed text rather than at the box's edge,
+    /// as on the onboarding panes, where the sign-in key field's label already does (M-108).
+    @Entry var wnInputLabelsAlignToText = false
 }
