@@ -244,9 +244,10 @@ struct SettingsTests: WorkspaceTestSupport {
 
         await state.bootstrap()
         state.showProfileImagePicker()
-        state.profileImageSearchQuery = "portrait"
-        await state.searchProfileImages()
-        #expect(state.profileImageResults == [result])
+        let search = WebImageSearchViewModel(client: state.groupImageSearchClient)
+        search.query = "portrait"
+        await search.search()
+        #expect(search.results == [result])
 
         try await state.setProfileImage(
             croppedImageData: AvatarImageCropSource.data(for: result, using: imageSourceLoader)

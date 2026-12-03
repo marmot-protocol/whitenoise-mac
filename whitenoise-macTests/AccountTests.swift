@@ -2985,21 +2985,6 @@ struct AccountTests: WorkspaceTestSupport {
         state.groupProfileDraftDescription = "Private group description"
         state.groupInviteMemberQuery = "npub1pryvateynvyte"
         state.isGroupImagePickerPresented = true
-        state.groupImageSearchQuery = "private avatar"
-        state.groupImageResults = [
-            GroupImageSearchResult(
-                id: "image-1",
-                title: "Private Avatar",
-                imageURL: "https://example.com/private-avatar.jpg",
-                thumbnailURL: "https://example.com/private-avatar-thumb.jpg",
-                creator: "Private Creator",
-                license: "cc0",
-                attribution: nil,
-                sourceURL: nil,
-                width: 128,
-                height: 128
-            )
-        ]
         let recipient = NewChatRecipient(
             sourceQuery: "npub1recypyent",
             memberRef: "npub1recypyent",
@@ -3036,8 +3021,6 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(state.groupProfileDraftDescription.isEmpty)
         #expect(state.groupInviteMemberQuery.isEmpty)
         #expect(!state.isGroupImagePickerPresented)
-        #expect(state.groupImageSearchQuery.isEmpty)
-        #expect(state.groupImageResults.isEmpty)
         #expect(state.newChatQuery.isEmpty)
         #expect(state.newChatName.isEmpty)
         #expect(state.newChatDescription.isEmpty)
