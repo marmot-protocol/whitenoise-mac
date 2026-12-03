@@ -75,12 +75,14 @@ extension View {
     /// The size and shape every onboarding pane's controls take: the biggest capsules (M-108). Set
     /// once on the pane rather than per button, because the tiers and the fields all read them from
     /// the environment, so a button pair or a field over its button cannot disagree. Not around the
-    /// header row: its ✕ or ‹ keeps its own size. Field labels start over the typed text. AppKit draws extra large from macOS 26 and the
+    /// header row: its ✕ or ‹ keeps its own size. Field labels start over the typed text, and note boxes take the
+    /// fields' fill: a lighter gray than the card in Dark, a light gray in Light. AppKit draws extra large from macOS 26 and the
     /// large size before it.
     func onboardingPaneControls() -> some View {
         controlSize(.extraLarge)
             .wnButtonShape(.capsule)
             .environment(\.wnInputLabelsAlignToText, true)
+            .environment(\.wnNoteFill, WNColor.fillSecondary)
     }
 }
 
