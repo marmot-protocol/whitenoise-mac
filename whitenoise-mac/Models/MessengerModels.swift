@@ -581,6 +581,11 @@ extension ChatItem {
         // Re-checked rather than trusted: a caller can pass a remembered peer for any row, and on a
         // group (or a row MDK already names) one remembered person would mislabel it.
         let departedPeer = Self.presentsNoPeerForUnnamedConversation(presented) ? departedPeer : nil
+        // A named conversation is a group whatever its member count (see `init(row:…)`), so a
+        // nickname for the one other member must not replace the name the group was given. MDK
+        // still hands such a row the peer's id, which is how the nickname reached it.
+        let isNamedConversation = PeerDisplayText.sanitize(presented.row.groupName) != nil
+        let nickname = isNamedConversation ? nil : nickname
         let selectedTitle: String
         switch presented.presentation.title {
         case .literal(let text):
@@ -604,8 +609,7 @@ extension ChatItem {
         // header and chat info draw the group's placeholder. Drop the peer's picture here too, URL
         // and retained bytes alike, so the chat list draws the same avatar as the open chat.
         let showsNamedRowsPeerPicture =
-            PeerDisplayText.sanitize(presented.row.groupName) != nil
-            && presented.presentation.avatarSource == .peerProfile
+            isNamedConversation && presented.presentation.avatarSource == .peerProfile
         let pictureURL: String?
         switch presented.presentation.avatar {
         case .remoteImage(let url, _):
