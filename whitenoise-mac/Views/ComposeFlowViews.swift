@@ -677,6 +677,8 @@ struct NameGroupPanelView: View {
                     GroupDraftImagePicker(
                         name: workspace.newChatName,
                         image: $draftImage,
+                        searchClient: workspace.groupImageSearchClient,
+                        imageSourceLoader: workspace.groupImageSourceLoader,
                         isEnabled: !workspace.isCreatingChat,
                         onError: { workspace.reportUserActionError($0) }
                     )
