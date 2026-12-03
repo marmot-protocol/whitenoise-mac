@@ -491,6 +491,7 @@ struct AccountTests: WorkspaceTestSupport {
 
         #expect(state.lastError == nil)
         let initial = try #require(runtime.initialProfileArguments.first)
+        #expect(initial.name == "Pepi")
         #expect(initial.displayName == "Pepi")
         #expect(initial.about == "Hola")
         #expect(initial.picture == nil)
@@ -648,6 +649,162 @@ struct AccountTests: WorkspaceTestSupport {
         )
 
         #expect(state.isImprovementsPromptPresented)
+    }
+
+    /// Regression: onboarding must trigger an account-profile refresh as soon as the `.profile`
+    /// step completes (before the post-setup device-link sheet opens), while Settings → Add Profile
+    /// (which reopens `.onboarding` after the account has already entered Chats) must not fire it.
+    @MainActor
+    @Test func onboardingProfileRefreshTriggerFiresOnceProfileStepCompletesAndSkipsAddProfile() async throws {
+        let accountIdHex = String(repeating: "a2", count: 32)
+        let summary = AccountSummaryFfi(
+            label: "npub1freshsignin",
+            accountIdHex: accountIdHex,
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+        let runtime = FakeMarmotRuntime(accounts: [summary])
+        runtime.onboardingState = OnboardingSnapshotFfi(
+            accountIdHex: accountIdHex,
+            recoveryEpoch: nil,
+            revision: 1,
+            ready: false,
+            steps: [
+                OnboardingStepStateFfi(
+                    step: .profile, status: .checking, findings: [], actions: [], checkedAt: nil
+                )
+            ],
+            proposal: nil,
+            singleDeviceNotice: nil,
+            cancellationPending: false
+        )
+        let scope = AccountScope(account: AccountItem(summary: summary), runtime: runtime)
+        scope.onboarding.start()
+        defer { scope.onboarding.stop() }
+
+        let restoredChecking = await waitFor { scope.onboarding.snapshot?.revision == 1 }
+        #expect(restoredChecking)
+        #expect(!OnboardingProfileRefreshTrigger(phase: .onboarding, scope: scope).shouldRefresh)
+
+        runtime.onboardingSubscription?.deliver(
+            OnboardingSnapshotFfi(
+                accountIdHex: accountIdHex,
+                recoveryEpoch: nil,
+                revision: 2,
+                ready: false,
+                steps: [
+                    OnboardingStepStateFfi(
+                        step: .profile, status: .passed, findings: [], actions: [], checkedAt: nil
+                    )
+                ],
+                proposal: nil,
+                singleDeviceNotice: nil,
+                cancellationPending: false
+            )
+        )
+        let profilePassed = await waitFor { scope.onboarding.isProfileStepComplete }
+        #expect(profilePassed)
+        #expect(OnboardingProfileRefreshTrigger(phase: .onboarding, scope: scope).shouldRefresh)
+        #expect(!OnboardingProfileRefreshTrigger(phase: .ready, scope: scope).shouldRefresh)
+
+        // Once the account has entered Chats, reopening `.onboarding` for Settings → Add Profile
+        // must not trigger a spurious profile refresh for the already-active account.
+        scope.onboarding.chatsAreShowing()
+        #expect(!OnboardingProfileRefreshTrigger(phase: .onboarding, scope: scope).shouldRefresh)
+    }
+
+    /// Regression: when `login()` enters `.ready` immediately, it must refresh the account's
+    /// kind:0 from relays asynchronously after returning so the entered `nsec` is scrubbed right
+    /// away and a subsequent sign-in started while the first refresh is still pending cannot have
+    /// its busy flag or typed key clobbered by the first call's `defer`.
+    @MainActor
+    @Test func loginRefreshesAccountProfileWithoutBlockingCleanupOrClobberingNextSignIn() async throws {
+        let firstIdHex = String(repeating: "b3", count: 32)
+        let firstAccount = AccountSummaryFfi(
+            label: "npub1readylogin",
+            accountIdHex: firstIdHex,
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+        let secondIdHex = String(repeating: "c4", count: 32)
+        let secondAccount = AccountSummaryFfi(
+            label: "npub1secondlogin",
+            accountIdHex: secondIdHex,
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+        let runtime = FakeMarmotRuntime(accounts: [], createdAccount: firstAccount)
+        runtime.accountIdsMissingProfiles.insert(firstIdHex)
+        let refreshGate = AsyncFfiGate()
+        refreshGate.isEnabled = true
+        defer { refreshGate.release() }
+        runtime.onRefreshProfile = { refreshedHex in
+            guard refreshedHex == firstIdHex else { return }
+            await refreshGate.passIfArmed()
+            runtime.accountIdsMissingProfiles.remove(firstIdHex)
+            runtime.installProfile(
+                accountIdHex: firstIdHex,
+                profile: UserProfileMetadataFfi(
+                    name: "Bob",
+                    displayName: "Bob",
+                    about: nil,
+                    picture: "https://example.com/bob.png",
+                    nip05: nil,
+                    lud16: nil
+                )
+            )
+        }
+        let state = WorkspaceState(clientFactory: { runtime })
+
+        await state.bootstrap()
+        state.showLogin()
+        state.loginIdentity = "nsec1ready"
+        await state.login()
+
+        // `login()` finishes authentication cleanup immediately, before the relay refresh returns.
+        #expect(state.phase == .ready)
+        #expect(!state.isAuthenticating)
+        #expect(state.loginIdentity.isEmpty)
+        let reachedRefresh = await waitFor { refreshGate.didReach }
+        #expect(reachedRefresh)
+
+        // Start a second sign-in while the first account's profile refresh is still parked.
+        runtime.createdAccount = secondAccount
+        runtime.onboardingState = nil
+        runtime.loginGateEnabled = true
+        defer { runtime.releaseLoginGate() }
+        state.showAccountOnboarding()
+        state.showLogin()
+        state.loginIdentity = "nsec1second"
+        let secondLogin = Task { await state.login() }
+        let reachedSecondLogin = await waitFor { runtime.didReachLoginGate }
+        #expect(reachedSecondLogin)
+        #expect(state.isAuthenticating)
+
+        // Completing the first refresh must update Bob's profile without clearing the second
+        // sign-in's busy flag.
+        refreshGate.release()
+        let bobUpdated = await waitFor {
+            state.accounts.first(where: { $0.accountIdHex == firstIdHex })?.displayName == "Bob"
+        }
+        #expect(bobUpdated)
+        #expect(
+            state.accounts.first(where: { $0.accountIdHex == firstIdHex })?.pictureURL
+                == "https://example.com/bob.png"
+        )
+        #expect(state.isAuthenticating)
+
+        runtime.releaseLoginGate()
+        await secondLogin.value
     }
 
     @MainActor
@@ -1441,6 +1598,38 @@ struct AccountTests: WorkspaceTestSupport {
                 maxPixelSize: 32
             ) == nil
         )
+    }
+
+    /// The GIF cache remembers media URLs seen in the account's chats, so removing an account
+    /// clears it whichever branch the removal takes; the active account's goes through
+    /// `resetActiveAccountUIState()`, which does not clear it.
+    @MainActor
+    @Test func removingTheActiveAccountClearsTheGIFCache() async throws {
+        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
+        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
+
+        let secondary = AccountSummaryFfi(
+            label: "Backup Account",
+            accountIdHex: "1111111111111111111111111111111111111111111111111111111111111111",
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount(), secondary])
+        UserDefaults.standard.set("Desktop Account", forKey: WorkspaceState.activeAccountKey)
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let active = try #require(state.activeAccount)
+        let gifURL = try #require(URL(string: "https://media1.giphy.com/media/removed-account/giphy.gif"))
+        GiphyPlaybackCache.shared.markUnsupported(gifURL)
+        defer { GiphyPlaybackCache.shared.removeAll() }
+
+        await state.removeAccount(active)
+
+        #expect(runtime.removedAccountRefs == ["Desktop Account"])
+        #expect(!GiphyPlaybackCache.shared.isUnsupported(gifURL))
     }
 
     /// Settings → Delete Profile removes the active profile. When exactly one identity survives,
@@ -2796,21 +2985,6 @@ struct AccountTests: WorkspaceTestSupport {
         state.groupProfileDraftDescription = "Private group description"
         state.groupInviteMemberQuery = "npub1pryvateynvyte"
         state.isGroupImagePickerPresented = true
-        state.groupImageSearchQuery = "private avatar"
-        state.groupImageResults = [
-            GroupImageSearchResult(
-                id: "image-1",
-                title: "Private Avatar",
-                imageURL: "https://example.com/private-avatar.jpg",
-                thumbnailURL: "https://example.com/private-avatar-thumb.jpg",
-                creator: "Private Creator",
-                license: "cc0",
-                attribution: nil,
-                sourceURL: nil,
-                width: 128,
-                height: 128
-            )
-        ]
         let recipient = NewChatRecipient(
             sourceQuery: "npub1recypyent",
             memberRef: "npub1recypyent",
@@ -2847,8 +3021,6 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(state.groupProfileDraftDescription.isEmpty)
         #expect(state.groupInviteMemberQuery.isEmpty)
         #expect(!state.isGroupImagePickerPresented)
-        #expect(state.groupImageSearchQuery.isEmpty)
-        #expect(state.groupImageResults.isEmpty)
         #expect(state.newChatQuery.isEmpty)
         #expect(state.newChatName.isEmpty)
         #expect(state.newChatDescription.isEmpty)
