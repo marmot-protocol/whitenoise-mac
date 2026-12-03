@@ -433,6 +433,7 @@ struct MemberSearchResults: View {
                         ComposeIdentifierResults(
                             selection: { isLocked($0.accountIdHex) ? nil : isSelected($0.accountIdHex) },
                             isDisabled: resolvedIsLocked,
+                            isLocked: resolvedIsLocked,
                             trailingNote: resolvedIsLocked ? L10n.string("Member") : nil,
                             onSelect: toggle
                         )
@@ -527,6 +528,7 @@ struct MemberSearchResults: View {
                 avatarSeed: contact.accountIdHex,
                 sanitizedPictureURL: contact.sanitizedPictureURL,
                 selection: locked ? nil : isSelected(contact.accountIdHex),
+                isLocked: locked,
                 trailingNote: locked ? L10n.string("Member") : nil
             ) {
                 toggle(contact.recipient)
@@ -544,6 +546,7 @@ struct MemberSearchResults: View {
             DiscoveredPersonRow(
                 person: person,
                 selection: locked ? nil : isSelected(person.accountIdHex),
+                isLocked: locked,
                 trailingNote: locked ? L10n.string("Member") : nil
             ) {
                 toggle(person.recipient)
@@ -1008,6 +1011,8 @@ private struct ComposeIdentifierResults: View {
     private let selection: (NewChatRecipient) -> Bool?
     private let isBusy: (NewChatRecipient) -> Bool
     private let isDisabled: Bool
+    /// The resolved person is already in the group: listed, not pickable.
+    private let isLocked: Bool
     /// A trailing state for the row, such as "Member" for someone already in the group.
     private let trailingNote: String?
     private let onPaste: (() -> Void)?
@@ -1017,6 +1022,7 @@ private struct ComposeIdentifierResults: View {
         selection: @escaping (NewChatRecipient) -> Bool? = { _ in nil },
         isBusy: @escaping (NewChatRecipient) -> Bool = { _ in false },
         isDisabled: Bool = false,
+        isLocked: Bool = false,
         trailingNote: String? = nil,
         onPaste: (() -> Void)? = nil,
         onSelect: @escaping (NewChatRecipient) -> Void
@@ -1024,6 +1030,7 @@ private struct ComposeIdentifierResults: View {
         self.selection = selection
         self.isBusy = isBusy
         self.isDisabled = isDisabled
+        self.isLocked = isLocked
         self.trailingNote = trailingNote
         self.onPaste = onPaste
         self.onSelect = onSelect
@@ -1043,6 +1050,7 @@ private struct ComposeIdentifierResults: View {
                 sanitizedPictureURL: recipient.sanitizedPictureURL,
                 isBusy: isBusy(recipient),
                 selection: selection(recipient),
+                isLocked: isLocked,
                 trailingNote: trailingNote
             ) {
                 onSelect(recipient)
@@ -1178,6 +1186,51 @@ private enum ComposeLayout {
     static let listInset = MessagesLayout.sidebarListRowInset - MessagesLayout.chatRowSelectionPadding
     /// Back's circle: the large field's height, as the sidebar's New Chat circle is its capsule's.
     static let backButtonSize = WNPillFieldMetrics.height(for: .large)
+    /// From a picker row's selection circle to its avatar.
+    static let selectionCircleAvatarSpacing: CGFloat = 12
+    /// The selection circle's column, the same for both marks so toggling never shifts the row.
+    static let selectionCircleSize: CGFloat = 20
+}
+
+/// A picker row's leading selection circle: an empty ring until the person is picked, the ink
+/// check once they are, and a dimmed check for someone already in the group, who cannot be picked.
+private struct ComposeSelectionCircle: View {
+    enum Mark {
+        case unpicked
+        case picked
+        case locked
+    }
+
+    let mark: Mark
+
+    var body: some View {
+        Group {
+            switch mark {
+            case .unpicked:
+                Image(systemName: "circle")
+                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+            case .picked:
+                Image(systemName: "checkmark.circle.fill")
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(WNColor.fillContentPrimary, WNColor.fillPrimary)
+            case .locked:
+                Image(systemName: "checkmark.circle.fill")
+                    .foregroundStyle(Color(nsColor: .tertiaryLabelColor))
+            }
+        }
+        .font(.system(size: ComposeLayout.selectionCircleSize - 2))
+        .frame(width: ComposeLayout.selectionCircleSize, height: ComposeLayout.selectionCircleSize)
+        .accessibilityHidden(true)
+    }
+}
+
+#Preview("Compose selection circle") {
+    HStack(spacing: 16) {
+        ComposeSelectionCircle(mark: .unpicked)
+        ComposeSelectionCircle(mark: .picked)
+        ComposeSelectionCircle(mark: .locked)
+    }
+    .padding(16)
 }
 
 private struct ComposeSectionHeader: View {
@@ -1186,7 +1239,9 @@ private struct ComposeSectionHeader: View {
     var body: some View {
         Text(title)
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+            // Primary label colour: in secondary gray the section titles all but disappeared.
+            // Black in light mode, white in dark.
+            .foregroundStyle(Color(nsColor: .labelColor))
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
             .padding(.top, 10)
@@ -1355,34 +1410,39 @@ private struct ComposeContactRow: View {
     /// Third line describing where this person came from. Only discovery rows set it.
     var provenance: String?
     var isBusy = false
-    /// `nil` hides the selection indicator (tap opens a chat instead of toggling).
+    /// `nil` hides the selection circle (tap opens a chat instead of toggling).
     var selection: Bool?
+    /// Someone a picker lists but cannot pick (already in the group): the row keeps the picker's
+    /// circle column, drawn as a dimmed check, so its avatar lines up with the pickable rows.
+    var isLocked = false
     /// A short trailing state in secondary text, such as "Member" for someone already in the group.
     var trailingNote: String?
     let action: () -> Void
     @Environment(\.composeKeyboardHighlightID) private var keyboardHighlightID
     @State private var isHovered = false
 
+    private var selectionCircleState: ComposeSelectionCircle.Mark? {
+        if isLocked { return .locked }
+        return selection.map { $0 ? .picked : .unpicked }
+    }
+
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: MessagesLayout.chatRowSelectionCornerRadius, style: .continuous)
         Button(action: action) {
             HStack(spacing: MessagesLayout.chatRowAvatarTextSpacing) {
-                // The same corner badge as the chat list's batch selection: one mark, one place,
-                // and the row keeps its geometry instead of gaining a trailing check column. Only
-                // picked people carry it; an empty ring on every other row would read as clutter
-                // in a list where picking is the only thing a row does.
-                ProfileImageAvatarView(
-                    seed: avatarSeed,
-                    initials: title,
-                    sanitizedPictureURL: sanitizedPictureURL,
-                    size: MessagesLayout.chatRowAvatarSize,
-                    isSelected: false
-                )
-                .overlay(alignment: .bottomLeading) {
-                    if selection == true, !isBusy {
-                        ChatAvatarSelectionBadge(isSelected: true)
-                            .transition(.scale.combined(with: .opacity))
+                // In a picker every row leads with a selection circle, empty or checked, left of
+                // the avatar, so what a click does is visible before it is done.
+                HStack(spacing: ComposeLayout.selectionCircleAvatarSpacing) {
+                    if let selectionCircleState {
+                        ComposeSelectionCircle(mark: selectionCircleState)
                     }
+                    ProfileImageAvatarView(
+                        seed: avatarSeed,
+                        initials: title,
+                        sanitizedPictureURL: sanitizedPictureURL,
+                        size: MessagesLayout.chatRowAvatarSize,
+                        isSelected: false
+                    )
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
@@ -1427,7 +1487,7 @@ private struct ComposeContactRow: View {
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
         .id(avatarSeed)
-        // The leading mark is hidden from Accessibility; the row says whether it is picked.
+        // The leading circle is hidden from Accessibility; the row says whether it is picked.
         .accessibilityAddTraits(selection == true ? .isSelected : [])
     }
 }
@@ -1438,6 +1498,7 @@ private struct DiscoveredPersonRow: View {
     let person: DiscoveredPerson
     var isBusy = false
     var selection: Bool?
+    var isLocked = false
     var trailingNote: String?
     let action: () -> Void
 
@@ -1450,6 +1511,7 @@ private struct DiscoveredPersonRow: View {
             provenance: UserDiscoveryPresentation.provenanceLabel(radius: person.radius),
             isBusy: isBusy,
             selection: selection,
+            isLocked: isLocked,
             trailingNote: trailingNote,
             action: action
         )
