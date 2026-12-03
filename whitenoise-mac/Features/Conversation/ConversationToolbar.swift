@@ -183,7 +183,7 @@ struct ConversationToolbarModifier: ViewModifier {
                 voterDisplay: { workspace.reactionReactorDisplay(accountIdHex: $0) }
             )
             .sheet(isPresented: isGroupImagePickerPresented) {
-                GroupImagePickerSheet()
+                GroupImagePickerSheet(searchClient: workspace.groupImageSearchClient)
                     .environment(\.endingGroupIds, endingGroupIds)
                     .environment(\.isBulkLeavingChats, isBulkLeavingChats)
             }

@@ -72,7 +72,6 @@ struct whitenoise_macTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func messageTimestampFollowsTheSystemHourCycle() {
-        defer { AppLanguage.setSystemLocaleOverrideForTesting(nil) }
         let messageDate = Date(timeIntervalSince1970: 1_700_000_000)
         let english = Locale(identifier: "en_US")
         let timeOnly = Date.FormatStyle(date: .omitted, time: .shortened)
@@ -80,13 +79,13 @@ struct whitenoise_macTests: WorkspaceTestSupport {
         for hourCycle in [Locale.HourCycle.zeroToTwentyThree, .oneToTwelve] {
             var system = Locale.Components(locale: english)
             system.hourCycle = hourCycle
-            AppLanguage.setSystemLocaleOverrideForTesting(Locale(components: system))
-
             var expected = Locale.Components(locale: english)
             expected.hourCycle = hourCycle
-            #expect(
-                DisplayText.messageTimestamp(for: messageDate, now: messageDate, locale: english)
-                    == messageDate.formatted(timeOnly.locale(Locale(components: expected))))
+            AppLanguage.$systemLocaleOverride.withValue(Locale(components: system)) {
+                #expect(
+                    DisplayText.messageTimestamp(for: messageDate, now: messageDate, locale: english)
+                        == messageDate.formatted(timeOnly.locale(Locale(components: expected))))
+            }
         }
     }
 
@@ -343,45 +342,47 @@ struct whitenoise_macTests: WorkspaceTestSupport {
     @Test func systemLocaleChangeInvalidatesLocalizedStringCacheWhenPreferenceIsSystem() async throws {
         let previousLanguage = UserDefaults.standard.object(forKey: AppLanguage.storageKey)
         defer {
-            AppLanguage.setSystemLocaleOverrideForTesting(nil)
             restoreDefault(previousLanguage, forKey: AppLanguage.storageKey)
+            AppLanguage.refreshCachedLocale()
         }
 
         UserDefaults.standard.removeObject(forKey: AppLanguage.storageKey)
-        AppLanguage.setSystemLocaleOverrideForTesting(Locale(identifier: AppLanguage.spanish.rawValue))
-        AppLanguage.refreshCachedLocale()
-        let state = WorkspaceState(clientFactory: { FakeMarmotRuntime(accounts: []) })
-        // Prime the system-preference cache while the effective system language is Spanish.
-        #expect(L10n.string("Save") == "Guardar")
+        AppLanguage.$systemLocaleOverride.withValue(Locale(identifier: AppLanguage.spanish.rawValue)) {
+            AppLanguage.refreshCachedLocale()
+            let state = WorkspaceState(clientFactory: { FakeMarmotRuntime(accounts: []) })
+            // Prime the system-preference cache while the effective system language is Spanish.
+            #expect(L10n.string("Save") == "Guardar")
 
-        state.refreshSystemLanguageIfNeeded()
-        #expect(state.systemLocaleRefreshRevision == 0)
+            state.refreshSystemLanguageIfNeeded()
+            #expect(state.systemLocaleRefreshRevision == 0)
 
-        AppLanguage.setSystemLocaleOverrideForTesting(Locale(identifier: AppLanguage.german.rawValue))
+            AppLanguage.$systemLocaleOverride.withValue(Locale(identifier: AppLanguage.german.rawValue)) {
+                state.refreshSystemLanguageIfNeeded()
 
-        state.refreshSystemLanguageIfNeeded()
-
-        #expect(L10n.string("Save") == "Speichern")
-        #expect(state.systemLocaleRefreshRevision == 1)
+                #expect(L10n.string("Save") == "Speichern")
+                #expect(state.systemLocaleRefreshRevision == 1)
+            }
+        }
     }
 
     @MainActor
     @Test func systemLocaleChangeDoesNotOverrideSelectedAppLanguage() async throws {
         let previousLanguage = UserDefaults.standard.object(forKey: AppLanguage.storageKey)
         defer {
-            AppLanguage.setSystemLocaleOverrideForTesting(nil)
             restoreDefault(previousLanguage, forKey: AppLanguage.storageKey)
+            AppLanguage.refreshCachedLocale()
         }
 
         UserDefaults.standard.set(AppLanguage.spanish.rawValue, forKey: AppLanguage.storageKey)
-        AppLanguage.setSystemLocaleOverrideForTesting(Locale(identifier: AppLanguage.german.rawValue))
-        AppLanguage.refreshCachedLocale()
-        let state = WorkspaceState(clientFactory: { FakeMarmotRuntime(accounts: []) })
+        AppLanguage.$systemLocaleOverride.withValue(Locale(identifier: AppLanguage.german.rawValue)) {
+            AppLanguage.refreshCachedLocale()
+            let state = WorkspaceState(clientFactory: { FakeMarmotRuntime(accounts: []) })
 
-        state.refreshSystemLanguageIfNeeded()
+            state.refreshSystemLanguageIfNeeded()
 
-        #expect(state.languagePreference == .spanish)
-        #expect(L10n.string("Save") == "Guardar")
+            #expect(state.languagePreference == .spanish)
+            #expect(L10n.string("Save") == "Guardar")
+        }
     }
 
     /// The audio player, the download/failed status rows, and the document row draw white content
