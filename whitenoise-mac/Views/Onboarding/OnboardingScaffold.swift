@@ -97,33 +97,22 @@ extension EnvironmentValues {
 
 /// A scroll view as tall as its content, and no taller than the card can be: the card gets its
 /// content's height, and a card constrained by a short window scrolls instead of clipping.
+///
+/// The content's height is measured rather than asked of the scroll view: a `ScrollView` has no
+/// ideal height of its own, so a window sized to the card would otherwise shrink to the header.
+/// Until the first measurement it takes the height offered, so the content is laid out once at a
+/// real size before the card settles on it. Shared with the setup step screens.
 struct OnboardingCardScroll<Content: View>: View {
     @ViewBuilder let content: () -> Content
+    @State private var contentHeight: CGFloat = 0
 
     var body: some View {
-        OnboardingCardScrollLayout {
-            ScrollView {
-                content()
-            }
-            .scrollBounceBehavior(.basedOnSize)
+        ScrollView {
+            content()
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
-    }
-}
-
-/// Sizes its one subview to the subview's ideal height, capped at the height offered. A
-/// `ScrollView`'s ideal height is its content's.
-private struct OnboardingCardScrollLayout: Layout {
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard let subview = subviews.first else { return .zero }
-        let ideal = subview.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
-        return CGSize(
-            width: proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? ideal.width,
-            height: proposal.height.map { min($0, ideal.height) } ?? ideal.height
-        )
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(maxHeight: contentHeight > 0 ? contentHeight : nil)
     }
 }
 
