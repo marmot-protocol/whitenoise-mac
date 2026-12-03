@@ -734,8 +734,11 @@ private struct ChatSidebarRow: View {
                 if selection.selectedIds.isEmpty { selection.end() }
                 return
             case .beginSelection:
-                selection.begin(with: openChatId ?? chat.id)
-                if let openChatId, openChatId != chat.id { selection.toggle(chat.id) }
+                // The open chat joins only when it is in the list being looked at: a chat a filter
+                // or search hides would be acted on unseen.
+                let visibleOpenChatId = openChatId.flatMap { selection.visibleOrder.contains($0) ? $0 : nil }
+                selection.begin(with: visibleOpenChatId ?? chat.id)
+                if let visibleOpenChatId, visibleOpenChatId != chat.id { selection.toggle(chat.id) }
                 return
             case .openChat:
                 if selection.isActive { selection.end() }
