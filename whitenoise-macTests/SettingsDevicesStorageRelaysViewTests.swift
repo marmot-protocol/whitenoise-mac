@@ -200,7 +200,7 @@ struct SettingsDevicesStorageRelaysViewTests {
         #expect(await host.settle { model.showsPostLinkChatsNotice })
         if let drawing = host.snapshot() {
             #expect(DrawnText.contains("Missing older chats?", in: drawing))
-            #expect(DrawnText.contains("Got It", in: drawing))
+            #expect(DrawnText.contains("Open Devices", in: drawing))
         } else {
             Issue.record("Expected snapshot of PostLinkChatsNoticeBanner")
         }
