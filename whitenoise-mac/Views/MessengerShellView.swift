@@ -277,10 +277,16 @@ private struct DetailPaneView: View {
                                 )
                             }
                         } else {
-                            EmptyDetailView()
+                            EmptyDetailView(
+                                deviceLinking: session.accountScope?.deviceLinking,
+                                onOpenDevicesSettings: { settings.open(at: .devices) }
+                            )
                         }
                     case .settings, nil:
-                        EmptyDetailView()
+                        EmptyDetailView(
+                            deviceLinking: session.accountScope?.deviceLinking,
+                            onOpenDevicesSettings: { settings.open(at: .devices) }
+                        )
                     }
                 }
             }
@@ -290,6 +296,16 @@ private struct DetailPaneView: View {
         .task(id: ChatsShowingKey(accountId: session.accountScope?.account.id, isReady: workspace.phase == .ready)) {
             guard workspace.phase == .ready, workspace.activeAccount != nil else { return }
             session.accountScope?.onboarding.chatsAreShowing()
+        }
+        // Refresh the active account's display name and picture as soon as onboarding finishes its
+        // profile check (or reaches ready), so the profile switcher and post-setup device-linking
+        // sheet already show the fetched profile instead of the initial npub fallback.
+        .onChange(
+            of: OnboardingProfileRefreshTrigger(phase: workspace.phase, scope: session.accountScope),
+            initial: true
+        ) { _, trigger in
+            guard trigger.shouldRefresh, workspace.activeAccount != nil else { return }
+            Task { await workspace.refreshAccountProfiles() }
         }
         .task(
             id: OnboardingEntryTrigger(
@@ -307,6 +323,9 @@ private struct DetailPaneView: View {
             else { return }
             let enteredAccountIdHex = workspace.activeAccount?.accountIdHex
             let onboarding = session.accountScope?.onboarding
+            if let client = workspace.client {
+                _ = try? await workspace.accountRoster.reload(from: client)
+            }
             await workspace.activateReadyState()
             onboarding?.didEnterChats()
             await workspace.presentImprovementsPromptIfNeeded(forEnteredAccountIdHex: enteredAccountIdHex)
@@ -319,6 +338,24 @@ private struct DetailPaneView: View {
 private struct ChatsShowingKey: Equatable {
     let accountId: String?
     let isReady: Bool
+}
+
+/// Fires once onboarding's profile step settles (or setup is ready) while still in onboarding so
+/// the account roster picks up the fetched profile before entering Chats. Stays false once the
+/// account has already entered Chats (e.g. Settings → Add Profile).
+struct OnboardingProfileRefreshTrigger: Equatable {
+    let accountId: String?
+    let shouldRefresh: Bool
+
+    @MainActor
+    init(phase: WorkspaceState.Phase, scope: AccountScope?) {
+        accountId = scope?.account.id
+        shouldRefresh =
+            phase == .onboarding
+            && scope?.onboarding.hasEnteredChats == false
+            && (scope?.onboarding.isProfileStepComplete == true
+                || scope?.onboarding.isDurablyReady == true)
+    }
 }
 
 /// What re-runs the shell's leave-onboarding check: a new checkpoint revision, or the user
@@ -734,6 +771,8 @@ private struct ConversationView: View {
     @Environment(\.timestampReferenceDate) private var timestampReferenceDate
     @Environment(\.openURL) private var openURL
     @Environment(SessionState.self) private var session
+    @Environment(\.endingGroupIds) private var endingGroupIds
+    @Environment(\.isBulkLeavingChats) private var isBulkLeavingChats
     /// Whether the transcript is scrolled to the foot of its content, as the table reports it.
     @State private var isPinnedToBottom = false
     /// Whether an open subagent thread is scrolled to its own foot. Kept apart from
@@ -1441,10 +1480,8 @@ private struct ConversationView: View {
         {
             PendingMediaDraftStrip(
                 attachments: workspace.pendingMediaAttachments,
-                uploadStates: workspace.pendingMediaUploadStates,
                 isSending: workspace.isSending,
                 onRemove: workspace.removePendingMediaAttachment,
-                onRetryUpload: workspace.retryPendingMediaUpload,
                 rejections: rejectedItems,
                 onDismissRejection: { id in
                     attachmentRejections?.remove(id)
@@ -1501,14 +1538,10 @@ private struct ConversationView: View {
         } else if let stagedVoiceMessage = workspace.stagedVoiceMessage {
             VoiceMessageDraftComposerView(
                 attachment: stagedVoiceMessage,
-                uploadState: workspace.pendingMediaUploadStates[stagedVoiceMessage.id],
                 isSending: workspace.isSending,
                 canSend: workspace.canSend,
                 sendHelp: L10n.string("Send"),
                 onDiscard: workspace.discardStagedVoiceMessage,
-                onRetryUpload: {
-                    workspace.retryPendingMediaUpload(stagedVoiceMessage.id)
-                },
                 onSend: {
                     Task { await workspace.sendDraft() }
                 }
@@ -2174,6 +2207,8 @@ private struct EmptyConversationView: View {
 private struct EmptyDetailView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.locale) private var locale
+    var deviceLinking: DeviceLinkingViewModel? = nil
+    var onOpenDevicesSettings: () -> Void = {}
 
     var body: some View {
         Group {
@@ -2182,6 +2217,50 @@ private struct EmptyDetailView: View {
                     L10n.string("No accounts", locale: locale),
                     systemImage: "person.crop.circle.badge.questionmark"
                 )
+            } else if workspace.hasNoChats, let linkedEmptyState = deviceLinking?.linkedEmptyState {
+                let progress =
+                    linkedEmptyState == .syncingOrWaiting ? deviceLinking?.newDeviceChatProgress : nil
+                ContentUnavailableView {
+                    Label(
+                        linkedEmptyState == .addToAllChatsDisabled
+                            ? L10n.string("No chats on this Mac yet", locale: locale)
+                            : progress.map {
+                                $0.remaining > 0
+                                    ? L10n.string("Syncing chats…", locale: locale)
+                                    : ($0.closed > 0
+                                        ? DeviceLinkPresentation.newDeviceProgressSummary(for: $0, locale: locale)
+                                        : L10n.string("No synced chats yet", locale: locale))
+                            } ?? L10n.string("No synced chats yet", locale: locale),
+                        systemImage: "laptopcomputer.and.iphone"
+                    )
+                } description: {
+                    Text(
+                        linkedEmptyState == .addToAllChatsDisabled
+                            ? L10n.string(
+                                "“Add to all my chats” is turned off for this Mac. Turn it on in Devices settings to bring over eligible chats, or start a new chat here.",
+                                locale: locale
+                            )
+                            : progress.map {
+                                DeviceLinkPresentation.postLinkNoticeMessage(for: $0, locale: locale)
+                            }
+                                ?? L10n.string(
+                                    "Chats that support linked devices arrive here from your other devices while automatic syncing is on. Older chats turn on automatically once everyone in them updates White Noise.",
+                                    locale: locale
+                                )
+                    )
+                } actions: {
+                    HStack(spacing: 8) {
+                        Button(L10n.string("Open Devices Settings", locale: locale), action: onOpenDevicesSettings)
+                            .wnSecondaryButtonStyle()
+                        Button {
+                            workspace.showNewChat()
+                        } label: {
+                            Label(L10n.string("New chat", locale: locale), systemImage: "square.and.pencil")
+                        }
+                        .wnPrimaryButtonStyle()
+                        .disabled(workspace.isNewChatComposerVisible)
+                    }
+                }
             } else if workspace.hasNoChats {
                 ContentUnavailableView {
                     Label(

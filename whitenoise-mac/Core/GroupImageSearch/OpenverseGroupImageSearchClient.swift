@@ -3,13 +3,22 @@ import Foundation
 struct OpenverseGroupImageSearchClient: GroupImageSearchClient, Sendable {
     private let endpoint = URL(string: "https://api.openverse.org/v1/images/")!
 
-    func searchImages(query: String) async throws -> [GroupImageSearchResult] {
+    /// Openverse caps anonymous (unauthenticated) requests at page_size 20 and rejects anything
+    /// larger with HTTP 401, so stay at the anonymous ceiling.
+    static let pageSize = 20
+
+    /// The deepest page this client asks for. Anonymous requests may only page so far into a
+    /// result set, and a request past that is refused rather than answered empty, so the picker
+    /// stops offering more at 240 results instead of ending every long scroll on an error.
+    static let maximumPage = 12
+
+    func searchImages(query: String, page: Int) async throws -> GroupImageSearchPage {
+        let page = max(1, page)
         var components = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)
         components?.queryItems = [
             URLQueryItem(name: "q", value: query),
-            // Openverse caps anonymous (unauthenticated) requests at page_size 20 and
-            // rejects anything larger with HTTP 401, so stay at the anonymous ceiling.
-            URLQueryItem(name: "page_size", value: "20"),
+            URLQueryItem(name: "page", value: String(page)),
+            URLQueryItem(name: "page_size", value: String(Self.pageSize)),
             URLQueryItem(name: "mature", value: "false"),
         ]
 
@@ -27,6 +36,10 @@ struct OpenverseGroupImageSearchClient: GroupImageSearchClient, Sendable {
         }
 
         let decoded = try JSONDecoder().decode(OpenverseImageSearchResponse.self, from: data)
-        return decoded.results.compactMap(\.groupImageSearchResult)
+        return GroupImageSearchPage(
+            results: decoded.results.compactMap(\.groupImageSearchResult),
+            page: page,
+            hasMorePages: page < min(decoded.pageCount ?? page, Self.maximumPage)
+        )
     }
 }
