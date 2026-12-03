@@ -217,11 +217,14 @@ enum OnboardingLayout {
 
     // MARK: - The onboarding card (M-108)
 
-    /// The card's one width, the same on every pane (M-108): Xcode's welcome card is this wide.
-    /// The height follows each pane's content.
+    /// The card's one size, the same on every pane and in the Add Profile sheet (M-108): portrait,
+    /// as Xcode's welcome card is. A pane shorter than the card sits in its middle; a taller one
+    /// scrolls inside it.
     static let cardWidth: CGFloat = 480
+    static let cardHeight: CGFloat = 680
 
-    /// The card's corners. When the card is the window, these are the window's corners.
+    /// The card's corners where it stands over a window rather than being one. As the window or a
+    /// sheet, the system draws the corners and the shadow.
     static let cardCornerRadius: CGFloat = 24
 
     /// From the card's edges to the header row's × or ‹ at the top, and to the content at the
@@ -234,7 +237,7 @@ enum OnboardingLayout {
     /// Under the last action, to the card's bottom edge.
     static let cardBottomInset: CGFloat = 40
 
-    /// The actions' width: narrower than the fields above them, so the buttons read as focused
-    /// rather than as bars spanning the card (M-108).
-    static let actionWidth: CGFloat = 280
+    /// The actions' width: the column's, so every field, container and button in onboarding and
+    /// Add Profile shares one width (M-108).
+    static let actionWidth: CGFloat = contentWidth
 }

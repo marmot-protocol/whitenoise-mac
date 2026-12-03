@@ -28,8 +28,8 @@ struct ContentView: View {
     let addProfile: AddProfileSheetModel
     @State private var timestampReferenceDate = Date()
 
-    /// Add Profile from a signed-in workspace: the onboarding card over the chats, which stay as
-    /// they were underneath (M-13, M-108).
+    /// Add Profile from a signed-in workspace: the onboarding card in a sheet over the chats, which
+    /// stay as they were underneath (M-13, M-108).
     private var showsAddProfileSheet: Bool {
         addProfile.isPresented(in: workspace, onboarding: session.accountScope?.onboarding)
     }
@@ -42,14 +42,12 @@ struct ContentView: View {
         @Bindable var workspace = workspace
 
         MessengerShellView(settings: settings, addProfile: addProfile)
-            // Nothing under the Add Profile card can be used while it is up, its toolbar included.
-            .disabled(showsAddProfileSheet)
             .background { MainWindowRegistration() }
             // Attached here, not on the conversation pane: a chat-list delete is most likely with
             // no chat selected, and the sidebar row menu cannot host its own dialog.
             .chatDestructiveActionsConfirmation()
             // Group changes made from the panes ask here. Sheets that make one host their own.
-            // Held while the Add Profile card covers the window; the prompt stays pending and asks
+            // Held while the Add Profile sheet covers the window; the prompt stays pending and asks
             // once the card closes.
             .groupChangeAdvisoryAlert(showsAddProfileSheet ? nil : session.accountScope?.groupChangeAdvisory)
             // A device-link request can arrive whatever the user is looking at, and wants an answer
@@ -62,15 +60,13 @@ struct ContentView: View {
                     $0.onboarding.canEnterChats && $0.onboarding.hasShownIncompleteSetup
                 } == true
             )
-            // While the Add Profile card is up, the card hosts this alert: the sign-in pane raises it
+            // While the Add Profile sheet is up, the sheet hosts this alert: the sign-in pane raises it
             // for a key whose profile was unlinked.
             .modifier(DeviceUnlinkAlertHost(isEnabled: !showsAddProfileSheet))
             // Driven by the onboarding state alone: Cancel and finishing both end it there.
-            .overlay {
-                if showsAddProfileSheet {
-                    AddProfileCard()
-                        .environment(\.locale, workspace.preferredLocale)
-                }
+            .sheet(isPresented: .constant(showsAddProfileSheet)) {
+                AddProfileSheet()
+                    .environment(\.locale, workspace.preferredLocale)
             }
             .accountWipeReportAlert(session, isEnabled: !showsAddProfileSheet)
             // Held while Add Profile is up, neither shown nor put off, and asked once it closes.
@@ -272,19 +268,21 @@ private struct MainWindowRegistration: NSViewRepresentable {
     Color.clear.background { MainWindowRegistration() }
 }
 
-/// Add Profile over a signed-in workspace (M-13, M-14, M-108): the same onboarding card as a first
-/// launch's, over the app with a dimmed overlay under it.
-private struct AddProfileCard: View {
+/// Add Profile over a signed-in workspace (M-13, M-108): the same onboarding card as a first
+/// launch's, the same size, in a sheet with the system's own backdrop.
+private struct AddProfileSheet: View {
     var body: some View {
         OnboardingView(model: nil)
             .environment(\.onboardingPresentation, .sheet)
             .modifier(DeviceUnlinkAlertHost(isEnabled: true))
             .modifier(AccountWipeReportAlertHost())
+            .presentationSizing(.fitted)
+            .interactiveDismissDisabled()
     }
 }
 
-#Preview("Add Profile card") {
-    AddProfileCard()
+#Preview("Add Profile sheet") {
+    AddProfileSheet()
         .environment(WorkspaceState.preview())
         .environment(SessionState())
 }

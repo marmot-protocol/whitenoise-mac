@@ -42,8 +42,7 @@ struct OnboardingActionLabel: View {
     var body: some View {
         HStack(spacing: 8) {
             if isLoading {
-                ProgressView()
-                    .controlSize(.small)
+                OnboardingActionSpinner(onInk: ink != nil)
                     .transition(.opacity)
             }
 
@@ -54,14 +53,15 @@ struct OnboardingActionLabel: View {
         .animation(reduceMotion ? nil : .smooth(duration: 0.15), value: isLoading)
     }
 
-    /// A working button is disabled so it cannot be pressed twice, yet its title is then the only
-    /// text reporting progress, so a named secondary label color keeps it readable on the neutral
-    /// bezel. Disabled at rest, the title dims to the system's disabled control text: a disabled
+    /// A working button keeps its tier (see `OnboardingActionButton`): on an ink fill its title is
+    /// that ink dimmed, elsewhere the secondary label color. Disabled at rest, the title dims to the system's disabled control text: a disabled
     /// primary draws on the secondary bezel (see `OnboardingActionButton`), and a full-ink title
     /// there would make it look like an enabled secondary. Otherwise the style owns the ink, as
     /// above.
     private var inkStyle: AnyShapeStyle {
-        if isLoading {
+        if isLoading, let ink {
+            AnyShapeStyle(ink.opacity(0.7))
+        } else if isLoading {
             AnyShapeStyle(Color(nsColor: .secondaryLabelColor))
         } else if !isEnabled {
             AnyShapeStyle(Color(nsColor: .disabledControlTextColor))
@@ -69,6 +69,21 @@ struct OnboardingActionLabel: View {
             AnyShapeStyle(ink)
         } else {
             AnyShapeStyle(.foreground)
+        }
+    }
+}
+
+/// The small spinner in a working label. AppKit draws it for the appearance, dark in Light and
+/// light in Dark, which is the fill's own colour on an ink fill (black in Light, white in Dark),
+/// so there it is inverted to the fill's content colour.
+private struct OnboardingActionSpinner: View {
+    let onInk: Bool
+
+    var body: some View {
+        if onInk {
+            ProgressView().controlSize(.small).colorInvert()
+        } else {
+            ProgressView().controlSize(.small)
         }
     }
 }

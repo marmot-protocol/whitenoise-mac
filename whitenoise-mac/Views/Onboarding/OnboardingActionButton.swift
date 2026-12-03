@@ -27,6 +27,11 @@ enum OnboardingActionTier {
 /// default button draws AppKit's light disabled bezel, while one that is not keeps its monochrome
 /// tint, dimmed to a dark gray that reads as pressable. So a disabled primary draws as the
 /// disabled secondary — the same light bezel whatever its key equivalent.
+///
+/// **Working is not disabled.** While its action runs, a button keeps its tier, as Apple's filled
+/// buttons stay filled while in progress, with the spinner and a dimmed in-flight title on it. It
+/// takes no clicks and its action does nothing, so it cannot be pressed twice; the caller leaves
+/// it enabled for that time.
 struct OnboardingActionButton: View {
     @Environment(\.isEnabled) private var isEnabled
     /// Already resolved by the caller, in-flight wording included — `Signing In…` rather than
@@ -37,13 +42,17 @@ struct OnboardingActionButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
+        Button {
+            guard !isLoading else { return }
+            action()
+        } label: {
             OnboardingActionLabel(
                 title: title, isLoading: isLoading, fillsWidth: tier != .plain,
                 ink: isEnabled ? OnboardingActionTier.ink(for: tier) : nil)
         }
         // A plain button has no bezel to swap; its label dims instead.
-        .onboardingActionTier(isEnabled || tier == .plain ? tier : .secondary)
+        .onboardingActionTier(isEnabled || isLoading || tier == .plain ? tier : .secondary)
+        .allowsHitTesting(!isLoading)
     }
 }
 

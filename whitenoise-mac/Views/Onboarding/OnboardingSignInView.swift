@@ -94,7 +94,9 @@ struct OnboardingSignInView: View {
                 action: submit
             )
             .keyboardShortcut(.defaultAction)
-            .disabled(!draft.isSubmittable || workspace.isAuthenticating)
+            // Enabled while signing in, so it keeps its ink with the spinner on it; it takes no
+            // clicks then (see `OnboardingActionButton`).
+            .disabled(!isLoggingIn && (!draft.isSubmittable || workspace.isAuthenticating))
             .accessibilityIdentifier("onboarding.submit-key")
         }
         .onExitCommand {

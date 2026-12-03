@@ -25,12 +25,12 @@ struct OnboardingView: View {
     let model: OnboardingCoordinator?
 
     var body: some View {
-        // One card, wherever it stands (M-108): over the signed-in app for Add Profile; in the
-        // window's own content, the window itself when no other profile is signed in, and over the
-        // window otherwise.
+        // One card, wherever it stands (M-108): the Add Profile sheet over the signed-in app; in the
+        // window's own content, the window itself when no other profile is signed in, and centred
+        // in the window otherwise.
         switch presentation {
         case .sheet:
-            OnboardingCardOverlay { panes }
+            OnboardingCard { panes }
         case .window:
             if workspace.signedInAccounts.count <= 1 {
                 OnboardingCard { panes }
