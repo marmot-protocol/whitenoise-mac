@@ -306,9 +306,11 @@ struct GroupDetailsSheet: View {
                     }
 
                     // 6. Advanced information
-                    GroupLinkedDevicesSection(model: accountDevicesModel)
-                        .disabled(isGroupCommitInFlight)
-                        .task(id: snapshot.groupIdHex) { await accountDevicesModel.load() }
+                    GroupLinkedDevicesStatusSection(
+                        model: accountDevicesModel,
+                        members: snapshot.members,
+                        isDisabled: isGroupCommitInFlight
+                    )
                     GroupDetailsAdvancedSection(relays: snapshot.relays, groupIdHex: snapshot.groupIdHex)
                     if workspace.developerMode {
                         GroupDeveloperSection(
@@ -370,6 +372,15 @@ struct GroupDetailsSheet: View {
                 // Rows scrolling up under the conversation's toolbar controls fade out beneath
                 // them instead of running into the glass.
                 .inspectorTopScrollEdgeEffect()
+                .task(
+                    id: AccountDevicesLoadKey(
+                        chatId: snapshot.groupIdHex,
+                        epoch: conversationModel.snapshot?.header.epoch,
+                        memberCount: conversationModel.snapshot?.header.memberCount
+                    )
+                ) {
+                    await accountDevicesModel.load()
+                }
             } else if workspace.isLoadingGroupDetails {
                 ProgressView()
                     .controlSize(.regular)

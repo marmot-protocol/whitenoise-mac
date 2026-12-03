@@ -68,14 +68,14 @@ struct GroupsTests: WorkspaceTestSupport {
         }
 
         state.showGroupImagePicker(for: groupChat)
-        #expect(state.groupImageSearchQuery.isEmpty)
-        await state.searchGroupImages()
+        let search = WebImageSearchViewModel(client: state.groupImageSearchClient)
+        await search.search()
         let emptyImageSearchQueries = await imageSearchClient.queries
         #expect(emptyImageSearchQueries.isEmpty)
 
-        state.groupImageSearchQuery = "aurora"
-        await state.searchGroupImages()
-        guard let result = state.groupImageResults.first else {
+        search.query = "aurora"
+        await search.search()
+        guard let result = search.results.first else {
             Issue.record("Expected an image result")
             return
         }
@@ -2345,7 +2345,7 @@ struct GroupsTests: WorkspaceTestSupport {
             account: try #require(state.activeAccount),
             client: runtime
         )
-        await state.settlePeerProfileRefreshQueueForTesting()
+        await state.settlePeerProfileRefreshQueue()
 
         let inviter = try #require(state.pendingInviteInviterIdentity(for: groupChat))
         #expect(inviter.accountIdHex == aliceIdHex)
@@ -4758,7 +4758,9 @@ struct GroupsTests: WorkspaceTestSupport {
         state.newChatName = "Project Room"
         await state.createGroupFromDraft(image: image)
 
-        let founding = try #require(runtime.createdGroupInitialImage)
+        let options = try #require(runtime.createdGroupOptions)
+        let founding = try #require(options.initialImage)
+        #expect(options.disappearingMessageSecs == 0)
         #expect(founding.plaintext == image.attachment.data)
         #expect(founding.mediaType == "image/jpeg")
         #expect(founding.dim == "512x512")
@@ -4788,8 +4790,101 @@ struct GroupsTests: WorkspaceTestSupport {
         state.newChatName = "Project Room"
         await state.createGroupFromDraft()
 
-        #expect(runtime.createdGroupInitialImage == nil)
+        // The same founding call as a pictured draft, just without the picture.
+        let options = try #require(runtime.createdGroupOptions)
+        #expect(options.initialImage == nil)
+        #expect(options.disappearingMessageSecs == 0)
         #expect(runtime.createdGroupMemberRefs == ["npub1alyce"])
+        #expect(state.selection == .chat("created-group"))
+    }
+    @MainActor
+    @Test func groupDraftFoundsTheGroupWithItsTimer() async throws {
+        // The timer is a founding option, so the group never exists without it: there is no
+        // follow-up retention commit to fail after the create went through.
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        let state = WorkspaceState(clientFactory: { runtime })
+        let image = GroupDraftImage(
+            attachment: PendingMediaAttachment(
+                fileName: "avatar.jpg", mediaType: "image/jpeg", data: Data([0xFF, 0xD8, 0xFF, 0x01]),
+                dim: "512x512"))
+
+        await state.bootstrap()
+        state.showNewChat()
+        state.newChatRecipients = [Self.aliceDraftRecipient()]
+        state.newChatName = "Project Room"
+        state.groupDraftRetentionSecs = 86_400
+        await state.createGroupFromDraft(image: image)
+
+        let options = try #require(runtime.createdGroupOptions)
+        #expect(options.disappearingMessageSecs == 86_400)
+        #expect(options.initialImage?.plaintext == image.attachment.data)
+        #expect(runtime.createGroupAttempts == [["npub1alyce"]])
+        #expect(runtime.updateMessageRetentionCallCount == 0)
+        #expect(runtime.updateGroupImageCallCount == 0)
+        let details = try await runtime.groupDetails(accountRef: account.accountIdHex, groupIdHex: "created-group")
+        #expect(details.group.disappearingMessageSecs == 86_400)
+        #expect(state.backgroundStatus == nil)
+        #expect(state.lastError == nil)
+        #expect(state.selection == .chat("created-group"))
+    }
+    @MainActor
+    @Test func groupDraftTimerLeavesOutAMemberWhoseAppCannotKeepItAndNamesThem() async throws {
+        // A nonzero timer is a founding capability requirement. MDK leaves out a member whose app
+        // lacks it rather than founding the group without the timer, and the banner names them.
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.memberResolutionOutcomeByMemberRef["npub1p0p"] = MemberResolutionOutcomeFfi(
+            accountIdHex: Self.bobAccountIdHex, status: .selected, selectedDeviceCount: 1)
+        runtime.retentionIncapableMemberRefs = ["npub1p0p"]
+        let state = WorkspaceState(clientFactory: { runtime })
+
+        await state.bootstrap()
+        state.showNewChat()
+        state.newChatRecipients = [Self.aliceDraftRecipient(), Self.bobDraftRecipient()]
+        state.newChatName = "Project Room"
+        state.groupDraftRetentionSecs = 3_600
+        await state.createGroupFromDraft()
+
+        #expect(runtime.createGroupAttempts == [["npub1alyce", "npub1p0p"]])
+        #expect(runtime.createdGroupMemberRefs == ["npub1alyce"])
+        #expect(runtime.createdGroupOptions?.disappearingMessageSecs == 3_600)
+        #expect(runtime.updateMessageRetentionCallCount == 0)
+        #expect(state.selection == .chat("created-group"))
+        #expect(state.backgroundStatus == String(format: L10n.string("Couldn’t add %@ to the group."), "Bob"))
+    }
+    @MainActor
+    @Test func groupDraftTimerNobodyCanKeepAsksForAnUpdateWithoutMarkingThem() async throws {
+        // When the timer keeps everyone out, nothing is created. The member is on White Noise, so
+        // they are told to update rather than marked "not on White Noise yet" — and since nothing
+        // marks them, dropping the timer and pressing again adds them.
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.memberResolutionOutcomeByMemberRef["npub1p0p"] = MemberResolutionOutcomeFfi(
+            accountIdHex: Self.bobAccountIdHex, status: .selected, selectedDeviceCount: 1)
+        runtime.retentionIncapableMemberRefs = ["npub1p0p"]
+        let state = WorkspaceState(clientFactory: { runtime })
+
+        await state.bootstrap()
+        state.showNewChat()
+        state.newChatRecipients = [Self.bobDraftRecipient()]
+        state.newChatName = "Project Room"
+        state.groupDraftRetentionSecs = 3_600
+        await state.createGroupFromDraft()
+
+        #expect(runtime.createdGroupMemberRefs.isEmpty)
+        #expect(runtime.createdGroupOptions == nil)
+        #expect(state.lastError == ChatCreationFailure.needsAppUpdateMessage(recipientName: "Bob"))
+        #expect(state.unreachableDraftMembers.isEmpty)
+        #expect(state.startChatInvitePrompt == nil)
+        #expect(state.isNewChatComposerVisible)
+
+        state.groupDraftRetentionSecs = 0
+        await state.createGroupFromDraft()
+
+        #expect(runtime.createGroupAttempts.last == ["npub1p0p"])
+        #expect(runtime.createdGroupMemberRefs == ["npub1p0p"])
+        #expect(runtime.createdGroupOptions?.disappearingMessageSecs == 0)
         #expect(state.selection == .chat("created-group"))
     }
     @MainActor

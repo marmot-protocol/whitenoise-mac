@@ -64,7 +64,7 @@ struct GroupDetailsLeaveSection: View {
     /// members on old clients. A disabled row with nothing beneath it would explain nothing.
     private var showsEndGroup: Bool {
         guard disband.showsEndGroup, !chat.isDirect else { return false }
-        return disband.canEndGroup || disband.blockerMessage != nil || isEndingThisGroup
+        return disband.canEndGroup || disband.blockerMessage(members: snapshot.members) != nil || isEndingThisGroup
     }
 
     var body: some View {
@@ -150,7 +150,7 @@ struct GroupDetailsLeaveSection: View {
                     title: isEndingThisGroup ? L10n.string("Ending Group…") : L10n.string("End Group…"),
                     systemImage: "xmark.circle",
                     isInProgress: isEndingThisGroup,
-                    caption: disband.blockerMessage
+                    caption: disband.blockerMessage(members: snapshot.members)
                 ) {
                     showEndGroupConfirmation = true
                 }
