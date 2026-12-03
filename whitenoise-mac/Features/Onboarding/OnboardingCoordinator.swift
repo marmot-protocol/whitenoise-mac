@@ -124,6 +124,12 @@ final class OnboardingCoordinator {
         snapshot?.ready == true && snapshot?.cancellationPending == false
     }
 
+    /// Whether the profile check has finished (passed or skipped), so MDK's local directory now
+    /// holds whatever kind:0 profile onboarding found for this identity.
+    var isProfileStepComplete: Bool {
+        snapshot?.steps.first { $0.step == .profile }.map { AccountSetupGuide.isComplete($0.status) } == true
+    }
+
     /// Whether the shell may leave onboarding for the chat list. A guided setup ends on its own
     /// "You’re ready to chat" step, which the user leaves with Open Chats, instead of the chat list
     /// replacing the checklist the moment the last check passes.

@@ -26,6 +26,7 @@ nonisolated extension MessageMediaDiskCache {
         timestampProvider: @escaping TimestampProvider = { Date().timeIntervalSince1970 },
         sessionStartedAtUnixSeconds: TimeInterval = Date().timeIntervalSince1970,
         keyDeleter: @escaping KeyDeleter = {},
+        hooks: Hooks = .none,
         function: StaticString = #function,
         fileID: StaticString = #fileID
     ) -> MessageMediaDiskCache {
@@ -36,7 +37,8 @@ nonisolated extension MessageMediaDiskCache {
             keyDeleter: keyDeleter,
             timestampProvider: timestampProvider,
             evictionPolicy: evictionPolicy,
-            sessionStartedAtUnixSeconds: sessionStartedAtUnixSeconds
+            sessionStartedAtUnixSeconds: sessionStartedAtUnixSeconds,
+            hooks: hooks
         )
     }
 
