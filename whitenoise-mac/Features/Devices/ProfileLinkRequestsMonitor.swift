@@ -104,17 +104,20 @@ final class ProfileLinkRequestsMonitor {
 }
 
 extension View {
-    /// "A device wants to link <Profile>": Review switches to that profile.
+    /// "A device wants to link <Profile>": Review switches to that profile. `isEnabled` false holds
+    /// the alert without putting it off, for while a sheet covers this view.
     func profileLinkRequestAlert(
-        _ monitor: ProfileLinkRequestsMonitor, onReview: @escaping (ProfileLinkRequestsMonitor.Request) -> Void
+        _ monitor: ProfileLinkRequestsMonitor,
+        isEnabled: Bool = true,
+        onReview: @escaping (ProfileLinkRequestsMonitor.Request) -> Void
     ) -> some View {
-        let request = monitor.alert
+        let request = isEnabled ? monitor.alert : nil
         return alert(
             L10n.string("Link a New Device?"),
             isPresented: Binding(
-                get: { monitor.alert != nil },
+                get: { isEnabled && monitor.alert != nil },
                 set: { presented in
-                    if !presented, monitor.alert != nil { monitor.putOffAlert() }
+                    if isEnabled, !presented, monitor.alert != nil { monitor.putOffAlert() }
                 }
             ),
             presenting: request

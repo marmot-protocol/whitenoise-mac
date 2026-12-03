@@ -31,32 +31,34 @@
 import SwiftUI
 
 struct RelaySettingsView: View {
+    @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
     let model: RelaySettingsViewModel
-    /// The relay whose detail is open, as `RelayEndpointItem.id`. Held as an id rather than as
-    /// the item so the detail always re-reads the live snapshot after a role change, and falls
-    /// back to the list when the relay it was showing is gone.
-    @State private var openRelayID: String?
 
+    /// The relay whose detail is open, from the window's history (`SettingsStep.relay`). Held
+    /// there as an id rather than as the item so the detail always re-reads the live snapshot
+    /// after a role change, and falls back to the list when the relay it was showing is gone.
     private var openRelay: RelayEndpointItem? {
-        guard let openRelayID else { return nil }
-        return model.endpoints.first { $0.id == openRelayID }
+        guard case .relay(let id, _)? = settings?.step else { return nil }
+        return model.endpoints.first { $0.id == id }
     }
 
     var body: some View {
         Group {
             if let openRelay {
                 RelayDetailSettingsView(model: model, relay: openRelay) {
-                    openRelayID = nil
+                    settings?.leaveStep()
                 }
             } else {
                 RelayListSettingsView(model: model) { relay in
-                    openRelayID = relay.id
+                    settings?.show(.relay(id: relay.id, name: relay.displayName))
                 }
             }
         }
         .task(id: ObjectIdentifier(model)) { await model.load() }
-        .onChange(of: ObjectIdentifier(model)) { _, _ in
-            openRelayID = nil
+        // The window resolves relay steps in its history against this list, so a relay removed
+        // here (or by Restore Defaults) is never shown again under its own title.
+        .onChange(of: Set(model.endpoints.map(\.id)), initial: true) { _, ids in
+            settings?.relaysDidChange(listing: ids)
         }
     }
 }

@@ -14,6 +14,16 @@ struct MessengerShellView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let settings: SettingsWindowCoordinator
+    let addProfile: AddProfileSheetModel
+
+    /// Add Profile is a sheet over this window, so what it was opened from stays underneath.
+    private var isCoveredByAddProfile: Bool {
+        addProfile.isPresented(in: workspace, onboarding: session.accountScope?.onboarding)
+    }
+
+    private var showsChatsUnderAddProfile: Bool {
+        isCoveredByAddProfile && workspace.activeAccount?.signedOut == false
+    }
 
     /// The chat list can't be hidden for now (M-19): with no sidebar toggle and no View › Show
     /// Sidebar, a collapse the split view reports (a divider dragged to the edge, a narrowed
@@ -25,6 +35,9 @@ struct MessengerShellView: View {
         )
     }
 
+    /// Settings counts as the screen in view while its window is open for this account, so opening
+    /// it records `.settings` and closing it records the chat screen again, as when Settings
+    /// replaced the conversation in this window.
     private var isShowingSettings: Bool {
         settings.isPresented
             && workspace.showsMessengerChrome
@@ -45,43 +58,28 @@ struct MessengerShellView: View {
 
     var body: some View {
         Group {
-            if workspace.showsMessengerChrome {
+            if workspace.showsMessengerChrome || showsChatsUnderAddProfile {
                 NavigationSplitView(columnVisibility: sidebarVisibility) {
-                    Group {
-                        if isShowingSettings,
-                            let scope = session.accountScope,
-                            let activeAccount = workspace.activeAccount
-                        {
-                            SettingsSidebarView(
-                                coordinator: settings,
-                                account: activeAccount,
-                                devicesAvailable: scope.deviceLinking.isAvailable,
-                                isAccountMutationInProgress: workspace.isAccountMutationInProgress,
-                                preferredLocale: workspace.preferredLocale,
-                                onBackToChats: { settings.close() }
-                            )
-                        } else {
-                            ChatListDrawerView(
-                                model: session.accountScope?.chatListModel,
-                                historyNotices: session.accountScope?.historyNotices,
-                                recoveryStatus: session.accountScope?.recoveryStatus,
-                                selection: session.accountScope?.chatListSelection,
-                                search: session.accountScope?.chatListSearch,
-                                globalSearch: session.accountScope?.globalMessageSearch,
-                                attentionModel: session.accountScope?.attentionModel,
-                                deviceLinking: session.accountScope?.deviceLinking,
-                                onOpenSettings: { settings.open() },
-                                onOpenDevicesSettings: { settings.open(at: .devices) },
-                                onOpenGlobalSearchResult: { result, query in
-                                    session.accountScope?.globalMessageSearch.openResult(result, query: query) {
-                                        result, searchQuery in
-                                        await workspace.openGlobalMessageSearchResult(
-                                            result, searchQuery: searchQuery)
-                                    }
-                                }
-                            )
+                    ChatListDrawerView(
+                        model: session.accountScope?.chatListModel,
+                        historyNotices: session.accountScope?.historyNotices,
+                        recoveryStatus: session.accountScope?.recoveryStatus,
+                        selection: session.accountScope?.chatListSelection,
+                        search: session.accountScope?.chatListSearch,
+                        globalSearch: session.accountScope?.globalMessageSearch,
+                        attentionModel: session.accountScope?.attentionModel,
+                        deviceLinking: session.accountScope?.deviceLinking,
+                        onOpenSettings: { settings.open() },
+                        onAddProfile: { addProfile.begin(in: workspace) },
+                        onOpenDevicesSettings: { settings.open(at: .devices) },
+                        onOpenGlobalSearchResult: { result, query in
+                            session.accountScope?.globalMessageSearch.openResult(result, query: query) {
+                                result, searchQuery in
+                                await workspace.openGlobalMessageSearchResult(
+                                    result, searchQuery: searchQuery)
+                            }
                         }
-                    }
+                    )
                     // For now one fixed width that can't be resized, collapsed or hidden (M-19). The
                     // stored drawer width is left as it is; nothing writes it while the column is fixed.
                     // Minimum, ideal and maximum all pinned, and the AppKit split item too: on
@@ -94,29 +92,17 @@ struct MessengerShellView: View {
                     .background(SplitColumnThicknessPin(width: MessagesLayout.chatListColumnWidth))
                     .toolbar(removing: .sidebarToggle)
                 } detail: {
-                    Group {
-                        if isShowingSettings, let scope = session.accountScope {
-                            SettingsDetailRouter(
-                                settings: settings,
-                                model: scope.settingsModel,
-                                deviceLinking: scope.deviceLinking
-                            )
-                            .id(scope.account.id)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        } else {
-                            DetailPaneView(settings: settings)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    DetailPaneView(settings: settings, addProfile: addProfile)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .safeAreaInset(edge: .top, spacing: 0) {
+                            if workspace.isOffline {
+                                OfflineNoticeBand()
+                                    .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
+                            }
                         }
-                    }
-                    .safeAreaInset(edge: .top, spacing: 0) {
-                        if workspace.isOffline {
-                            OfflineNoticeBand()
-                                .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
-                        }
-                    }
                 }
             } else {
-                DetailPaneView(settings: settings)
+                DetailPaneView(settings: settings, addProfile: addProfile)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .safeAreaInset(edge: .top, spacing: 0) {
                         if workspace.isOffline {
@@ -154,16 +140,22 @@ struct MessengerShellView: View {
                     accountID: $0,
                     selectedConversation: { session.accountScope?.selectedConversationModel },
                     onSearchAllMessages: openSidebarGlobalSearch,
-                    isMessengerWindowTarget: {
-                        !settings.isPresented && MessengerCommandContext.acceptsCommandsInKeyWindow()
-                    }
+                    isMessengerWindowTarget: { MessengerCommandContext.acceptsCommandsInKeyWindow() }
                 )
             }
         )
+        // Settings used to replace the composer, whose dictation bar cancels on disappear. The chat
+        // now stays mounted behind the Settings window, so end dictation the same way when it
+        // opens; words spoken into Settings must not land in the draft.
         .onChange(of: settings.isPresented) { _, presented in
-            if presented {
-                workspace.isChatListVisible = true
-            }
+            if presented { session.accountScope?.selectedConversationModel?.dictation.cancel() }
+        }
+        // Covered by Add Profile, the chats stay mounted; stop what the full-window welcome ended
+        // by unmounting them: dictation into the draft, and bulk selection with its Done out of reach.
+        .onChange(of: isCoveredByAddProfile) { _, covered in
+            guard covered else { return }
+            session.accountScope?.selectedConversationModel?.dictation.cancel()
+            session.accountScope?.chatListSelection.end()
         }
         .onChange(of: workspace.showsMessengerChrome) { _, shows in
             if !shows { session.accountScope?.globalMessageSearch.dismiss() }
@@ -183,30 +175,21 @@ struct MessengerShellView: View {
     }
 }
 
-/// Observes `settings.page` inside a leaf detail view so switching Settings categories never
-/// invalidates `MessengerShellView` or rebuilds the enclosing `NavigationSplitView`.
-private struct SettingsDetailRouter: View {
-    let settings: SettingsWindowCoordinator
-    let model: SettingsViewModel
-    let deviceLinking: DeviceLinkingViewModel
-
-    var body: some View {
-        SettingsPanelView(
-            model: model,
-            deviceLinking: deviceLinking,
-            page: settings.page
-        )
-    }
-}
-
 private struct DetailPaneView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(SessionState.self) private var session
     let settings: SettingsWindowCoordinator
+    let addProfile: AddProfileSheetModel
+
+    /// Under the Add Profile sheet the pane keeps what it showed before: the chats, or the profile
+    /// chooser it was opened from.
+    private var shownPhase: WorkspaceState.Phase {
+        addProfile.isPresented(in: workspace, onboarding: session.accountScope?.onboarding) ? .ready : workspace.phase
+    }
 
     var body: some View {
         Group {
-            switch workspace.phase {
+            switch shownPhase {
             case .bootstrapping:
                 StartupView()
             case .onboarding:
@@ -214,7 +197,7 @@ private struct DetailPaneView: View {
             case .failed(let message):
                 FailureView(message: message)
             case .ready:
-                if !workspace.showsMessengerChrome, !workspace.signedInAccounts.isEmpty {
+                if workspace.activeAccount?.signedOut != false, !workspace.signedInAccounts.isEmpty {
                     // The active profile was deleted or signed out of, and two or more others are
                     // still signed in. The user picks the next one, as on iOS, rather than being
                     // dropped into whichever identity happens to be listed first. With exactly one
@@ -230,9 +213,9 @@ private struct DetailPaneView: View {
                                 await workspace.loadSettingsData()
                             }
                         },
-                        onAddProfile: { workspace.showAccountOnboarding() }
+                        onAddProfile: { addProfile.begin(in: workspace) }
                     )
-                } else if !workspace.showsMessengerChrome {
+                } else if workspace.activeAccount?.signedOut != false {
                     // Nothing is signed in, so there is nothing to show but the way in. This used
                     // to be a `SignedOutAccountsView` listing the deactivated identities on this
                     // Mac, each one a single click from being reactivated — a sign-in that asked
@@ -966,9 +949,11 @@ private struct ConversationView: View {
                     }
                     guard !Task.isCancelled else { return }
                     // Keep keyboard focus in the sidebar list during arrow-key navigation (N03).
-                    if ChatListRowClickPolicy.shouldFocusComposerOnChatOpen(
-                        firstResponder: NSApp.keyWindow?.firstResponder
-                    ) {
+                    if !SettingsWindowIdentity.isKey,
+                        ChatListRowClickPolicy.shouldFocusComposerOnChatOpen(
+                            firstResponder: NSApp.keyWindow?.firstResponder
+                        )
+                    {
                         composerFocusRequester.request()
                     }
                 }
@@ -1025,6 +1010,9 @@ private struct ConversationView: View {
                     revealSearchMatch(navigation)
                 }
                 .onChange(of: ConversationSearchHistoryKey(updatedAt: chat.updatedAt, preview: chat.preview)) {
+                    // Not while Add Profile covers the transcript: it would page the whole history
+                    // for a Find bar nobody can see, which the unmounted transcript never did.
+                    guard workspace.showsMessengerChrome else { return }
                     model.search.historyDidChange()
                 }
                 .onChange(of: model.search.isActive ? searchExclusions : nil) { _, exclusions in

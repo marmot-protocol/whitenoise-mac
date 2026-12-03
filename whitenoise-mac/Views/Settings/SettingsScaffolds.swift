@@ -9,6 +9,33 @@
 
 import SwiftUI
 
+extension EnvironmentValues {
+    /// True inside the Settings window, whose toolbar Back/Forward and window title replace a
+    /// page's own back chevron, title and subtitle (M-33). That includes a step a page draws in
+    /// place of itself (a relay's detail, a chat's attachments): it is a `SettingsStep` in the
+    /// window's history, so it needs no header of its own there either.
+    @Entry var settingsWindowOwnsNavigation = false
+}
+
+/// Sets a settings page's title and subtitle on the window, unless the Settings window already
+/// titles itself from the selected page.
+private struct SettingsPageTitle: ViewModifier {
+    @Environment(\.settingsWindowOwnsNavigation) private var windowOwnsNavigation
+    let title: String
+    let subtitle: String?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if windowOwnsNavigation {
+            content
+        } else {
+            content
+                .navigationTitle(title)
+                .navigationSubtitle(subtitle ?? "")
+        }
+    }
+}
+
 struct SettingsHeader: View {
     @Environment(\.locale) private var locale
     let title: String
@@ -55,16 +82,11 @@ struct SettingsHeader: View {
 /// One value rather than a closure beside a help string, so a page cannot return to one place
 /// while naming another.
 struct SettingsBackDestination {
-    /// The two ways a settings sub-page is left, which is not the same as the two ways one is
-    /// drawn — both routes wear the identical chevron.
-    ///
-    /// Key Packages is a `SettingsPage` in its own right that the drawer simply does not list,
-    /// so leaving it is a page change. A relay's detail is not a page at all: Relays swaps its
-    /// own body for it, so leaving is that page clearing its own state. Handing the scaffold a
-    /// page for the first case keeps the caller from having to reach for `WorkspaceState`.
+    /// The page the chevron returns to. Key Packages, for one, is a `SettingsPage` in its own
+    /// right that the drawer simply does not list, so leaving it is a page change. Handing the
+    /// scaffold a page keeps the caller from having to reach for `WorkspaceState`.
     enum Route {
         case page(SettingsPage)
-        case action(() -> Void)
     }
 
     let route: Route
@@ -75,13 +97,6 @@ struct SettingsBackDestination {
     /// from nowhere else, so this is the whole way out of that page.
     static var developerMode: SettingsBackDestination {
         SettingsBackDestination(route: .page(.developerMode), help: "Back to Developer Tools")
-    }
-
-    /// A sub-page its parent draws in place of itself, which leaves by clearing that state.
-    /// It keeps the generic "Back to settings" because the page it returns to is the one the
-    /// drawer still shows as selected.
-    static func dismissing(_ dismiss: @escaping () -> Void) -> SettingsBackDestination {
-        SettingsBackDestination(route: .action(dismiss), help: "Back to settings")
     }
 }
 
@@ -103,12 +118,12 @@ struct SettingsNativeForm<Content: View>: View {
 
 struct SettingsScaffold<Content: View>: View {
     @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
+    @Environment(\.settingsWindowOwnsNavigation) private var windowOwnsNavigation
     let title: String
     var subtitle: String?
     var errorSectionTitle: String?
-    /// Shown as a chevron before the title, for a page that is a step inside another page
-    /// rather than a destination in the sidebar — Relays' relay detail and Key Packages are two
-    /// of these.
+    /// Shown as a chevron before the title outside the Settings window, for a page reached from
+    /// another page rather than from the sidebar — Key Packages and Blocked Users are two of these.
     var back: SettingsBackDestination?
     let content: Content
 
@@ -126,16 +141,20 @@ struct SettingsScaffold<Content: View>: View {
         self.content = content()
     }
 
+    /// A back route is the toolbar's job inside the Settings window.
+    private var showsHeader: Bool {
+        back != nil && !windowOwnsNavigation
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            if back != nil {
+            if showsHeader {
                 SettingsHeader(
                     title: title,
                     subtitle: subtitle,
                     backAction: back.map { destination in
                         switch destination.route {
                         case .page(let page): { settings?.navigate(to: page) }
-                        case .action(let dismiss): dismiss
                         }
                     },
                     backHelp: back?.help
@@ -148,9 +167,7 @@ struct SettingsScaffold<Content: View>: View {
                 SettingsErrorSection(title: errorSectionTitle, error: settings?.lastError)
             }
         }
-        .navigationTitle(title)
-        .navigationSubtitle(subtitle ?? "")
-        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        .modifier(SettingsPageTitle(title: title, subtitle: subtitle))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
@@ -205,9 +222,7 @@ struct SettingsStackScaffold<Content: View>: View {
                 .padding(.vertical, 24)
             }
         }
-        .navigationTitle(title)
-        .navigationSubtitle(subtitle ?? "")
-        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        .modifier(SettingsPageTitle(title: title, subtitle: subtitle))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }

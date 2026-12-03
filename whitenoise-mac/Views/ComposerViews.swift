@@ -545,7 +545,15 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
             // request writes observable state that must not change during a view update.
             DispatchQueue.main.async { [self] in
                 inFlightFocusRequestID = nil
-                guard let window = textView.window, window.makeFirstResponder(textView) else { return }
+                guard let window = textView.window else { return }
+                // An action finishing while Settings is in front must not move the background
+                // conversation's insertion point; any other non-key moment focuses as before.
+                guard !SettingsWindowIdentity.isKey else {
+                    if latestFocusRequestID == requestID { latestFocusRequestID = nil }
+                    onFocusRequestConsumed(requestID)
+                    return
+                }
+                guard window.makeFirstResponder(textView) else { return }
                 let end = (textView.string as NSString).length
                 textView.setSelectedRange(NSRange(location: end, length: 0))
                 if latestFocusRequestID == requestID { latestFocusRequestID = nil }

@@ -46,15 +46,16 @@ nonisolated struct AccountWipeReport: Identifiable, Equatable {
 }
 
 extension View {
-    func accountWipeReportAlert(_ session: SessionState) -> some View {
-        let report = session.wipeReportToShow
+    /// `isEnabled` false leaves the report to another host, such as a sheet over this view.
+    func accountWipeReportAlert(_ session: SessionState, isEnabled: Bool = true) -> some View {
+        let report = isEnabled ? session.wipeReportToShow : nil
         return alert(
             L10n.string("Signed Out"),
             isPresented: Binding(
-                get: { session.wipeReportToShow != nil },
+                get: { isEnabled && session.wipeReportToShow != nil },
                 set: { presented in
                     // Hidden by an unlink notice isn't read: it shows once the notice is answered.
-                    if !presented, session.deviceUnlinks.notice == nil, session.wipeReport == report {
+                    if isEnabled, !presented, session.deviceUnlinks.notice == nil, session.wipeReport == report {
                         session.dismissWipeReport()
                     }
                 }
