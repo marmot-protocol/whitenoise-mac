@@ -1218,7 +1218,7 @@ private struct ComposeSelectionCircle: View {
                     .foregroundStyle(Color(nsColor: .tertiaryLabelColor))
             }
         }
-        .font(.system(size: ComposeLayout.selectionCircleSize - 2))
+        .font(.title3)
         .frame(width: ComposeLayout.selectionCircleSize, height: ComposeLayout.selectionCircleSize)
         .accessibilityHidden(true)
     }
