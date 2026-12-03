@@ -160,6 +160,7 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
             didSet { if cardSize != oldValue { fitWindow() } }
         }
         private var saved: Saved?
+        private var resizeObserver: NSObjectProtocol?
 
         private struct Saved {
             weak var window: NSWindow?
@@ -192,6 +193,19 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
             window.isMovableByWindowBackground = true
             setTrafficLightsHidden(true, in: window)
             fitWindow()
+            // Anything that resizes the window while it is the card (state restoration, a launch
+            // argument, a late layout pass) is undone, so the window cannot end up a large blank
+            // window with the card drawn in its middle.
+            resizeObserver = NotificationCenter.default.addObserver(
+                forName: NSWindow.didResizeNotification, object: window, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refitIfResized() }
+            }
+        }
+
+        private func refitIfResized() {
+            guard saved != nil, let window, cardSize.width > 0, window.frame.size != cardSize else { return }
+            fitWindow()
         }
 
         /// The window takes the card's size, keeping its centre where it was. The frame is the
@@ -208,6 +222,8 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
         func restore() {
             guard let saved, let window = saved.window else { return }
             self.saved = nil
+            if let resizeObserver { NotificationCenter.default.removeObserver(resizeObserver) }
+            resizeObserver = nil
             window.styleMask = saved.styleMask
             window.titlebarAppearsTransparent = saved.titlebarAppearsTransparent
             window.titleVisibility = saved.titleVisibility
