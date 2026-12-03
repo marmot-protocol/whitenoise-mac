@@ -17,8 +17,9 @@ struct WNBadge: View {
     nonisolated enum Emphasis: Equatable, Sendable {
         case prominent
         case neutral
-        /// A count with the prominent circle's geometry, scaled size and bold digits, in the neutral
-        /// fill with its hairline: a muted chat's unread count, quieted but still read (M-24).
+        /// A count with the prominent badge's shape and digits in a mid gray instead of the ink: a
+        /// muted chat's unread count, quieted but still plainly a badge (M-24). The pale neutral fill
+        /// it had before all but vanished on the sidebar, leaving a stray number.
         case quiet
     }
 
@@ -93,7 +94,7 @@ struct WNBadge: View {
                 .frame(minWidth: minimumDiameter, minHeight: minimumDiameter)
                 .background(fill, in: Capsule())
                 .overlay {
-                    if emphasis != .prominent {
+                    if emphasis == .neutral {
                         Capsule().strokeBorder(WNColor.borderTertiary, lineWidth: Metrics.neutralBorderWidth)
                     }
                 }
@@ -119,14 +120,16 @@ struct WNBadge: View {
     private var fill: AnyShapeStyle {
         switch emphasis {
         case .prominent: AnyShapeStyle(WNColor.fillPrimary)
-        case .neutral, .quiet: AnyShapeStyle(WNColor.fillSecondary)
+        case .quiet: AnyShapeStyle(WNColor.backgroundContentTertiary)
+        case .neutral: AnyShapeStyle(WNColor.fillSecondary)
         }
     }
 
     private var foreground: AnyShapeStyle {
         switch emphasis {
         case .prominent: AnyShapeStyle(WNColor.fillContentPrimary)
-        case .neutral, .quiet: AnyShapeStyle(WNColor.fillContentTertiary)
+        case .quiet: AnyShapeStyle(WNColor.backgroundPrimary)
+        case .neutral: AnyShapeStyle(WNColor.fillContentTertiary)
         }
     }
 }

@@ -134,8 +134,11 @@ nonisolated enum AvatarPalette {
     /// `WnAvatar` does with `AvatarColor.neutral`.
     static let neutral = AvatarColorSet(
         fill: WNColor.fillSecondary,
-        // The palette's resting hairline: a gray avatar's ring is as quiet as a picture's.
-        border: WNColor.borderTertiary,
+        // A pale ring in Light, the resting hairline's value. Dark steps one shade up from it:
+        // the fill and `borderTertiary` are both neutral 800 there, the sidebar's own shade, so
+        // that ring would leave the initials with no circle at all.
+        border: Color(nsColor: .wnDynamic(
+            "wn.avatarNeutralBorder", light: WNColorRamp.neutral200, dark: WNColorRamp.neutral700)),
         content: WNColor.fillContentSecondary)
 
     static var accentCount: Int { accents.count }
