@@ -104,7 +104,11 @@ struct NativeListSelectionHighlightSuppressor: NSViewRepresentable {
         }
 
         func suppressEnclosingRowHighlight() {
-            guard let rowView = enclosingRowView, rowView.selectionHighlightStyle != .none else { return }
+            guard let rowView = enclosingRowView else { return }
+            if let tableView = rowView.superview as? NSTableView {
+                TableContextMenuOutline.suppress(in: tableView)
+            }
+            guard rowView.selectionHighlightStyle != .none else { return }
             rowView.selectionHighlightStyle = .none
         }
 
@@ -158,6 +162,40 @@ struct NativeListSelectionHighlightSuppressor: NSViewRepresentable {
     }
 }
 
+/// Keeps AppKit's outline off the row a context menu was opened on. The row wears the quiet
+/// selection fill for that instead (`ChatRowSelectionAppearance`), and the outline, drawn in the
+/// accent over it, read as a focus ring on a list that never shows one.
+///
+/// AppKit has no switch for it: the table draws it in `drawContextMenuHighlightForRow:`. So the
+/// list's own table gets a subclass, made once per table class at runtime, in which that method
+/// draws nothing; every other table in the app is left as it is. If AppKit stops calling the
+/// method, the outline comes back and nothing else changes. A table another observer has already
+/// subclassed this way (key-value observing) is left alone.
+@MainActor
+private enum TableContextMenuOutline {
+    private static let prefix = "WNNoContextMenuOutline_"
+    private static let selector = NSSelectorFromString("drawContextMenuHighlightForRow:")
+
+    static func suppress(in tableView: NSTableView) {
+        guard let current = object_getClass(tableView) else { return }
+        let currentName = NSStringFromClass(current)
+        guard !currentName.hasPrefix(prefix), !currentName.hasPrefix("NSKVONotifying_"),
+            let method = class_getInstanceMethod(current, selector)
+        else { return }
+        guard let subclass = subclass(of: current, named: prefix + currentName, method: method) else { return }
+        object_setClass(tableView, subclass)
+    }
+
+    private static func subclass(of base: AnyClass, named name: String, method: Method) -> AnyClass? {
+        if let existing = NSClassFromString(name) { return existing }
+        guard let made = objc_allocateClassPair(base, name, 0) else { return nil }
+        let drawNothing: @convention(block) (AnyObject, Int) -> Void = { _, _ in }
+        class_addMethod(made, selector, imp_implementationWithBlock(drawNothing), method_getTypeEncoding(method))
+        objc_registerClassPair(made)
+        return made
+    }
+}
+
 extension View {
     /// A chat row's selection chrome: the inner padding, a whole-row click target, the app-drawn
     /// selection fill and, under it, the switch that keeps the list's own highlight off (M-22).
@@ -175,6 +213,9 @@ extension View {
                         )
                     }
             }
+            // Past the sidebar list's own row inset on both sides, so the avatar starts on the
+            // traffic lights' leading edge and the fill keeps its padding outside that line.
+            .padding(.horizontal, -MessagesLayout.chatRowFillOutset)
     }
 }
 

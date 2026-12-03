@@ -191,12 +191,14 @@ struct SidebarProfileSwitcherView: View {
     }
 }
 
-/// The panel's padding (8.1): each row's artwork sits 12 pt in from the glass edge and its label
+/// The panel's padding (8.1): each row's artwork sits 8 pt in from the glass edge and its label
 /// 8 pt after its own artwork, so labels follow their artwork rather than one shared column. The
 /// resting bar uses the same two values, so the avatar and name stay put through the morph.
 private enum SidebarProfileSwitcherMetrics {
-    /// From the glass edge to a row's artwork, and from the trailing slot to the glass edge.
-    static let contentInset: CGFloat = 12
+    /// From the glass edge to a row's artwork, and from the trailing slot to the glass edge: a chat
+    /// row's padding inside its fill, so the bar's avatar starts on the chat avatars' line, the
+    /// traffic lights' leading edge, with the glass reaching past it as a row's fill does.
+    static let contentInset: CGFloat = MessagesLayout.chatRowSelectionPadding
     /// From a row's artwork to its label.
     static let artworkLabelSpacing: CGFloat = 8
     /// A panel row's own horizontal padding inside its highlight: the content inset less the
