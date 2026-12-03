@@ -102,6 +102,9 @@ private struct OnboardingCardWindowStyle: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // The card's own height, not the window's: measured inside a window that is sized to
+            // the card, an offered height would only ever confirm itself.
+            .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGSize.self) { $0.size } action: { cardSize = $0 }
             .toolbar(removing: .title)
             .toolbarVisibility(.hidden, for: .windowToolbar)
