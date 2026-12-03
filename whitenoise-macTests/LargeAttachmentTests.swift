@@ -243,12 +243,11 @@ struct LargeAttachmentTests: WorkspaceTestSupport {
 
         #expect(state.appendPendingMediaAttachment(small, for: draftKey))
         #expect(state.appendPendingMediaAttachment(large, for: draftKey))
-        await Self.settleComposerMediaUploads(state)
         await Self.settleDraftFileCopies(state)
         await state.flushComposerDraftPersistence()
 
         #expect(state.pendingMediaAttachments.map(\.id) == [small.id, large.id])
-        #expect(runtime.uploadedMediaRequests.flatMap(\.request.attachments).map(\.fileName) == ["notes.txt"])
+        #expect(runtime.uploadedMediaRequests.isEmpty)
         // MDK copied the large one from a scratch file, gone once the call returned.
         let staged = try #require(runtime.stagedDraftAttachmentFiles.first)
         #expect(runtime.stagedDraftAttachmentFiles.count == 1)
@@ -633,8 +632,7 @@ struct LargeAttachmentTests: WorkspaceTestSupport {
         // Editing a sent message sets the composer's attachments aside until the edit ends.
         state.editingMessageContextByConversation[draftKey] = MessageEditContext(
             targetMessageId: "sent", senderName: "Me", originalBody: "typo", preservedDraft: "",
-            preservedMentionSelections: [], preservedReplyContext: nil, preservedMediaAttachments: [large],
-            preservedMediaUploadStates: [:])
+            preservedMentionSelections: [], preservedReplyContext: nil, preservedMediaAttachments: [large])
         state.pendingMediaAttachmentsByConversation[draftKey] = nil
 
         await copy?.value

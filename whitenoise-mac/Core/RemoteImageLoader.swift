@@ -1,6 +1,13 @@
 import AppKit
 import ImageIO
+import OSLog
 import SwiftUI
+
+/// Distinguishes binary media downloads from link-preview page fetches in privacy-safe diagnostic logs.
+nonisolated enum RemoteMediaFetchOperation: String, Sendable {
+    case download
+    case page
+}
 
 /// An NSImage wrapper that is safe to hand back from the background loader.
 nonisolated struct LoadedImage: @unchecked Sendable {
@@ -700,9 +707,68 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
         let data: Data
     }
 
+    /// Strict byte-bounded LRU cache for fetched remote source payloads, always accessed under
+    /// `cacheStateLock`. Unlike `NSCache.totalCostLimit`, this enforces `totalBytes <= totalCostLimit`
+    /// in aggregate. Only bodies that decoded as an image are stored.
+    private struct BoundedSourceByteCache {
+        let totalCostLimit: Int
+        private var entries: [String: Data] = [:]
+        private var lruKeys: [String] = []
+        private(set) var totalBytes = 0
+
+        init(totalCostLimit: Int) {
+            self.totalCostLimit = max(0, totalCostLimit)
+        }
+
+        mutating func data(forKey key: String) -> Data? {
+            guard let data = entries[key] else { return nil }
+            touch(key)
+            return data
+        }
+
+        mutating func store(_ data: Data, forKey key: String) {
+            guard !data.isEmpty, totalCostLimit > 0, data.count <= totalCostLimit else {
+                remove(forKey: key)
+                return
+            }
+            if let existing = entries.removeValue(forKey: key) {
+                totalBytes -= existing.count
+                lruKeys.removeAll { $0 == key }
+            }
+            while totalBytes + data.count > totalCostLimit, !lruKeys.isEmpty {
+                let evictedKey = lruKeys.removeFirst()
+                if let evicted = entries.removeValue(forKey: evictedKey) {
+                    totalBytes -= evicted.count
+                }
+            }
+            entries[key] = data
+            lruKeys.append(key)
+            totalBytes += data.count
+        }
+
+        mutating func remove(forKey key: String) {
+            guard let removed = entries.removeValue(forKey: key) else { return }
+            totalBytes -= removed.count
+            lruKeys.removeAll { $0 == key }
+        }
+
+        mutating func removeAll() {
+            entries.removeAll(keepingCapacity: false)
+            lruKeys.removeAll(keepingCapacity: false)
+            totalBytes = 0
+        }
+
+        private mutating func touch(_ key: String) {
+            guard lruKeys.last != key else { return }
+            lruKeys.removeAll { $0 == key }
+            lruKeys.append(key)
+        }
+    }
+
     static let shared = RemoteImageLoader()
     static let defaultDecodedCacheCountLimit = 512
     static let defaultDecodedCacheTotalCostLimit = 64 * 1024 * 1024
+    static let defaultSourceCacheTotalCostLimit = 16 * 1024 * 1024
 
     /// How many primed images to keep source bytes for, oldest evicted first. A handful covers
     /// setting a picture on more than one account in a sitting; the point of the bound is that a
@@ -710,6 +776,7 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
     static let primedSourceLimit = 4
 
     private let cache = NSCache<NSString, NSImage>()
+    private var sourceCache: BoundedSourceByteCache
     private let inFlight = RemoteImageLoadRegistry<LoadedImage>()
     private let rawInFlight = RemoteImageLoadRegistry<Data>()
     private let cacheStateLock = NSLock()
@@ -721,15 +788,22 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
 
     var decodedCacheCountLimit: Int { cache.countLimit }
     var decodedCacheTotalCostLimit: Int { cache.totalCostLimit }
+    var sourceCacheTotalCostLimit: Int {
+        cacheStateLock.lock()
+        defer { cacheStateLock.unlock() }
+        return sourceCache.totalCostLimit
+    }
 
     /// Tests pass a transport built from fake resolver/connection/clock doubles; admission,
     /// answer validation, framing and size bounds still run, only sockets and time are fake.
     init(
         transport: RemoteMediaTransport = .live,
         cacheCountLimit: Int = RemoteImageLoader.defaultDecodedCacheCountLimit,
-        cacheTotalCostLimit: Int = RemoteImageLoader.defaultDecodedCacheTotalCostLimit
+        cacheTotalCostLimit: Int = RemoteImageLoader.defaultDecodedCacheTotalCostLimit,
+        sourceCacheTotalCostLimit: Int = RemoteImageLoader.defaultSourceCacheTotalCostLimit
     ) {
         self.transport = transport
+        self.sourceCache = BoundedSourceByteCache(totalCostLimit: sourceCacheTotalCostLimit)
         cache.countLimit = cacheCountLimit
         cache.totalCostLimit = cacheTotalCostLimit
     }
@@ -802,7 +876,14 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
     func page(for request: URLRequest) async -> (Data, URLResponse)? {
         guard let url = request.url, RemoteImageURLPolicy.isAllowed(url) else { return nil }
         let accept = request.value(forHTTPHeaderField: "Accept") ?? "*/*"
-        guard let fetched = try? await transport.fetch(url, accept: accept),
+        let fetched: RemoteMediaFetchResult
+        do {
+            fetched = try await transport.fetch(url, accept: accept)
+        } catch {
+            recordTransportFailure(error, operation: .page)
+            return nil
+        }
+        guard
             let response = HTTPURLResponse(
                 url: fetched.url,
                 statusCode: fetched.head.statusCode,
@@ -837,6 +918,7 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
 
         cacheStateLock.lock()
         defer { cacheStateLock.unlock() }
+        sourceCache.remove(forKey: Self.sourceCacheKey(for: url))
         primedSources.removeAll { $0.url == url.absoluteString }
         primedSources.append(PrimedSource(url: url.absoluteString, data: data))
         if primedSources.count > Self.primedSourceLimit {
@@ -952,6 +1034,7 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
             cacheGenerations[scope, default: 0] += 1
         }
         cache.removeAllObjects()
+        sourceCache.removeAll()
         localCacheKeys.removeAll(keepingCapacity: true)
         // The privacy wipes this serves must not leave the user's own uploaded picture behind
         // in the process either, and a primed URL that outlived its account would go on serving
@@ -978,6 +1061,12 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
     }
 
     #if DEBUG
+        var sourceCacheByteCount: Int {
+            cacheStateLock.lock()
+            defer { cacheStateLock.unlock() }
+            return sourceCache.totalBytes
+        }
+
         func primedSourceByteCount(for url: URL) -> Int? {
             primedSource(for: url)?.count
         }
@@ -1026,24 +1115,33 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
         maxPixelSize: CGFloat,
         cacheGeneration generation: Int
     ) async -> LoadedImage? {
+        let downloaded: Bool
         let source: Data
-        if let primed = primedSource(for: url) {
+        if let primed = primedSource(for: url) ?? cachedSourceData(for: url) {
             source = primed
+            downloaded = false
         } else {
             // Share one fetch of the source bytes across every pixel size of this URL that is
             // loading at the same time, so a sidebar row, header and inspector drawing one
             // avatar cost one connection rather than one each.
-            guard let downloaded = await data(for: url) else { return nil }
-            source = downloaded
+            guard let fetched = await data(for: url) else { return nil }
+            source = fetched
+            downloaded = true
         }
         guard !Task.isCancelled, isCurrentCacheGeneration(generation, for: .remote) else { return nil }
-        return await loadLocalImage(
+        let loaded = await loadLocalImage(
             data: source,
             cacheKey: cacheKey,
             maxPixelSize: maxPixelSize,
             cacheGeneration: generation,
             scope: .remote
         )
+        if loaded != nil, downloaded {
+            // Only bytes that decoded as an image are kept, so a broken body is fetched afresh on
+            // the next try, and `data(for:)` payloads (GIPHY JSON and GIFs) never fill the cache.
+            storeSourceData(source, for: url, cacheGeneration: generation)
+        }
+        return loaded
     }
 
     private func loadLocalImage(
@@ -1084,6 +1182,19 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
         return cache.object(forKey: key as NSString)
     }
 
+    private func cachedSourceData(for url: URL) -> Data? {
+        cacheStateLock.lock()
+        defer { cacheStateLock.unlock() }
+        return sourceCache.data(forKey: Self.sourceCacheKey(for: url))
+    }
+
+    private func storeSourceData(_ data: Data, for url: URL, cacheGeneration generation: Int) {
+        cacheStateLock.lock()
+        defer { cacheStateLock.unlock() }
+        guard cacheGenerations[.remote, default: 0] == generation else { return }
+        sourceCache.store(data, forKey: Self.sourceCacheKey(for: url))
+    }
+
     private func currentCacheGeneration(for scope: CacheScope) -> Int {
         cacheStateLock.lock()
         defer { cacheStateLock.unlock() }
@@ -1119,6 +1230,46 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
         return true
     }
 
+    private static let log = Logger(subsystem: "com.whitenoise.media", category: "RemoteImageLoader")
+
+    #if DEBUG
+        private var transportFailureObserver: (@Sendable (String) -> Void)?
+
+        func setTransportFailureObserver(_ observer: (@Sendable (String) -> Void)?) {
+            cacheStateLock.lock()
+            defer { cacheStateLock.unlock() }
+            transportFailureObserver = observer
+        }
+    #endif
+
+    /// Formats a privacy-safe diagnostic line for unified logging. Never embeds a URL, hostname,
+    /// IP address, or account identifier.
+    static func transportFailureLogMessage(
+        operation: RemoteMediaFetchOperation,
+        reason: String
+    ) -> String {
+        "remote_media_fetch_failed operation=\(operation.rawValue) reason=\(reason)"
+    }
+
+    private func recordTransportFailure(_ error: any Error, operation: RemoteMediaFetchOperation) {
+        if error is CancellationError { return }
+        let reason: String
+        if let transportError = error as? RemoteMediaTransportError {
+            guard transportError != .cancelled else { return }
+            reason = transportError.diagnosticReason
+        } else {
+            reason = "unknown"
+        }
+        let message = Self.transportFailureLogMessage(operation: operation, reason: reason)
+        Self.log.warning("\(message, privacy: .public)")
+        #if DEBUG
+            cacheStateLock.lock()
+            let observer = transportFailureObserver
+            cacheStateLock.unlock()
+            observer?(message)
+        #endif
+    }
+
     /// The single network chokepoint for `image(for: URL)` and `data(for:)`.
     ///
     /// `RemoteMediaTransport` re-admits every redirect hop, pins every connection to an admitted
@@ -1126,7 +1277,12 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
     /// Task cancellation (the last coalesced waiter leaving, or `clearCache()`) reaches the
     /// transport and closes the socket without waiting for it.
     private func download(_ url: URL) async -> Data? {
-        try? await transport.fetch(url).body
+        do {
+            return try await transport.fetch(url).body
+        } catch {
+            recordTransportFailure(error, operation: .download)
+            return nil
+        }
     }
 
     /// Decoded-pixel ceiling for one source image — a small compressed body can declare
