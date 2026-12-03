@@ -47,6 +47,8 @@ final class ChatListSelectionViewModel {
 
     private(set) var isActive = false
     private(set) var selectedIds: Set<String> = []
+    /// ⌘A arrived before a windowed list's full view did; Select All runs once it lands.
+    private var selectsAllWhenViewLoads = false
     /// Every chat the query matches when the list is windowed; `nil` until MDK answers, which
     /// keeps Select All and the bulk actions disabled rather than acting on only the window.
     private(set) var viewIds: [String]?
@@ -141,6 +143,7 @@ final class ChatListSelectionViewModel {
     func end() {
         guard !isBusy else { return }
         isActive = false
+        selectsAllWhenViewLoads = false
         selectedIds = []
         selectionHiddenBySearch = []
         anchorId = nil
@@ -213,6 +216,19 @@ final class ChatListSelectionViewModel {
     func selectAll() {
         guard isActive, !isBusy, let selectableIds, !selectableIds.isEmpty else { return }
         selectedIds = Set(selectableIds)
+    }
+
+    /// Edit → Select All (⌘A) in the chat list, as in Finder: every chat the list's query matches,
+    /// starting a multi-selection from `groupIdHex` when none is active. A windowed list's full
+    /// view comes from MDK, so until it has, the selection starts and Select All follows the read.
+    func selectAllChats(startingWith groupIdHex: String) {
+        guard !isBusy else { return }
+        if !isActive { begin(with: groupIdHex) }
+        if isWindowed && viewIds == nil {
+            selectsAllWhenViewLoads = true
+        } else {
+            selectAll()
+        }
     }
 
     /// Clears the selection but stays in selection mode, so the next click picks a chat instead of
@@ -715,6 +731,10 @@ final class ChatListSelectionViewModel {
                 self.hasRetriedFailedRead = false
                 self.viewIds = ids
                 self.reconcile(with: ids)
+                if self.selectsAllWhenViewLoads {
+                    self.selectsAllWhenViewLoads = false
+                    self.selectAll()
+                }
                 if self.needsRefreshAfterRead {
                     // Rows changed while this read ran; a chat that arrived then is not in it.
                     self.loadViewIds(after: self.refreshDelay)

@@ -191,6 +191,12 @@ struct ChatListDrawerView: View {
                 .listStyle(.sidebar)
                 // Escape puts a multi-selection back to the one open chat, as in Finder.
                 .onExitCommand(perform: activeSelection.map { selection in { selection.end() } })
+                // ⌘A selects every chat the list shows, as in Finder; the selection starts from
+                // the open chat when the list shows it.
+                .onCommand(
+                    #selector(NSResponder.selectAll(_:)),
+                    perform: selectAllChatsAction(selection: selection, visibleChats: visibleChats)
+                )
                 .textSelection(.disabled)
                 .toolbar {
                     ToolbarItem(placement: .automatic) {
@@ -363,6 +369,18 @@ struct ChatListDrawerView: View {
 
     private var showsSelectableList: Bool {
         !workspace.isNewChatComposerVisible && workspace.isChatListVisible
+    }
+
+    /// Edit → Select All while the chat list has focus; `nil` (the menu item disabled) while there
+    /// is nothing to select or global message search owns the list.
+    private func selectAllChatsAction(
+        selection: ChatListSelectionViewModel?,
+        visibleChats: [ChatItem]
+    ) -> (() -> Void)? {
+        guard let selection, globalSearch?.isActive != true, let first = visibleChats.first else { return nil }
+        let openId: String? = if case .chat(let id) = workspace.selection { id } else { nil }
+        let start = openId.flatMap { id in visibleChats.contains { $0.id == id } ? id : nil } ?? first.id
+        return { selection.selectAllChats(startingWith: start) }
     }
 
     private func openChatSelection(in visibleChats: [ChatItem]) -> Binding<String?> {
