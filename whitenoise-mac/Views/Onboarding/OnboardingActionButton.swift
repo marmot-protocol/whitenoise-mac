@@ -39,7 +39,8 @@ struct OnboardingActionButton: View {
     var body: some View {
         Button(action: action) {
             OnboardingActionLabel(
-                title: title, isLoading: isLoading, fillsWidth: tier != .plain)
+                title: title, isLoading: isLoading, fillsWidth: tier != .plain,
+                ink: isEnabled ? OnboardingActionTier.ink(for: tier) : nil)
         }
         // A plain button has no bezel to swap; its label dims instead.
         .onboardingActionTier(isEnabled || tier == .plain ? tier : .secondary)
@@ -58,12 +59,7 @@ extension View {
         // The biggest glass buttons Apple draws, as on Xcode's welcome card (M-108).
         if #available(macOS 26.0, *), tier != .plain {
             switch tier {
-            case .primary:
-                // The label takes the ink fill's own content colour: prominent glass keeps a white
-                // label whatever the tint, which vanishes on Dark's white fill.
-                buttonStyle(.glassProminent)
-                    .tint(WNColor.fillPrimary)
-                    .foregroundStyle(WNColor.fillContentPrimary)
+            case .primary: buttonStyle(.glassProminent).tint(WNColor.fillPrimary)
             default: buttonStyle(.glass)
             }
         } else {
@@ -76,5 +72,15 @@ extension View {
                     .foregroundStyle(WNColor.textPrimary)
             }
         }
+    }
+}
+
+extension OnboardingActionTier {
+    /// The label colour a tier names itself, or nil where the style's own is right. Prominent glass
+    /// draws a white label whatever its tint, which vanishes on Dark's white ink fill, so the
+    /// primary tier names the fill's content colour (black on white, white on black).
+    static func ink(for tier: OnboardingActionTier) -> Color? {
+        if #available(macOS 26.0, *), tier == .primary { return WNColor.fillContentPrimary }
+        return nil
     }
 }
