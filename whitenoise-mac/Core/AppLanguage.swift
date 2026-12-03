@@ -54,13 +54,19 @@ nonisolated enum AppLanguage: String, CaseIterable, Identifiable {
 
     private static let cachedLocale = OSAllocatedUnfairLock<LocaleCache>(initialState: LocaleCache())
 
-    #if DEBUG
-        private static let systemLocaleOverride = OSAllocatedUnfairLock<Locale?>(initialState: nil)
-
-        static func setSystemLocaleOverrideForTesting(_ locale: Locale?) {
-            systemLocaleOverride.withLock { $0 = locale }
-        }
-    #endif
+    /// Stands in for the Mac's own locale (`.autoupdatingCurrent`) inside one task tree, set with
+    /// `$systemLocaleOverride.withValue(_:operation:)`. A documented exception to "no test hooks
+    /// in app code", like iOS's `AppLanguage.testDefaults`: threading a system locale through
+    /// every `L10n` and `DisplayText` call would cost far more than it buys. Tests use it to play a
+    /// system language or hour cycle, and Debug and Release run the same code. Nothing in the app
+    /// sets it.
+    ///
+    /// Only the override itself is task-scoped. The locale resolved from it (`cachedLocale`) and
+    /// `L10n`'s localized bundle cache are process-wide, so a `refreshCachedLocale()` inside the
+    /// scope shows that locale to every test running at the time. A test that refreshes them
+    /// inside the scope must stay in the serialized `whitenoise_macTests` suite and refresh again
+    /// on exit.
+    @TaskLocal static var systemLocaleOverride: Locale?
 
     static var currentLocale: Locale {
         currentLocalePair.locale
@@ -174,12 +180,7 @@ nonisolated enum AppLanguage: String, CaseIterable, Identifiable {
     }
 
     private static func systemLocale() -> Locale {
-        #if DEBUG
-            if let override = systemLocaleOverride.withLock({ $0 }) {
-                return override
-            }
-        #endif
-        return .autoupdatingCurrent
+        systemLocaleOverride ?? .autoupdatingCurrent
     }
 
     static func currentSystemLocaleIdentifier() -> String {
