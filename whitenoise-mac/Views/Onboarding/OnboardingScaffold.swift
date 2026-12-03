@@ -168,8 +168,8 @@ extension EnvironmentValues {
 ///
 /// The content's height is measured rather than asked of the scroll view: a `ScrollView` has no
 /// ideal height of its own, so a window sized to the card would otherwise shrink to the header.
-/// Until the first measurement it takes the height offered, so the content is laid out once at a
-/// real size before the card settles on it.
+/// The scroll view lays its content out at full height whatever its own size, so the measurement
+/// is right from the first pass.
 private struct OnboardingCardScroll<Content: View>: View {
     @ViewBuilder let content: () -> Content
     @State private var contentHeight: CGFloat = 0
@@ -180,7 +180,13 @@ private struct OnboardingCardScroll<Content: View>: View {
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
         }
         .scrollBounceBehavior(.basedOnSize)
-        .frame(maxHeight: contentHeight > 0 ? contentHeight : nil)
+        // Ideal and most both: the card window takes the card at its ideal height, and a card
+        // offered less (over a short window) scrolls.
+        .frame(idealHeight: measuredHeight, maxHeight: measuredHeight)
+    }
+
+    private var measuredHeight: CGFloat? {
+        contentHeight > 0 ? contentHeight : nil
     }
 }
 
