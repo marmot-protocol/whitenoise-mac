@@ -33,7 +33,9 @@ nonisolated enum DeviceLinkPresentation {
         case .joining:
             L10n.string("Your other device is adding this Mac. This can take a minute.")
         case .linked:
-            L10n.string("Your chats appear here as your other devices add this Mac to them.")
+            L10n.string(
+                "Chats that support linked devices appear here when “Add to all my chats” is on. Older chats turn on automatically once everyone updates White Noise."
+            )
         case .ended(let reason):
             message(for: reason)
         }
@@ -222,6 +224,135 @@ nonisolated enum DeviceLinkPresentation {
         case .made: L10n.string("Moved to your other device’s list")
         case .failed: L10n.string("Couldn’t move to your other device’s list")
         }
+    }
+
+    // MARK: Post-link chat sync progress
+
+    static func syncedChatCount(for progress: LinkChatProgressFfi) -> UInt32 {
+        progress.total >= progress.remaining ? progress.total - progress.remaining : 0
+    }
+
+    /// Concise status line for a newly linked Mac, combining synced/total progress with the count
+    /// of the approving device's chats that cannot take linked devices yet.
+    static func newDeviceProgressSummary(
+        for progress: LinkChatProgressFfi,
+        locale: Locale = AppLanguage.currentLocale
+    ) -> String {
+        let synced = Int64(syncedChatCount(for: progress))
+        let total = Int64(progress.total)
+        let closed = Int64(progress.closed)
+        if progress.remaining > 0 {
+            let syncing = String(
+                format: L10n.string("Syncing chats: %1$lld of %2$lld", locale: locale),
+                synced,
+                total
+            )
+            if closed > 0 {
+                let closedPart = L10n.plural("%lld not ready yet", closed, locale: locale)
+                return "\(syncing) · \(closedPart)"
+            }
+            return syncing
+        }
+        if closed > 0 {
+            if total > 0 {
+                let syncedPart = L10n.plural("%lld chats synced", synced, locale: locale)
+                let closedPart = L10n.plural("%lld not ready yet", closed, locale: locale)
+                return "\(syncedPart) · \(closedPart)"
+            }
+            return L10n.plural("%lld chats not ready yet", closed, locale: locale)
+        }
+        return L10n.string("All chats synced", locale: locale)
+    }
+
+    static func postLinkNoticeTitle(
+        for progress: LinkChatProgressFfi?,
+        locale: Locale = AppLanguage.currentLocale
+    ) -> String {
+        guard let progress else {
+            return L10n.string("Missing older chats?", locale: locale)
+        }
+        if progress.remaining > 0 {
+            return L10n.string("Syncing chats from your other device", locale: locale)
+        }
+        if progress.closed > 0 {
+            return newDeviceProgressSummary(for: progress, locale: locale)
+        }
+        return L10n.string("Missing older chats?", locale: locale)
+    }
+
+    static func postLinkNoticeMessage(
+        for progress: LinkChatProgressFfi?,
+        locale: Locale = AppLanguage.currentLocale
+    ) -> String {
+        guard let progress else {
+            return L10n.string(
+                "Chats that support linked devices sync when “Add to all my chats” is on. Older chats turn on automatically once everyone updates White Noise.",
+                locale: locale
+            )
+        }
+        if progress.remaining > 0 {
+            let summary = newDeviceProgressSummary(for: progress, locale: locale)
+            if progress.closed > 0 {
+                return String(
+                    format: L10n.string(
+                        "%@. Chats not ready yet will turn on automatically once everyone updates White Noise.",
+                        locale: locale
+                    ),
+                    summary
+                )
+            }
+            return String(
+                format: L10n.string(
+                    "%@. Eligible chats appear here as your other device adds this Mac.",
+                    locale: locale
+                ),
+                summary
+            )
+        }
+        if progress.closed > 0 {
+            return L10n.string(
+                "Older chats turn on automatically once everyone updates White Noise. Check Devices settings on your other device to see what each chat is waiting on.",
+                locale: locale
+            )
+        }
+        return L10n.string(
+            "Chats that support linked devices sync when “Add to all my chats” is on. Older chats turn on automatically once everyone updates White Noise.",
+            locale: locale
+        )
+    }
+
+    /// Subtitle for a linked device row on the approving Mac while eligible chats are still being
+    /// added to that device or while some chats could not be added yet. Nil once every chat is
+    /// synced with none closed.
+    static func approverProgressDetail(
+        for progress: LinkChatProgressFfi,
+        locale: Locale = AppLanguage.currentLocale
+    ) -> String? {
+        guard !progress.onNewDevice else { return nil }
+        let synced = Int64(syncedChatCount(for: progress))
+        let total = Int64(progress.total)
+        let closed = Int64(progress.closed)
+        if progress.remaining > 0 {
+            let adding = String(
+                format: L10n.string("Adding to chats: %1$lld of %2$lld", locale: locale),
+                synced,
+                total
+            )
+            if closed > 0 {
+                let closedPart = L10n.plural("%lld not ready yet", closed, locale: locale)
+                return "\(adding) · \(closedPart)"
+            }
+            return adding
+        }
+        if closed > 0 {
+            if total > 0 {
+                let syncedPart = L10n.plural("%lld chats synced", synced, locale: locale)
+                let closedPart = L10n.plural("%lld not ready yet", closed, locale: locale)
+                return "\(syncedPart) · \(closedPart)"
+            }
+            return L10n.plural("%lld chats not ready yet", closed, locale: locale)
+        }
+        return nil
     }
 
     // MARK: Errors

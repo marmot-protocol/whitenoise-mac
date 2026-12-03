@@ -190,17 +190,11 @@ final class ChatListViewModel {
         let peerNickname = peerId.flatMap {
             nicknames.nickname(forContactAccountIdHex: $0)
         }
-        let senderNickname: String?
-        if let sender = presented.row.lastMessage?.sender {
-            senderNickname = nicknames.nickname(forContactAccountIdHex: sender)
-        } else {
-            senderNickname = nil
-        }
         return ChatItem(
             presented: presented,
             activeAccountIdHex: account.accountIdHex,
             nickname: peerNickname,
-            lastSenderNickname: senderNickname,
+            nicknames: nicknames,
             avatarBytes: presented.avatarAsset?.reference.flatMap { avatarBytesByReference[$0] },
             isBlockedDirectPeer: peerId.map {
                 blockedUsersModel?.isBlocked(accountID: $0) == true
