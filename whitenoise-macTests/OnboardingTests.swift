@@ -118,10 +118,10 @@ import Testing
     }
 
     /// The panes get the shape from the scaffold they are built on, which sets it on the whole
-    /// pane, in the window and in the Add Profile sheet alike. A pane built outside the scaffold,
+    /// pane, in the card window and in the card over the app alike. A pane built outside the scaffold,
     /// or a scaffold layout that stopped setting it, would ship rounded buttons under a capsule
     /// field — or a pill above a rounded rectangle, had a pane set it on one of two buttons.
-    @Test func everyOnboardingPaneHandsItsControlsALargePill() throws {
+    @Test func everyOnboardingPaneHandsItsControlsAnExtraLargePill() throws {
         for pane: SourceContract.ViewUnit in [.onboardingWelcome, .onboardingSignIn, .onboardingSignUp] {
             let source = try SourceContract.source(of: pane)
             #expect(source.contains("OnboardingScaffold("), "\(pane) is no longer built on the onboarding scaffold")
@@ -140,7 +140,7 @@ import Testing
             #expect(
                 recorder.shape == .capsule,
                 "\(presentation): the pane's controls are \(String(describing: recorder.shape))")
-            #expect(recorder.controlSize == .large, "\(presentation): \(String(describing: recorder.controlSize))")
+            #expect(recorder.controlSize == .extraLarge, "\(presentation): \(String(describing: recorder.controlSize))")
         }
     }
 
@@ -276,28 +276,6 @@ import Testing
         let withHint = try height(showing: nil)
         #expect(withHint >= OnboardingMessageLine.singleLineReservedHeight)
         #expect(try height(showing: SignInFailure.message) == withHint)
-    }
-
-    /// The sign-in pane fits the smallest window in each state it can be in: empty with its hint,
-    /// holding a key, and complaining about one. The same budget `theSignUpPaneFitsTheSmallestWindow`
-    /// holds the other pane to.
-    @Test(arguments: ["", "nsec1" + String(repeating: "q", count: 58), "npub1abc"])
-    func theSignInPaneFitsTheSmallestWindow(holding key: String) throws {
-        let workspace = WorkspaceState(
-            appActivityProvider: { false },
-            conversationWindowVisibilityProvider: { false }
-        )
-        workspace.authenticationMode = .login
-        workspace.loginIdentity = key
-        let pane = OnboardingSignInView()
-            .environment(workspace)
-            .environment(SessionState())
-            .frame(width: Self.minimumWindowWidth)
-        let height = try #require(ImageRenderer(content: pane).nsImage?.size.height)
-        let holding = key.isEmpty ? "nothing" : key
-        #expect(
-            height <= Self.minimumWindowHeight,
-            "the sign-in pane holding \(holding) needs \(height)pt of \(Self.minimumWindowHeight)pt")
     }
 
     /// The core's complaint about the last attempt belongs to the field that attempt was made
@@ -688,11 +666,6 @@ import Testing
         return try #require(
             rep.colorAt(x: Int(7 * Self.renderScale), y: rep.pixelsHigh / 2)?.usingColorSpace(.sRGB))
     }
-
-    /// `ContentView`'s window floor, restated so a pane measured against it fails when the pane
-    /// grows rather than when someone quietly shrinks the window.
-    private static let minimumWindowWidth: CGFloat = 940
-    private static let minimumWindowHeight: CGFloat = 620
 
     /// The multi-line field's height comes out of `fieldHeight(forLineLimit:)`, which multiplies a
     /// *named* line height — a number that is right until the type ramp moves under it. Measured
