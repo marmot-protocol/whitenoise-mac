@@ -3266,21 +3266,18 @@ struct ChatListTests: WorkspaceTestSupport {
         let wrappedGenerations = state.bumpStaleResultGenerationsForTesting()
 
         #expect(wrappedGenerations.newChatLookup == 0)
-        #expect(wrappedGenerations.groupImageSearch == 0)
         #expect(wrappedGenerations.groupDetailsLoad == 0)
 
         let currentOwnership = state.ownsStaleResultGenerationsForTesting(
             generation: 0
         )
         #expect(currentOwnership.newChatLookup)
-        #expect(currentOwnership.groupImageSearch)
         #expect(currentOwnership.groupDetailsLoad)
 
         let staleOwnership = state.ownsStaleResultGenerationsForTesting(
             generation: UInt64.max
         )
         #expect(!staleOwnership.newChatLookup)
-        #expect(!staleOwnership.groupImageSearch)
         #expect(!staleOwnership.groupDetailsLoad)
 
         state.newChatQuery = "bob@example.com"

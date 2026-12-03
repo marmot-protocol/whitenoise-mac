@@ -117,17 +117,44 @@ func pollUserDiscovery(
     return condition()
 }
 
+/// A web image search that answers from a fixed list of pages, without the network.
+///
+/// Every query gets the same pages; `failures` makes one page throw instead, once per entry, so a
+/// test can fail a page and then watch a retry succeed.
 actor FakeGroupImageSearchClient: GroupImageSearchClient {
-    private let results: [GroupImageSearchResult]
-    private(set) var queries: [String] = []
-
-    init(results: [GroupImageSearchResult]) {
-        self.results = results
+    struct Request: Equatable {
+        let query: String
+        let page: Int
     }
 
-    func searchImages(query: String) async throws -> [GroupImageSearchResult] {
-        queries.append(query)
-        return results
+    struct Failure: Error, LocalizedError {
+        var errorDescription: String? { "The image search service is unreachable." }
+    }
+
+    private let pages: [[GroupImageSearchResult]]
+    private var failures: [Int: Int]
+    private(set) var requests: [Request] = []
+
+    var queries: [String] { requests.map(\.query) }
+
+    init(results: [GroupImageSearchResult]) {
+        self.init(pages: [results])
+    }
+
+    /// `pages[0]` is page 1. A page past the end answers empty.
+    init(pages: [[GroupImageSearchResult]], failingPages: [Int] = []) {
+        self.pages = pages
+        self.failures = failingPages.reduce(into: [:]) { $0[$1, default: 0] += 1 }
+    }
+
+    func searchImages(query: String, page: Int) async throws -> GroupImageSearchPage {
+        requests.append(Request(query: query, page: page))
+        if let remaining = failures[page], remaining > 0 {
+            failures[page] = remaining - 1
+            throw Failure()
+        }
+        let results = pages.indices.contains(page - 1) ? pages[page - 1] : []
+        return GroupImageSearchPage(results: results, page: page, hasMorePages: page < pages.count)
     }
 }
 
