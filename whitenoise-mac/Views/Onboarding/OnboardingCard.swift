@@ -189,13 +189,14 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
             fitWindow()
         }
 
-        /// The window takes the card's size, keeping its centre where it was.
+        /// The window takes the card's size, keeping its centre where it was. The frame is the
+        /// card's own size: with a full-size content view the card runs under the hidden title bar,
+        /// so no title bar height is added.
         private func fitWindow() {
             guard let window, cardSize.width > 0, cardSize.height > 0 else { return }
-            let frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: cardSize))
             let old = window.frame
-            let origin = NSPoint(x: old.midX - frame.width / 2, y: old.midY - frame.height / 2)
-            window.setFrame(NSRect(origin: origin, size: frame.size), display: true, animate: false)
+            let origin = NSPoint(x: old.midX - cardSize.width / 2, y: old.midY - cardSize.height / 2)
+            window.setFrame(NSRect(origin: origin, size: cardSize), display: true, animate: false)
             window.invalidateShadow()
         }
 
