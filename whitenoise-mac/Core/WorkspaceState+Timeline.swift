@@ -327,7 +327,6 @@ extension WorkspaceState {
         preparedSenderProfiles: [String: ChatPeerProfile]? = nil,
         preparedMentionNames: MarkdownMentionNames? = nil,
         preparedReactions: [String: PreparedMessageReactions]? = nil,
-        projectedClientTokens: Set<String>? = nil,
         marksLatestRowRead: Bool = true
     ) async {
         guard
@@ -427,59 +426,72 @@ extension WorkspaceState {
         if didChangeMediaAttachments {
             clearMediaReferenceResolutionCache(forAccountId: account.id, groupIdHex: groupIdHex)
         }
-        if let projectedClientTokens,
-            !projectedClientTokens.isEmpty,
-            let draftKey = selectedComposerDraftKey,
-            draftKey.accountId == account.id,
-            draftKey.chatId == groupIdHex
-        {
-            let pending = pendingOutgoingTextMessagesByConversation[draftKey] ?? []
-            let reconciledIds = pending.compactMap { message in
-                projectedClientTokens.contains(message.clientToken) ? message.id : nil
-            }
-            if !reconciledIds.isEmpty {
-                let reconciled = Set(reconciledIds)
-                for id in reconciled {
-                    pendingOutgoingTextSendTasks.removeValue(forKey: id)?.cancel()
-                }
-                let remaining = pending.filter { !reconciled.contains($0.id) }
-                pendingOutgoingTextMessagesByConversation[draftKey] = remaining.isEmpty ? nil : remaining
-            }
-            let pendingMedia = pendingOutgoingMediaMessagesByConversation[draftKey] ?? []
-            let reconciledMediaIds = Set(
-                pendingMedia.compactMap { message in
-                    projectedClientTokens.contains(message.clientToken) ? message.id : nil
-                })
-            if !reconciledMediaIds.isEmpty {
-                // Prime the projected row from the plaintext still owned by its optimistic
-                // message before removing that message. The encrypted disk cache is durable but
-                // asynchronous; without this handoff, the first frame would regress to a spinner.
-                for pendingMessage in pendingMedia where reconciledMediaIds.contains(pendingMessage.id) {
-                    guard
-                        let record = page.messages.first(where: {
-                            $0.clientToken == pendingMessage.clientToken
-                        }),
-                        let projectedMessage = visibleMessages.first(where: {
-                            $0.id == record.messageIdHex
-                        })
-                    else { continue }
-                    for attachment in projectedMessage.mediaAttachments where attachment.rejectionKind == nil {
-                        _ = mediaDownloadStateStore(
-                            for: projectedMessage,
-                            attachment: attachment
-                        )
-                    }
-                }
-                for id in reconciledMediaIds {
-                    pendingOutgoingMediaSendTasks.removeValue(forKey: id)?.cancel()
-                    pendingOutgoingMediaUploadTasks.removeValue(forKey: id)?.forEach { $0.cancel() }
-                }
-                let remaining = pendingMedia.filter { !reconciledMediaIds.contains($0.id) }
-                pendingOutgoingMediaMessagesByConversation[draftKey] = remaining.isEmpty ? nil : remaining
-            }
-        }
+        reconcilePendingOutgoingMessages(
+            from: page.messages,
+            visibleMessagesById: ensureMessageTimelineStore(for: groupIdHex).lookup,
+            accountId: account.id,
+            groupIdHex: groupIdHex
+        )
         guard marksLatestRowRead else { return }
         await markLatestVisibleMessageRead(groupIdHex: groupIdHex, account: account, client: client)
+    }
+
+    private func reconcilePendingOutgoingMessages(
+        from records: [TimelineMessageRecordFfi],
+        visibleMessagesById: [String: MessageItem],
+        accountId: String,
+        groupIdHex: String
+    ) {
+        let resolvedTokens = Set(records.compactMap(\.clientToken))
+        guard
+            !resolvedTokens.isEmpty,
+            let draftKey = selectedComposerDraftKey,
+            draftKey.accountId == accountId,
+            draftKey.chatId == groupIdHex
+        else { return }
+
+        let pending = pendingOutgoingTextMessagesByConversation[draftKey] ?? []
+        let reconciledIds = Set(
+            pending.compactMap { message in
+                resolvedTokens.contains(message.clientToken) ? message.id : nil
+            })
+        if !reconciledIds.isEmpty {
+            for id in reconciledIds {
+                pendingOutgoingTextSendTasks.removeValue(forKey: id)?.cancel()
+            }
+            let remaining = pending.filter { !reconciledIds.contains($0.id) }
+            pendingOutgoingTextMessagesByConversation[draftKey] = remaining.isEmpty ? nil : remaining
+        }
+
+        let pendingMedia = pendingOutgoingMediaMessagesByConversation[draftKey] ?? []
+        let reconciledMediaIds = Set(
+            pendingMedia.compactMap { message in
+                resolvedTokens.contains(message.clientToken) ? message.id : nil
+            })
+        if !reconciledMediaIds.isEmpty {
+            // Prime the projected row from the plaintext still owned by its optimistic
+            // message before removing that message. The encrypted disk cache is durable but
+            // asynchronous; without this handoff, the first frame would regress to a spinner.
+            for pendingMessage in pendingMedia where reconciledMediaIds.contains(pendingMessage.id) {
+                guard
+                    let record = records.first(where: {
+                        $0.clientToken == pendingMessage.clientToken
+                    }),
+                    let projectedMessage = visibleMessagesById[record.messageIdHex]
+                else { continue }
+                for attachment in projectedMessage.mediaAttachments where attachment.rejectionKind == nil {
+                    _ = mediaDownloadStateStore(
+                        for: projectedMessage,
+                        attachment: attachment
+                    )
+                }
+            }
+            for id in reconciledMediaIds {
+                pendingOutgoingMediaSendTasks.removeValue(forKey: id)?.cancel()
+            }
+            let remaining = pendingMedia.filter { !reconciledMediaIds.contains($0.id) }
+            pendingOutgoingMediaMessagesByConversation[draftKey] = remaining.isEmpty ? nil : remaining
+        }
     }
 
     private func canApplyTimelineWindow(
@@ -672,24 +684,36 @@ extension WorkspaceState {
                 windowLimit: Self.timelineWindowLimit
             )
         }
-        guard result.didChange else { return }
+        if result.didChange {
+            if result.didChangeMediaAttachments {
+                clearMediaReferenceResolutionCache(forAccountId: account.id, groupIdHex: groupIdHex)
+            }
 
-        if result.didChangeMediaAttachments {
-            clearMediaReferenceResolutionCache(forAccountId: account.id, groupIdHex: groupIdHex)
+            finalizeTimelineStoreMutation(
+                groupIdHex: groupIdHex,
+                paging: TimelinePagingState(
+                    hasMoreBefore: paging.hasMoreBefore || result.didTrimOlderMessages,
+                    hasMoreAfter: paging.hasMoreAfter,
+                    isLoadingBefore: paging.isLoadingBefore,
+                    isLoadingAfter: paging.isLoadingAfter
+                ),
+                pruneMediaDownloads: result.didRemoveMessages
+                    || result.didTrimOlderMessages
+                    || result.didChangeMediaAttachments
+            )
         }
-
-        finalizeTimelineStoreMutation(
-            groupIdHex: groupIdHex,
-            paging: TimelinePagingState(
-                hasMoreBefore: paging.hasMoreBefore || result.didTrimOlderMessages,
-                hasMoreAfter: paging.hasMoreAfter,
-                isLoadingBefore: paging.isLoadingBefore,
-                isLoadingAfter: paging.isLoadingAfter
-            ),
-            pruneMediaDownloads: result.didRemoveMessages
-                || result.didTrimOlderMessages
-                || result.didChangeMediaAttachments
+        // Reconcile pending bubbles for any upserted row currently in the rendered window, even
+        // when the projection did not mutate `timelineStore` (e.g. a re-upsert of an already
+        // present row). Filtering by `timelineStore.lookup` ensures a detached-window suppressed
+        // message does not retire its placeholder prematurely.
+        let presentRecords = upsertRecords.filter { timelineStore.lookup[$0.messageIdHex] != nil }
+        reconcilePendingOutgoingMessages(
+            from: presentRecords,
+            visibleMessagesById: timelineStore.lookup,
+            accountId: account.id,
+            groupIdHex: groupIdHex
         )
+        guard result.didChange else { return }
         await markLatestVisibleMessageRead(groupIdHex: groupIdHex, account: account, client: client)
     }
 
@@ -719,12 +743,10 @@ extension WorkspaceState {
             preservedDraft: preservedDraft,
             preservedMentionSelections: composerMentionSelectionsByConversation[draftKey] ?? [],
             preservedReplyContext: replyDraftContextByConversation[draftKey],
-            preservedMediaAttachments: pendingMediaAttachmentsByConversation[draftKey] ?? [],
-            preservedMediaUploadStates: pendingMediaUploadStatesByConversation[draftKey] ?? [:]
+            preservedMediaAttachments: pendingMediaAttachmentsByConversation[draftKey] ?? []
         )
         replyDraftContextByConversation[draftKey] = nil
         pendingMediaAttachmentsByConversation[draftKey] = nil
-        pendingMediaUploadStatesByConversation[draftKey] = nil
         draftTextByConversation[draftKey] = message.wireBody
         composerMentionSelectionsByConversation[draftKey] = nil
     }
@@ -739,8 +761,6 @@ extension WorkspaceState {
         replyDraftContextByConversation[draftKey] = edit.preservedReplyContext
         pendingMediaAttachmentsByConversation[draftKey] =
             edit.preservedMediaAttachments.isEmpty ? nil : edit.preservedMediaAttachments
-        pendingMediaUploadStatesByConversation[draftKey] =
-            edit.preservedMediaUploadStates.isEmpty ? nil : edit.preservedMediaUploadStates
     }
 
     func copyText(of message: MessageItem) {
@@ -1063,8 +1083,6 @@ extension WorkspaceState {
             replyDraftContextByConversation[draftKey] = edit.preservedReplyContext
             pendingMediaAttachmentsByConversation[draftKey] =
                 edit.preservedMediaAttachments.isEmpty ? nil : edit.preservedMediaAttachments
-            pendingMediaUploadStatesByConversation[draftKey] =
-                edit.preservedMediaUploadStates.isEmpty ? nil : edit.preservedMediaUploadStates
         }
         if didChangeDraft {
             composerDraftDidChange(for: draftKey)
@@ -1112,8 +1130,6 @@ extension WorkspaceState {
             replyDraftContextByConversation[draftKey] = editContext.preservedReplyContext
             pendingMediaAttachmentsByConversation[draftKey] =
                 editContext.preservedMediaAttachments.isEmpty ? nil : editContext.preservedMediaAttachments
-            pendingMediaUploadStatesByConversation[draftKey] =
-                editContext.preservedMediaUploadStates.isEmpty ? nil : editContext.preservedMediaUploadStates
             await refreshSelectedTimelineAfterSend(groupIdHex: selectedChat.id, account: activeAccount, client: client)
         } catch {
             lastError = UserFacingError.message(for: error)
@@ -1138,10 +1154,8 @@ extension WorkspaceState {
         outgoingSendScrollGeneration &+= 1
 
         if !mediaAttachments.isEmpty {
-            // Hand the send off and return. Staging started every upload the moment the file
-            // was attached, so most of the time the blobs are already on Blossom — but when
-            // they are not, the wait belongs to the message's bubble, not to the Send button
-            // (#710 blocked the button; this is the hybrid that does not).
+            // Hand the send off and return: the composer empties immediately and the upload wait
+            // belongs to the pending outgoing bubble, not to the Send button.
             handOffMediaSend(
                 mediaAttachments,
                 caption: text,
@@ -1212,9 +1226,8 @@ extension WorkspaceState {
 
     /// Moves a media draft out of the composer and into a pending outgoing message, then returns.
     ///
-    /// The uploads staging started are detached long enough to transfer their cancellation
-    /// ownership to the pending send. That send cancels them when MarmotKit's atomic retained-media
-    /// operation starts, so preview work cannot become a second authoritative upload.
+    /// Clearing the composer cancels any in-flight large-file draft copies so Send hands the whole
+    /// batch to MarmotKit's atomic upload-and-admit operation.
     private func handOffMediaSend(
         _ mediaAttachments: [PendingMediaAttachment],
         caption: String,
@@ -1222,17 +1235,6 @@ extension WorkspaceState {
         account: AccountItem,
         client: any MarmotRuntime
     ) {
-        let uploadStates = pendingMediaUploadStatesByConversation[draftKey] ?? [:]
-        var adoptedUploads: [PendingMediaAttachment.ID: Task<MediaAttachmentReferenceFfi?, Never>] = [:]
-        for attachment in mediaAttachments {
-            if let reference = uploadStates[attachment.id]?.reference {
-                // Wrapping a finished reference as a task keeps the send routine on one code path
-                // instead of branching on whether staging beat the user to it.
-                adoptedUploads[attachment.id] = Task { reference }
-            } else if let inFlight = detachPendingMediaUpload(attachment.id) {
-                adoptedUploads[attachment.id] = inFlight
-            }
-        }
         // A recording goes out as audio and nothing else. Staging one already empties the composer
         // and blocks every other staging path, so this is the last line of that invariant rather
         // than a case the UI can reach. Dropping the caption here rather than at publish time also
@@ -1247,7 +1249,6 @@ extension WorkspaceState {
                 caption: carriesVoiceMessage ? "" : caption,
                 replyContext: replyContext
             ),
-            adoptedUploads: adoptedUploads,
             for: draftKey,
             account: account,
             client: client
@@ -1273,9 +1274,6 @@ extension WorkspaceState {
         let remainingAttachments = (pendingMediaAttachmentsByConversation[draftKey] ?? [])
             .filter { !sentIds.contains($0.id) }
         pendingMediaAttachmentsByConversation[draftKey] = remainingAttachments.isEmpty ? nil : remainingAttachments
-        var remainingUploadStates = pendingMediaUploadStatesByConversation[draftKey] ?? [:]
-        sentIds.forEach { remainingUploadStates[$0] = nil }
-        pendingMediaUploadStatesByConversation[draftKey] = remainingUploadStates.isEmpty ? nil : remainingUploadStates
     }
 
     /// Files the plaintext we just published under the same cache key the bubble will look it up
@@ -1539,8 +1537,7 @@ extension WorkspaceState {
                 groupIdHex: groupIdHex,
                 account: account,
                 client: client,
-                owner: owner,
-                projectedClientTokens: Set(page.messages.compactMap(\.clientToken))
+                owner: owner
             )
         } catch {
             guard
