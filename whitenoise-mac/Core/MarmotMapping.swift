@@ -262,7 +262,7 @@ extension ChatItem {
         groupImagePayload: DownloadedMediaPayload? = nil,
         selectedAvatarPayload: DownloadedMediaPayload? = nil,
         mentionNames: MarkdownMentionNames = [:],
-        lastSenderNickname: String? = nil
+        nicknames: ContactNicknames = .none
     ) {
         let groupName = PeerDisplayText.sanitize(row.groupName) ?? ""
         // MDK classifies any conversation carrying a group name as a group whatever its member
@@ -299,7 +299,7 @@ extension ChatItem {
                 for: $0,
                 activeAccountIdHex: activeAccountIdHex,
                 mentionNames: mentionNames,
-                senderNickname: lastSenderNickname
+                nicknames: nicknames
             )
         }
         // MDK owns durable chat ordering. `updatedAt` includes maintenance-only
@@ -389,13 +389,31 @@ extension ChatItem {
         var attribution: ChatPreviewAttribution?
     }
 
+    /// The viewer's private label for `accountIdHex` in a chat-list preview, or nil where none
+    /// applies. Your own account never takes one: an account added *after* someone nicknamed it
+    /// still has the old entry on file, and it must not surface as your own name.
+    private static func previewNickname(
+        for accountIdHex: String?,
+        activeAccountIdHex: String?,
+        nicknames: ContactNicknames
+    ) -> String? {
+        guard let accountIdHex = accountIdHex?.nilIfBlank else { return nil }
+        if let activeAccountIdHex = activeAccountIdHex?.nilIfBlank,
+            ContactNicknames.normalizedHex(activeAccountIdHex) == ContactNicknames.normalizedHex(accountIdHex)
+        {
+            return nil
+        }
+        return PeerDisplayText.sanitize(nicknames.nickname(forContactAccountIdHex: accountIdHex))
+    }
+
     /// The names a chat-list preview has for a group-system event's actor and subject. The row
-    /// carries no roster, so these are MDK's names on the event itself, with your nickname for the
-    /// last sender (who is the actor of every event they author) taking precedence as it does in
-    /// the row's sender attribution.
+    /// carries no roster, so these are MDK's names on the event itself, with your nickname for
+    /// either person taking precedence as it does in the timeline — "Alice made Bobby an admin"
+    /// in the sidebar as well as in the chat once you have nicknamed Bob "Bobby".
     private static func systemEventProfiles(
         for preview: ChatListMessagePreviewFfi,
-        senderNickname: String?
+        activeAccountIdHex: String?,
+        nicknames: ContactNicknames
     ) -> [String: ChatPeerProfile] {
         guard let event = preview.groupSystem else { return [:] }
         var profiles: [String: ChatPeerProfile] = [:]
@@ -405,7 +423,11 @@ extension ChatItem {
             let published =
                 PeerDisplayText.sanitize(publishedName)
                 ?? (isSender ? PeerDisplayText.sanitize(preview.senderDisplayName) : nil)
-            let nickname = isSender ? PeerDisplayText.sanitize(senderNickname) : nil
+            let nickname = previewNickname(
+                for: accountIdHex,
+                activeAccountIdHex: activeAccountIdHex,
+                nicknames: nicknames
+            )
             guard let name = nickname ?? published else { return }
             profiles[accountIdHex] = ChatPeerProfile(
                 accountIdHex: accountIdHex,
@@ -423,7 +445,7 @@ extension ChatItem {
         for preview: ChatListMessagePreviewFfi,
         activeAccountIdHex: String?,
         mentionNames: MarkdownMentionNames = [:],
-        senderNickname: String? = nil
+        nicknames: ContactNicknames = .none
     ) -> PreviewProjection {
         if preview.deleted {
             let text =
@@ -447,7 +469,11 @@ extension ChatItem {
             ? MessageItem.systemText(
                 preview.groupSystem,
                 activeAccountIdHex: activeAccountIdHex,
-                senderProfiles: systemEventProfiles(for: preview, senderNickname: senderNickname)
+                senderProfiles: systemEventProfiles(
+                    for: preview,
+                    activeAccountIdHex: activeAccountIdHex,
+                    nicknames: nicknames
+                )
             )
             : nil
         let text =
@@ -517,6 +543,11 @@ extension ChatItem {
         // A private nickname outranks the published name here exactly as it does in the row title —
         // the last sender is the same person under the same label.
         let publishedSenderName = PeerDisplayText.sanitize(preview.senderDisplayName)
+        let senderNickname = previewNickname(
+            for: preview.sender,
+            activeAccountIdHex: activeAccountIdHex,
+            nicknames: nicknames
+        )
         return PreviewProjection(
             text: attributedPreviewText(body: body, senderName: senderNickname ?? publishedSenderName),
             attachmentKind: attachmentKind,

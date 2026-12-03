@@ -1979,8 +1979,9 @@ struct PureValueTests {
     /// viewer's private label has to reach it too.
     @Test func chatRowLastSenderPrefixPrefersTheNickname() async throws {
         let row = chatRow(groupName: "Planning", sender: aliceIdHex, senderDisplayName: "Alice", plaintext: "Hi")
+        let nicknames = ContactNicknames(ownerAccountIdHex: "self", byContactIdHex: [aliceIdHex: "Mum"])
 
-        let nicknamed = ChatItem(row: row, activeAccountIdHex: "self", lastSenderNickname: "Mum")
+        let nicknamed = ChatItem(row: row, activeAccountIdHex: "self", nicknames: nicknames)
         #expect(nicknamed.preview == "\(bidiIsolated("Mum")): Hi")
         // The published name is recorded so clearing the nickname restores it.
         #expect(nicknamed.previewAttribution?.publishedSenderName == "Alice")
@@ -1989,7 +1990,7 @@ struct PureValueTests {
         let anonymous = chatRow(groupName: "Planning", sender: aliceIdHex, senderDisplayName: nil, plaintext: "Hi")
         #expect(ChatItem(row: anonymous, activeAccountIdHex: "self").preview == "Hi")
         #expect(
-            ChatItem(row: anonymous, activeAccountIdHex: "self", lastSenderNickname: "Mum").preview
+            ChatItem(row: anonymous, activeAccountIdHex: "self", nicknames: nicknames).preview
                 == "\(bidiIsolated("Mum")): Hi"
         )
     }
@@ -2041,9 +2042,43 @@ struct PureValueTests {
         let nicknamed = ChatItem(
             row: systemRow(adminAdded(subject: selfIdHex)),
             activeAccountIdHex: selfIdHex,
-            lastSenderNickname: "Mum"
+            nicknames: ContactNicknames(ownerAccountIdHex: selfIdHex, byContactIdHex: [aliceIdHex: "Mum"])
         )
         #expect(nicknamed.preview == String(format: L10n.string("%@ made you an admin"), bidiIsolated("Mum")))
+
+        // So does the nickname for the person the event is about, who is not the last sender:
+        // the sidebar reads the same line as the timeline.
+        let nicknamedSubject = ChatItem(
+            row: systemRow(adminAdded(subject: bobIdHex, subjectName: "Bob")),
+            activeAccountIdHex: selfIdHex,
+            nicknames: ContactNicknames(
+                ownerAccountIdHex: selfIdHex,
+                byContactIdHex: [aliceIdHex: "Mum", bobIdHex: "Bobby"]
+            )
+        )
+        #expect(
+            nicknamedSubject.preview
+                == String(format: L10n.string("%@ made %@ an admin"), bidiIsolated("Mum"), bidiIsolated("Bobby"))
+        )
+
+        // A subject MDK left unnamed is still named once you have nicknamed them.
+        let unnamedSubject = ChatItem(
+            row: systemRow(adminAdded(subject: bobIdHex)),
+            activeAccountIdHex: selfIdHex,
+            nicknames: ContactNicknames(ownerAccountIdHex: selfIdHex, byContactIdHex: [bobIdHex: "Bobby"])
+        )
+        #expect(
+            unnamedSubject.preview
+                == String(format: L10n.string("%@ made %@ an admin"), bidiIsolated("Alice"), bidiIsolated("Bobby"))
+        )
+
+        // A stale entry for your own account never replaces "you".
+        let staleSelfEntry = ChatItem(
+            row: systemRow(adminAdded(subject: selfIdHex)),
+            activeAccountIdHex: selfIdHex,
+            nicknames: ContactNicknames(ownerAccountIdHex: selfIdHex, byContactIdHex: [selfIdHex: "Me"])
+        )
+        #expect(staleSelfEntry.preview == String(format: L10n.string("%@ made you an admin"), bidiIsolated("Alice")))
 
         // Your own change reads in the first person.
         var ownEvent = adminAdded(subject: bobIdHex, subjectName: "Bob")
