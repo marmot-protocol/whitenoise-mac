@@ -1178,12 +1178,12 @@ extension View {
     }
 }
 
-/// Compose geometry. Everything in the pane starts on `MessagesLayout.sidebarListRowInset`, the
-/// leading edge of the window's traffic lights: Back, the field, row artwork and section
-/// titles, and Continue (6.2, 40jghhz). The list sits 8 pt in, so with a row's own 8 pt inside its
-/// fill the artwork lands on that edge, and hover, selection and the keyboard outline reach out to 8 pt.
+/// Compose geometry, the chat list's lines (M-113): Back, the field and Continue span the width
+/// of the chat rows' fills, from `MessagesLayout.sidebarListRowInset`; the list's rows fill from the
+/// same edge, so with a row's own 8 pt inside its fill, row artwork and section titles start on
+/// the traffic lights' leading edge, where the chat avatars do.
 private enum ComposeLayout {
-    static let listInset = MessagesLayout.sidebarListRowInset - MessagesLayout.chatRowSelectionPadding
+    static let listInset = MessagesLayout.sidebarListRowInset
     /// Back's circle: the large field's height, as the sidebar's New Chat circle is its capsule's.
     static let backButtonSize = WNPillFieldMetrics.height(for: .large)
     /// From a picker row's selection circle to its avatar.
