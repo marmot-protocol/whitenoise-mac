@@ -36,12 +36,22 @@ struct AccountDeviceWarningsBanner: View {
     let model: DeviceLinkingViewModel
     let onOpenDevicesSettings: () -> Void
 
-    var body: some View {
-        let summary = AccountDeviceWarningSummary.from(
+    /// Whether the banner has anything to show, so a list can leave its row out instead of holding
+    /// an empty one.
+    static func hasWarnings(_ model: DeviceLinkingViewModel) -> Bool {
+        summary(for: model).hasWarnings
+    }
+
+    private static func summary(for model: DeviceLinkingViewModel) -> AccountDeviceWarningSummary {
+        AccountDeviceWarningSummary.from(
             compromiseItems: model.compromiseItems,
             deviceGroupStalled: model.snapshot.deviceGroupStalled,
             keyPackageRefreshOverdue: model.keyPackageRefreshOverdue
         )
+    }
+
+    var body: some View {
+        let summary = Self.summary(for: model)
         if summary.hasWarnings {
             AccountDeviceWarningsBannerContent(
                 summary: summary,

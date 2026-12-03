@@ -497,16 +497,19 @@ private struct SidebarAccountNoticeRows: View {
     var onRowHeightChange: (SidebarNoticeRow, CGFloat) -> Void = { _, _ in }
 
     var body: some View {
+        // Each notice is a row only while it has something to say: a row whose notice draws
+        // nothing still takes the list's minimum row height, which left a blank band above the
+        // chats with no notices showing.
         Group {
-            if let deviceLinking {
+            if let deviceLinking, AccountDeviceWarningsBanner.hasWarnings(deviceLinking) {
                 AccountDeviceWarningsBanner(model: deviceLinking, onOpenDevicesSettings: onOpenDevicesSettings)
                     .modifier(SidebarNoticeRowHeightReader(row: .deviceWarnings, onChange: onRowHeightChange))
             }
-            if let historyNotices {
+            if let historyNotices, !historyNotices.accountNotices.isEmpty {
                 AccountHistoryNoticesView(model: historyNotices)
                     .modifier(SidebarNoticeRowHeightReader(row: .historyNotices, onChange: onRowHeightChange))
             }
-            if let recoveryStatus {
+            if let recoveryStatus, recoveryStatus.isCatchingUp {
                 AccountCatchingUpRow(model: recoveryStatus)
                     .modifier(SidebarNoticeRowHeightReader(row: .catchingUp, onChange: onRowHeightChange))
             }
