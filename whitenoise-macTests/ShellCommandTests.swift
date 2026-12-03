@@ -962,7 +962,7 @@ struct ShellCommandTests: WorkspaceTestSupport {
         #expect(workspace.profileDraft.picture == "https://example.invalid/second.jpg")
     }
 
-    @Test func switchingAccountsClosesProfileImagePickerAndClearsSelection() async throws {
+    @Test func switchingAccountsClosesProfileImagePicker() async throws {
         let first = AccountSummaryFfi(
             label: "First",
             accountIdHex: String(repeating: "a", count: 64),
@@ -990,31 +990,13 @@ struct ShellCommandTests: WorkspaceTestSupport {
         workspace.switchActiveAccount(firstAccount, finalSelection: nil)
 
         workspace.showProfileImagePicker()
-        let picked = GroupImageSearchResult(
-            id: "img-1",
-            title: "Marmot",
-            imageURL: "https://example.invalid/marmot.jpg",
-            thumbnailURL: "https://example.invalid/marmot-thumb.jpg",
-            creator: nil,
-            license: nil,
-            attribution: nil,
-            sourceURL: nil,
-            width: nil,
-            height: nil
-        )
-        workspace.profileImageSearchQuery = "marmot"
-        workspace.profileImageResults = [picked]
-        workspace.selectProfileImage(picked)
         #expect(workspace.isProfileImagePickerPresented)
-        #expect(workspace.selectedProfileImageResult == picked)
-        #expect(!workspace.profileImageResults.isEmpty)
 
+        // The search, its results and the held tile live in the sheet's own model, which goes
+        // away with the sheet; closing it is what keeps B from inheriting A's picture.
         workspace.switchActiveAccount(secondAccount, finalSelection: nil)
 
         #expect(!workspace.isProfileImagePickerPresented)
-        #expect(workspace.selectedProfileImageResult == nil)
-        #expect(workspace.profileImageResults.isEmpty)
-        #expect(workspace.profileImageSearchQuery.isEmpty)
     }
 
     @Test func adoptNativeSidebarWidthPersistsExpandedDragAndPreservesCollapsedPreference() {

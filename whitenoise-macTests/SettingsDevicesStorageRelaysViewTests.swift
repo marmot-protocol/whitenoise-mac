@@ -103,6 +103,396 @@ struct SettingsDevicesStorageRelaysViewTests {
         #expect(missing.height > 40)
     }
 
+    @Test func groupLinkedDevicesStatusSectionRendersAutomaticActivationShortcutAndBlockers() async {
+        // Group Info unified status section:
+        // - `.eligible`: "Turning on automatically" + optional "Turn On Now…" admin shortcut
+        // - `.membersNeedUpdate`: own-account notice + admin-only blocking accounts list
+        // - `.notAdmin`: "Turning on automatically" with no Turn On Now button
+        // - `.alreadyEnabled`: "On"
+        let sampleMembers = [
+            GroupMemberItem(
+                id: "self-id", displayName: "Alice", publishedDisplayName: nil, profileName: "Alice",
+                npub: "npub1alice", accountLabel: nil, isLocal: true, isAdmin: true, isSelf: true,
+                canRemove: false, canPromote: false, canDemote: false),
+            GroupMemberItem(
+                id: "bob-id", displayName: "Bob", publishedDisplayName: nil, profileName: "Bob",
+                npub: "npub1bob", accountLabel: nil, isLocal: false, isAdmin: false, isSelf: false,
+                canRemove: true, canPromote: true, canDemote: false),
+        ]
+        let inspectorHost = HostedViewWindow(
+            Form {
+                GroupLinkedDevicesStatusSection(model: .preview(.eligible))
+                GroupLinkedDevicesStatusSection(
+                    model: .preview(
+                        .membersNeedUpdate,
+                        ownAccount: .needsUpdate,
+                        blockingAccounts: [
+                            AccountDevicesBlockerFfi(accountIdHex: "self-id", block: .needsUpdate),
+                            AccountDevicesBlockerFfi(accountIdHex: "bob-id", block: .needsReplacement),
+                        ]
+                    ),
+                    members: sampleMembers
+                )
+                GroupLinkedDevicesStatusSection(model: .preview(.alreadyEnabled))
+            }
+            .formStyle(.grouped)
+            .frame(width: 480, height: 680),
+            size: CGSize(width: 480, height: 680)
+        )
+        defer { inspectorHost.close() }
+        if let drawing = await inspectorHost.settleDrawing(until: {
+            DrawnText.contains("Turn On Now", in: $0)
+        }) {
+            #expect(DrawnText.contains("Turning on automatically", in: drawing))
+            #expect(DrawnText.contains("Waiting for updates", in: drawing))
+            #expect(DrawnText.contains("One of your own devices", in: drawing))
+            #expect(DrawnText.contains("Bob", in: drawing))
+            #expect(DrawnText.contains("Needs to rejoin", in: drawing))
+        } else {
+            Issue.record("Expected snapshot of GroupLinkedDevicesStatusSection")
+        }
+
+        // Non-admin ready state also reads "Turning on automatically" and offers no Turn On Now button.
+        let nonAdminHost = HostedViewWindow(
+            Form {
+                GroupLinkedDevicesStatusSection(model: .preview(.notAdmin))
+            }
+            .formStyle(.grouped)
+            .frame(width: 480, height: 180),
+            size: CGSize(width: 480, height: 180)
+        )
+        defer { nonAdminHost.close() }
+        if let drawing = await nonAdminHost.settleDrawing(until: {
+            DrawnText.contains("Turning on automatically", in: $0)
+        }) {
+            #expect(!DrawnText.contains("Turn On Now", in: drawing))
+        } else {
+            Issue.record("Expected non-admin Turning on automatically status")
+        }
+    }
+
+    @Test func postLinkChatsNoticeBannerDrawsAndHidesOnDismiss() async {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.deviceGroupsEnabled = true
+        let slotA = String(repeating: "a", count: 64)
+        let slotB = String(repeating: "b", count: 64)
+        runtime.deviceLinking.devices = [
+            LinkedDeviceFfi(
+                slotIdHex: slotA, isThisDevice: true, label: "Mac", client: "whitenoise", platform: "macOS",
+                linkedAt: 100, linkedBySlotIdHex: slotB, status: .active, addToAllChats: true, bringHistory: true,
+                keepWhileInactive: false, lastActiveAt: nil, inactive: false, removalPending: false),
+            LinkedDeviceFfi(
+                slotIdHex: slotB, isThisDevice: false, label: "iPhone", client: "whitenoise", platform: "iOS",
+                linkedAt: 50, linkedBySlotIdHex: nil, status: .active, addToAllChats: true, bringHistory: true,
+                keepWhileInactive: false, lastActiveAt: nil, inactive: false, removalPending: false),
+        ]
+        let model = DeviceLinkingViewModel(
+            accountRef: account.accountIdHex, accountIdHex: account.accountIdHex, runtime: runtime)
+        await model.refreshAll()
+
+        let host = HostedViewWindow(
+            PostLinkChatsNoticeBanner(model: model, onOpenDevicesSettings: {})
+                .frame(width: 320),
+            size: CGSize(width: 320, height: 180)
+        )
+        defer { host.close() }
+        #expect(await host.settle { model.showsPostLinkChatsNotice })
+        if let drawing = host.snapshot() {
+            #expect(DrawnText.contains("Missing older chats?", in: drawing))
+            #expect(DrawnText.contains("Got It", in: drawing))
+        } else {
+            Issue.record("Expected snapshot of PostLinkChatsNoticeBanner")
+        }
+
+        model.dismissPostLinkChatsNotice()
+        #expect(!model.showsPostLinkChatsNotice)
+        #expect(Self.hostedSize(PostLinkChatsNoticeBanner(model: model, onOpenDevicesSettings: {})).height == 0)
+
+        // When MDK reports live chat progress with closed chats, the banner shows the exact counts.
+        let progressHost = HostedViewWindow(
+            PostLinkChatsNoticeBannerContent(
+                progress: LinkChatProgressFfi(
+                    slotIdHex: slotA, onNewDevice: true, total: 2, remaining: 0, closed: 14),
+                onDismiss: {},
+                onOpenDevicesSettings: {}
+            )
+            .frame(width: 320),
+            size: CGSize(width: 320, height: 180)
+        )
+        defer { progressHost.close() }
+        if let drawing = await progressHost.settleDrawing(until: {
+            DrawnText.contains("2 chats synced", in: $0)
+        }) {
+            #expect(DrawnText.contains("14 not ready yet", in: drawing))
+        } else {
+            Issue.record("Expected live chat progress counts in PostLinkChatsNoticeBannerContent")
+        }
+    }
+
+    @Test func sidebarCalloutsStayWithinNavigationSplitViewHeightAndEpochChangeRefreshesAccountDevices() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.deviceGroupsEnabled = true
+        let slotA = String(repeating: "a", count: 64)
+        let slotB = String(repeating: "b", count: 64)
+        runtime.deviceLinking.devices = [
+            LinkedDeviceFfi(
+                slotIdHex: slotA, isThisDevice: true, label: "Mac", client: "whitenoise", platform: "macOS",
+                linkedAt: 100, linkedBySlotIdHex: slotB, status: .active, addToAllChats: true, bringHistory: true,
+                keepWhileInactive: false, lastActiveAt: nil, inactive: false, removalPending: false),
+            LinkedDeviceFfi(
+                slotIdHex: slotB, isThisDevice: false, label: "iPhone", client: "whitenoise", platform: "iOS",
+                linkedAt: 50, linkedBySlotIdHex: nil, status: .active, addToAllChats: true, bringHistory: true,
+                keepWhileInactive: false, lastActiveAt: nil, inactive: false, removalPending: false),
+        ]
+        let details = groupDetailsFixture(selfAccountIdHex: account.accountIdHex)
+        let chatId = details.group.groupIdHex
+        runtime.installGroupDetails(details)
+        func windowSnapshot(sequence: UInt64, epoch: UInt64) -> ConversationWindowSnapshotFfi {
+            let presentation = ConversationPresentationFfi(
+                title: .literal(text: "Direct Chat"),
+                avatar: .placeholder(stableSeed: chatId, source: .groupFallback),
+                titleSource: .group,
+                avatarSource: .groupFallback,
+                peerId: nil,
+                resolution: .cached
+            )
+            return ConversationWindowSnapshotFfi(
+                revision: ConversationWindowRevisionFfi(generation: "g1", sequence: sequence),
+                header: ConversationHeaderFfi(
+                    selected: presentation,
+                    memberCount: 2,
+                    archived: false,
+                    epoch: epoch,
+                    lifecycle: .stable,
+                    disbanding: false,
+                    unrecoverable: false,
+                    capabilities: ConversationCapabilitiesFfi(
+                        participation: .active,
+                        isSelfAdmin: true,
+                        isLastAdmin: false,
+                        canSend: true,
+                        canInvite: true,
+                        canEditGroup: true,
+                        canLeave: true,
+                        requiresSelfDemoteBeforeLeave: false,
+                        canCancelLeave: false,
+                        canEnableDisbanding: false,
+                        canDisband: false
+                    ),
+                    avatarAsset: nil
+                ),
+                messages: [],
+                identities: [],
+                readState: ConversationOpenReadStateFfi(
+                    initialized: true,
+                    lastReadMessageIdHex: nil,
+                    lastReadTimelineAt: nil,
+                    manuallyMarkedUnread: false,
+                    unreadCount: 0,
+                    unreadMentionCount: 0,
+                    firstUnreadMessageIdHex: nil
+                ),
+                draft: SelectedMessageDraftFfi(
+                    revision: MessageDraftRevisionFfi(noPointer: .init()),
+                    draft: nil
+                ),
+                pendingConfirmation: false,
+                anchor: ConversationAnchorOutcomeFfi(kind: .latest, index: nil),
+                hasMoreBefore: false,
+                hasMoreAfter: false
+            )
+        }
+        runtime.conversationWindowInitialSnapshots[chatId] = windowSnapshot(sequence: 1, epoch: 3)
+        runtime.accountDevicesReadiness[chatId] = AccountDevicesReadinessFfi(
+            activation: .eligible, ownAccount: nil, blockingAccounts: [])
+
+        let workspace = WorkspaceState(
+            appActivityProvider: { true },
+            conversationWindowVisibilityProvider: { true },
+            clientFactory: { runtime }
+        )
+        await workspace.bootstrap()
+        let activeAccount = try #require(workspace.activeAccount)
+        workspace.selection = .chat(chatId)
+
+        let session = SessionState()
+        await session.activate(account: activeAccount, runtime: workspace.client, connectivityAvailable: true)
+
+        let scope = try #require(session.accountScope)
+        await scope.deviceLinking.refreshAll()
+        let conversation = scope.selectConversation(groupIdHex: chatId)
+        let accountDevices = scope.accountDevicesModel(groupIdHex: chatId)
+
+        let windowHeight: CGFloat = 640
+        let host = HostedViewWindow(
+            MessengerShellView(settings: SettingsWindowCoordinator(workspace: workspace))
+                .environment(workspace)
+                .environment(session)
+                .frame(width: 1040, height: windowHeight),
+            size: CGSize(width: 1040, height: windowHeight)
+        )
+        defer { host.close() }
+
+        #expect(
+            await host.settle {
+                scope.deviceLinking.showsPostLinkChatsNotice
+                    && conversation.snapshot?.header.epoch == 3
+            })
+        if let contentView = host.window.contentView {
+            let splitViews = Self.descendants(of: contentView, as: NSSplitView.self)
+            #expect(!splitViews.isEmpty)
+            for splitView in splitViews {
+                #expect(
+                    splitView.frame.height <= windowHeight + 1,
+                    "NavigationSplitView expanded to \(Int(splitView.frame.height))pt inside a \(Int(windowHeight))pt window"
+                )
+            }
+        }
+
+        // Automatic activation arrives as an ordinary group commit that advances the epoch:
+        // verify Group Info's `AccountDevicesLoadKey` hook loads `.eligible` and refreshes to
+        // `.alreadyEnabled` when the conversation epoch advances.
+        let chat = try #require(workspace.activeChats.first(where: { $0.id == chatId }))
+        await workspace.loadGroupDetails(groupIdHex: chatId)
+        let detailsHost = HostedViewWindow(
+            GroupDetailsSheet(
+                chat: chat,
+                conversationModel: conversation,
+                attachmentModel: scope.attachmentModel(groupIdHex: chatId),
+                safetyModel: scope.safetyModel(groupIdHex: chatId),
+                disbandModel: scope.disbandModel(groupIdHex: chatId),
+                accountDevicesModel: accountDevices,
+                isBlocked: { _ in false },
+                onOpenSharedMediaLibrary: {},
+                onOpenSharedMediaViewer: { _ in }
+            )
+            .environment(workspace)
+            .environment(session)
+            .frame(width: 420, height: 640),
+            size: CGSize(width: 420, height: 640)
+        )
+        defer { detailsHost.close() }
+        #expect(await detailsHost.settle { accountDevices.activation == .eligible })
+
+        let openedWindow = try #require(runtime.openedConversationWindows[chatId])
+        runtime.accountDevicesReadiness[chatId] = AccountDevicesReadinessFfi(
+            activation: .alreadyEnabled, ownAccount: nil, blockingAccounts: [])
+        openedWindow.latestSnapshot = windowSnapshot(sequence: 2, epoch: 4)
+        await conversation.returnToLatest()
+        #expect(await detailsHost.settle { accountDevices.activation == .alreadyEnabled })
+
+        // Verify the sidebar column itself renders the full post-link notice above the chat list
+        // without truncating its body text when competing with `List` for vertical space.
+        let sidebarHost = HostedViewWindow(
+            ChatListDrawerView(
+                model: scope.chatListModel,
+                historyNotices: scope.historyNotices,
+                recoveryStatus: scope.recoveryStatus,
+                selection: scope.chatListSelection,
+                search: scope.chatListSearch,
+                globalSearch: scope.globalMessageSearch,
+                attentionModel: scope.attentionModel,
+                deviceLinking: scope.deviceLinking
+            )
+            .environment(workspace)
+            .frame(width: 300, height: 520),
+            size: CGSize(width: 300, height: 520)
+        )
+        defer { sidebarHost.close() }
+
+        if let sidebarDrawing = await sidebarHost.settleDrawing(until: {
+            DrawnText.contains("Missing older chats?", in: $0)
+        }) {
+            #expect(DrawnText.contains("updates White Noise", in: sidebarDrawing))
+            #expect(DrawnText.contains("Got It", in: sidebarDrawing))
+            #expect(DrawnText.contains("Devices", in: sidebarDrawing))
+        } else {
+            let text = sidebarHost.snapshot().map { DrawnText.recognized(in: $0) } ?? "<no snapshot>"
+            Issue.record("Expected untruncated PostLinkChatsNoticeBanner in ChatListDrawerView; saw: \(text)")
+        }
+        await session.deactivate()
+    }
+
+    @Test func devicesSettingsViewShowsClosedChatsBreakdownAndActionableTurnOnRow() async {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.deviceGroupsEnabled = true
+        let slotA = String(repeating: "a", count: 64)
+        let slotB = String(repeating: "b", count: 64)
+        runtime.deviceLinking.devices = [
+            LinkedDeviceFfi(
+                slotIdHex: slotA, isThisDevice: true, label: "Studio Mac",
+                client: "whitenoise", platform: "macOS", linkedAt: 1_760_000_000, linkedBySlotIdHex: nil,
+                status: .active, addToAllChats: true, bringHistory: true, keepWhileInactive: false,
+                lastActiveAt: nil, inactive: false, removalPending: false),
+            LinkedDeviceFfi(
+                slotIdHex: slotB, isThisDevice: false, label: "iPhone",
+                client: "whitenoise", platform: "iOS", linkedAt: 1_760_100_000, linkedBySlotIdHex: slotA,
+                status: .active, addToAllChats: true, bringHistory: true, keepWhileInactive: false,
+                lastActiveAt: nil, inactive: false, removalPending: false),
+        ]
+        runtime.deviceLinking.snapshot = DeviceLinkSnapshotFfi(
+            newDevice: nil, prompts: [], moves: [], deviceGroupStalled: false,
+            chatProgress: [
+                LinkChatProgressFfi(slotIdHex: slotB, onNewDevice: false, total: 6, remaining: 2, closed: 6)
+            ]
+        )
+
+        func row(_ id: String, title: String) -> ChatListRowFfi {
+            ChatListRowFfi(
+                groupIdHex: id, pinned: false, pinnedPosition: nil, archived: false, pendingConfirmation: false,
+                lifecycleState: .stable, disbanding: false, disbandRequest: nil, title: title, groupName: title,
+                avatarUrl: nil, avatar: nil, lastMessage: nil, unreadCount: 0, hasUnread: false,
+                manuallyMarkedUnread: false, unreadMentionCount: 0, unreadMention: false,
+                firstUnreadMessageIdHex: nil, lastReadMessageIdHex: nil, lastReadTimelineAt: nil,
+                conversationCreatedAt: 100, activitySortAt: 100, updatedAt: 100, selfMembership: .member,
+                conversationKind: .group, muted: false, mutedUntilMs: nil, leaveRequestPending: false,
+                leaveRequestedAtMs: nil, leaveBlocked: false)
+        }
+
+        runtime.chatListRowsByAccountRef[account.accountIdHex] = [
+            row("g-ready", title: "Design"),
+            row("g-updates", title: "Core"),
+            row("g-admin", title: "Friends"),
+            row("g-legacy", title: "Archive Legacy"),
+            row("g-relays", title: "Offline Relays"),
+            row("g-limit", title: "Twenty Devices"),
+        ]
+        runtime.deviceLinking.chatsClosedToLinkedDevices = [
+            ChatClosedToLinkedDevicesFfi(groupIdHex: "g-ready", reason: .accountDevicesOff, activation: .eligible),
+            ChatClosedToLinkedDevicesFfi(
+                groupIdHex: "g-updates", reason: .accountDevicesOff, activation: .membersNeedUpdate),
+            ChatClosedToLinkedDevicesFfi(groupIdHex: "g-admin", reason: .accountDevicesOff, activation: .notAdmin),
+            ChatClosedToLinkedDevicesFfi(groupIdHex: "g-legacy", reason: .accountDevicesOff, activation: .legacyGroup),
+            ChatClosedToLinkedDevicesFfi(groupIdHex: "g-relays", reason: .chatRelays, activation: .alreadyEnabled),
+            ChatClosedToLinkedDevicesFfi(
+                groupIdHex: "g-limit", reason: .deviceLimitReached, activation: .alreadyEnabled),
+        ]
+
+        let model = DeviceLinkingViewModel(
+            accountRef: account.accountIdHex, accountIdHex: account.accountIdHex, runtime: runtime)
+        let host = HostedViewWindow(
+            DevicesSettingsView(model: model, profileName: "Alice")
+                .frame(width: 760, height: 820),
+            size: CGSize(width: 760, height: 820)
+        )
+        defer { host.close() }
+
+        #expect(await host.settle { model.closedChats.entries.count == 6 })
+        if let drawing = host.snapshot() {
+            #expect(DrawnText.contains("Adding to chats: 4 of 6", in: drawing))
+            #expect(DrawnText.contains("Chats Not Ready for Linked Devices", in: drawing))
+            #expect(DrawnText.contains("Turning on automatically", in: drawing))
+            #expect(DrawnText.contains("Waiting on members to update", in: drawing))
+            #expect(DrawnText.contains("20-device limit reached", in: drawing))
+            #expect(DrawnText.contains("Missing chat relays", in: drawing))
+        } else {
+            Issue.record("Expected snapshot of DevicesSettingsView closed-chats section")
+        }
+    }
+
     // MARK: - #1110 Storage & Manage Storage
 
     @Test func storageSettingsViewShowsPolicyLoadErrorAndRecoversOnRetry() async {

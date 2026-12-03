@@ -7,21 +7,35 @@ should start with [CONTRIBUTING.md](CONTRIBUTING.md); everything below applies t
 ## Branches, pull requests and releases
 
 - **Work branches from `develop`, and pull requests target `develop`.** `master` is production:
-  it changes only through a `release/X.Y.Z` pull request (a staging tag plus the Stable
-  MarmotKit pin) or a hotfix. Never open a feature pull request into `master`, and never merge
-  `develop` into it wholesale.
+  it changes only through a `release/YYYY.MM.DD` pull request (branched from a soaked `develop`
+  commit/tag with the Stable MarmotKit pin, CalVer version/build bump, and release notes update)
+  merged via a **regular merge commit**, or a production hotfix. Never open a feature pull
+  request into `master`, and never merge `develop` into it wholesale.
+- **Never commit version bumps, build-code bumps, or release changelogs on `develop`.** Staging
+  builds stamp `CURRENT_PROJECT_VERSION` at build time only. Retire `testflight/*` tags; use
+  `staging/YYYY.MM.DD` bookmark tags on `develop` and annotated `vYYYY.MM.DD` (or
+  `vYYYY.MM.DD-build.<N>`) tags on `master`.
 - **MarmotKit channel follows the branch.** `develop` pins the daily Release Candidate
   (`just sync-rc`); `master` pins Stable only (`just promote-stable`), and the CI step
   "MarmotKit release channel" (`scripts/ci/check-marmotkit-channel.sh`) fails a pull request
   into `master` that pins anything else. Do not move the pin as a side effect of other work;
   never hand-edit `Vendored/MarmotKit`, rerun the script instead.
+- **Production release is build-once, soak, promote-without-rebuild.** Merging `release/YYYY.MM.DD`
+  into `master` triggers `.github/workflows/mac-production-release.yml` (gated by the
+  `apple-production-signing` environment) to upload `whitenoise-mac (Production)` to Production
+  TestFlight for internal soak. Once soak passes, run `just tag-release` on `origin/master`
+  and push the annotated `v*` tag to trigger `.github/workflows/mac-appstore-publish.yml`,
+  which promotes that exact already-uploaded TestFlight build in App Store Connect (no rebuild)
+  and creates the GitHub Release, then merge `master` back into `develop` (keeping `develop`'s
+  RC pin).
 - **The daily bump PR** (`automation/marmotkit-rc`, from the "MarmotKit RC bump" workflow) is
   the place to fix call sites a `minor` RC breaks: read `rc/integration-notes.md` and the PR's
   list of breaking UniFFI changes, push fixes to that branch. The workflow stops replacing the
   branch once it holds commits by anyone else.
 - **Before handing work off**, run `just precommit` (or at least `just checks` and `just test`)
-  and report what failed rather than calling it done. CI's required status is "PR Checks".
-- The whole flow, with staging tags, promotion and hotfixes:
+  and report what failed rather than calling it done. CI's required status is "PR Checks"
+  (`mac-ci.yml` stays credential-free).
+- The whole flow, GitHub Environments, secrets, and hotfixes:
   [docs/release-flow.md](docs/release-flow.md).
 
 ## macOS design skills
@@ -169,6 +183,19 @@ per test and per process by default — see `whitenoise-macTests/Support/TestSto
 - Do not reintroduce a fixed shared path. Isolation that has to be remembered is
   isolation that gets forgotten; `StorageRootIsolationTests` guards these properties.
 
+## No test hooks in app code
+
+- No new `…ForTesting` / `testing…` members, and no `#if DEBUG` blocks that exist only so tests
+  can pause, replace or inspect something. Take the dependency as an `init` parameter with the
+  production default (a `Hooks` struct of no-op closures, a clock, a transport), and inject a test
+  double from the test. A Debug-only hook means the test checks code that does not ship, and a
+  Debug-only `await` gives Debug and Release different concurrency.
+- Previews, `DebugSupport/` (the fake runtime and UI fixture), intentional build flags
+  (`TelemetryBuildConfig`) and the test-process storage isolation above are fine. A value a test
+  must scope across code it cannot reach through an initialiser is a `@TaskLocal`, never a mutable
+  static (`AppLanguage.systemLocaleOverride`, a task-local that only tests set, is the
+  documented exception to the first rule).
+
 ## Localization
 
 All user-facing strings live in the single String Catalog
@@ -304,10 +331,10 @@ build.
 - Outgoing attachments may reach MDK's 512 MiB blob limit (`Core/MediaFileUpload.swift`). Read
   picked files through `PickedMediaFile` (an unlinked, mapped clone), never into resident memory;
   images keep the 50 MB `maxImageSourceBytes` because they are decoded. The composer refuses an
-  attachment that would take one send past `maxFileMediaCiphertextBytes()`. Attachments over the
-  50 MB `maxInlineAttachmentBytes` are not uploaded ahead of Send, skip the host media cache, and
-  their message goes through `uploadMediaFilesWithClientToken` (anything smaller keeps the byte
-  upload).
+  attachment that would take one send past `maxFileMediaCiphertextBytes()`. No attachment is
+  uploaded to Blossom ahead of Send (Send runs one atomic `uploadMedia*WithClientToken(send: true)`
+  call). Attachments over the 50 MB `maxInlineAttachmentBytes` skip the host media cache, and their
+  message goes through `uploadMediaFilesWithClientToken` (anything smaller keeps the byte upload).
 - Composer drafts go through `ComposerDraftStore` (`Core/ComposerDraftStore.swift`). An
   attachment's bytes cross the FFI once: a small one inline on its first save, one over the inline
   cap as a file MDK copies into the draft (`stageMessageDraftAttachmentFile`, run as the
@@ -366,8 +393,9 @@ build.
   201 → 207), which 0.16.0 refuses. 0.18.0 moves account databases through 208–216 (schema
   207 → 216), `shared.sqlite3` from 4 to 5 and the directory cache from 2 to 3, which 0.17.0
   refuses. 0.19.0 moves account databases through 217–218 (schema 216 → 218), which 0.18.0
-  refuses. 0.20.0 (pinned on develop as `0.20.0-rc.4`, `07567ca`, for agent items) moves them through
-  219–228 (schema 218 → 228), which 0.19.0 refuses. An older app must not
+  refuses. 0.20.0 (pinned on develop as `0.20.0-rc.7`, `00c87b8`, for agent items, multi-device
+  readiness/auto-activation and Gen-3 recovery) moves them through 219–233 (schema 218 → 233), which
+  0.19.0 refuses. An older app must not
   reopen an upgraded database (0.10.4 refuses a 0.11.0 one with `UnsupportedSchemaVersion`; locally that
   shows as a `storage_backend` startup error after a branch switch). 0.14.0 also rekeys every
   database once to a raw SQLCipher key, which 0.13.0 cannot open at all, so the only way back is a
