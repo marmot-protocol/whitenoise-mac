@@ -70,8 +70,7 @@ struct SidebarMessageResultsSection: View {
         } header: {
             HStack {
                 Text(L10n.string("Messages", locale: locale))
-                    // On the avatar's leading edge, like the Chats header.
-                    .padding(.leading, MessagesLayout.sidebarSectionHeaderInset)
+                    .sidebarSearchSectionHeaderStyle()
                 // Earlier matches stay listed while a new query runs; this marks them as updating.
                 if model.isSearching, !model.results.isEmpty {
                     ProgressView()
@@ -102,16 +101,19 @@ private struct SidebarMessageSearchFailedRow: View {
     }
 }
 
-/// One message match: the chat's name and the message's date on the first line, then the sender
-/// and up to two lines of the message with the match in bold (M-26). Drawn like a chat row, with
-/// the same quiet monochrome fill for the result the arrow keys have reached (M-22).
+/// One message match: the chat's name and the message's date on the first line, then (in a group)
+/// who wrote it, and the message itself as a small bubble of at most three lines, cut around the
+/// match with the match in bold. The bubble is left-aligned whoever wrote it; only its fill says
+/// whether the match is yours (the transcript's sent bubble) or someone else's (its received one).
+/// Drawn like a chat row, with the same quiet monochrome fill for the result the arrow keys have
+/// reached (M-22).
 struct SidebarGlobalSearchRow: View {
     @Environment(\.locale) private var locale
     @Environment(\.timestampReferenceDate) private var timestampReferenceDate
     let result: GlobalMessageSearchResult
     /// The chat the match belongs to, when the list knows it: its avatar, and whether it is direct.
     var chat: ChatItem?
-    /// The active profile wrote the match; it reads "You:", as the chat rows' previews do.
+    /// The active profile wrote the match; it reads "You" and takes the sent bubble's fill.
     var isOwn = false
     let isSelected: Bool
     let onOpen: () -> Void
@@ -119,9 +121,9 @@ struct SidebarGlobalSearchRow: View {
     var body: some View {
         Button(action: onOpen) {
             // The chat's avatar in the rows' avatar column, smaller than a chat row's, so a match is
-            // identifiable at a glance and both sections share one silhouette. Centered on the text
-            // block, as a chat row's avatar is (M-21).
-            HStack(alignment: .center, spacing: MessagesLayout.chatRowAvatarTextSpacing) {
+            // identifiable at a glance and both sections share one silhouette. Beside the chat's name
+            // rather than centred, since the bubble below makes the row taller than a chat row.
+            HStack(alignment: .top, spacing: MessagesLayout.chatRowAvatarTextSpacing) {
                 ProfileImageAvatarView(
                     seed: chat?.avatarSeed ?? result.groupId,
                     initials: chat?.title ?? result.chatTitle,
@@ -132,7 +134,7 @@ struct SidebarGlobalSearchRow: View {
                 )
                 .frame(width: MessagesLayout.chatRowAvatarSize)
                 .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline) {
                         // Regular name, as the Chats section's titles are while searching: one weight
                         // rule across both sections, with only the match in bold (M-26).
@@ -155,24 +157,25 @@ struct SidebarGlobalSearchRow: View {
                         .lineLimit(1)
                     }
 
-                    // A direct chat's name already says who wrote it: no "June Calder:" under "June
-                    // Calder". The match is bold primary text, the rest secondary (M-26), and the context
-                    // starts at a whole word. Your own matches read "You:", the chat rows' own localized
-                    // prefix. Direct chats skip the incoming sender's name, known from the chat itself;
-                    // without the chat, a sender named like the chat is the proxy. The prefix is regular
-                    // secondary text, so only the match is bold.
+                    // A direct chat's name already says who wrote it, and the bubble's fill says
+                    // whether it was you, so only a group names the sender. Your own matches read
+                    // "You", decided by account id. Without the chat, a sender named like the chat
+                    // is the proxy for a direct chat.
                     let isDirect = chat?.isDirect ?? (result.senderName == result.chatTitle)
-                    let prefix: Text =
-                        isOwn
-                        ? Text(String(format: L10n.string("You: %@", locale: locale), ""))
-                        : isDirect
-                            ? Text(verbatim: "")
-                            : Text(verbatim: "\(result.senderName): ")
-                    (prefix + SearchMatchHighlightStyle.sidebarText(result.snippet.trimmedToWords()))
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if !isDirect {
+                        Text(isOwn ? L10n.string("You", locale: locale) : result.senderName)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+
+                    SidebarSearchSnippetBubble(
+                        snippet: result.snippet.trimmedToWords(),
+                        polarity: MessageBubblePolarity(isOutgoing: isOwn),
+                        // A direct chat shows no sender line, so VoiceOver still hears "You:".
+                        spokenPrefix: isOwn && isDirect
+                            ? String(format: L10n.string("You: %@", locale: locale), "") : nil
+                    )
                 }
             }
             .padding(.vertical, 8)
@@ -183,6 +186,53 @@ struct SidebarGlobalSearchRow: View {
         .accessibilityIdentifier("message.search.result.\(result.messageId)")
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
+}
+
+/// A message match as a small bubble: left-aligned and hugging its text, at most three lines, in the
+/// transcript's sent or received fill. The snippet is already cut around the match ("…" where text
+/// was left out, before and after), so the bold match stays inside the three lines and anything
+/// longer ends in the line limit's own "…".
+struct SidebarSearchSnippetBubble: View {
+    let snippet: GlobalMessageSearchSnippet
+    let polarity: MessageBubblePolarity
+    /// Spoken before the text when the row shows no sender line for it.
+    var spokenPrefix: String?
+
+    var body: some View {
+        let text = SearchMatchHighlightStyle.boldMatchText(snippet)
+        text
+            .font(.callout)
+            .foregroundStyle(polarity.content)
+            .lineLimit(3)
+            .truncationMode(.tail)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, 6)
+            .padding(.horizontal, 10)
+            .background(polarity.fill, in: .rect(cornerRadius: 12, style: .continuous))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel(spokenPrefix.map { Text(verbatim: $0) + text } ?? text)
+    }
+}
+
+#Preview("Sidebar snippet bubbles") {
+    VStack(alignment: .leading, spacing: 12) {
+        SidebarSearchSnippetBubble(
+            snippet: GlobalMessageSearchSnippet(leading: "Meet for ", match: "lunch", trailing: " at noon?"),
+            polarity: .received
+        )
+        SidebarSearchSnippetBubble(
+            snippet: GlobalMessageSearchSnippet(
+                leading: "…the second volume and ",
+                match: "lunch",
+                trailing: " tomorrow, if anyone still wants to borrow it before the club meets again next week…",
+                omitsLeadingText: true
+            ),
+            polarity: .sent
+        )
+    }
+    .frame(width: 220)
+    .padding()
 }
 
 #Preview("Sidebar message results") {

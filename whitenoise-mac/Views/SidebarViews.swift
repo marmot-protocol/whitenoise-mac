@@ -663,6 +663,17 @@ extension MessagesLayout {
     static let sidebarSectionHeaderInset: CGFloat = chatRowSelectionPadding + 2
 }
 
+extension View {
+    /// The sidebar search's "Chats" and "Messages" headers: larger than the sidebar's default
+    /// section title so they read at a glance, semibold secondary text, and on the avatars' leading
+    /// edge rather than the list's edge (M-43).
+    func sidebarSearchSectionHeaderStyle() -> some View {
+        font(.subheadline.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.leading, MessagesLayout.sidebarSectionHeaderInset)
+    }
+}
+
 /// The search's Chats section, with its header only while a title is given; otherwise the rows sit
 /// in the list as they always do.
 private struct SidebarSearchSection<Content: View>: View {
@@ -674,9 +685,8 @@ private struct SidebarSearchSection<Content: View>: View {
             Section {
                 content
             } header: {
-                // On the avatar's leading edge rather than the list's edge (M-43).
                 Text(title)
-                    .padding(.leading, MessagesLayout.sidebarSectionHeaderInset)
+                    .sidebarSearchSectionHeaderStyle()
             }
         } else {
             content

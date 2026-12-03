@@ -68,6 +68,14 @@ nonisolated enum SearchMatchHighlightStyle {
         return Text(snippet.leading) + Text(match) + Text(snippet.trailing)
     }
 
+    /// A result snippet in a sidebar result bubble: its matched run bold, with no colour of its
+    /// own, so the whole snippet takes the bubble's content colour (sent or received).
+    static func boldMatchText(_ snippet: GlobalMessageSearchSnippet) -> Text {
+        var match = AttributedString(snippet.match)
+        match.inlinePresentationIntent = .stronglyEmphasized
+        return Text(snippet.leading) + Text(match) + Text(snippet.trailing)
+    }
+
     private static func mark(_ text: inout AttributedString, range: Range<AttributedString.Index>) {
         guard !range.isEmpty else { return }
         text[range].backgroundColor = background
