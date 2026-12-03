@@ -626,4 +626,340 @@ struct RemoteMediaTransportTests {
         #expect(await fetch.value.transportError == .deadlineExceeded)
         #expect(harness.network.connections[1].cancelCount >= 1)
     }
+
+    /// A screen of 50 avatars from one host must never exceed the per-host concurrency cap, and
+    /// every queued fetch completes once earlier connections finish.
+    @Test func concurrentFetchesToOneHostStayWithinTheConcurrencyCap() async throws {
+        let cap = RemoteMediaFetchSlots.maximumConcurrentFetchesPerHost
+        let total = 50
+        let origin = RemoteMediaRequestTarget.Origin.name("cdn.example.com")
+        let harness = RemoteMediaFakeHarness()
+        harness.network.respond { _, _ in .held }
+
+        let tasks = try (0..<total).map { index in
+            harness.startFetch(try Self.url("https://cdn.example.com/avatar-\(index).png"))
+        }
+
+        await harness.wait {
+            harness.network.connections.filter(\.hasPendingReceive).count == cap
+                && harness.fetchSlots.queuedCount(for: origin) == total - cap
+        }
+        #expect(harness.network.connections.count == cap)
+        #expect(harness.fetchSlots.inUseCount(for: origin) == cap)
+
+        var delivered = 0
+        var maxInFlight = 0
+        while delivered < total {
+            await harness.wait {
+                harness.network.connections.count > delivered
+                    && harness.network.connections[delivered].hasPendingReceive
+            }
+            let active = harness.network.connections.filter { $0.cancelCount == 0 }.count
+            maxInFlight = max(maxInFlight, active)
+            #expect(active <= cap)
+            harness.network.connections[delivered].deliver(
+                FakeHTTP.response(body: Data("ok-\(delivered)".utf8))
+            )
+            delivered += 1
+        }
+
+        var succeeded = 0
+        for task in tasks {
+            if case .success(let result) = await task.value, result.head.statusCode == 200 {
+                succeeded += 1
+            }
+        }
+        #expect(succeeded == total)
+        #expect(maxInFlight <= cap)
+        #expect(harness.fetchSlots.inUseCount(for: origin) == 0)
+        #expect(harness.fetchSlots.queuedCount(for: origin) == 0)
+    }
+
+    @Test func cancellingQueuedOrActiveFetchReleasesPerHostSlotsCleanly() async throws {
+        let origin = RemoteMediaRequestTarget.Origin.name("cdn.example.com")
+        let harness = RemoteMediaFakeHarness(fetchSlotLimitPerHost: 2)
+        harness.network.respond { _, _ in .held }
+
+        let first = harness.startFetch(try Self.url("https://cdn.example.com/1.png"))
+        await harness.wait {
+            harness.network.connections.count == 1 && harness.network.connections[0].hasPendingReceive
+        }
+        let second = harness.startFetch(try Self.url("https://cdn.example.com/2.png"))
+        await harness.wait {
+            harness.network.connections.count == 2 && harness.network.connections[1].hasPendingReceive
+        }
+
+        let cancelledQueued = harness.startFetch(try Self.url("https://cdn.example.com/3.png"))
+        let waiting = harness.startFetch(try Self.url("https://cdn.example.com/4.png"))
+        await harness.wait { harness.fetchSlots.queuedCount(for: origin) == 2 }
+
+        // Cancelling a queued waiter drops it from the queue without freeing an active slot.
+        cancelledQueued.cancel()
+        #expect(await cancelledQueued.value.transportError == .cancelled)
+        #expect(harness.fetchSlots.inUseCount(for: origin) == 2)
+        #expect(harness.fetchSlots.queuedCount(for: origin) == 1)
+
+        // Cancelling an active fetch frees its slot so the remaining waiter proceeds immediately.
+        first.cancel()
+        #expect(await first.value.transportError == .cancelled)
+        await harness.wait {
+            harness.network.connections.count == 3 && harness.network.connections[2].hasPendingReceive
+        }
+
+        harness.network.connections[1].deliver(FakeHTTP.response(body: Data("two".utf8)))
+        harness.network.connections[2].deliver(FakeHTTP.response(body: Data("four".utf8)))
+
+        if case .success(let result) = await second.value {
+            #expect(result.body == Data("two".utf8))
+        } else {
+            Issue.record("expected second fetch to succeed")
+        }
+        if case .success(let result) = await waiting.value {
+            #expect(result.body == Data("four".utf8))
+        } else {
+            Issue.record("expected queued fetch to succeed after cancellation freed a slot")
+        }
+        #expect(harness.fetchSlots.inUseCount(for: origin) == 0)
+        #expect(harness.fetchSlots.queuedCount(for: origin) == 0)
+    }
+
+    /// Waiting for a per-host slot spends no network time, so a fetch queued behind slow ones
+    /// still gets its whole budget once it is granted a slot instead of timing out unconnected.
+    @Test func timeQueuedForAFetchSlotDoesNotCountAgainstTheDeadline() async throws {
+        let origin = RemoteMediaRequestTarget.Origin.name("cdn.example.com")
+        let harness = RemoteMediaFakeHarness(fetchSlotLimitPerHost: 1)
+        harness.network.setDNS("cdn.example.com", .hold)
+        harness.network.respond { _, _ in .serving(FakeHTTP.response(body: Data("ok".utf8))) }
+
+        let first = harness.startFetch(try Self.url("https://cdn.example.com/1.png"))
+        await harness.wait { harness.network.heldResolutionCount == 1 }
+        let queued = harness.startFetch(try Self.url("https://cdn.example.com/2.png"))
+        await harness.wait { harness.fetchSlots.queuedCount(for: origin) == 1 }
+
+        harness.clock.advance(by: .seconds(50))
+        harness.network.completeHeldResolution(with: .addresses([Self.publicV4]))
+        #expect(await first.value.transportError == nil)
+
+        // The queued fetch now holds the slot; it has waited 50s but used none of its budget.
+        await harness.wait { harness.network.heldResolutionCount == 1 }
+        harness.clock.advance(by: .seconds(15))
+        harness.network.completeHeldResolution(with: .addresses([Self.publicV4]))
+
+        #expect(await queued.value.transportError == nil)
+        #expect(harness.fetchSlots.inUseCount(for: origin) == 0)
+    }
+
+    @Test func slowHostDoesNotBlockConcurrentFetchesToAnotherHost() async throws {
+        let slowOrigin = RemoteMediaRequestTarget.Origin.name("slow.example")
+        let fastOrigin = RemoteMediaRequestTarget.Origin.name("fast.example")
+        let harness = RemoteMediaFakeHarness(fetchSlotLimitPerHost: 2)
+        harness.network.respond { endpoint, _ in
+            endpoint.tlsServerName == "fast.example"
+                ? .serving(FakeHTTP.response(body: Data("fast".utf8)))
+                : .held
+        }
+
+        let slowTasks = try (0..<3).map { index in
+            harness.startFetch(try Self.url("https://slow.example/avatar-\(index).png"))
+        }
+        await harness.wait {
+            harness.fetchSlots.inUseCount(for: slowOrigin) == 2
+                && harness.fetchSlots.queuedCount(for: slowOrigin) == 1
+        }
+
+        let fastResult = try await harness.transport.fetch(try Self.url("https://fast.example/avatar.png"))
+        #expect(fastResult.body == Data("fast".utf8))
+        #expect(harness.fetchSlots.inUseCount(for: fastOrigin) == 0)
+
+        for task in slowTasks { task.cancel() }
+        for task in slowTasks { _ = await task.value }
+        #expect(harness.fetchSlots.inUseCount(for: slowOrigin) == 0)
+        #expect(harness.fetchSlots.queuedCount(for: slowOrigin) == 0)
+    }
+}
+
+@Suite(.timeLimit(.minutes(1)))
+struct RemoteImageLoaderDiagnosticsTests {
+    private final class RecordedDiagnostics: @unchecked Sendable {
+        private let lock = NSLock()
+        private var entries: [String] = []
+
+        func append(_ entry: String) {
+            lock.lock()
+            entries.append(entry)
+            lock.unlock()
+        }
+
+        var snapshot: [String] {
+            lock.lock()
+            defer { lock.unlock() }
+            return entries
+        }
+    }
+
+    private static func url(_ raw: String) throws -> URL {
+        try #require(URL(string: raw))
+    }
+
+    /// Fake-IP DNS answers (198.18.0.0/15 and IPv6 ULA fc00::/7) remain refused by answer
+    /// admission, and `RemoteImageLoader` logs a privacy-safe `unsafeResolution` reason without
+    /// embedding the URL, host, or resolved IP.
+    @Test(arguments: ["198.18.0.1", "198.19.255.254", "fd00::1", "fc00::42"])
+    func fakeIPResolutionLogsUnsafeResolutionWithoutLeakingURLOrIPForDownload(fakeIP: String) async throws {
+        let harness = RemoteMediaFakeHarness()
+        let host = "avatar.secret-peer.example"
+        let urlString = "https://\(host)/private/avatar.png?token=secret"
+        harness.network.setDNS(host, .answer(.addresses([fakeIP])))
+
+        let loader = RemoteImageLoader(transport: harness.transport)
+        let recorded = RecordedDiagnostics()
+        loader.setTransportFailureObserver { recorded.append($0) }
+
+        let data = await loader.data(for: try Self.url(urlString))
+
+        #expect(data == nil)
+        #expect(harness.network.connections.isEmpty)
+        let logs = recorded.snapshot
+        #expect(logs == ["remote_media_fetch_failed operation=download reason=unsafeResolution"])
+        for entry in logs {
+            #expect(!entry.contains(host))
+            #expect(!entry.contains(urlString))
+            #expect(!entry.contains("secret"))
+            #expect(!entry.contains(fakeIP))
+        }
+    }
+
+    @Test func fakeIPResolutionLogsUnsafeResolutionWithoutLeakingURLOrIPForImage() async throws {
+        let harness = RemoteMediaFakeHarness()
+        let host = "cdn.fakeip-test.example"
+        let fakeIP = "198.18.0.77"
+        let urlString = "https://\(host)/group-icon.png"
+        harness.network.setDNS(host, .answer(.addresses([fakeIP])))
+
+        let loader = RemoteImageLoader(transport: harness.transport)
+        let recorded = RecordedDiagnostics()
+        loader.setTransportFailureObserver { recorded.append($0) }
+
+        let image = await loader.image(for: try Self.url(urlString), maxPixelSize: 64)
+
+        #expect(image == nil)
+        #expect(harness.network.connections.isEmpty)
+        #expect(recorded.snapshot == ["remote_media_fetch_failed operation=download reason=unsafeResolution"])
+    }
+
+    @Test func pageFetchLogsUnsafeResolutionAndUnsupportedFramingWithoutLeakingURLOrIP() async throws {
+        let harness = RemoteMediaFakeHarness()
+        let fakeIPHost = "preview-fakeip.example"
+        let fakeIP = "198.18.0.42"
+        harness.network.setDNS(fakeIPHost, .answer(.addresses([fakeIP])))
+
+        let framingHost = "preview-close-delimited.example"
+        harness.network.setDNS(framingHost, .answer(.addresses(["93.184.216.34"])))
+        harness.network.respond { _, _ in
+            .serving(Data("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\r\n<html></html>".utf8))
+        }
+
+        let loader = RemoteImageLoader(transport: harness.transport)
+        let recorded = RecordedDiagnostics()
+        loader.setTransportFailureObserver { recorded.append($0) }
+
+        let fakeIPResult = await loader.page(for: URLRequest(url: try Self.url("https://\(fakeIPHost)/story")))
+        let framingResult = await loader.page(for: URLRequest(url: try Self.url("https://\(framingHost)/story")))
+
+        #expect(fakeIPResult == nil)
+        #expect(framingResult == nil)
+        let logs = recorded.snapshot
+        #expect(
+            logs == [
+                "remote_media_fetch_failed operation=page reason=unsafeResolution",
+                "remote_media_fetch_failed operation=page reason=unsupportedFraming",
+            ]
+        )
+        for entry in logs {
+            #expect(!entry.contains(fakeIPHost))
+            #expect(!entry.contains(framingHost))
+            #expect(!entry.contains(fakeIP))
+            #expect(!entry.contains("story"))
+        }
+    }
+
+    @Test func redirectAndHTTPStatusFailuresLogPrivacySafeReasons() async throws {
+        let harness = RemoteMediaFakeHarness()
+        harness.network.setDNS("cdn.example.com", .answer(.addresses(["93.184.216.34"])))
+        harness.network.respond { _, index in
+            if index == 0 {
+                return .serving(FakeHTTP.redirect(status: 302, to: "http://internal.secret.local/private"))
+            }
+            return .serving(FakeHTTP.response(status: 404, reason: "Not Found", body: Data()))
+        }
+
+        let loader = RemoteImageLoader(transport: harness.transport)
+        let recorded = RecordedDiagnostics()
+        loader.setTransportFailureObserver { recorded.append($0) }
+
+        #expect(await loader.data(for: try Self.url("https://cdn.example.com/redirect")) == nil)
+        #expect(await loader.data(for: try Self.url("https://cdn.example.com/missing")) == nil)
+
+        let logs = recorded.snapshot
+        #expect(
+            logs == [
+                "remote_media_fetch_failed operation=download reason=disallowedURL",
+                "remote_media_fetch_failed operation=download reason=httpStatus(404)",
+            ]
+        )
+        for entry in logs {
+            #expect(!entry.contains("cdn.example.com"))
+            #expect(!entry.contains("internal.secret.local"))
+            #expect(!entry.contains("redirect"))
+            #expect(!entry.contains("missing"))
+        }
+    }
+
+    @Test func routineCancellationDoesNotEmitFailureDiagnostic() async throws {
+        let harness = RemoteMediaFakeHarness()
+        harness.network.setDNS("slow.example", .hold)
+
+        let loader = RemoteImageLoader(transport: harness.transport)
+        let recorded = RecordedDiagnostics()
+        loader.setTransportFailureObserver { recorded.append($0) }
+
+        let task = Task { await loader.data(for: try Self.url("https://slow.example/avatar.png")) }
+        await harness.wait { harness.network.heldResolutionCount == 1 }
+        task.cancel()
+
+        #expect(try await task.value == nil)
+        harness.network.completeHeldResolution(with: .addresses(["93.184.216.34"]))
+        #expect(recorded.snapshot.isEmpty)
+    }
+
+    @Test func everyTransportErrorMapsToExpectedDiagnosticReason() {
+        let cases: [(RemoteMediaTransportError, String)] = [
+            (.disallowedURL, "disallowedURL"),
+            (.invalidRequest, "invalidRequest"),
+            (.dnsUnavailable, "dnsUnavailable"),
+            (.resolutionFailed, "resolutionFailed"),
+            (.malformedResolution, "malformedResolution"),
+            (.tooManyAnswers, "tooManyAnswers"),
+            (.unsafeResolution, "unsafeResolution"),
+            (.connectionFailed, "connectionFailed"),
+            (.idleTimeout, "idleTimeout"),
+            (.deadlineExceeded, "deadlineExceeded"),
+            (.cancelled, "cancelled"),
+            (.httpStatus(503), "httpStatus(503)"),
+            (.tooManyRedirects, "tooManyRedirects"),
+            (.invalidRedirect, "invalidRedirect"),
+            (.malformedResponse, "malformedResponse"),
+            (.headersTooLarge, "headersTooLarge"),
+            (.framingTooLarge, "framingTooLarge"),
+            (.bodyTooLarge, "bodyTooLarge"),
+            (.prematureEOF, "prematureEOF"),
+            (.ambiguousFraming, "ambiguousFraming"),
+            (.unsupportedFraming, "unsupportedFraming"),
+            (.unsupportedContentEncoding, "unsupportedContentEncoding"),
+            (.unsupportedUpgrade, "unsupportedUpgrade"),
+        ]
+        for (error, expected) in cases {
+            #expect(error.diagnosticReason == expected)
+        }
+    }
 }

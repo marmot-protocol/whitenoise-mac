@@ -267,7 +267,8 @@ struct DeviceLinkPromptSheet: View {
                     DeviceLinkPromptOptions(
                         label: $label,
                         addToAllChats: $addToAllChats,
-                        bringHistory: $bringHistory
+                        bringHistory: $bringHistory,
+                        chatsClosedToLinkedDevices: model.chatsClosedToLinkedDevices
                     )
                     if model.thisDeviceNeedsName {
                         DeviceLabelField(title: L10n.string("This Mac’s Name"), label: $thisDeviceLabel)
@@ -295,6 +296,9 @@ struct DeviceLinkPromptSheet: View {
             }
             // Escape would leave the new device waiting with no answer: Not Now is the way out.
             .interactiveDismissDisabled(DeviceLinkPresentation.needsAttention(prompt.state))
+            .task(id: promptId) {
+                await model.refreshDevices()
+            }
         } else {
             DeviceLinkSheetFrame(
                 profileName: profileName,
@@ -369,6 +373,7 @@ private struct DeviceLinkPromptOptions: View {
     @Binding var label: String
     @Binding var addToAllChats: Bool
     @Binding var bringHistory: Bool
+    var chatsClosedToLinkedDevices: UInt32 = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -379,7 +384,22 @@ private struct DeviceLinkPromptOptions: View {
                 focusOnAppear: true
             )
             VStack(alignment: .leading, spacing: 8) {
-                WNToggle(L10n.string("Add to all my chats"), isOn: $addToAllChats, presentation: .checkbox)
+                VStack(alignment: .leading, spacing: 4) {
+                    WNToggle(L10n.string("Add to all my chats"), isOn: $addToAllChats, presentation: .checkbox)
+                    if addToAllChats && chatsClosedToLinkedDevices > 0 {
+                        Text(
+                            String(
+                                format: L10n.string(
+                                    "Chats that can’t add linked devices yet: %lld. Eligible chats turn on automatically once everyone updates White Noise."
+                                ),
+                                Int64(chatsClosedToLinkedDevices)
+                            )
+                        )
+                        .font(.caption)
+                        .foregroundStyle(WNColor.backgroundContentSecondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 WNToggle(L10n.string("Bring chat history"), isOn: $bringHistory, presentation: .checkbox)
             }
         }
