@@ -10,29 +10,30 @@ import AppKit
 import MarmotKit
 import SwiftUI
 
-/// The unread count, and the shape every other unread signal in the app borrows.
-/// Digits are monospaced so a count ticking 9 → 10 does not shift the pill's width mid-scroll.
+/// The unread signal: a prominent `WNBadge` with the count, capped at "99+", or a bare dot when
+/// the chat was marked unread by hand and there is nothing to count (M-24).
 struct UnreadCountBadge: View {
     let count: Int
-    /// On the open chat's ink selection the fill and its content trade places, so the badge stays
-    /// visible (M-22).
-    var isOnInk = false
+    /// A muted chat's count is quiet: the same circle in the neutral fill, so muting quiets
+    /// the list as it quiets notifications. A mention mark beside it stays prominent (M-24).
+    var isMuted = false
 
     var body: some View {
-        Text(verbatim: count > 99 ? "99+" : "\(count)")
-            .font(.caption.weight(.bold).monospacedDigit())
-            .foregroundStyle(isOnInk ? WNColor.fillPrimary : WNColor.fillContentPrimary)
-            .padding(.horizontal, 5)
-            .frame(minWidth: 19, minHeight: 19)
-            .background(Capsule().fill(isOnInk ? WNColor.fillContentPrimary : WNColor.fillPrimary))
+        if count > 0, isMuted {
+            // Through WNBadge itself, so the quiet count keeps the scaled circle, in gray.
+            WNBadge(count: count, emphasis: .quiet)
+        } else if count > 0 {
+            WNBadge(count: count)
+        } else {
+            WNBadge(content: .dot)
+                .accessibilityLabel(L10n.string("Marked unread"))
+        }
     }
 }
 
 struct ChatListDrawerView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.locale) private var locale
-    /// Read only, to draw the open chat's selection emphasized while the list has focus (M-22).
-    @FocusState private var isChatListFocused: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let model: ChatListViewModel?
     let historyNotices: HistoryNoticesViewModel?
@@ -176,9 +177,7 @@ struct ChatListDrawerView: View {
                     ChatListRows(
                         chats: visibleChats,
                         archivedIds: listing.archivedIds,
-                        rowSelection: showsBulkControls ? selection : nil,
-                        batchSelection: selection,
-                        isListFocused: $isChatListFocused
+                        rowSelection: showsBulkControls ? selection : nil
                     ) { chat in
                         if isSearching {
                             search?.setVisibleAnchor(groupIdHex: chat.id)
@@ -203,7 +202,6 @@ struct ChatListDrawerView: View {
                     }
                 }
                 .listStyle(.sidebar)
-                .focused($isChatListFocused)
                 .textSelection(.disabled)
                 .toolbar {
                     ToolbarItem(placement: .automatic) {
@@ -641,25 +639,19 @@ private struct LeftEmptyDrawerState: View {
 
 /// The list's rows, given rows the drawer has already prepared. The open chat is read here rather
 /// than in the drawer, so moving the selection (an arrow key, a click) redraws only these rows'
-/// selection and separators instead of rebuilding the drawer's filtered row list.
+/// selection instead of rebuilding the drawer's filtered row list.
 private struct ChatListRows: View {
     @Environment(WorkspaceState.self) private var workspace
-    @Environment(\.appearsActive) private var appearsActive
+    /// The row whose context menu is showing, which wears the selection fill until it closes.
+    @State private var contextMenuChatId: String?
     let chats: [ChatItem]
     let archivedIds: Set<String>
     /// What each row offers for batch selection; `nil` while global message search owns the list.
     let rowSelection: ChatListSelectionViewModel?
-    let batchSelection: ChatListSelectionViewModel?
-    /// Read only here, so focus moving between the list and the composer redraws these rows, not
-    /// the drawer that prepares them.
-    let isListFocused: FocusState<Bool>.Binding
     let onRowAppear: (ChatItem) -> Void
 
     var body: some View {
         let openChatId: String? = if case .chat(let id) = workspace.selection { id } else { nil }
-        let rowAboveOpenChatId = rowId(before: openChatId)
-        let isBatchSelectionActive = batchSelection?.isActive == true
-        let isListFocused = isListFocused.wrappedValue
         ForEach(chats) { chat in
             ChatSidebarRow(
                 chat: chat,
@@ -668,29 +660,22 @@ private struct ChatListRows: View {
                 selection: rowSelection,
                 selectionAppearance: .resolve(
                     isOpen: chat.id == openChatId,
-                    isListFocused: isListFocused,
-                    isWindowActive: appearsActive,
-                    isBatchSelectionActive: isBatchSelectionActive
+                    isContextMenuTarget: chat.id == contextMenuChatId
                 ),
-                // A separator never touches the open chat's fill, and the last row has no
-                // neighbour to separate it from (M-21).
-                showsSeparator: chat.id != openChatId
-                    && chat.id != rowAboveOpenChatId
-                    && chat.id != chats.last?.id
+                onContextMenuTargetChange: { isTarget in
+                    if isTarget {
+                        contextMenuChatId = chat.id
+                    } else if contextMenuChatId == chat.id {
+                        contextMenuChatId = nil
+                    }
+                }
             )
             .tag(chat.id)
-            // The row draws its own spacing, selection and separator, edge to edge.
+            // The row draws its own spacing and selection, edge to edge, with no separators.
             .listRowInsets(EdgeInsets())
             .listRowSeparator(.hidden)
             .onAppear { onRowAppear(chat) }
         }
-    }
-
-    /// The row drawn just above the open chat, whose separator would touch its selection.
-    private func rowId(before openChatId: String?) -> String? {
-        guard let openChatId, let index = chats.firstIndex(where: { $0.id == openChatId }), index > 0
-        else { return nil }
-        return chats[index - 1].id
     }
 }
 
@@ -703,7 +688,7 @@ private struct ChatSidebarRow: View {
     /// the checkmark observes the selected set on its own.
     let selection: ChatListSelectionViewModel?
     let selectionAppearance: ChatRowSelectionAppearance
-    let showsSeparator: Bool
+    let onContextMenuTargetChange: (Bool) -> Void
 
     var body: some View {
         let isSelecting = selection?.isActive == true
@@ -720,12 +705,10 @@ private struct ChatSidebarRow: View {
                 ChatSidebarRowContent(
                     chat: chat,
                     isArchived: isArchived,
-                    searchResult: searchResult,
-                    selectionAppearance: selectionAppearance,
-                    showsSeparator: showsSeparator
+                    searchResult: searchResult
                 )
             }
-            .chatRowSelectionChrome(selectionAppearance)
+            .chatRowSelectionChrome(selectionAppearance, onContextMenuTargetChange: onContextMenuTargetChange)
             // A plain-style button exposes none of its label's text on its own, so without this the
             // row reached Accessibility as an unnamed "button": name, preview and time are read as one.
             .accessibilityElement(children: .combine)
@@ -778,16 +761,12 @@ private struct ChatSidebarRowContent: View {
     let chat: ChatItem
     let isArchived: Bool
     let searchResult: GlobalMessageSearchResult?
-    let selectionAppearance: ChatRowSelectionAppearance
-    let showsSeparator: Bool
 
     var body: some View {
         ChatRowContent(
             chat: chat,
             isPinned: !isArchived && workspace.isChatPinned(chat),
-            searchResult: searchResult,
-            selectionAppearance: selectionAppearance,
-            showsSeparator: showsSeparator
+            searchResult: searchResult
         )
     }
 }
@@ -895,12 +874,8 @@ struct ChatRowContent: View {
     let chat: ChatItem
     var isPinned = false
     var searchResult: GlobalMessageSearchResult?
-    var selectionAppearance: ChatRowSelectionAppearance = .unselected
-    /// A hairline along the row's bottom edge from the text column (M-21).
-    var showsSeparator = false
 
     private var rowStatus: ChatRowStatus? { ChatRowStatus.status(for: chat) }
-    private var isOnInk: Bool { selectionAppearance.isOnInk }
 
     var body: some View {
         // The avatar is centered on the name and preview together (M-21).
@@ -925,13 +900,15 @@ struct ChatRowContent: View {
                         .font(.body.weight(.semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
+                        // A truncated name stays readable in full on hover.
+                        .help(chat.title)
                     // Precedence lives in `ChatRowStatus` so the badge and the row's
                     // destructive menu item are decided by one rule.
                     switch rowStatus {
                     case .groupLifecycle(let lifecycle) where lifecycle.sidebarBadgeLabel != nil:
-                        GroupLifecycleBadge(lifecycle: lifecycle, isOnInk: isOnInk)
+                        GroupLifecycleBadge(lifecycle: lifecycle)
                     case .leaving:
-                        LeavingGroupBadge(isOnInk: isOnInk)
+                        LeavingGroupBadge()
                     // Settled endings — left, removed, group ended — report themselves on the line
                     // below instead, in the words the chat's own system message and composer notice
                     // use (`ChatItem.previewNotice(locale:)`). A pending invite does too: the invite
@@ -968,54 +945,29 @@ struct ChatRowContent: View {
                     // The marker describes the message on this line, so it only appears when the
                     // line is actually showing one — not beside a removal notice or a placeholder.
                     if searchResult == nil, chat.previewNotice(locale: locale) == nil {
-                        ChatDeliveryStateIcon(state: chat.latestMessageDelivery, isOnInk: isOnInk)
+                        ChatDeliveryStateIcon(state: chat.latestMessageDelivery)
                     }
                     // An unanswered invite takes this slot outright, the way the other clients
                     // read it: it is the one thing in the chat that is actually waiting on you,
                     // and a count beside it would offer messages the invite has not let you open.
                     if rowStatus == .pendingInvite {
-                        PendingInviteBadge(isOnInk: isOnInk)
+                        PendingInviteBadge()
                     } else if chat.hasUnread {
-                        // The three unread signals share `fillPrimary` with `UnreadCountBadge`: a
-                        // row can show the mention pill next to the count, and one of them in a
-                        // different fill would read as a different kind of thing than the other.
-                        // On the ink selection all of them swap to the paired content color, so
-                        // unread stays visible whether or not the chat is open (M-21).
+                        // The unread signals are prominent `WNBadge`s (M-24); a muted chat's count is
+                        // the one quiet exception, while its mention mark stays prominent.
                         if chat.hasMention {
-                            Image(systemName: "at")
-                                .font(.caption2.weight(.bold))
-                                .foregroundStyle(isOnInk ? WNColor.fillPrimary : WNColor.fillContentPrimary)
-                                .frame(width: 19, height: 19)
-                                .background(Circle().fill(isOnInk ? WNColor.fillContentPrimary : WNColor.fillPrimary))
+                            WNBadge(symbol: "at")
                                 .help(L10n.string("You were mentioned"))
                         }
-                        if chat.unreadCount > 0 {
-                            UnreadCountBadge(count: chat.unreadCount, isOnInk: isOnInk)
-                        } else {
-                            Circle()
-                                .fill(isOnInk ? WNColor.fillContentPrimary : WNColor.fillPrimary)
-                                .frame(width: 9, height: 9)
-                                .accessibilityLabel(L10n.string("Marked unread"))
-                        }
+                        UnreadCountBadge(count: chat.unreadCount, isMuted: chat.muted)
                     }
                 }
             }
         }
         .padding(.vertical, 8)
-        // On the ink selection the title and every `.primary` / `.secondary` line beneath it resolve
-        // against the paired content color, so they invert with the fill (M-22). The sidebar's own
-        // emphasized-selection styling is kept out: the app draws the selection.
-        .foregroundStyle(isOnInk ? AnyShapeStyle(WNColor.fillContentPrimary) : AnyShapeStyle(.primary))
+        // The sidebar's own emphasized-selection styling is kept out: the app draws the selection
+        // as a quiet fill, and the row keeps its usual colors on it (M-22).
         .environment(\.backgroundProminence, .standard)
-        .overlay(alignment: .bottomTrailing) {
-            if showsSeparator {
-                GlassSeparator(axis: .horizontal)
-                    .padding(
-                        .leading,
-                        MessagesLayout.chatRowAvatarSize + MessagesLayout.chatRowAvatarTextSpacing
-                    )
-            }
-        }
         .contentShape(Rectangle())
     }
 
@@ -1032,8 +984,11 @@ struct ChatRowContent: View {
             }
             return Self.attributedPreview(for: chat)
         }
-        return Text(verbatim: "\(searchResult.senderName): ").font(.callout.weight(.semibold))
-            + SearchMatchHighlightStyle.text(searchResult.snippet)
+        // A direct chat's title already names the sender.
+        let prefix: Text =
+            !chat.isDirect
+            ? Text(verbatim: "\(searchResult.senderName): ").font(.callout.weight(.semibold)) : Text(verbatim: "")
+        return prefix + SearchMatchHighlightStyle.text(searchResult.snippet)
     }
 
     /// Recovers the sender prefix from the composed preview line rather than rebuilding it from
@@ -1048,6 +1003,10 @@ struct ChatRowContent: View {
         guard let parts = chat.previewAttributionParts else {
             return glyph + Text(chat.preview)
         }
+        // A direct chat's title already names the one person who can have written it.
+        if chat.isDirect {
+            return glyph + Text(parts.body)
+        }
         return Text(verbatim: parts.senderName).font(.callout.weight(.semibold))
             + Text(verbatim: ": ")
             + glyph
@@ -1057,30 +1016,33 @@ struct ChatRowContent: View {
 
 private struct ChatDeliveryStateIcon: View {
     let state: ChatMessageDeliveryState
-    /// On the ink selection the marks follow the row's inverted secondary color.
-    var isOnInk = false
 
-    private var markStyle: AnyShapeStyle {
-        isOnInk ? AnyShapeStyle(.secondary) : AnyShapeStyle(WNColor.backgroundContentSecondary)
-    }
+    private var markStyle: AnyShapeStyle { AnyShapeStyle(WNColor.backgroundContentSecondary) }
 
     var body: some View {
-        switch state {
-        case .notApplicable:
-            EmptyView()
-        case .pending:
-            Image(systemName: "clock")
-                .foregroundStyle(markStyle)
-                .help(L10n.string("Sending"))
-        case .delivered:
-            Image(systemName: "checkmark")
-                .foregroundStyle(markStyle)
-                .help(L10n.string("Delivered"))
-        case .failed:
-            Image(systemName: "exclamationmark.circle.fill")
-                .foregroundStyle(WNColor.intentionErrorContent)
-                .help(L10n.string("Not delivered"))
+        // At the badges' scale, quieter than them: it describes the line, it asks for nothing.
+        Group {
+            switch state {
+            case .notApplicable:
+                EmptyView()
+            case .pending:
+                Image(systemName: "clock")
+                    .foregroundStyle(markStyle)
+                    .help(L10n.string("Sending"))
+            // A delivered message needs no mark in the list: only a send still going out or one
+            // that failed says anything here.
+            case .delivered:
+                EmptyView()
+            case .failed:
+                Image(systemName: "exclamationmark.circle.fill")
+                    .foregroundStyle(WNColor.intentionErrorContent)
+                    .help(L10n.string("Not delivered"))
+            }
         }
+        .font(.caption.weight(.medium))
+        // In a badge-high box, so the mark sits on the badges' centerline in the top-aligned
+        // preview row rather than riding above it.
+        .frame(minHeight: WNBadge.Metrics.circleDiameter)
     }
 }
 
@@ -1108,7 +1070,7 @@ private struct ChatTimestampText: View, Equatable {
 }
 
 /// An invitation waiting on an answer, drawn in the row's unread slot as a `+` on the same
-/// `fillPrimary` disc the unread count and the mention pill use.
+/// prominent `WNBadge` the unread count and the mention mark use.
 ///
 /// This is the other clients' `ChatStatusType.request`, and sharing the unread badge's shape is
 /// the whole point of it: an invite and an unread message are the same kind of claim on the
@@ -1125,34 +1087,18 @@ private struct ChatTimestampText: View, Equatable {
 /// "Invite" key belongs to the group sheet's action button — translated as a verb ("Einladen",
 /// "Invitar"), which is not what a status badge is saying.
 struct PendingInviteBadge: View {
-    /// On the open chat's ink selection the disc and its glyph trade colors (M-22).
-    var isOnInk = false
-
     var body: some View {
-        Image(systemName: "plus")
-            .font(.caption2.weight(.bold))
-            .foregroundStyle(isOnInk ? WNColor.fillPrimary : WNColor.fillContentPrimary)
-            .frame(width: 18, height: 18)
-            .background(Circle().fill(isOnInk ? WNColor.fillContentPrimary : WNColor.fillPrimary))
+        WNBadge(symbol: "plus")
             .accessibilityLabel(L10n.string("Invite pending"))
             .help(L10n.string("Invite pending"))
     }
 }
 
+/// "Leaving" beside the title while a leave request is in flight: a neutral `WNBadge` status word
+/// (M-24).
 struct LeavingGroupBadge: View {
-    /// On the open chat's ink selection the capsule takes the row's inverted colors, as every
-    /// other badge in the row does (M-22).
-    var isOnInk = false
-
     var body: some View {
-        Label(L10n.string("Leaving"), systemImage: "hourglass")
-            .font(.caption2.weight(.semibold))
-            .labelStyle(.titleAndIcon)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .foregroundStyle(isOnInk ? WNColor.fillPrimary : WNColor.fillContentTertiary)
-            .background(isOnInk ? WNColor.fillContentPrimary : WNColor.fillSecondary, in: Capsule())
-            .overlay(Capsule().strokeBorder(isOnInk ? Color.clear : WNColor.borderTertiary, lineWidth: 1))
+        WNBadge(text: L10n.string("Leaving"), emphasis: .neutral)
             .help(L10n.string("Leave request pending"))
     }
 }
@@ -1221,9 +1167,7 @@ private struct ChatListSearchTruncatedNote: View {
     ChatSidebarRowContent(
         chat: ChatItem.samples[0],
         isArchived: false,
-        searchResult: nil,
-        selectionAppearance: .unselected,
-        showsSeparator: false
+        searchResult: nil
     )
     .padding()
     .frame(width: 320)

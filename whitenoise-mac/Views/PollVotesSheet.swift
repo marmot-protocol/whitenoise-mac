@@ -204,15 +204,11 @@ private struct PollVoterRow: View {
     }
 }
 
-/// Marks a voter this account has blocked. They stay listed because the tally counts them.
+/// Marks a voter this account has blocked. They stay listed because the tally counts them. A
+/// status word, so a neutral `WNBadge` (M-24); red stays for destructive actions (M-22).
 private struct PollBlockedVoterBadge: View {
     var body: some View {
-        Text(L10n.string("Blocked"))
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(WNColor.intentionErrorContent)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(WNColor.intentionErrorBackground, in: .capsule)
+        WNBadge(text: L10n.string("Blocked"), emphasis: .neutral)
     }
 }
 
