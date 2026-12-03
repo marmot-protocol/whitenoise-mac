@@ -400,6 +400,8 @@ struct AccountSetupRelayAddressList: View {
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Color(nsColor: .secondaryLabelColor))
                 .accessibilityAddTraits(.isHeader)
+                // Over the addresses, as the onboarding field labels start over the typed text.
+                .padding(.leading, 12)
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                     // Inset at the leading edge only, as the checklist's are, under the addresses.
