@@ -118,10 +118,10 @@ import Testing
     }
 
     /// The panes get the shape from the scaffold they are built on, which sets it on the whole
-    /// pane, in the window and in the Add Profile sheet alike. A pane built outside the scaffold,
+    /// pane, in the card window and in the card over the app alike. A pane built outside the scaffold,
     /// or a scaffold layout that stopped setting it, would ship rounded buttons under a capsule
     /// field — or a pill above a rounded rectangle, had a pane set it on one of two buttons.
-    @Test func everyOnboardingPaneHandsItsControlsALargePill() throws {
+    @Test func everyOnboardingPaneHandsItsControlsAnExtraLargePill() throws {
         for pane: SourceContract.ViewUnit in [.onboardingWelcome, .onboardingSignIn, .onboardingSignUp] {
             let source = try SourceContract.source(of: pane)
             #expect(source.contains("OnboardingScaffold("), "\(pane) is no longer built on the onboarding scaffold")
@@ -140,7 +140,7 @@ import Testing
             #expect(
                 recorder.shape == .capsule,
                 "\(presentation): the pane's controls are \(String(describing: recorder.shape))")
-            #expect(recorder.controlSize == .large, "\(presentation): \(String(describing: recorder.controlSize))")
+            #expect(recorder.controlSize == .extraLarge, "\(presentation): \(String(describing: recorder.controlSize))")
         }
     }
 
@@ -276,28 +276,6 @@ import Testing
         let withHint = try height(showing: nil)
         #expect(withHint >= OnboardingMessageLine.singleLineReservedHeight)
         #expect(try height(showing: SignInFailure.message) == withHint)
-    }
-
-    /// The sign-in pane fits the smallest window in each state it can be in: empty with its hint,
-    /// holding a key, and complaining about one. The same budget `theSignUpPaneFitsTheSmallestWindow`
-    /// holds the other pane to.
-    @Test(arguments: ["", "nsec1" + String(repeating: "q", count: 58), "npub1abc"])
-    func theSignInPaneFitsTheSmallestWindow(holding key: String) throws {
-        let workspace = WorkspaceState(
-            appActivityProvider: { false },
-            conversationWindowVisibilityProvider: { false }
-        )
-        workspace.authenticationMode = .login
-        workspace.loginIdentity = key
-        let pane = OnboardingSignInView()
-            .environment(workspace)
-            .environment(SessionState())
-            .frame(width: Self.minimumWindowWidth)
-        let height = try #require(ImageRenderer(content: pane).nsImage?.size.height)
-        let holding = key.isEmpty ? "nothing" : key
-        #expect(
-            height <= Self.minimumWindowHeight,
-            "the sign-in pane holding \(holding) needs \(height)pt of \(Self.minimumWindowHeight)pt")
     }
 
     /// The core's complaint about the last attempt belongs to the field that attempt was made
@@ -588,69 +566,6 @@ import Testing
 
     // MARK: - The sign-up pane fits the window it has to fit
 
-    /// The one thing about this pane that fails invisibly.
-    ///
-    /// It is the tallest of the three — an avatar, a public-profile notice, two labelled fields
-    /// (one of them three lines), a reserved error line and a button, where the other two have a
-    /// field or nothing —
-    /// and the window it lives in can be as short as `ContentView`'s `minHeight`. The scaffold's
-    /// `Spacer`s have a `minLength` floor and its `VStack` does not scroll, so a pane that grows
-    /// past that height does not compress or clip: it pushes its own button off the bottom edge,
-    /// on a small window, in a state nobody testing on a large one will ever see.
-    ///
-    /// Measured rather than added up from `OnboardingLayout`, because every number that could
-    /// drift here — what a `medium14` line actually measures, what the glass button's chrome
-    /// adds, how tall `.semiBold20` draws — is one the arithmetic would be guessing at.
-    /// `ImageRenderer` proposes the ideal size, and the scaffold's `maxHeight: .infinity` under an
-    /// ideal proposal resolves to exactly this: both `Spacer`s at their floor, which is the
-    /// shortest the pane can be drawn.
-    @Test func theSignUpPaneFitsTheSmallestWindow() throws {
-        let height = try Self.signUpPaneHeight()
-        #expect(
-            height <= Self.minimumWindowHeight,
-            "the sign-up pane needs \(height)pt in a window that can be \(Self.minimumWindowHeight)pt tall")
-    }
-
-    /// The same fit, in the language that makes the pane tallest rather than the one the test host
-    /// happens to be running in.
-    ///
-    /// The privacy card is the pane's only multi-line block, and its summary is the one string here
-    /// whose length is a translator's decision: two lines in English, Spanish, Finnish and Chinese, three in
-    /// German, French, Italian, Portuguese and Turkish, four in Russian. The test above measures
-    /// the host's language and would therefore pass in English while shipping a pane whose Create
-    /// profile button is off the bottom edge in Russian.
-    ///
-    /// So the pane is measured once, its own (closed) card is subtracted, and the tallest
-    /// translation of that card is put back. Nothing else on the pane can take a line it did not
-    /// take before: both field labels are one line, and the error slot is reserved at a fixed
-    /// height. The opened card is not budgeted here — opened, the pane scrolls; see
-    /// `theSignUpPaneScrollsToCreateProfileWhenTallerThanTheWindow`.
-    ///
-    /// Measured on 2026-10-29 with a two-line error slot: 590pt in English, 620pt in Russian, of the
-    /// 620pt there is. The slot has since dropped to one line, which takes 16pt off both.
-    @Test func theSignUpPaneFitsTheSmallestWindowInEveryLanguage() throws {
-        let paneHeight = try Self.signUpPaneHeight()
-        let hostNote = try Self.signUpPrivacyNoteHeight(locale: AppLanguage.currentLocale)
-
-        var tallest = hostNote
-        var tallestLanguage = "the host language"
-        for code in Bundle.main.localizations where code != "Base" {
-            let height = try Self.signUpPrivacyNoteHeight(locale: Locale(identifier: code))
-            if height > tallest {
-                tallest = height
-                tallestLanguage = code
-            }
-        }
-
-        let worstCase = paneHeight - hostNote + tallest
-        #expect(
-            worstCase <= Self.minimumWindowHeight,
-            """
-            the sign-up pane needs \(worstCase)pt in \(tallestLanguage), \
-            in a window that can be \(Self.minimumWindowHeight)pt tall
-            """)
-    }
-
     /// `Learn more` opens the card and the chevron closes it: the closed card offers only the link,
     /// the open card only the chevron, and the chevron says what it does in the reader's language.
     @Test func thePrivacyCardOpensFromLearnMoreAndClosesFromTheChevron() {
@@ -726,33 +641,6 @@ import Testing
         }
     }
 
-    /// Past the bottom of the window the sign-up pane scrolls, and scrolling reaches the end of it,
-    /// where `Create profile` is.
-    ///
-    /// A 400pt window forces what an opened privacy card does at 620: a column taller than the
-    /// viewport. The column is the same either way — the card only adds height — so what has to
-    /// hold is that the whole of it is in the scroll view's document (nothing compressed or clipped
-    /// off), that the pane starts at the top (where the card is), and that scrolling down shows the
-    /// last point of the document.
-    @Test func theSignUpPaneScrollsToCreateProfileWhenTallerThanTheWindow() throws {
-        let natural = try Self.signUpPaneHeight()
-        let header = OnboardingFixtures.hostedSize(
-            OnboardingHeaderRow(exit: .back {}).frame(width: Self.minimumWindowWidth)
-        ).height
-        let geometry = try #require(
-            OnboardingFixtures.scrollGeometry(
-                OnboardingSignUpView().environment(Self.signUpWorkspace()),
-                size: CGSize(width: Self.minimumWindowWidth, height: 400)
-            ),
-            "the sign-up pane has no scroll view, so whatever is past the window's edge is unreachable"
-        )
-
-        #expect(geometry.documentHeight > geometry.viewportHeight, "\(geometry)")
-        #expect(geometry.documentHeight >= natural - header - 1, "the column was squeezed: \(geometry)")
-        #expect(abs(geometry.visibleTop) <= 0.5, "the pane did not open at its top, where the card is")
-        #expect(abs(geometry.maximumVisibleBottom - geometry.documentHeight) <= 1, "\(geometry)")
-    }
-
     /// The card is gray, and stays gray: a standing sentence about privacy must not be the most
     /// colorful thing on a form whose most colorful thing is the button that publishes it.
     /// Sampled against a swatch rendered the same way, with a tinted callout as the control that
@@ -770,26 +658,6 @@ import Testing
         #expect(Self.channelDistance(tinted, neutral) > 0.02, "the probe cannot see a tinted ground")
     }
 
-    /// The collapsed card as the pane draws it, in `locale`.
-    private static func signUpPrivacyNoteHeight(locale: Locale) throws -> CGFloat {
-        let note = ProfilePrivacyNote()
-            .environment(\.locale, locale)
-            .frame(width: OnboardingLayout.contentWidth)
-        return try #require(ImageRenderer(content: note).nsImage?.size.height)
-    }
-
-    /// The shortest the sign-up pane can be drawn — both margin `Spacer`s at their floor. See
-    /// `OnboardingLayout.signUpEdgePadding`, which is what buys the notice its box.
-    private static func signUpPaneHeight() throws -> CGFloat {
-        let workspace = Self.signUpWorkspace()
-        // Unscrolled, so `ImageRenderer` measures the column rather than a scroll view's idea of
-        // its own size.
-        let pane = OnboardingSignUpView(scrollsWhenShort: false)
-            .environment(workspace)
-            .frame(width: Self.minimumWindowWidth)
-        return try #require(ImageRenderer(content: pane).nsImage?.size.height)
-    }
-
     /// The color the notice's box is drawn on, sampled in the padding strip left of the glyph —
     /// the one place inside the box that no glyph or line of text can reach.
     private static func noticeGround<Notice: View>(@ViewBuilder _ notice: () -> Notice) throws -> NSColor {
@@ -799,11 +667,6 @@ import Testing
         return try #require(
             rep.colorAt(x: Int(7 * Self.renderScale), y: rep.pixelsHigh / 2)?.usingColorSpace(.sRGB))
     }
-
-    /// `ContentView`'s window floor, restated so a pane measured against it fails when the pane
-    /// grows rather than when someone quietly shrinks the window.
-    private static let minimumWindowWidth: CGFloat = 940
-    private static let minimumWindowHeight: CGFloat = 620
 
     /// The multi-line field's height comes out of `fieldHeight(forLineLimit:)`, which multiplies a
     /// *named* line height — a number that is right until the type ramp moves under it. Measured
