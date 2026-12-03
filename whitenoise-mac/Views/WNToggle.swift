@@ -42,6 +42,10 @@ struct WNToggle<Label: View>: View {
             }
         }
         .wnStateControlTint()
+        // A control's label is not text to copy. Under the app-wide `.textSelection(.enabled)` a
+        // switch's label became a selectable field — an I-beam beside the switch — and a selectable
+        // field that is disabled or replaced mid-click hangs AppKit's selection tracking loop.
+        .textSelection(.disabled)
     }
 }
 

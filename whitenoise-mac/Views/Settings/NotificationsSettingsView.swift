@@ -49,20 +49,27 @@ struct NotificationsSettingsView: View {
                         }
                     )
                 )
+                // The permission is the switch's precondition, not a consequence of flipping it:
+                // with notifications off at the system level this row can promise nothing, so the
+                // group above — the only thing that can change that — is the live control on the
+                // page. Only the switch is disabled; see `NotificationsSettingsView` for why the
+                // section around it never is.
+                .disabled(
+                    workspace.activeAccount == nil
+                        || workspace.isSavingNotifications
+                        || !workspace.notificationAuthorizationStatus.canPostNotifications
+                )
             }
-            // The permission is the switch's precondition, not a consequence of flipping it: with
-            // notifications off at the system level this row can promise nothing, so the group
-            // above — the only thing that can change that — is the live control on the page.
-            .disabled(
-                workspace.activeAccount == nil
-                    || workspace.isSavingNotifications
-                    || !workspace.notificationAuthorizationStatus.canPostNotifications
-            )
 
             NotificationDeliverySection()
 
             NotificationPreviewSection()
         }
+        // Footers and the preview example stay selectable under the app-wide
+        // `.textSelection(.enabled)` in `ContentView`, so `.disabled` goes on each control and
+        // never on a section. A section's enabled state flips while the page loads and whenever
+        // the app reactivates; a click on selectable text inside it at that moment leaves AppKit's
+        // text-selection mouse tracking spinning forever on the main thread.
         .task {
             await workspace.refreshNotificationPermissionState()
         }
@@ -174,8 +181,8 @@ struct NotificationDeliverySection: View {
                 ),
                 presentation: .checkbox
             )
+            .disabled(workspace.activeAccount == nil || workspace.isSavingNotifications || !isEnabled)
         }
-        .disabled(workspace.activeAccount == nil || workspace.isSavingNotifications || !isEnabled)
     }
 }
 
@@ -187,6 +194,11 @@ struct NotificationDeliverySection: View {
 /// choice means for the message's contents, which is the privacy statement this page makes.
 struct NotificationPreviewSection: View {
     @Environment(WorkspaceState.self) private var workspace
+
+    private var isEnabled: Bool {
+        workspace.notificationAuthorizationStatus.canPostNotifications
+            && workspace.notificationSettings.localNotificationsEnabled
+    }
 
     var body: some View {
         @Bindable var workspace = workspace
@@ -204,25 +216,24 @@ struct NotificationPreviewSection: View {
             .labelsHidden()
             .wnStateControlTint()
             .accessibilityIdentifier("settings.notifications.preview")
+            .disabled(!isEnabled)
 
-            NotificationPreviewExample(text: workspace.notificationPreviewMode.example)
+            NotificationPreviewExample(
+                text: workspace.notificationPreviewMode.example,
+                isEnabled: isEnabled
+            )
         }
-        .disabled(
-            !workspace.notificationAuthorizationStatus.canPostNotifications
-                || !workspace.notificationSettings.localNotificationsEnabled
-        )
     }
 }
 
 /// The notification the chosen mode would post.
 ///
 /// A row of the group rather than a note under it, because it is the chosen option said back —
-/// so it recedes with the rest of the group when the group is off, which is why `isEnabled` is
-/// read here and not by the section that disables it.
+/// so it recedes with the rest of the group when the group is off. It is told so rather than
+/// disabled: it is selectable text, and only controls on this page are ever disabled.
 struct NotificationPreviewExample: View {
-    @Environment(\.isEnabled) private var isEnabled
-
     let text: String
+    let isEnabled: Bool
 
     var body: some View {
         Label(text, systemImage: "bell.badge")

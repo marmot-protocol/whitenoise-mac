@@ -243,7 +243,6 @@ extension MessageForwardDependencies {
                 guard let workspace else { return }
                 workspace.beginPendingOutgoingMediaSend(
                     message,
-                    adoptedUploads: [:],
                     for: WorkspaceState.ComposerDraftKey(accountId: account.id, chatId: chat.id),
                     account: account,
                     client: client
