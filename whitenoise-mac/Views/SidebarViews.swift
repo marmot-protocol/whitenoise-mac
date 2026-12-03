@@ -20,8 +20,7 @@ struct UnreadCountBadge: View {
 
     var body: some View {
         if count > 0, isMuted {
-            // Through WNBadge itself, so the quiet count keeps the scaled circle and the neutral
-            // hairline that keeps it visible on the light sidebar.
+            // Through WNBadge itself, so the quiet count keeps the scaled circle, in gray.
             WNBadge(count: count, emphasis: .quiet)
         } else if count > 0 {
             WNBadge(count: count)
