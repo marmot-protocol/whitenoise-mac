@@ -36,19 +36,6 @@ enum ImageFixtureError: Error {
 protocol WorkspaceTestSupport {}
 
 extension WorkspaceTestSupport {
-    /// Attachments upload in a detached task as soon as they are staged, so tests that want every
-    /// staged blob on Blossom before pressing Send have to let those tasks run. Yields until no
-    /// attachment is still `.uploading` or the budget runs out, so a hang fails the assertion that
-    /// follows rather than the whole suite.
-    @MainActor
-    static func settleComposerMediaUploads(_ state: WorkspaceState, yields: Int = 1_000) async {
-        await yieldUntil(yields: yields) {
-            state.pendingMediaUploadStatesByConversation.values.allSatisfy { states in
-                states.values.allSatisfy { $0 != .uploading }
-            }
-        }
-    }
-
     /// Send never waits for media: it hands the message to a detached upload-then-publish task and
     /// returns. Anything asserting on the runtime, the transcript, or the disk cache therefore has
     /// to let that task finish. A failed message stays parked as a `.failed` bubble, which counts
@@ -103,8 +90,7 @@ extension WorkspaceTestSupport {
         }
     }
 
-    /// `beginPendingMediaUpload` marks the attachment `.uploading` synchronously but reaches the
-    /// FFI inside a `Task`, so anything asserting on the runtime has to let that task start.
+    /// Yields until `condition` holds or `yields` cooperative hops pass.
     @MainActor
     static func yieldUntil(yields: Int = 1_000, _ condition: () -> Bool) async {
         for _ in 0..<yields where !condition() {
@@ -171,5 +157,18 @@ extension WorkspaceTestSupport {
         state.startVoiceRecordingMetering()
         #expect(state.voiceRecordingMeterTask != nil)
         return url
+    }
+}
+
+extension WorkspaceState {
+    /// Settles every queued relay profile refresh, including a drain already in flight, by
+    /// awaiting the drain task the workspace keeps — never by starting a second drain, which would
+    /// race the live one: that pass may already have popped the ids under test and still be
+    /// suspended in `refreshProfile`, so a fresh drain finds an empty queue and returns early.
+    /// A finished drain re-arms itself when ids arrived late, so loop until none is left.
+    func settlePeerProfileRefreshQueue() async {
+        while let task = peerProfileRefreshTask {
+            await task.value
+        }
     }
 }

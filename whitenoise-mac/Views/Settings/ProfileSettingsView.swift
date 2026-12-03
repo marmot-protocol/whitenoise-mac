@@ -49,7 +49,7 @@ struct ProfileSettingsView: View {
             }
         }
         .sheet(isPresented: $workspace.isProfileImagePickerPresented) {
-            ProfileImagePickerSheet()
+            ProfileImagePickerSheet(searchClient: workspace.groupImageSearchClient)
                 .environment(\.locale, workspace.preferredLocale)
         }
     }
