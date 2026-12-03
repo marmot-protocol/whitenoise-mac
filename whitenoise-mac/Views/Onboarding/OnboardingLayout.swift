@@ -235,4 +235,27 @@ enum OnboardingLayout {
 
     /// Between the account-setup pane's card and message line.
     static let accountSetupSectionSpacing: CGFloat = 16
+
+    // MARK: - The onboarding card (M-108)
+
+    /// The card's one width, the same on every pane (M-108): Xcode's welcome card is this wide.
+    /// The height follows each pane's content.
+    static let cardWidth: CGFloat = 480
+
+    /// The card's corners. When the card is the window, these are the window's corners.
+    static let cardCornerRadius: CGFloat = 24
+
+    /// From the card's edges to the header row's × or ‹ at the top, and to the content at the
+    /// bottom: the inset Xcode's welcome card gives its ✕.
+    static let cardEdgeInset: CGFloat = 20
+
+    /// Between the header row and the hero under it.
+    static let cardHeaderToHeroSpacing: CGFloat = 8
+
+    /// Under the last action, to the card's bottom edge.
+    static let cardBottomInset: CGFloat = 40
+
+    /// The actions' width: narrower than the fields above them, so the buttons read as focused
+    /// rather than as bars spanning the card (M-108).
+    static let actionWidth: CGFloat = 280
 }

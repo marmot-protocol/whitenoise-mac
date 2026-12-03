@@ -753,33 +753,6 @@ import Testing
         #expect(abs(geometry.maximumVisibleBottom - geometry.documentHeight) <= 1, "\(geometry)")
     }
 
-    /// With the card opened, the scroll wrapper keeps the card at the top in view and still
-    /// reaches the bottom of the column. Its negative control is the same column unwrapped, which
-    /// has no scroll view at all.
-    @Test func anOpenedPrivacyCardStaysInViewAndTheColumnStaysReachable() throws {
-        func column() -> some View {
-            VStack(spacing: 16) {
-                ProfilePrivacyNote(isExpanded: true)
-                // Where the fields and the primary button are.
-                Color.clear.frame(height: 560)
-            }
-            .frame(width: OnboardingLayout.contentWidth)
-        }
-        let size = CGSize(width: Self.minimumWindowWidth, height: Self.minimumWindowHeight)
-
-        let geometry = try #require(
-            OnboardingFixtures.scrollGeometry(OnboardingShortWindowScroll(isEnabled: true) { column() }, size: size)
-        )
-        #expect(geometry.documentHeight > geometry.viewportHeight, "\(geometry)")
-        #expect(abs(geometry.visibleTop) <= 0.5, "the opened card is scrolled out of view: \(geometry)")
-        #expect(abs(geometry.maximumVisibleBottom - geometry.documentHeight) <= 1, "\(geometry)")
-
-        #expect(
-            OnboardingFixtures.scrollGeometry(OnboardingShortWindowScroll(isEnabled: false) { column() }, size: size)
-                == nil,
-            "the probe finds a scroll view where there is none")
-    }
-
     /// The card is gray, and stays gray: a standing sentence about privacy must not be the most
     /// colorful thing on a form whose most colorful thing is the button that publishes it.
     /// Sampled against a swatch rendered the same way, with a tinted callout as the control that

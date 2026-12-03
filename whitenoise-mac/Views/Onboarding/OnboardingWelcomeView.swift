@@ -42,16 +42,19 @@ import SwiftUI
 /// there rather than being invented here.
 struct OnboardingWelcomeView: View {
     @Environment(WorkspaceState.self) private var workspace
-    @Environment(\.onboardingPresentation) private var presentation
 
     /// Present only when this pane is not the end of the line — see
     /// `WorkspaceState.canLeaveAccountOnboarding`. Reached from Settings → Add Account there is an
     /// app behind this pane to cancel back to. On a first launch, or after the last identity was
     /// signed out or removed, there is not, and a control that returned to a blank window would be
     /// a lie.
-    private var exit: OnboardingExitControl? {
-        guard workspace.canLeaveAccountOnboarding else { return nil }
-        return .cancel { workspace.leaveAccountOnboarding() }
+    ///
+    /// With no app behind it, the card is the window and its ✕ closes the window instead (M-108).
+    private var exit: OnboardingExitControl {
+        if workspace.canLeaveAccountOnboarding {
+            return .cancel { workspace.leaveAccountOnboarding() }
+        }
+        return .closeWindow { ConversationWindowIdentity.window?.performClose(nil) }
     }
 
     var body: some View {
@@ -61,21 +64,12 @@ struct OnboardingWelcomeView: View {
             maximumHeroToContentSpacing: OnboardingLayout.titledHeroToContentSpacing
         ) {
             // The mark, the app's name and one line on what it is, centred with the actions as one
-            // stack. The sheet drops this hero; its own title stands in for it.
+            // stack. The same on every entrance, Add Profile included (M-108).
             OnboardingMarkHero(
                 title: L10n.string("White Noise"),
                 subtitle: L10n.string("End-to-end encrypted group messaging.")
             )
         } content: {
-            // The sheet has no mark or welcome copy to set the two buttons in context, so one line
-            // under its title says which is which.
-            if presentation == .sheet {
-                Text(L10n.string("Sign in with a private key you already have, or sign up to create a new profile."))
-                    .font(.callout)
-                    .foregroundStyle(WNColor.backgroundContentSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
             // Only while there is something to say: an empty reserved line was a gap between the
             // hero and the actions on a pane that is almost never in error.
             if workspace.lastError != nil {
@@ -97,26 +91,18 @@ struct OnboardingWelcomeView: View {
             ) {
                 workspace.showSignUp()
             }
-            // The sheet's task verb is its default button (M-31).
-            .keyboardShortcut(presentation == .sheet ? .defaultAction : nil)
+            // Return answers the pane's primary (S08).
+            .keyboardShortcut(.defaultAction)
             .disabled(workspace.isAuthenticating)
             .accessibilityIdentifier("onboarding.create-identity")
-        }
-        .onExitCommand {
-            guard let exit, !workspace.isAuthenticating else { return }
-            exit.action()
         }
     }
 }
 
-#Preview("Sheet") {
-    OnboardingWelcomeView()
-        .environment(\.onboardingPresentation, .sheet)
-        .environment(WorkspaceState.preview())
-}
-
 #Preview {
-    OnboardingWelcomeView()
-        .environment(WorkspaceState.preview())
-        .frame(width: 940, height: 620)
+    OnboardingCard {
+        OnboardingWelcomeView()
+    }
+    .environment(WorkspaceState.preview())
+    .padding(40)
 }

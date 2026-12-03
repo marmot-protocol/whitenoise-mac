@@ -64,11 +64,7 @@ struct OnboardingSignUpView: View {
 
         OnboardingScaffold(
             exit: .back(cancel),
-            minimumEdgeSpacing: OnboardingLayout.signUpEdgePadding,
-            maximumHeroToContentSpacing: OnboardingLayout.signUpHeroToContentSpacing,
-            // The privacy card opens in place, and opened it outgrows the shortest window; the
-            // pane then scrolls, with the card (at the top of the form) left in view.
-            scrollsWhenShort: scrollsWhenShort
+            maximumHeroToContentSpacing: OnboardingLayout.signUpHeroToContentSpacing
         ) {
             OnboardingSignUpAvatar()
         } content: {

@@ -30,11 +30,15 @@ enum OnboardingExitControl {
     /// Leave an account setup that has not finished, signing the profile out: a cancel, named for
     /// what it cancels, since the pane it leaves is not the one the flow started on.
     case cancelSignIn(() -> Void)
+    /// Close the window the onboarding card is (M-108): on a first launch there is no app behind
+    /// Welcome to cancel back to, so its ✕ closes the window, as Xcode's welcome card does. The app
+    /// keeps running; its Dock icon opens the window again.
+    case closeWindow(() -> Void)
 
     var symbol: String {
         switch self {
         case .back, .backToSetup: "chevron.backward"
-        case .cancel, .cancelSignIn: "xmark"
+        case .cancel, .cancelSignIn, .closeWindow: "xmark"
         }
     }
 
@@ -45,6 +49,7 @@ enum OnboardingExitControl {
         case .cancel: "Cancel"
         case .backToSetup: "Back to Setup"
         case .cancelSignIn: "Cancel Sign-In"
+        case .closeWindow: "Close"
         }
     }
 
@@ -54,20 +59,23 @@ enum OnboardingExitControl {
         case .cancel: "onboarding.cancel"
         case .backToSetup: "onboarding.account-setup.back"
         case .cancelSignIn: "onboarding.account-setup.cancel"
+        case .closeWindow: "onboarding.close"
         }
     }
 
     /// Whether this leaves the flow altogether, which a sheet's Escape does too.
     var isCancel: Bool {
         switch self {
-        case .cancel, .cancelSignIn: true
+        case .cancel, .cancelSignIn, .closeWindow: true
         case .back, .backToSetup: false
         }
     }
 
     var action: () -> Void {
         switch self {
-        case .back(let action), .cancel(let action), .backToSetup(let action), .cancelSignIn(let action): action
+        case .back(let action), .cancel(let action), .backToSetup(let action), .cancelSignIn(let action),
+            .closeWindow(let action):
+            action
         }
     }
 }
