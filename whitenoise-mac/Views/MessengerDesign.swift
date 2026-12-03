@@ -15,7 +15,7 @@ struct AvatarView: View {
     let initials: String
     let size: CGFloat
     let isSelected: Bool
-    /// Whether this view draws its own ring + drop shadow. Set to `false` when a wrapper
+    /// Whether this view draws its own selection ring. Set to `false` when a wrapper
     /// (e.g. `ProfileImageAvatarView`) already owns the chrome, to avoid double-drawing it.
     var drawsChrome = true
 
@@ -35,7 +35,8 @@ struct AvatarView: View {
     }
 }
 
-/// Applies the shared avatar ring + drop shadow. Centralized so `AvatarView` and
+/// Applies the shared avatar selection ring and scale; avatars draw no drop shadow anywhere.
+/// Centralized so `AvatarView` and
 /// `ProfileImageAvatarView` stay visually identical and only one of them draws it.
 struct AvatarChromeModifier: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
@@ -57,19 +58,15 @@ struct AvatarChromeModifier: ViewModifier {
     /// neighbour is pushed around when the selection moves.
     static let selectedScale: CGFloat = 1.15
 
-    /// Blur radius of the drop shadow. Named because `overhang(forAvatarSize:)` has to add it —
-    /// a literal here and a literal there would drift apart.
-    static let shadowRadius: CGFloat = 2
-
     /// How far this chrome reaches *outside* the avatar's own frame, per side: half of the width
-    /// `selectedScale` adds, plus the shadow's blur.
+    /// `selectedScale` adds.
     ///
-    /// Both effects draw beyond the frame they are applied to, so an avatar seated flush against
+    /// The scaled ring draws beyond the frame they are applied to, so an avatar seated flush against
     /// a clipping container's edge loses that much of its ring — a circle with a flat side, which
     /// is what it looks like rather than a subtle one. Any container that clips (a `ScrollView`,
     /// a `clipShape`) has to leave this much slack around an avatar on its edge.
     static func overhang(forAvatarSize size: CGFloat) -> CGFloat {
-        size * (selectedScale - 1) / 2 + shadowRadius
+        size * (selectedScale - 1) / 2
     }
 
     @ViewBuilder
@@ -80,9 +77,13 @@ struct AvatarChromeModifier: ViewModifier {
                     if isSelected {
                         Circle()
                             .strokeBorder(strokeColor, lineWidth: 3)
+                    } else {
+                        // The resting hairline, so a pale initials disc reads as an object on the
+                        // light sidebar rather than dissolving into it. No shadow (M-36).
+                        Circle()
+                            .strokeBorder(ringColor, lineWidth: 1)
                     }
                 }
-                .shadow(color: WNColor.shadow.opacity(0.1), radius: Self.shadowRadius, y: 1)
                 .scaleEffect(isSelected ? Self.selectedScale : 1)
         } else {
             content
@@ -133,7 +134,11 @@ nonisolated enum AvatarPalette {
     /// `WnAvatar` does with `AvatarColor.neutral`.
     static let neutral = AvatarColorSet(
         fill: WNColor.fillSecondary,
-        border: WNColor.borderSecondary,
+        // A pale ring in Light, the resting hairline's value. Dark steps one shade up from it:
+        // the fill and `borderTertiary` are both neutral 800 there, the sidebar's own shade, so
+        // that ring would leave the initials with no circle at all.
+        border: Color(nsColor: .wnDynamic(
+            "wn.avatarNeutralBorder", light: WNColorRamp.neutral200, dark: WNColorRamp.neutral700)),
         content: WNColor.fillContentSecondary)
 
     static var accentCount: Int { accents.count }
@@ -399,8 +404,15 @@ enum MessagesLayout {
     /// slides the text right rather than under the buttons.
     static let windowTrafficLightZoneWidth: CGFloat = 78
     static let chatRowAvatarSize: CGFloat = 38
-    /// The pin disc on a pinned chat's avatar, small enough to sit on its edge clear of the initials.
-    static let chatAvatarPinBadgeSize: CGFloat = 16
+    /// The pin disc on a pinned chat's avatar: the unread badge's circle, so the two marks on a
+    /// row are one size.
+    static let chatAvatarPinBadgeSize: CGFloat = WNBadge.Metrics.circleDiameter
+    /// How far the pin disc moves out from the avatar's bottom-trailing corner box so its centre
+    /// lands on the avatar's edge, at the 45° point of the circle, rather than past it.
+    static var chatAvatarPinBadgeOffset: CGFloat {
+        let radius = chatRowAvatarSize / 2
+        return radius + radius * cos(.pi / 4) - (chatRowAvatarSize - chatAvatarPinBadgeSize / 2)
+    }
     /// The active profile's avatar in Settings' sidebar.
     ///
     /// Deliberately the same value as `chatRowAvatarSize`: those are the app's identity rows, and
@@ -418,14 +430,39 @@ enum MessagesLayout {
     static let focusHaloOpacity: Double = 0.3
     /// The outline on the compose picker row the keyboard reached from the field.
     static let composeKeyboardOutlineWidth: CGFloat = 1.25
+    /// The chat list's one fixed width (owner decision M-19).
+    static let chatListColumnWidth: CGFloat = 300
     /// Between a chat row's avatar and its text column; separators start at that column (M-21).
     static let chatRowAvatarTextSpacing: CGFloat = 12
     /// Inside the open chat's selection fill, between its edge and the row's avatar and badges.
     static let chatRowSelectionPadding: CGFloat = 8
     /// The open chat's selection fill, the rounded rectangle the system sidebar draws (M-22).
     static let chatRowSelectionCornerRadius: CGFloat = 10
-    /// The sidebar list's own inset from the column edge to a row's selection fill.
-    static let sidebarListRowInset: CGFloat = 16
+    /// How far a chat row's fill reaches past the sidebar list's own 16 pt row inset, on both
+    /// sides: the fill runs 12 pt from each column edge, so the avatar, 8 pt inside it, starts
+    /// 20 pt in, on the traffic lights' leading edge, with the same margin on the right.
+    static let chatRowFillOutset: CGFloat = 4
+    /// From the column edge to a chat row's selection fill: the sidebar list's own 16 pt row
+    /// inset, less the fill's outset. The profile switcher at the foot of the sidebar starts at the
+    /// same edge, so its avatar starts on the chat avatars' line, the traffic lights' leading edge.
+    static let sidebarListRowInset: CGFloat = 16 - chatRowFillOutset
+    /// The active profile's avatar in the sidebar's profile switcher, centered in the chat rows'
+    /// avatar column.
+    static let sidebarProfileAvatarSize: CGFloat = 28
+    /// The height of the sidebar's foot bar, whichever control holds the slot: the profile switcher
+    /// (its avatar plus 8 pt above and below) or the batch-selection bar, so swapping them never
+    /// changes the foot's silhouette.
+    static let sidebarFootBarHeight: CGFloat = sidebarProfileAvatarSize + 16
+    /// The open profile-switcher panel's glass radius (and the batch-selection bar's). The resting
+    /// switcher bar is a true capsule (half `sidebarFootBarHeight`), only 2 pt rounder, so the glass
+    /// keeps nearly the same corners through the morph.
+    static let sidebarProfileSwitcherCornerRadius: CGFloat = 20
+    /// Between the open switcher panel's edge and its rows' highlight; the highlight's corners are
+    /// the panel's less this, so the two stay concentric.
+    static let sidebarProfileSwitcherPanelInset: CGFloat = 4
+    /// What the open switcher panel leaves free at the top of the sidebar: the titlebar strip and
+    /// the toolbar under it, plus a little room, so the panel never covers the toolbar.
+    static let sidebarProfileSwitcherPanelTopClearance: CGFloat = sidebarTitlebarTopPadding + 12
 
     /// Top padding for a header on the window's top edge, given whether a window-level notice
     /// band is already there holding the traffic lights.
@@ -955,8 +992,9 @@ struct MessageBubbleShape: Shape {
     }
 }
 
-/// The pin marker on a pinned chat's avatar: the glyph on a `backgroundPrimary` disc inside a
-/// `borderTertiary` hairline, nudged onto the avatar's bottom-trailing corner.
+/// The pin marker on a pinned chat's avatar: the outline pin on a `backgroundPrimary` disc inside a
+/// `borderTertiary` hairline, the unread badge's size, centred on the avatar's edge at its
+/// bottom-trailing point so it never covers the initials.
 ///
 /// It sits on the avatar rather than beside the title — the prototype's placement — for two
 /// reasons. The title line is where a chat's *name* competes with its timestamp and its status
@@ -969,10 +1007,14 @@ struct MessageBubbleShape: Shape {
 /// reading as chrome.
 struct ChatAvatarPinBadge: View {
     var body: some View {
-        Image(systemName: "pin.fill")
+        Image(systemName: "pin")
             .font(.caption2.weight(.semibold))
+            .imageScale(.small)
             .foregroundStyle(WNColor.backgroundContentPrimary)
-            .padding(3)
+            .frame(
+                width: MessagesLayout.chatAvatarPinBadgeSize,
+                height: MessagesLayout.chatAvatarPinBadgeSize
+            )
             .background {
                 Circle()
                     .fill(WNColor.backgroundPrimary)
@@ -981,7 +1023,7 @@ struct ChatAvatarPinBadge: View {
                             .strokeBorder(WNColor.borderTertiary, lineWidth: 1)
                     }
             }
-            .offset(x: 2, y: 2)
+            .offset(x: MessagesLayout.chatAvatarPinBadgeOffset, y: MessagesLayout.chatAvatarPinBadgeOffset)
             .accessibilityLabel(L10n.string("Pinned"))
     }
 }

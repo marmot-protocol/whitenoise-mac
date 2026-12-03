@@ -138,13 +138,19 @@ struct ConversationToolbarModifier: ViewModifier {
                         .help(L10n.string("Find in Conversation…", locale: locale))
                         .accessibilityIdentifier("conversation.search.open")
 
-                        Button(action: toggleChatInfo) {
-                            Label(
-                                infoTitle,
-                                systemImage: isDetailsPanePresented ? "chevron.right.2" : "info.circle"
+                        // One symbol in both states; the native toggle draws "on" while chat info is
+                        // open (M-20), instead of swapping to a different glyph.
+                        Toggle(
+                            isOn: Binding(
+                                get: { isDetailsPanePresented },
+                                set: { _ in toggleChatInfo() }
                             )
-                            .contentTransition(.symbolEffect(.replace))
+                        ) {
+                            Label(infoTitle, systemImage: "info.circle")
                         }
+                        .toggleStyle(.button)
+                        // The "on" state in monochrome rather than the system accent (M-22).
+                        .tint(WNColor.fillPrimary)
                         .help(infoTitle)
                         .accessibilityLabel(infoTitle)
                         .accessibilityIdentifier("conversation.info.toggle")

@@ -14,8 +14,8 @@ nonisolated enum ChatListRowClickAction: Equatable, Sendable {
 ///
 /// SwiftUI's single-selection `List(selection: Binding<String?>)` cannot preserve Finder/Mail
 /// Command-click toggling on the already-open row or Shift-range anchoring from the open chat on
-/// macOS, so row clicks route through this policy while `List(selection:)` owns native sidebar
-/// highlight and keyboard arrow navigation when batch selection is inactive.
+/// macOS, so row clicks route through this policy while `List(selection:)` owns keyboard arrow
+/// navigation when batch selection is inactive. The row draws the selection itself (M-22).
 nonisolated enum ChatListRowClickPolicy {
     static func action(
         modifiers: NSEvent.ModifierFlags,
