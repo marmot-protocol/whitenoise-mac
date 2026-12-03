@@ -59,6 +59,9 @@ extension WorkspaceState {
             // reactivates a matching signed-out account on login, so that identity's chats come
             // back through the real flow rather than around it.
             if signedInAccounts.isEmpty {
+                // The `refreshAccountProfiles()` that ends a ready launch never runs here, so a
+                // profile unlinked while the app was quit has its notifications withdrawn now.
+                await AccountExit.clearNotificationsForUnlinkedAccounts(in: self)
                 authenticationMode = .landing
                 phase = .onboarding
                 runtime.recordHostPerformance(
@@ -205,10 +208,9 @@ extension WorkspaceState {
         // Settings → Profile is showing account A's name in an open editor and a seal earned by
         // account A's address. Neither survives the switch: B's settings load writes the new draft,
         // and an edit session left open over it would let A's baseline be restored onto B.
-        // The web image picker is shared across profiles too, so close and clear it before B can
-        // inherit A's search or selected tile.
+        // The web image picker is shared across profiles too, so close it before B can inherit
+        // A's search or selected tile; its search model goes with the sheet.
         closeProfileImagePicker()
-        profileImageSearchQuery = ""
         resetProfileEditingState()
         closeNewChatComposer()
         resetComposeContacts()
@@ -456,6 +458,7 @@ extension WorkspaceState {
                 let enteredAccountIdHex = activeAccount?.accountIdHex
                 await activateReadyState()
                 await presentImprovementsPromptIfNeeded(forEnteredAccountIdHex: enteredAccountIdHex)
+                Task { [weak self] in await self?.refreshAccountProfiles() }
                 return nil
             }
             let summaries = try await FFIExecutor.run { try client.listAccounts() }
@@ -481,6 +484,7 @@ extension WorkspaceState {
             let enteredAccountIdHex = activeAccount?.accountIdHex
             await activateReadyState()
             await presentImprovementsPromptIfNeeded(forEnteredAccountIdHex: enteredAccountIdHex)
+            Task { [weak self] in await self?.refreshAccountProfiles() }
             return nil
         } catch MarmotKitError.AccountUnlinked(let accountRef) {
             lastError = UserFacingError.message(for: MarmotKitError.AccountUnlinked(accountRef: accountRef))
@@ -676,6 +680,11 @@ extension WorkspaceState {
         let selectedGroupId = wasActive ? selectedChat?.id : nil
         suppressMediaDiskStores(forAccountId: removedAccountId)
         defer { resumeMediaDiskStores(forAccountId: removedAccountId) }
+        if account.unlinked {
+            // Once removed it is out of the list every later sweep reads.
+            await localNotificationCenter.removeNotifications(
+                forAccountIdHexes: [removedAccountIdHex.lowercased()], includingIdentifiers: [])
+        }
         // Outside the `do`: a wipe that went through is still reported if a later step fails.
         var outcome: WipeOutcomeFfi?
         // MDK answered that it no longer holds the account, so it is gone too.
@@ -742,6 +751,9 @@ extension WorkspaceState {
                 // Active-account removal clears it through `resetActiveAccountUIState()`. See #177.
                 RemoteImageLoader.shared.clearCache()
             }
+            // The GIF cache remembers media URLs from the removed account's chats; clear it on
+            // either branch (kept out of `resetActiveAccountUIState()`, which is not to grow).
+            GiphyPlaybackCache.shared.removeAll()
 
             // Deliberately `signedInAccounts`, not `accounts`: removing the last signed-in
             // identity while a deactivated one remains on this Mac leaves nothing to render, and
@@ -884,9 +896,6 @@ extension WorkspaceState {
         isCreatingChat = false
 
         isGroupImagePickerPresented = false
-        groupImageSearchQuery = ""
-        groupImageResults = []
-        invalidateGroupImageSearch()
         closeProfileImagePicker()
         profileImageUploadGeneration &+= 1
         isUploadingProfileImage = false
@@ -1114,10 +1123,11 @@ extension WorkspaceState {
         // every read here, the local one first on every call (outside the relay refresh's guard, as
         // an earlier refresh may still be waiting on a relay) and again after the relay refresh.
         func reloadLeavingAMissedUnlink() async {
-            guard (try? await accountRoster.reload(from: client)) != nil,
-                let active = activeAccount, active.unlinked
-            else { return }
-            await AccountExit.leaveSignedOutAccount(accountIdHex: active.accountIdHex.lowercased(), in: self)
+            guard (try? await accountRoster.reload(from: client)) != nil else { return }
+            if let active = activeAccount, active.unlinked {
+                await AccountExit.leaveSignedOutAccount(accountIdHex: active.accountIdHex, in: self)
+            }
+            await AccountExit.clearNotificationsForUnlinkedAccounts(in: self)
         }
         await reloadLeavingAMissedUnlink()
 
@@ -1144,8 +1154,15 @@ extension WorkspaceState {
         try await accountRoster.reload(from: client, including: preferredAccount)
         resetComposeContacts()
         clearFollows()
+        let switchedAccounts = activeAccountId != preferredAccount.id
         activeAccountId = preferredAccount.id
         invalidateNotificationSettingsOperations()
+        if switchedAccounts {
+            // Peer names are scoped to the active account's directory view, like every other
+            // switch path clears them; a sign-in or added profile must not inherit the last one's.
+            peerProfileFFICache.removeAll()
+            clearPeerProfileRefreshState()
+        }
         UserDefaults.standard.set(preferredAccount.id, forKey: Self.activeAccountKey)
         invalidateSidebarMessageSearch(clearQuery: true)
         clearAllComposerDrafts()
@@ -1190,6 +1207,7 @@ extension WorkspaceState {
         // process-lifetime decoded-image cache; those images derive from attacker-controlled
         // peer `picture` URLs and would otherwise survive the wipe in memory. See #177.
         RemoteImageLoader.shared.clearCache()
+        GiphyPlaybackCache.shared.removeAll()
         RemoteGIFLoadingPreference.shared.reset()
         StickerLoadingPreference.shared.reset()
         DictationPreference.shared.reset()

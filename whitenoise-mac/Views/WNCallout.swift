@@ -157,14 +157,14 @@ private struct WNStandardCallout: View {
                 Text(title)
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(intent.accent)
-                    .lineLimit(nil)
-                    .fixedSize(horizontal: false, vertical: true)
 
+                // Avoid vertical `fixedSize`: `NavigationSplitView` probes column min-height at
+                // zero width, where vertical `fixedSize` wraps one character per line and expands
+                // the entire split view past the window bounds.
                 Text(message)
                     .font(.subheadline)
                     .foregroundStyle(intent.detail)
-                    .lineLimit(nil)
-                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
 
                 if let action {
                     // A capsule, as the column's other buttons (Done, Cancel, Continue).

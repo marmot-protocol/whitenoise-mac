@@ -1,0 +1,88 @@
+name: Mac Staging Nightly
+
+on:
+  schedule:
+    # Nightly at 03:17 UTC (04:17 CET). Skips automatically if develop HEAD already has a staging/* tag.
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      tag_staging:
+        description: "Create a lightweight staging/YYYY.MM.DD bookmark tag on this develop commit"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-staging-nightly
+  cancel-in-progress: false
+
+jobs:
+  build-and-upload:
+    name: Build & upload Staging TestFlight
+    if: github.ref == 'refs/heads/develop'
+    runs-on: macos-26
+    environment: apple-staging-signing
+    timeout-minutes: 65
+    permissions:
+      contents: write
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check if scheduled build is needed
+        id: check
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT_NAME" = "schedule" ] && [ -n "$(git tag --points-at HEAD 'staging/*')" ]; then
+            echo "HEAD already has a staging/* tag; skipping scheduled nightly build."
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Verify MarmotKit release channel
+        if: steps.check.outputs.should_build == 'true'
+        run: scripts/ci/check-marmotkit-channel.sh develop
+
+      - name: Cache MarmotKit binary artifact
+        if: steps.check.outputs.should_build == 'true'
+        uses: ./.github/actions/marmotkit-cache
+
+      - name: Archive, verify, and upload Staging TestFlight
+        if: steps.check.outputs.should_build == 'true'
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          ASC_API_KEY_P8_BASE64: ${{ secrets.ASC_API_KEY_P8_BASE64 }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          OTLP_TOKEN_WN_MAC: ${{ secrets.OTLP_TOKEN_WN_MAC }}
+          AUDIT_LOG_TOKEN_WN_MAC: ${{ secrets.AUDIT_LOG_TOKEN_WN_MAC }}
+          GIPHY_API_KEY_WN_MAC: ${{ secrets.GIPHY_API_KEY_WN_MAC }}
+        run: |
+          # Build-time only (never committed to develop). Monotonic YYYYMMDD.<run_number>.
+          STAMP="$(date -u +%Y%m%d).${GITHUB_RUN_NUMBER}"
+          echo "Staging build number: $STAMP"
+          scripts/ci/archive-and-upload.sh staging "$STAMP"
+
+      - name: Create staging bookmark tag
+        if: ${{ steps.check.outputs.should_build == 'true' && (github.event_name == 'schedule' || inputs.tag_staging) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          BASE_TAG="staging/$(date -u +%Y.%m.%d)"
+          if gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${BASE_TAG}" >/dev/null 2>&1; then
+            TAG="${BASE_TAG}-${GITHUB_RUN_NUMBER}"
+          else
+            TAG="${BASE_TAG}"
+          fi
+          gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+            -f ref="refs/tags/${TAG}" \
+            -f sha="${GITHUB_SHA}" >/dev/null
+          echo "Created bookmark tag: ${TAG} -> ${GITHUB_SHA}"

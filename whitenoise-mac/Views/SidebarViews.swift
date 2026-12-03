@@ -170,6 +170,8 @@ struct ChatListDrawerView: View {
                         deviceLinking: deviceLinking,
                         historyNotices: historyNotices,
                         recoveryStatus: recoveryStatus,
+                        // With no chats, the detail pane's empty state says the same thing.
+                        showsPostLinkNotice: !workspace.hasNoChats,
                         onOpenDevicesSettings: onOpenDevicesSettings,
                         onRowHeightChange: { row, height in noticeRowHeights[row] = height }
                     )
@@ -490,6 +492,7 @@ private struct SidebarAccountNoticeRows: View {
     let deviceLinking: DeviceLinkingViewModel?
     let historyNotices: HistoryNoticesViewModel?
     let recoveryStatus: AccountRecoveryStatusViewModel?
+    let showsPostLinkNotice: Bool
     let onOpenDevicesSettings: () -> Void
     /// Each row's drawn height, 0 once it is gone, so the drawer can keep its empty state under them.
     var onRowHeightChange: (SidebarNoticeRow, CGFloat) -> Void = { _, _ in }
@@ -511,6 +514,10 @@ private struct SidebarAccountNoticeRows: View {
                 AccountCatchingUpRow(model: recoveryStatus)
                     .modifier(SidebarNoticeRowHeightReader(row: .catchingUp, onChange: onRowHeightChange))
             }
+            if showsPostLinkNotice, let deviceLinking, deviceLinking.showsPostLinkChatsNotice {
+                PostLinkChatsNoticeBanner(model: deviceLinking, onOpenDevicesSettings: onOpenDevicesSettings)
+                    .modifier(SidebarNoticeRowHeightReader(row: .postLinkChats, onChange: onRowHeightChange))
+            }
         }
         // The callouts are filled boxes inside the rows' margins and wrap in full; history notices
         // dismiss from the × in their corner.
@@ -527,6 +534,7 @@ private enum SidebarNoticeRow: Hashable {
     case deviceWarnings
     case historyNotices
     case catchingUp
+    case postLinkChats
 }
 
 /// Reports a notice row's height as it changes, and 0 when the row leaves the list (its model

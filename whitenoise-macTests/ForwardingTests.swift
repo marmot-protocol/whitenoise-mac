@@ -84,6 +84,7 @@ struct ForwardingTests {
         #expect(runtime.sentTextClientTokens.isEmpty)
         #expect(!state.isForwardPickerPresented)
         #expect(state.forwardingMessageIds.isEmpty)
+        #expect(state.pendingOutgoingMediaMessagesByConversation.isEmpty)
         #expect(state.lastError == nil)
         #expect(model.phase == .choosing)
     }
