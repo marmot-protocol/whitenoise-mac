@@ -246,7 +246,6 @@ struct NotificationPreviewFooter: View {
 /// reading while the permission is missing and the radios above are disabled.
 struct NotificationPreviewExample: View {
     let text: String
-    let isEnabled: Bool
 
     var body: some View {
         Label(text, systemImage: "bell.badge")
