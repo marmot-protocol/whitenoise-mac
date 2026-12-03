@@ -1727,7 +1727,10 @@ struct MessageMediaAttachmentView: View {
                         MessageAttachmentStatusRow(
                             systemImage: "arrow.down.circle",
                             title: attachment.fileName,
-                            detail: attachment.mediaType,
+                            detail: AttachmentContentType.kindLabel(
+                                mediaType: attachment.mediaType,
+                                fileName: attachment.fileName
+                            ),
                             isOutgoing: isOutgoing,
                             isLoading: true
                         )
@@ -1835,7 +1838,7 @@ struct MessageMediaAttachmentView: View {
     }
 
     private func mediaDetail(_ download: MessageMediaDownload) -> String {
-        download.detailText(fallbackMediaType: attachment.mediaType)
+        download.detailText(fallbackMediaType: attachment.mediaType, fallbackFileName: attachment.fileName)
     }
 }
 
@@ -1843,18 +1846,7 @@ struct MessageMediaAttachmentView: View {
 /// Used only for loaded document cards — never in place of a meaningful failed or loading state.
 nonisolated enum AttachmentFileTypeIcon {
     static func contentType(mediaType: String, fileName: String) -> UTType {
-        let trimmedMediaType = mediaType.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmedMediaType.isEmpty,
-            let mimeType = UTType(mimeType: trimmedMediaType),
-            !mimeType.isDynamic
-        {
-            return mimeType
-        }
-        let ext = URL(fileURLWithPath: fileName).pathExtension.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !ext.isEmpty, let extType = UTType(filenameExtension: ext) {
-            return extType
-        }
-        return .data
+        AttachmentContentType.resolve(mediaType: mediaType, fileName: fileName)
     }
 
     static func icon(mediaType: String, fileName: String) -> NSImage {
@@ -1899,7 +1891,7 @@ struct MessageDocumentAttachmentRow: View {
     }
 
     private var mediaDetail: String {
-        download.detailText(fallbackMediaType: attachment.mediaType)
+        download.detailText(fallbackMediaType: attachment.mediaType, fallbackFileName: attachment.fileName)
     }
 
     @MainActor
