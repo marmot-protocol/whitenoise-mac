@@ -58,7 +58,12 @@ extension View {
         // The biggest glass buttons Apple draws, as on Xcode's welcome card (M-108).
         if #available(macOS 26.0, *), tier != .plain {
             switch tier {
-            case .primary: buttonStyle(.glassProminent).tint(WNColor.fillPrimary)
+            case .primary:
+                // The label takes the ink fill's own content colour: prominent glass keeps a white
+                // label whatever the tint, which vanishes on Dark's white fill.
+                buttonStyle(.glassProminent)
+                    .tint(WNColor.fillPrimary)
+                    .foregroundStyle(WNColor.fillContentPrimary)
             default: buttonStyle(.glass)
             }
         } else {
