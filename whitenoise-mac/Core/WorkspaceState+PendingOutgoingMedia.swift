@@ -39,16 +39,22 @@ extension WorkspaceState {
         }
     }
 
-    /// Re-runs a failed outgoing message with the same durable client token. MarmotKit decides
-    /// whether this is a retry of retained bytes or an already-admitted message.
+    /// Re-runs a failed outgoing message with the same durable client token unless MDK terminally
+    /// refused that token with `.refusedNewMembers`, in which case a fresh token starts a new
+    /// submission against the current group membership.
     func retryPendingOutgoingMediaMessage(_ id: PendingOutgoingMediaMessage.ID) {
         guard let draftKey = selectedComposerDraftKey,
             let index = pendingOutgoingMediaMessagesByConversation[draftKey]?.firstIndex(where: { $0.id == id }),
-            pendingOutgoingMediaMessagesByConversation[draftKey]?[index].state == .failed,
+            let message = pendingOutgoingMediaMessagesByConversation[draftKey]?[index],
+            message.state == .failed,
             let account = activeAccount,
             account.id == draftKey.accountId,
             let client
         else { return }
+        if message.needsFreshClientTokenOnRetry {
+            pendingOutgoingMediaMessagesByConversation[draftKey]?[index].clientToken = UUID().uuidString.lowercased()
+            pendingOutgoingMediaMessagesByConversation[draftKey]?[index].needsFreshClientTokenOnRetry = false
+        }
         // Off `.failed` synchronously, so the guard above makes retries single-flight: MDK uploads
         // to Blossom with fresh nonces before checking `client_token`, so a second click before the
         // UI hides Retry must not launch a concurrent upload for the same message.
@@ -182,6 +188,7 @@ extension WorkspaceState {
                 groupIdHex: draftKey.chatId
             )
         } catch {
+            var refusedNewMembers = false
             // An interrupted host await can race durable local admission. Resolve that ambiguity
             // with the same token rather than creating another semantic media send on retry.
             if let status = try? client.localSendStatus(
@@ -202,12 +209,20 @@ extension WorkspaceState {
                         client: client
                     )
                     return
-                case .rejected, .refusedNewMembers:
+                case .rejected:
                     break
+                case .refusedNewMembers:
+                    // MDK permanently refuses this token because the group gained a member account
+                    // before admission. Nothing was sent, so Retry must mint a fresh client token.
+                    refusedNewMembers = true
                 }
             }
             lastError = UserFacingError.message(for: error)
-            setPendingOutgoingMediaMessageState(.failed, for: id, in: draftKey)
+            markPendingOutgoingMediaMessageFailed(
+                for: id,
+                in: draftKey,
+                needsFreshClientTokenOnRetry: refusedNewMembers
+            )
             return
         }
 
@@ -251,6 +266,18 @@ extension WorkspaceState {
         guard let index = pendingOutgoingMediaMessagesByConversation[draftKey]?.firstIndex(where: { $0.id == id })
         else { return }
         pendingOutgoingMediaMessagesByConversation[draftKey]?[index].state = state
+    }
+
+    private func markPendingOutgoingMediaMessageFailed(
+        for id: PendingOutgoingMediaMessage.ID,
+        in draftKey: ComposerDraftKey,
+        needsFreshClientTokenOnRetry: Bool
+    ) {
+        guard let index = pendingOutgoingMediaMessagesByConversation[draftKey]?.firstIndex(where: { $0.id == id })
+        else { return }
+        pendingOutgoingMediaMessagesByConversation[draftKey]?[index].state = .failed
+        pendingOutgoingMediaMessagesByConversation[draftKey]?[index].needsFreshClientTokenOnRetry =
+            needsFreshClientTokenOnRetry
     }
 
     private func removePendingOutgoingMediaMessage(
