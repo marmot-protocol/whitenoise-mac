@@ -1,0 +1,61 @@
+name: Mac Production Release (TestFlight)
+
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-production-release
+  cancel-in-progress: false
+
+jobs:
+  # Runs without the apple-production-signing environment so channel failures
+  # are rejected before any production credentials are touched.
+  verify-channel:
+    name: Verify Stable MarmotKit channel
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify Stable MarmotKit channel on master
+        run: scripts/ci/check-marmotkit-channel.sh master
+
+      - name: Verify committed version and build number
+        run: python3 scripts/ci/read-app-version.py
+
+  build-and-upload:
+    name: Build & upload Production TestFlight
+    needs: verify-channel
+    if: github.ref == 'refs/heads/master'
+    runs-on: macos-26
+    environment: apple-production-signing
+    timeout-minutes: 65
+
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Cache MarmotKit binary artifact
+        uses: ./.github/actions/marmotkit-cache
+
+      - name: Archive, verify, and upload Production TestFlight
+        env:
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          ASC_API_KEY_P8_BASE64: ${{ secrets.ASC_API_KEY_P8_BASE64 }}
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          OTLP_TOKEN_WN_MAC: ${{ secrets.OTLP_TOKEN_WN_MAC }}
+          AUDIT_LOG_TOKEN_WN_MAC: ${{ secrets.AUDIT_LOG_TOKEN_WN_MAC }}
+          GIPHY_API_KEY_WN_MAC: ${{ secrets.GIPHY_API_KEY_WN_MAC }}
+        run: scripts/ci/archive-and-upload.sh production
