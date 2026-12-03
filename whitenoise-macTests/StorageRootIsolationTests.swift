@@ -118,7 +118,7 @@ struct StorageRootIsolationTests {
     // MARK: - Media cache
 
     @Test func theSharedMediaCacheNeverResolvesIntoApplicationSupport() throws {
-        let resolved = try #require(MessageMediaDiskCache.shared.testingResolvedDirectoryURL)
+        let resolved = try #require(MessageMediaDiskCache.shared.resolvedDirectoryURL)
         let applicationSupport = try FileManager.default.url(
             for: .applicationSupportDirectory,
             in: .userDomainMask,
@@ -187,7 +187,7 @@ struct StorageRootIsolationTests {
     @MainActor
     @Test func aWorkspaceBuiltWithNoCacheGetsTheTestScopedOne() throws {
         let state = WorkspaceState()
-        let resolved = try #require(state.mediaDiskCache.testingResolvedDirectoryURL)
+        let resolved = try #require(state.mediaDiskCache.resolvedDirectoryURL)
 
         #expect(
             resolved.path(percentEncoded: false)

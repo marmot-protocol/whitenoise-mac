@@ -25,9 +25,14 @@ enum AccountExit {
     /// out. `AccountRoster` installs reads in order, so this one's read lands after that one, and
     /// every recovery decides from the installed list rather than from its own read.
     static func leaveSignedOutAccount(accountIdHex: String, in workspace: WorkspaceState) async {
+        let normalizedAccountIdHex = accountIdHex.lowercased()
         guard let client = workspace.client,
-            let account = workspace.accounts.first(where: { $0.accountIdHex.lowercased() == accountIdHex })
-        else { return }
+            let account = workspace.accounts.first(where: { $0.accountIdHex.lowercased() == normalizedAccountIdHex })
+        else {
+            await workspace.localNotificationCenter.removeNotifications(
+                forAccountIdHexes: [normalizedAccountIdHex], includingIdentifiers: [])
+            return
+        }
         let wasActive = workspace.activeAccountId == account.id
         let selectedGroupId = wasActive ? workspace.selectedChat?.id : nil
         // MDK has signed it out already, so the app follows even if the next read fails. The event
@@ -55,6 +60,44 @@ enum AccountExit {
             }
             workspace.lastError = UserFacingError.message(for: error)
         }
+        // After signing out, so MDK is not kept waiting on Notification Center, and whether or not
+        // that finished: the account is unlinked either way.
+        await workspace.localNotificationCenter.removeNotifications(
+            forAccountIdHexes: [normalizedAccountIdHex], includingIdentifiers: [])
+    }
+
+    /// Withdraws the notifications of every profile marked unlinked: one unlinked while the app was
+    /// quit, or whose live event was missed. One pass over Notification Center for all of them, and
+    /// none when no profile is unlinked.
+    static func clearNotificationsForUnlinkedAccounts(in workspace: WorkspaceState) async {
+        let unlinked = Set(workspace.accounts.filter(\.unlinked).map { $0.accountIdHex.lowercased() })
+        guard !unlinked.isEmpty else { return }
+        await workspace.localNotificationCenter.removeNotifications(
+            forAccountIdHexes: unlinked, includingIdentifiers: [])
+    }
+
+    /// The listed account a notification is for: by id first, then by reference.
+    static func notificationAccount(
+        accountIdHex: String,
+        accountRef: String,
+        in workspace: WorkspaceState
+    ) -> AccountItem? {
+        let normalized = accountIdHex.lowercased()
+        return workspace.accounts.first { $0.accountIdHex.lowercased() == normalized }
+            ?? workspace.accounts.first { $0.accountRef == accountRef || $0.id == accountRef }
+    }
+
+    /// Whether a notification for `accountIdHex`/`accountRef` must be suppressed because the
+    /// account is marked unlinked, or was known when processing started and has since been removed.
+    static func shouldSuppressNotification(
+        accountIdHex: String,
+        accountRef: String,
+        wasKnownAtStart: Bool,
+        in workspace: WorkspaceState
+    ) -> Bool {
+        guard let account = notificationAccount(accountIdHex: accountIdHex, accountRef: accountRef, in: workspace)
+        else { return wasKnownAtStart }
+        return account.unlinked
     }
 
     /// Deletes an account another device unlinked, once nothing else is changing accounts.
