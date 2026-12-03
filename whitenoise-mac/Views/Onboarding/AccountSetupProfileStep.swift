@@ -301,7 +301,7 @@ struct AccountSetupProfileIntro: View {
     }
 }
 
-/// The form itself: the privacy card over Name and About, as on the sign-up pane.
+/// The form itself: Name and About with the privacy card under them, as on the sign-up pane (M-108).
 struct AccountSetupProfileForm: View {
     @Environment(\.locale) private var locale
     @Binding var displayName: String
@@ -316,8 +316,6 @@ struct AccountSetupProfileForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: OnboardingLayout.titleToFieldsSpacing) {
-            ProfilePrivacyNote(isExpanded: isPrivacyNoteInitiallyExpanded)
-
             VStack(alignment: .leading, spacing: OnboardingLayout.fieldSpacing) {
                 WNInput(
                     label: L10n.string("Name", locale: locale),
@@ -341,6 +339,8 @@ struct AccountSetupProfileForm: View {
                 .accessibilityIdentifier("onboarding.account-setup.about")
             }
             .tint(WNColor.textPrimary)
+
+            ProfilePrivacyNote(isExpanded: isPrivacyNoteInitiallyExpanded)
         }
         .onChange(of: aboutHasFocus) { _, focused in isAboutFocused.wrappedValue = focused }
     }

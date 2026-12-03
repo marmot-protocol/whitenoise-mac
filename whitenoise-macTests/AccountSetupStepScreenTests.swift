@@ -217,7 +217,7 @@ import Testing
     }
 
     /// With the privacy card open the column is taller than the smallest window in every language
-    /// but Chinese. The screen still opens at its top, where the card is, and scrolling reaches
+    /// but Chinese. The screen still opens at its top, and scrolling reaches
     /// Save and Not Now.
     @Test func anOpenedPrivacyCardKeepsSaveAndNotNowReachable() throws {
         let model = OnboardingCoordinator.preview(steps: [
@@ -240,8 +240,8 @@ import Testing
 
             let geometry = try #require(
                 F.scrollGeometry(screen, size: Self.windowSize), "\(language): no scroll view")
-            // The top of the column — the opened card — is in view, and scrolling reaches its end.
-            #expect(geometry.visibleTop <= 0.5, "\(language): the opened card is out of view — \(geometry)")
+            // The screen opens at the top of its column, and scrolling reaches its end.
+            #expect(geometry.visibleTop <= 0.5, "\(language): the column did not open at its top — \(geometry)")
             #expect(geometry.maximumVisibleBottom >= geometry.documentHeight - 1, "\(language): \(geometry)")
         }
     }
