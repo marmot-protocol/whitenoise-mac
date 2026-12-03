@@ -161,7 +161,7 @@ private struct WebImageSearchField: View {
     var body: some View {
         HStack(spacing: 8) {
             TextField(L10n.string("Search images"), text: $model.query)
-                .wnPillField()
+                .textFieldStyle(.roundedBorder)
                 .focused(focus, equals: .search)
                 .onSubmit(search)
                 // Into the grid without reaching for the mouse or tabbing past the buttons.
