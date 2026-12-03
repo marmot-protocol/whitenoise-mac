@@ -8,24 +8,22 @@
 import AppKit
 import SwiftUI
 
-/// The onboarding card (M-108): one fixed width, the height of its pane, rounded corners, on the
-/// window background, as Xcode's welcome card is.
+/// The onboarding card (M-108): one fixed portrait size on the window background, as Xcode's
+/// welcome card is.
 ///
 /// It stands in one of two places, and looks the same in both:
 /// - **as the window**, when no other profile is signed in (a first launch, or after the last
-///   profile signed out): the main window takes the card's size and shape, with no title bar or
-///   traffic lights, and its ✕ closes the window. See `OnboardingCardWindowStyle`.
-/// - **over the app**, when another profile is signed in (Add Profile, and a new profile's account
-///   setup after it): the card sits centred over the window with a dimmed overlay under it. See
-///   `OnboardingCardOverlay`.
+///   profile signed out): the main window takes the card's size, with no title bar or traffic
+///   lights and the system's own corners and shadow, and its ✕ closes the window. See
+///   `OnboardingCardWindowStyle`.
+/// - **as the Add Profile sheet** over a signed-in window, with the sheet's own backdrop.
 struct OnboardingCard<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
         content
-            .frame(width: OnboardingLayout.cardWidth)
+            .frame(width: OnboardingLayout.cardWidth, height: OnboardingLayout.cardHeight)
             .background(Color(nsColor: .windowBackgroundColor))
-            .clipShape(RoundedRectangle(cornerRadius: OnboardingLayout.cardCornerRadius, style: .continuous))
     }
 }
 
@@ -39,7 +37,7 @@ struct OnboardingCardHeader: View {
     var body: some View {
         HStack {
             if let exit {
-                GlassCircleCloseButton(symbol: exit.symbol, help: exit.helpKey, action: exit.action)
+                OnboardingCardHeaderButton(exit: exit)
                     .keyboardShortcut(Self.shortcut(for: exit))
                     .accessibilityIdentifier(exit.accessibilityIdentifier)
                     .disabled(!isExitEnabled)
@@ -68,19 +66,44 @@ struct OnboardingCardHeader: View {
     }
 }
 
-/// The card over the app: a dimmed overlay across the whole window, the card centred on it with
-/// its own shadow. The card's ✕ or ‹ is the way back.
+/// The header's ✕ or ‹: a clear glass circle, the secondary control Xcode's welcome card closes
+/// with, rather than an ink disc. Bordered before macOS 26.
+private struct OnboardingCardHeaderButton: View {
+    let exit: OnboardingExitControl
+
+    var body: some View {
+        let button = Button(action: exit.action) {
+            Image(systemName: exit.symbol)
+                .font(.title3)
+                .foregroundStyle(WNColor.textPrimary)
+                .frame(width: 22, height: 22)
+        }
+        .buttonBorderShape(.circle)
+        .controlSize(.large)
+        .help(L10n.string(exit.helpKey))
+        .accessibilityLabel(L10n.string(exit.helpKey))
+
+        if #available(macOS 26.0, *) {
+            button.buttonStyle(.glass)
+        } else {
+            button.buttonStyle(.bordered)
+        }
+    }
+}
+
+/// The card in a window it does not fill: a signed-out profile's onboarding while another profile
+/// is still signed in. Centred on the window's under-page background, with corners and a shadow of its own.
 struct OnboardingCardOverlay<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
         ZStack {
-            // Opaque to the pointer: nothing under it can be clicked while the card is up.
-            WNColor.overlayPrimary
+            Color(nsColor: .underPageBackgroundColor)
                 .ignoresSafeArea()
                 .accessibilityHidden(true)
 
             OnboardingCard { content }
+                .clipShape(RoundedRectangle(cornerRadius: OnboardingLayout.cardCornerRadius, style: .continuous))
                 .shadow(color: Color(nsColor: .shadowColor).opacity(0.25), radius: 24, y: 8)
                 .padding(OnboardingLayout.cardEdgeInset)
         }
@@ -89,9 +112,9 @@ struct OnboardingCardOverlay<Content: View>: View {
 
 extension View {
     /// Makes the window this view is in the onboarding card while the view is on screen: no title
-    /// bar, toolbar or traffic lights, a clear background so the card's rounded corners are the
-    /// window's, movable by its background, sized to the card and not resizable. The window gets
-    /// its usual chrome, size and position back when the view goes away.
+    /// bar, toolbar or traffic lights, the system's corners and shadow, movable by its background,
+    /// sized to the card and not resizable. The window gets its usual chrome, size and position
+    /// back when the view goes away.
     func onboardingCardWindow() -> some View {
         modifier(OnboardingCardWindowStyle())
     }
@@ -102,9 +125,9 @@ private struct OnboardingCardWindowStyle: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            // The card's own height, not the window's: measured inside a window that is sized to
-            // the card, an offered height would only ever confirm itself.
-            .fixedSize(horizontal: false, vertical: true)
+            // Under the hidden title bar too: the card starts at the window's top edge, with no
+            // strip of title bar above it.
+            .ignoresSafeArea()
             .onGeometryChange(for: CGSize.self) { $0.size } action: { cardSize = $0 }
             .toolbar(removing: .title)
             .toolbarVisibility(.hidden, for: .windowToolbar)
@@ -162,8 +185,6 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
             window.isMovableByWindowBackground = true
-            window.backgroundColor = .clear
-            window.isOpaque = false
             setTrafficLightsHidden(true, in: window)
             fitWindow()
         }

@@ -160,8 +160,8 @@ enum AccountSetupStepLayoutMetrics {
 }
 
 /// A step screen's body: a hero, the step's content and its actions, in the onboarding column,
-/// in the card — Sign Up's layout. The card is as tall as the column; a column taller than the
-/// window has room for scrolls inside the card instead of pushing its actions off the bottom edge.
+/// in the card — Sign Up's layout. The column sits in the middle of the fixed-size card; a column
+/// taller than the card scrolls inside it instead of pushing its actions off the bottom edge.
 struct AccountSetupStepLayout<Hero: View, Content: View, Actions: View>: View {
     @ViewBuilder var hero: Hero
     @ViewBuilder var content: Content
@@ -227,7 +227,7 @@ struct AccountSetupActionColumn<Actions: View>: View {
         VStack(spacing: OnboardingLayout.actionSpacing) {
             actions
         }
-        // The scaffold's focused width (M-108), narrower than the column above.
+        // The column's width (M-108): every field, container and button shares it.
         .frame(width: OnboardingLayout.actionWidth)
     }
 }

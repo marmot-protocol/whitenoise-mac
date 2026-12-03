@@ -7,9 +7,9 @@
 
 import SwiftUI
 
-/// An onboarding pane in the card (M-108): the header row (the way out and the pane's title), the
-/// hero, the pane's content and its actions, one column down the middle of a card whose height is
-/// the pane's.
+/// An onboarding pane in the card (M-108): the header row (the way out and the pane's title), then
+/// the hero, the pane's content and its actions, one column centred in the rest of the fixed-size
+/// card.
 ///
 /// **The hero is the one part a pane may replace.** Welcome and Sign In stand the mark over "White
 /// Noise" (`OnboardingMarkHero`); the sign-up pane puts the avatar being created in its place — the
@@ -44,8 +44,8 @@ struct OnboardingScaffold<Hero: View, Content: View, Actions: View>: View {
             OnboardingCardHeader(exit: exit, isExitEnabled: isExitEnabled, title: title)
                 .padding(.horizontal, OnboardingLayout.cardEdgeInset)
 
-            // Scrolls only once the card is taller than the window can hold (the sign-up pane with
-            // its privacy note open, over a short window); the header stays put.
+            // Scrolls only once the pane is taller than the card (the sign-up pane with its privacy
+            // note open); the header stays put.
             OnboardingCardScroll {
                 VStack(spacing: 0) {
                     hero
@@ -75,17 +75,18 @@ extension View {
     /// The size and shape every onboarding pane's controls take: the biggest capsules (M-108). Set
     /// once on the pane rather than per button, because the tiers and the fields all read them from
     /// the environment, so a button pair or a field over its button cannot disagree. Not around the
-    /// header row: its ✕ or ‹ keeps its own size. AppKit draws extra large from macOS 26 and the
+    /// header row: its ✕ or ‹ keeps its own size. Field labels start over the typed text. AppKit draws extra large from macOS 26 and the
     /// large size before it.
     func onboardingPaneControls() -> some View {
         controlSize(.extraLarge)
             .wnButtonShape(.capsule)
+            .environment(\.wnInputLabelsAlignToText, true)
     }
 }
 
 /// Where the onboarding card stands (M-108): in the main window's content (`window`: the card is
-/// the window, or stands over it for a new profile's setup), or over the signed-in app for Add
-/// Profile (`sheet`, the name it kept from the sheet it replaces). The panes are the same in both.
+/// the window, or stands in it for a new profile's setup), or in the Add Profile sheet over the
+/// signed-in app (`sheet`). The panes are the same in both.
 enum OnboardingPresentation {
     case window
     case sheet
@@ -95,30 +96,20 @@ extension EnvironmentValues {
     @Entry var onboardingPresentation = OnboardingPresentation.window
 }
 
-/// A scroll view as tall as its content, and no taller than the card can be: the card gets its
-/// content's height, and a card constrained by a short window scrolls instead of clipping.
-///
-/// The content's height is measured rather than asked of the scroll view: a `ScrollView` has no
-/// ideal height of its own, so a window sized to the card would otherwise shrink to the header.
-/// The scroll view lays its content out at full height whatever its own size, so the measurement
-/// is right from the first pass. Shared with the setup step screens.
+/// The card below its header: a pane shorter than that space sits in its middle, and a taller one
+/// scrolls instead of clipping. The card's size is fixed (M-108), so the panes do not resize it as
+/// they swap. Shared with the setup step screens.
 struct OnboardingCardScroll<Content: View>: View {
     @ViewBuilder let content: () -> Content
-    @State private var contentHeight: CGFloat = 0
+    @State private var viewportHeight: CGFloat = 0
 
     var body: some View {
         ScrollView {
             content()
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+                .frame(maxWidth: .infinity, minHeight: viewportHeight)
         }
         .scrollBounceBehavior(.basedOnSize)
-        // Ideal and most both: the card window takes the card at its ideal height, and a card
-        // offered less (over a short window) scrolls.
-        .frame(idealHeight: measuredHeight, maxHeight: measuredHeight)
-    }
-
-    private var measuredHeight: CGFloat? {
-        contentHeight > 0 ? contentHeight : nil
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
     }
 }
 
