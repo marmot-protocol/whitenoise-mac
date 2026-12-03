@@ -35,9 +35,18 @@ struct MainWindowSurfacesTests: WorkspaceTestSupport {
             ) == .extendSelection(defaultAnchor: "open-chat")
         )
 
+        // A plain click inside a selection opens that chat; only ⌘ adds to or removes from it.
         #expect(
             ChatListRowClickPolicy.action(
                 modifiers: [],
+                isBatchSelectionActive: true,
+                openChatId: "open-chat"
+            ) == .openChat
+        )
+
+        #expect(
+            ChatListRowClickPolicy.action(
+                modifiers: [.command],
                 isBatchSelectionActive: true,
                 openChatId: "open-chat"
             ) == .toggleSelection

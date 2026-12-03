@@ -4,8 +4,8 @@ import Observation
 /// Coordinates sidebar search mode visibility against chat-list bulk selection without mutating or
 /// clearing `ChatListSelectionViewModel` when viewing individual global message matches (#1043).
 nonisolated enum SidebarSearchModeSelectionPolicy {
-    /// Bulk chat controls (`ChatListSelectAllRow`, `ChatListSelectionBar`, row checkmarks) are shown
-    /// only in the chat list — never over individual global-message search results.
+    /// A multi-selection (the selected rows' fills and their context menu) is shown only in the chat
+    /// list — never over individual global-message search results.
     static func showsBulkSelectionControls(
         isSelectionActive: Bool,
         isGlobalMessageSearchActive: Bool
