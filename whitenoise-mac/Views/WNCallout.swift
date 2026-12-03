@@ -252,6 +252,8 @@ struct WNSidebarCallout: View {
             Self.fill,
             in: .rect(cornerRadius: MessagesLayout.chatRowSelectionCornerRadius, style: .continuous)
         )
+        // Out to the chat rows' fills, past the list's row inset, as their fills are.
+        .padding(.horizontal, -MessagesLayout.chatRowFillOutset)
         .padding(.vertical, Self.verticalMargin)
     }
 

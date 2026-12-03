@@ -55,8 +55,11 @@ struct AccountHistoryNoticesView: View {
                         .foregroundStyle(WNColor.intentionErrorContent)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         // On the boxes' text column: the sidebar rows have no inset of their own.
-                        .padding(.leading, placement == .sidebarRow ? WNSidebarCallout.textColumnLeading : 0)
-                        .padding(.trailing, placement == .sidebarRow ? WNSidebarCallout.padding : 0)
+                        // Less the box's outset to the rows' fills (`chatRowFillOutset`).
+                        .padding(.leading, placement == .sidebarRow
+                            ? WNSidebarCallout.textColumnLeading - MessagesLayout.chatRowFillOutset : 0)
+                        .padding(.trailing, placement == .sidebarRow
+                            ? WNSidebarCallout.padding - MessagesLayout.chatRowFillOutset : 0)
                         .padding(.bottom, placement == .sidebarRow ? WNSidebarCallout.verticalMargin : 0)
                 }
             }
