@@ -1158,8 +1158,15 @@ extension WorkspaceState {
         try await accountRoster.reload(from: client, including: preferredAccount)
         resetComposeContacts()
         clearFollows()
+        let switchedAccounts = activeAccountId != preferredAccount.id
         activeAccountId = preferredAccount.id
         invalidateNotificationSettingsOperations()
+        if switchedAccounts {
+            // Peer names are scoped to the active account's directory view, like every other
+            // switch path clears them; a sign-in or added profile must not inherit the last one's.
+            peerProfileFFICache.removeAll()
+            clearPeerProfileRefreshState()
+        }
         UserDefaults.standard.set(preferredAccount.id, forKey: Self.activeAccountKey)
         invalidateSidebarMessageSearch(clearQuery: true)
         clearAllComposerDrafts()

@@ -325,11 +325,27 @@ extension WorkspaceState {
     ) -> LocalNotificationRequest {
         let nickname = contactNicknames(forOwnerAccountIdHex: update.accountIdHex)
             .nickname(forContactAccountIdHex: update.sender.accountIdHex)
-        let senderName =
-            nickname
-            ?? PeerDisplayText.sanitize(update.sender.displayName)
-            ?? PeerDisplayText.sanitize(update.sender.accountIdHex)
-            ?? L10n.string("Someone")
+        // The profile cache belongs to the account on screen, so it only names senders of
+        // notifications addressed to that account.
+        let cachedProfile: NotificationSenderName.CachedNames? =
+            if activeAccount?.accountIdHex.caseInsensitiveCompare(update.accountIdHex) == .orderedSame,
+                let resolved = peerProfileFFICache[update.sender.accountIdHex]?.resolved
+            {
+                NotificationSenderName.CachedNames(
+                    profileDisplayName: resolved.profileDisplayName,
+                    profileName: resolved.profileName,
+                    directoryDisplayName: resolved.directoryDisplayName
+                )
+            } else {
+                nil
+            }
+        let senderName = NotificationSenderName.resolve(
+            nickname: nickname,
+            publishedName: update.sender.displayName,
+            cachedProfile: cachedProfile,
+            senderAccountIdHex: update.sender.accountIdHex,
+            npub: { client?.npub(accountIdHex: update.sender.accountIdHex) }
+        )
         let senderTemplateName = PeerDisplayText.templateFragment(senderName)
         let groupName = PeerDisplayText.sanitize(update.groupName)
         // A GIF's envelope would otherwise put a GIPHY CDN URL on the banner and the lock screen.

@@ -628,6 +628,7 @@ func notificationUpdate(
     notificationKey: String,
     groupIdHex: String = "direct-group",
     senderName: String,
+    senderAccountIdHex: String = "alice1234567890alice1234567890alice1234567890alice1234567890",
     previewText: String? = nil,
     isDm: Bool = true,
     groupName: String? = nil,
@@ -648,8 +649,7 @@ func notificationUpdate(
         isMention: false,
         messageIdHex: messageIdHex ?? "\(notificationKey)-message",
         sender: NotificationUserFfi(
-            accountIdHex: isFromSelf
-                ? account.accountIdHex : "alice1234567890alice1234567890alice1234567890alice1234567890",
+            accountIdHex: isFromSelf ? account.accountIdHex : senderAccountIdHex,
             displayName: senderName,
             pictureUrl: nil
         ),
