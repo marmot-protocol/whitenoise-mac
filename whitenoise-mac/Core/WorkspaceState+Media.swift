@@ -44,7 +44,6 @@ extension WorkspaceState {
         replyDraftContextByConversation.removeAll()
         editingMessageContextByConversation.removeAll()
         pendingMediaAttachmentsByConversation.removeAll()
-        pendingMediaUploadStatesByConversation.removeAll()
     }
 
     func refreshMediaCacheFootprint() async {
@@ -112,7 +111,6 @@ extension WorkspaceState {
             replyDraftContextByConversation[key] = nil
             editingMessageContextByConversation[key] = nil
             pendingMediaAttachmentsByConversation[key] = nil
-            pendingMediaUploadStatesByConversation[key] = nil
         }
     }
 
@@ -135,9 +133,6 @@ extension WorkspaceState {
         }
         for key in pendingMediaAttachmentsByConversation.keys.filter({ $0.accountId == accountId }) {
             pendingMediaAttachmentsByConversation[key] = nil
-        }
-        for key in pendingMediaUploadStatesByConversation.keys.filter({ $0.accountId == accountId }) {
-            pendingMediaUploadStatesByConversation[key] = nil
         }
     }
 
@@ -700,78 +695,7 @@ extension WorkspaceState {
         var attachments = pendingMediaAttachmentsByConversation[selectedComposerDraftKey] ?? []
         attachments.removeAll { $0.id == id }
         pendingMediaAttachmentsByConversation[selectedComposerDraftKey] = attachments.isEmpty ? nil : attachments
-        var uploadStates = pendingMediaUploadStatesByConversation[selectedComposerDraftKey] ?? [:]
-        uploadStates[id] = nil
-        pendingMediaUploadStatesByConversation[selectedComposerDraftKey] = uploadStates.isEmpty ? nil : uploadStates
         composerDraftDidChange(for: selectedComposerDraftKey)
-    }
-
-    /// Upload a staged attachment to Blossom without publishing it, so pressing Send later only
-    /// has to hand the resulting reference to `sendMediaAttachments`. The core exposes exactly
-    /// this split: `uploadMedia(send: false)` is the first half of what `send: true` does.
-    ///
-    /// The returned task resolves to the Blossom reference (or `nil` if the upload failed or was
-    /// cancelled), so a Send pressed while this is still running can await the upload already in
-    /// flight instead of starting a duplicate one.
-    @discardableResult
-    func beginPendingMediaUpload(
-        _ attachment: PendingMediaAttachment,
-        for draftKey: ComposerDraftKey
-    ) -> Task<MediaAttachmentReferenceFfi?, Never> {
-        guard let client, let activeAccount else { return Task { nil } }
-        setPendingMediaUploadState(.uploading, for: attachment.id, in: draftKey)
-        pendingMediaUploadTasks[attachment.id]?.cancel()
-        // The finished task stays in the map until the attachment is removed or sent: clearing it
-        // here would race a retry that has already installed its replacement under the same id.
-        let task = Task { [weak self] () -> MediaAttachmentReferenceFfi? in
-            do {
-                let result = try await client.uploadMedia(
-                    accountRef: activeAccount.accountRef,
-                    groupIdHex: draftKey.chatId,
-                    request: MediaUploadRequestFfi(
-                        attachments: [attachment.uploadRequest],
-                        caption: nil,
-                        send: false,
-                        blossomServer: nil
-                    )
-                )
-                guard !Task.isCancelled else { return nil }
-                // A result that carries no reference is a failed upload, not a cancelled one: leaving
-                // it `.uploading` would pin the tile on a spinner with no retry, and an outgoing
-                // message awaiting this reference would wait for a value that never arrives.
-                guard let reference = result.attachments.first?.reference else {
-                    self?.setPendingMediaUploadState(.failed, for: attachment.id, in: draftKey)
-                    return nil
-                }
-                self?.setPendingMediaUploadState(.uploaded(reference), for: attachment.id, in: draftKey)
-                return reference
-            } catch is CancellationError {
-                return nil
-            } catch {
-                guard !Task.isCancelled else { return nil }
-                self?.setPendingMediaUploadState(.failed, for: attachment.id, in: draftKey)
-                self?.lastError = UserFacingError.message(for: error)
-                return nil
-            }
-        }
-        pendingMediaUploadTasks[attachment.id] = task
-        return task
-    }
-
-    func retryPendingMediaUpload(_ id: PendingMediaAttachment.ID) {
-        guard let draftKey = selectedComposerDraftKey,
-            let attachment = pendingMediaAttachmentsByConversation[draftKey]?.first(where: { $0.id == id })
-        else { return }
-        beginPendingMediaUpload(attachment, for: draftKey)
-    }
-
-    /// The upload task already running for `id`, handed over to whoever will await it and dropped
-    /// from the composer's map *without* being cancelled.
-    ///
-    /// This is what lets Send be non-blocking: the composer clear that follows would otherwise
-    /// cancel the very upload the outgoing message is about to wait on.
-    func detachPendingMediaUpload(_ id: PendingMediaAttachment.ID) -> Task<MediaAttachmentReferenceFfi?, Never>? {
-        pendingMediaUploadTasks.removeValue(forKey: id)
     }
 
     func cancelPendingMediaUpload(_ id: PendingMediaAttachment.ID) {
@@ -781,7 +705,7 @@ extension WorkspaceState {
     /// Bulk counterparts to `cancelPendingMediaUpload` for the paths that drop whole drafts. The task
     /// map is keyed by attachment, not by draft, so a scoped cancel has to walk the staged
     /// attachments — which means cancelling *before* the draft entries are dropped, or the ids are
-    /// already gone. Without this a logout or a chat deletion leaves the uploads running against a
+    /// already gone. Without this a logout or a chat deletion leaves file copies running against a
     /// composer that no longer exists and never reclaims their entries.
     func cancelAllPendingMediaUploads() {
         for task in pendingMediaUploadTasks.values {
@@ -800,19 +724,6 @@ extension WorkspaceState {
         for draftKey in pendingMediaAttachmentsByConversation.keys where draftKey.accountId == accountId {
             cancelPendingMediaUploads(for: draftKey)
         }
-    }
-
-    /// Writes an upload outcome only while its attachment is still staged in the conversation it
-    /// was staged in. An upload that resolves after the user removed the tile — or after they
-    /// switched chats — must not resurrect it or leak into another conversation
-    /// (the same discipline as `appendPendingMediaAttachmentIfSelectionUnchanged`, #245).
-    private func setPendingMediaUploadState(
-        _ state: PendingMediaUploadState,
-        for id: PendingMediaAttachment.ID,
-        in draftKey: ComposerDraftKey
-    ) {
-        guard pendingMediaAttachmentsByConversation[draftKey]?.contains(where: { $0.id == id }) == true else { return }
-        pendingMediaUploadStatesByConversation[draftKey, default: [:]][id] = state
     }
 
     /// Starts or finishes a recording. Returns why a start did not happen, for the composer to say;
@@ -1035,10 +946,9 @@ extension WorkspaceState {
             return false
         }
         let keptIds = Set(attachments.map(\.id))
-        // The superseded uploads have nowhere left to land.
+        // The superseded file-copy tasks have nowhere left to land.
         for superseded in existing where !keptIds.contains(superseded.id) {
             cancelPendingMediaUpload(superseded.id)
-            pendingMediaUploadStatesByConversation[draftKey]?[superseded.id] = nil
         }
         attachments.append(attachment)
         pendingMediaAttachmentsByConversation[draftKey] = attachments
@@ -1046,20 +956,18 @@ extension WorkspaceState {
             draftTextByConversation[draftKey] = nil
             composerMentionSelectionsByConversation[draftKey] = nil
         }
-        // Upload straight away so Send only has to publish the reference. Every staging path
-        // (importer, drag-drop, paste, voice) funnels through here; restored drafts are the one
-        // bypass and kick their own uploads in `restoreComposerDraftIfNeeded`. An attachment over
-        // the inline cap is not uploaded ahead: Send's own upload replaces this one anyway, and a
-        // second pass over hundreds of megabytes would only compete with it. It is copied into the
-        // draft as a file instead, so it survives a relaunch without its bytes crossing the FFI.
-        if OutgoingMediaDraftProcessor.isInline(attachment) {
-            beginPendingMediaUpload(attachment, for: draftKey)
-        } else if let client, let account = accounts.first(where: { $0.id == draftKey.accountId }) {
+        // Attachments are never uploaded to Blossom ahead of Send: Send hands the whole batch to
+        // MDK's atomic `uploadMedia*WithClientToken(send: true)` so each attachment is encrypted
+        // and uploaded once with its durable admission. An attachment over the inline cap is copied
+        // into MDK's draft as a file so it survives a relaunch without its bytes crossing the FFI.
+        if !OutgoingMediaDraftProcessor.isInline(attachment),
+            let client,
+            let account = accounts.first(where: { $0.id == draftKey.accountId })
+        {
             let accountRef = account.accountRef
-            // Kept with the attachment's uploads, so removing it, sending it or dropping the draft
-            // cancels the copy the way it cancels an upload. It resolves to no reference: Send never
-            // awaits it, only cancels it.
-            pendingMediaUploadTasks[attachment.id] = Task { [weak self] () -> MediaAttachmentReferenceFfi? in
+            // Kept in `pendingMediaUploadTasks` so removing, sending, or dropping the draft cancels
+            // the file copy.
+            pendingMediaUploadTasks[attachment.id] = Task { [weak self] in
                 // A save that ran while the file copied left it unnamed, so the next one names it,
                 // or removes it if the user took it out of the composer meanwhile (also when that
                 // cancelled this copy too late to stop it). A draft cleared or sent while it copied
@@ -1073,23 +981,22 @@ extension WorkspaceState {
                             },
                             accountRef: accountRef, groupIdHex: draftKey.chatId, client: client)
                         self?.composerDraftDidChange(for: draftKey)
-                        return nil
+                        return
                     } catch {
                         guard !Task.isCancelled,
                             let self,
                             self.composerDraftContents(for: draftKey).attachments.contains(where: {
                                 $0.id == attachment.id
                             })
-                        else { return nil }
+                        else { return }
                         if case MarmotKitError.MessageDraftRevisionConflict = error, attempt == 1 { continue }
                         self.setBackgroundStatus(
                             String(
                                 format: L10n.string("A draft could not be saved: %@"),
                                 UserFacingError.message(for: error)))
-                        return nil
+                        return
                     }
                 }
-                return nil
             }
         }
         composerDraftDidChange(for: draftKey)

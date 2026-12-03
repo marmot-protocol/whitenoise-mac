@@ -154,6 +154,13 @@ struct ChatListDrawerView: View {
                     AccountCatchingUpRow(model: recoveryStatus)
                 }
 
+                if let deviceLinking, !workspace.hasNoChats {
+                    PostLinkChatsNoticeBanner(
+                        model: deviceLinking,
+                        onOpenDevicesSettings: onOpenDevicesSettings
+                    )
+                }
+
                 if let activeSelection {
                     // Under the search field and beside the rows' checkmarks it acts on, rather
                     // than in place of the title row.

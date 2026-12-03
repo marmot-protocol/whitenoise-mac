@@ -13,13 +13,8 @@ import MarmotKit
 @MainActor
 extension WorkspaceState {
     /// Parks a just-sent media message and starts the work that will publish it.
-    ///
-    /// `adoptedUploads` are stage-time previews that must be cancelled once Send transfers
-    /// ownership to MarmotKit's atomic upload-and-admit operation. They cannot be reused as the
-    /// authoritative send because doing so would split retained-file ownership from admission.
     func beginPendingOutgoingMediaSend(
         _ message: PendingOutgoingMediaMessage,
-        adoptedUploads: [PendingMediaAttachment.ID: Task<MediaAttachmentReferenceFfi?, Never>],
         for draftKey: ComposerDraftKey,
         account: AccountItem,
         client: any MarmotRuntime
@@ -37,7 +32,6 @@ extension WorkspaceState {
             guard !Task.isCancelled else { return }
             await self?.completePendingOutgoingMediaSend(
                 message.id,
-                adoptedUploads: adoptedUploads,
                 for: draftKey,
                 account: account,
                 client: client
@@ -50,16 +44,20 @@ extension WorkspaceState {
     func retryPendingOutgoingMediaMessage(_ id: PendingOutgoingMediaMessage.ID) {
         guard let draftKey = selectedComposerDraftKey,
             let index = pendingOutgoingMediaMessagesByConversation[draftKey]?.firstIndex(where: { $0.id == id }),
+            pendingOutgoingMediaMessagesByConversation[draftKey]?[index].state == .failed,
             let account = activeAccount,
             account.id == draftKey.accountId,
             let client
         else { return }
+        // Off `.failed` synchronously, so the guard above makes retries single-flight: MDK uploads
+        // to Blossom with fresh nonces before checking `client_token`, so a second click before the
+        // UI hides Retry must not launch a concurrent upload for the same message.
         pendingOutgoingMediaMessagesByConversation[draftKey]?[index].state = .uploading
         pendingOutgoingMediaSendTasks[id]?.cancel()
         pendingOutgoingMediaSendTasks[id] = Task { [weak self] in
+            guard !Task.isCancelled else { return }
             await self?.completePendingOutgoingMediaSend(
                 id,
-                adoptedUploads: [:],
                 for: draftKey,
                 account: account,
                 client: client
@@ -84,9 +82,6 @@ extension WorkspaceState {
     func cancelPendingOutgoingMediaSends(for draftKey: ComposerDraftKey) {
         for message in pendingOutgoingMediaMessagesByConversation[draftKey] ?? [] {
             pendingOutgoingMediaSendTasks.removeValue(forKey: message.id)?.cancel()
-            for upload in pendingOutgoingMediaUploadTasks.removeValue(forKey: message.id) ?? [] {
-                upload.cancel()
-            }
         }
         pendingOutgoingMediaMessagesByConversation[draftKey] = nil
     }
@@ -98,22 +93,28 @@ extension WorkspaceState {
         }
     }
 
+    /// Retires media placeholders that MDK has already durably admitted (`.publishing`) when the
+    /// user leaves the conversation before the final projection snapshot arrives. In-flight
+    /// `.uploading` sends and `.failed` retries stay untouched.
+    func retireAdmittedPendingOutgoingMediaMessages(for draftKey: ComposerDraftKey) {
+        guard var messages = pendingOutgoingMediaMessagesByConversation[draftKey],
+            messages.contains(where: { $0.state == .publishing })
+        else { return }
+        for message in messages where message.state == .publishing {
+            pendingOutgoingMediaSendTasks.removeValue(forKey: message.id)?.cancel()
+        }
+        messages.removeAll { $0.state == .publishing }
+        pendingOutgoingMediaMessagesByConversation[draftKey] = messages.isEmpty ? nil : messages
+    }
+
     private func completePendingOutgoingMediaSend(
         _ id: PendingOutgoingMediaMessage.ID,
-        adoptedUploads: [PendingMediaAttachment.ID: Task<MediaAttachmentReferenceFfi?, Never>],
         for draftKey: ComposerDraftKey,
         account: AccountItem,
         client: any MarmotRuntime
     ) async {
         guard let message = pendingOutgoingMediaMessage(id, in: draftKey) else { return }
 
-        // Stage-time uploads exist only to make the composer responsive. Once the user presses
-        // Send, one MarmotKit call must own both retained bytes and durable admission. Letting the
-        // preview uploads finish would create two independent retained-file lifetimes.
-        for upload in adoptedUploads.values {
-            upload.cancel()
-        }
-        pendingOutgoingMediaUploadTasks[id] = nil
         setPendingOutgoingMediaMessageState(.uploading, for: id, in: draftKey)
 
         let caption = message.caption.isEmpty ? nil : message.caption
@@ -180,7 +181,6 @@ extension WorkspaceState {
                 accountId: account.id,
                 groupIdHex: draftKey.chatId
             )
-            setPendingOutgoingMediaMessageState(.publishing, for: id, in: draftKey)
         } catch {
             // An interrupted host await can race durable local admission. Resolve that ambiguity
             // with the same token rather than creating another semantic media send on retry.
@@ -191,6 +191,11 @@ extension WorkspaceState {
             ) {
                 switch status {
                 case .queued, .engineOwned, .completed:
+                    if selectedComposerDraftKey != draftKey {
+                        removePendingOutgoingMediaMessage(id, in: draftKey)
+                        return
+                    }
+                    setPendingOutgoingMediaMessageState(.publishing, for: id, in: draftKey)
                     await refreshSelectedTimelineAfterSend(
                         groupIdHex: draftKey.chatId,
                         account: account,
@@ -207,6 +212,14 @@ extension WorkspaceState {
         }
 
         clearMediaReferenceResolutionCache(forAccountId: account.id, groupIdHex: draftKey.chatId)
+        guard selectedComposerDraftKey == draftKey else {
+            // Off-screen admission (forwarding to another chat, or switching away mid-upload) has
+            // no visible transcript to flash; retire the placeholder now so it cannot linger as a
+            // ghost bubble if this chat later reopens away from the tail.
+            removePendingOutgoingMediaMessage(id, in: draftKey)
+            return
+        }
+        setPendingOutgoingMediaMessageState(.publishing, for: id, in: draftKey)
         // Re-window first, then drop the placeholder. Either order is safe on the delta path — the
         // core commits an own send locally as part of publishing, so a subscription delta may
         // already have put the real row on screen, where the digest match hides this bubble anyway.
@@ -219,7 +232,8 @@ extension WorkspaceState {
             client: client
         )
         // Durable local admission is success, but only a projected row carrying this exact token
-        // can retire the pending bubble. The conversation snapshot bridge performs that match.
+        // can retire the pending bubble while this chat stays selected. If the user switches away
+        // before the snapshot arrives, `retireAdmittedPendingOutgoingMediaMessages(for:)` retires it.
     }
 
     private func pendingOutgoingMediaMessage(
@@ -244,9 +258,6 @@ extension WorkspaceState {
         in draftKey: ComposerDraftKey
     ) {
         pendingOutgoingMediaSendTasks.removeValue(forKey: id)
-        for upload in pendingOutgoingMediaUploadTasks.removeValue(forKey: id) ?? [] {
-            upload.cancel()
-        }
         var messages = pendingOutgoingMediaMessagesByConversation[draftKey] ?? []
         messages.removeAll { $0.id == id }
         pendingOutgoingMediaMessagesByConversation[draftKey] = messages.isEmpty ? nil : messages
