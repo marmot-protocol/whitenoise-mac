@@ -188,8 +188,19 @@ struct ChatListDrawerView: View {
                     }
                 }
                 .listStyle(.sidebar)
-                // Escape puts a multi-selection back to the one open chat, as in Finder.
-                .onExitCommand(perform: activeSelection.map { selection in { selection.end() } })
+                // Escape puts a multi-selection back to the one open chat wherever focus is (the
+                // composer usually has it, and a ⌘-click on a row does not move it), as the window's
+                // cancel action, which the conversation's message selection yields to while this is
+                // active. No visible control: the rows' fills are the selection's only chrome.
+                .background {
+                    if let activeSelection {
+                        Button(L10n.string("Done", locale: locale)) { activeSelection.end() }
+                            .keyboardShortcut(.cancelAction)
+                            .opacity(0)
+                            .frame(width: 0, height: 0)
+                            .accessibilityHidden(true)
+                    }
+                }
                 // ⌘A selects every chat the list shows, as in Finder; the selection starts from
                 // the open chat when the list shows it.
                 .onCommand(
@@ -651,7 +662,9 @@ private struct ChatListRows: View {
                 resolveChat: resolveChat,
                 selectionAppearance: .resolve(
                     isOpen: !isPicking && chat.id == openChatId,
+                    // A selected row already wears its picked fill; a second one would darken it.
                     isContextMenuTarget: chat.id == contextMenuChatId
+                        && rowSelection?.isSelected(chat.id) != true
                 ),
                 onContextMenuTargetChange: { isTarget in
                     if isTarget {

@@ -207,6 +207,22 @@ struct ChatListSelectionTests {
         #expect(model.selectedIds == ["b"])
     }
 
+    /// With no selection mode to stay in, an empty multi-selection would leave the open chat
+    /// without its fill and turn the next click into a pick; it ends instead.
+    @MainActor
+    @Test func aMultiSelectionThatEmptiesEnds() {
+        let model = ChatListSelectionViewModel(accountRef: "account", runtime: nil)
+        model.updateVisibleChats(["a", "b"])
+
+        model.begin(with: "a")
+        model.toggle("a")
+        #expect(!model.isActive)
+
+        model.begin(with: "a")
+        model.updateVisibleChats(["c"])
+        #expect(!model.isActive)
+    }
+
     @MainActor
     @Test func bulkArchiveArchivesEveryChatThenEndsSelection() async throws {
         let runtime = selectionRuntime(groupIds: ["a", "b", "c"])

@@ -159,6 +159,14 @@ final class ChatListSelectionViewModel {
         guard isActive, !isBusy else { return }
         selectedIds = ChatListSelection.toggling(selectedIds, id: groupIdHex)
         anchorId = groupIdHex
+        // With no selection mode to stay in, deselecting the last chat ends the multi-selection,
+        // so the open chat gets its fill back and the next click opens a chat.
+        endIfEmpty()
+    }
+
+    /// A multi-selection with nothing in it (and nothing hidden by a search) is over.
+    private func endIfEmpty() {
+        if isActive, selectedIds.isEmpty, selectionHiddenBySearch.isEmpty { end() }
     }
 
     /// Shift-click: select every row between the last clicked row and this one. Outside selection
@@ -693,6 +701,7 @@ final class ChatListSelectionViewModel {
         if reconciled.selected != selectedIds {
             selectedIds = reconciled.selected
         }
+        endIfEmpty()
     }
 
     /// Debounces a windowed list's refresh: each row change pushes the read back by `refreshDelay`,
