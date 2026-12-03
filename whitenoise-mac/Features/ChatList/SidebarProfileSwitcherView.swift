@@ -115,7 +115,10 @@ struct SidebarProfileSwitcherView: View {
                         }
                         .buttonStyle(.plain)
                         .focused($isBarFocused)
-                        .profileSwitcherGlass(namespace: glassNamespace)
+                        // A true capsule at rest (C15); the panel keeps its radius and the glass
+                        // morphs between the two.
+                        .profileSwitcherGlass(
+                            namespace: glassNamespace, cornerRadius: MessagesLayout.sidebarFootBarHeight / 2)
                         .help(activeAccount?.displayName ?? L10n.string("Choose a profile", locale: locale))
                         .accessibilityLabel(
                             activeAccount?.displayName ?? L10n.string("Choose a profile", locale: locale)
@@ -188,14 +191,29 @@ struct SidebarProfileSwitcherView: View {
     }
 }
 
-/// The bar's contents: the active profile's avatar in the chat rows' avatar column, its name in
-/// their text column, and the chevron that says the panel opens upward.
+/// The panel's padding (8.1): each row's artwork sits 8 pt in from the glass edge and its label
+/// 8 pt after its own artwork, so labels follow their artwork rather than one shared column. The
+/// resting bar uses the same two values, so the avatar and name stay put through the morph.
+private enum SidebarProfileSwitcherMetrics {
+    /// From the glass edge to a row's artwork, and from the trailing slot to the glass edge: a chat
+    /// row's padding inside its fill, so the bar's avatar starts on the chat avatars' line, the
+    /// traffic lights' leading edge, with the glass reaching past it as a row's fill does.
+    static let contentInset: CGFloat = MessagesLayout.chatRowSelectionPadding
+    /// From a row's artwork to its label.
+    static let artworkLabelSpacing: CGFloat = 8
+    /// A panel row's own horizontal padding inside its highlight: the content inset less the
+    /// panel's inset to the highlight.
+    static let rowHorizontalPadding = contentInset - MessagesLayout.sidebarProfileSwitcherPanelInset
+}
+
+/// The bar's contents: the active profile's avatar, its name, and the chevron that says the panel
+/// opens upward, on the open panel's insets.
 private struct SidebarProfileSwitcherLabel: View {
     @Environment(\.locale) private var locale
     let activeAccount: AccountItem?
 
     var body: some View {
-        HStack(spacing: MessagesLayout.chatRowAvatarTextSpacing) {
+        HStack(spacing: SidebarProfileSwitcherMetrics.artworkLabelSpacing) {
             Group {
                 if let account = activeAccount {
                     ProfileImageAvatarView(
@@ -209,9 +227,9 @@ private struct SidebarProfileSwitcherLabel: View {
                     Image(systemName: "person.crop.circle")
                         .font(.title3)
                         .foregroundStyle(.secondary)
+                        .frame(width: MessagesLayout.sidebarProfileAvatarSize)
                 }
             }
-            .frame(width: MessagesLayout.chatRowAvatarSize)
 
             Group {
                 if let account = activeAccount {
@@ -229,15 +247,14 @@ private struct SidebarProfileSwitcherLabel: View {
 
             Spacer(minLength: 4)
 
+            // The same inset from the trailing edge as the avatar has from the leading one, where
+            // the panel's trailing slot sits once it opens.
             Image(systemName: "chevron.up")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
-                // The same inset from the trailing edge as the avatar has from the leading one,
-                // where the panel's trailing slot sits once it opens.
-                .padding(.trailing, (MessagesLayout.chatRowAvatarSize - MessagesLayout.sidebarProfileAvatarSize) / 2)
                 .accessibilityHidden(true)
         }
-        .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
+        .padding(.horizontal, SidebarProfileSwitcherMetrics.contentInset)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
@@ -483,7 +500,7 @@ private struct SidebarProfileSwitcherRow<Content: View>: View {
     var body: some View {
         Button(action: action) {
             content
-                .padding(.horizontal, 4)
+                .padding(.horizontal, SidebarProfileSwitcherMetrics.rowHorizontalPadding)
                 .padding(.vertical, 8)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
@@ -516,7 +533,7 @@ private struct SidebarProfileSwitcherAccountRowContent: View {
     let isActive: Bool
 
     var body: some View {
-        HStack(spacing: MessagesLayout.chatRowAvatarTextSpacing) {
+        HStack(spacing: SidebarProfileSwitcherMetrics.artworkLabelSpacing) {
             ProfileImageAvatarView(
                 seed: entry.account.accountIdHex,
                 // The display name, as chat rows pass their title: the avatar derives the same
@@ -526,7 +543,6 @@ private struct SidebarProfileSwitcherAccountRowContent: View {
                 size: MessagesLayout.sidebarProfileAvatarSize,
                 isSelected: false
             )
-            .frame(width: MessagesLayout.chatRowAvatarSize)
 
             Text(entry.account.displayName)
                 .font(.body)
@@ -548,23 +564,19 @@ private struct SidebarProfileSwitcherAccountRowContent: View {
                     .accessibilityHidden(true)
             }
         }
-        // The avatar sits centered in the rows' wider avatar column; the same slack on the trailing
-        // side balances the checkmark and counts against it.
-        .padding(.trailing, (MessagesLayout.chatRowAvatarSize - MessagesLayout.sidebarProfileAvatarSize) / 2)
     }
 }
 
-/// Add Profile or Settings: a template symbol in the avatar column, the title in the text column.
+/// Add Profile or Settings: a template symbol at its natural size, the title 8 pt after it.
 private struct SidebarProfileSwitcherActionRowContent: View {
     let title: String
     let systemImage: String
 
     var body: some View {
-        HStack(spacing: MessagesLayout.chatRowAvatarTextSpacing) {
+        HStack(spacing: SidebarProfileSwitcherMetrics.artworkLabelSpacing) {
             Image(systemName: systemImage)
                 .font(.body)
                 .foregroundStyle(.primary)
-                .frame(width: MessagesLayout.chatRowAvatarSize)
                 .accessibilityHidden(true)
             Text(title)
                 .font(.body)
@@ -593,11 +605,11 @@ extension View {
     /// the slot keeps one material and silhouette whichever holds it: Liquid Glass (macOS 26 and
     /// later) or a thick material (macOS 15.6). Not interactive, and tinted with the window
     /// background so it is about as dense as a system menu: rows scrolling under it must not read
-    /// through its labels.
+    /// through its labels. `cornerRadius` lets the resting profile-switcher bar be a capsule while
+    /// the open panel and the batch-selection bar keep the default.
     @ViewBuilder
-    func sidebarFootGlass() -> some View {
-        let shape = RoundedRectangle(
-            cornerRadius: MessagesLayout.sidebarProfileSwitcherCornerRadius, style: .continuous)
+    func sidebarFootGlass(cornerRadius: CGFloat = MessagesLayout.sidebarProfileSwitcherCornerRadius) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         if #available(macOS 26.0, *) {
             glassEffect(.regular.tint(Color(nsColor: .windowBackgroundColor).opacity(0.6)), in: shape)
         } else {
@@ -610,12 +622,15 @@ private extension View {
     /// The foot surface with a shared glass identity, so the bar and the panel morph into each other
     /// on macOS 26 and later; before that the material fades.
     @ViewBuilder
-    func profileSwitcherGlass(namespace: Namespace.ID) -> some View {
+    func profileSwitcherGlass(
+        namespace: Namespace.ID,
+        cornerRadius: CGFloat = MessagesLayout.sidebarProfileSwitcherCornerRadius
+    ) -> some View {
         if #available(macOS 26.0, *) {
-            sidebarFootGlass()
+            sidebarFootGlass(cornerRadius: cornerRadius)
                 .glassEffectID("profileSwitcher", in: namespace)
         } else {
-            sidebarFootGlass()
+            sidebarFootGlass(cornerRadius: cornerRadius)
                 .transition(.opacity)
         }
     }
