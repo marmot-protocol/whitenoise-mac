@@ -28,6 +28,10 @@ extension WorkspaceState {
     /// Re-selecting the open chat (its sidebar row, or a notification for it) also ends it: like
     /// the closed profile and details panes, that lands the user back on a plain transcript.
     func leaveActiveConversation() {
+        if let draftKey = selectedComposerDraftKey {
+            retireAdmittedPendingOutgoingMediaMessages(for: draftKey)
+            retireAdmittedPendingOutgoingTextMessages(for: draftKey)
+        }
         cancelMessageSelection()
         cancelVoiceRecording()
         cancelGroupTranscriptExport()
