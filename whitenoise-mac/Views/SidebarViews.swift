@@ -486,8 +486,9 @@ extension ChatListDrawerView {
     }
 }
 
-/// The account's notices as the list's first rows: device warnings, history notices and the
-/// catching-up line. Each view keeps its own inset; the rows add none and draw no fill or separator.
+/// The account's notices as the list's first rows: device warnings, history notices, the
+/// catching-up line and the post-link chats notice. Each view keeps its own inset; the rows add
+/// none and draw no fill or separator.
 private struct SidebarAccountNoticeRows: View {
     let deviceLinking: DeviceLinkingViewModel?
     let historyNotices: HistoryNoticesViewModel?
@@ -562,6 +563,7 @@ private struct SidebarNoticeRowHeightReader: ViewModifier {
                 HistoryNoticeFfi(noticeId: "a", cause: .deliveryLoss, groupIdHex: nil, parkedAtMs: nil)
             ]),
             recoveryStatus: .preview(inboxCatchingUp: true),
+            showsPostLinkNotice: false,
             onOpenDevicesSettings: {}
         )
     }
