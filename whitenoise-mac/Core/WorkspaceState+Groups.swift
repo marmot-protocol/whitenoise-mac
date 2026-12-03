@@ -1233,58 +1233,16 @@ extension WorkspaceState {
         guard !chat.isDirect else { return }
         lastError = nil
         closeGroupDetails()
-        invalidateGroupImageSearch()
-        groupImageSearchQuery = ""
-        groupImageResults = []
         isGroupImagePickerPresented = true
     }
 
     func closeGroupImagePicker() {
         isGroupImagePickerPresented = false
-        invalidateGroupImageSearch()
-        groupImageResults = []
     }
 
     func dismissGroupImagePickerIfSelectedChatUnavailable() {
         guard isGroupImagePickerPresented, selectedChat == nil else { return }
         closeGroupImagePicker()
-    }
-
-    func searchGroupImages() async {
-        let query = groupImageSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else {
-            invalidateGroupImageSearch()
-            groupImageResults = []
-            return
-        }
-
-        lastError = nil
-        let searchGeneration = beginGroupImageSearch()
-        isSearchingGroupImages = true
-        defer {
-            // Spinner ownership is keyed on the generation ALONE, independent of the stricter
-            // picker/query guard used for committing results. Only a newer search or an
-            // `invalidateGroupImageSearch` (both bump the generation, and each sets the spinner
-            // state itself) supersedes this one's ownership of `isSearchingGroupImages`. Editing
-            // the query mid-flight without resubmitting must NOT strand the spinner at `true`
-            // (which would disable the Search button forever), so it is deliberately not part of
-            // this check — see issue #110 adversarial review.
-            if ownsGroupImageSearch(generation: searchGeneration) {
-                isSearchingGroupImages = false
-            }
-        }
-
-        do {
-            let results = try await groupImageSearchClient.searchImages(query: query)
-            // Drop results if a newer search superseded this one, the query was edited, or the
-            // picker was dismissed/reopened while the request was in flight.
-            guard isCurrentGroupImageSearch(generation: searchGeneration, query: query) else { return }
-            groupImageResults = results
-        } catch {
-            guard isCurrentGroupImageSearch(generation: searchGeneration, query: query) else { return }
-            groupImageResults = []
-            lastError = UserFacingError.message(for: error)
-        }
     }
 
     /// Commit a picture that has already been through `AvatarCropSheet`, file or web alike.
@@ -1809,36 +1767,6 @@ extension WorkspaceState {
     /// or `invalidateGroupDetailsLoad` (via `closeGroupDetails`) has bumped the generation.
     func ownsGroupDetailsLoad(generation: UInt64) -> Bool {
         groupDetailsLoadGeneration == generation
-    }
-
-    func beginGroupImageSearch() -> UInt64 {
-        groupImageSearchGeneration &+= 1
-        return groupImageSearchGeneration
-    }
-
-    func invalidateGroupImageSearch() {
-        groupImageSearchGeneration &+= 1
-        isSearchingGroupImages = false
-    }
-
-    /// True while `generation` still owns the group-image search spinner — i.e. no newer
-    /// `beginGroupImageSearch` or `invalidateGroupImageSearch` has bumped the generation. This is
-    /// intentionally looser than `isCurrentGroupImageSearch`: it does NOT require the picker to be
-    /// presented or the live query to match, because spinner ownership must transfer cleanly even
-    /// when the user edits the query mid-flight without resubmitting (otherwise the spinner would
-    /// stay stuck `true` and disable the Search button — issue #110 review).
-    func ownsGroupImageSearch(generation: UInt64) -> Bool {
-        groupImageSearchGeneration == generation
-    }
-
-    /// True only if `generation` is still the latest group-image search, the picker is still
-    /// presented, and the live (trimmed) query still equals the one this search was issued for.
-    /// Any of: a newer search, a dismissed/reopened picker, or an edited query invalidates the
-    /// in-flight result so it cannot overwrite current UI state.
-    func isCurrentGroupImageSearch(generation: UInt64, query: String) -> Bool {
-        ownsGroupImageSearch(generation: generation)
-            && isGroupImagePickerPresented
-            && groupImageSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines) == query
     }
 
     func storeGroupMembers(
