@@ -70,7 +70,12 @@ struct WNInput<Accessory: View>: View {
             }
             .padding(.horizontal, WNInputMetrics.horizontalPadding)
             .padding(.vertical, WNInputMetrics.verticalPadding)
-            .frame(minHeight: WNInputMetrics.height(forLineLimit: lineLimit), alignment: .topLeading)
+            // A multi-line field fills from its first line; a single line sits in the middle of
+            // the pinned height, as the key field's text does.
+            .frame(
+                minHeight: WNInputMetrics.height(forLineLimit: lineLimit),
+                alignment: lineLimit > 1 ? .topLeading : .leading
+            )
             .background { shape.fill(WNColor.fillSecondary) }
             // The field owns its own edge rather than trusting the one AppKit happens to give a
             // focused field editor. See the long note on `OnboardingKeyField`, which is the case
