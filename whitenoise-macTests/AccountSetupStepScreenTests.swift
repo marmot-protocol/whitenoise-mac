@@ -208,8 +208,7 @@ import Testing
                     "\(language) at \(height)pt: no scroll view"
                 )
                 #expect(geometry.documentHeight >= column - 1, "\(language) at \(height)pt: \(geometry)")
-                // A column shorter than the window is centred in it, so the end is in view either
-                // way: scrolled to, or already above the bottom edge.
+                // The end is in view either way: scrolled to, or already above the bottom edge.
                 #expect(
                     geometry.maximumVisibleBottom >= geometry.documentHeight - 1,
                     "\(language) at \(height)pt: the end of the column is out of reach — \(geometry)")
@@ -235,21 +234,20 @@ import Testing
                 AccountSetupStepButton(titleKey: "Save", model: model, active: .constant(nil)) {}
                 AccountSetupStepButton(titleKey: "Not Now", tier: .plain, model: model, active: .constant(nil)) {}
             }
-            .controlSize(.large)
+            .controlSize(.extraLarge)
             .wnButtonShape(.capsule)
             .environment(\.locale, Locale(identifier: language))
 
             let geometry = try #require(
                 F.scrollGeometry(screen, size: Self.windowSize), "\(language): no scroll view")
-            // The top of the column — the opened card — is in view (a column that fits is centred,
-            // so its top sits below the viewport's), and scrolling reaches its end.
+            // The top of the column — the opened card — is in view, and scrolling reaches its end.
             #expect(geometry.visibleTop <= 0.5, "\(language): the opened card is out of view — \(geometry)")
             #expect(geometry.maximumVisibleBottom >= geometry.documentHeight - 1, "\(language): \(geometry)")
         }
     }
 
     /// The editable profile screen's column — its heading, avatar, form and buttons — plus its
-    /// margins, in `locale`.
+    /// margins in the card, in `locale`.
     private static func editableProfileColumnHeight(locale: Locale) throws -> CGFloat {
         let model = OnboardingCoordinator.preview(steps: [
             F.step(.profile, .needsInput, actions: [.editProfile, .continueWithout])
@@ -265,7 +263,7 @@ import Testing
             AccountSetupStepButton(titleKey: "Save", model: model, active: .constant(nil)) {}
             AccountSetupStepButton(titleKey: "Not Now", tier: .plain, model: model, active: .constant(nil)) {}
         }
-        .controlSize(.large)
+        .controlSize(.extraLarge)
         .wnButtonShape(.capsule)
         // What `AccountSetupStepScreen` hands its step, so the heading carries its "Step N of M"
         // line, as on the real screen.
@@ -277,7 +275,7 @@ import Testing
         .environment(\.locale, locale)
         .environment(WorkspaceState.preview())
         let columnHeight = try #require(ImageRenderer(content: column).nsImage?.size.height)
-        return columnHeight + 2 * AccountSetupStepLayoutMetrics.edgePadding
+        return columnHeight + OnboardingLayout.cardHeaderToHeroSpacing + OnboardingLayout.cardBottomInset
     }
 
     /// The progress over the heading counts the step being reviewed among the checklist's steps.

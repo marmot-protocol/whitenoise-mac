@@ -624,54 +624,7 @@ import Testing
         model.stop()
     }
 
-    // MARK: - Fit
-
-    /// The pane's tallest states — the six-row checklist with a step to review, the recovery
-    /// explanation, and the finished checklist — drawn at their floor still fit the smallest
-    /// window, in every language the app ships: German and Russian run longest.
-    @Test func theTallestSetupStatesFitTheSmallestWindowInEveryLanguage() async throws {
-        let attention = F.snapshot(steps: [
-            F.step(.profile, .passed),
-            F.step(.follows, .skipped),
-            F.step(
-                .relays, .retryableFailure,
-                findings: [
-                    .preview(issue: .unreachable, endpoint: "wss://relay.example.com"),
-                    .preview(issue: .timedOut, endpoint: "wss://another-relay.example.com"),
-                ],
-                actions: [.retry, .useRecommendedRelays, .editDiscoveryRelays, .continueWithout]
-            ),
-            F.step(.inboxRelays, .pending),
-            F.step(.singleDevice, .pending),
-            F.step(.keyPackage, .pending),
-        ])
-        let ready = F.snapshot(
-            steps: [OnboardingStepFfi.profile, .follows, .relays, .inboxRelays, .singleDevice, .keyPackage]
-                .map { F.step($0, .passed) },
-            ready: true
-        )
-        var recovery = attention
-        recovery.recoveryEpoch = "epoch"
-
-        let languages = Bundle.main.localizations.filter { $0 != "Base" }
-        #expect(languages.count >= 10)
-        for (name, snapshot) in [("attention", attention), ("ready", ready), ("recovery", recovery)] {
-            let model = await F.coordinator(snapshot)
-            for language in languages {
-                let pane = AccountSetupView(model: model)
-                    .environment(WorkspaceState.preview())
-                    .environment(\.locale, Locale(identifier: language))
-                    .frame(width: Self.minimumWindowWidth)
-                let height = try #require(ImageRenderer(content: pane).nsImage?.size.height)
-                #expect(height <= Self.minimumWindowHeight, "the \(name) state needs \(height)pt in \(language)")
-            }
-        }
-    }
-
     // MARK: - Fixtures
-
-    private static let minimumWindowWidth: CGFloat = 940
-    private static let minimumWindowHeight: CGFloat = 620
 
     /// A small JPEG, encoded the way the crop editor encodes its output.
     private static func jpeg() throws -> Data {

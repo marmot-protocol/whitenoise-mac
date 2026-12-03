@@ -21,9 +21,28 @@ import SwiftUI
 struct OnboardingView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.onboardingPresentation) private var presentation
     let model: OnboardingCoordinator?
 
     var body: some View {
+        // One card, wherever it stands (M-108): over the signed-in app for Add Profile; in the
+        // window's own content, the window itself when no other profile is signed in, and over the
+        // window otherwise.
+        switch presentation {
+        case .sheet:
+            OnboardingCardOverlay { panes }
+        case .window:
+            if workspace.signedInAccounts.count <= 1 {
+                OnboardingCard { panes }
+                    .onboardingCardWindow()
+            } else {
+                OnboardingCardOverlay { panes }
+                    .modifier(OnboardingWindowChrome())
+            }
+        }
+    }
+
+    private var panes: some View {
         Group {
             if let model, Self.showsAccountSetup(model) {
                 AccountSetupView(model: model)
@@ -39,10 +58,25 @@ struct OnboardingView: View {
             }
         }
         .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: workspace.authenticationMode)
-        // Every field on every onboarding and account-setup pane, window and sheet alike, shows
-        // focus as the soft halo rather than the dark outline.
+        // Every field on every onboarding and account-setup pane shows focus as the soft halo
+        // rather than the dark outline.
         .wnInputFocusStyle(.halo)
-        .modifier(OnboardingWindowChrome())
+    }
+
+    /// Whether the main window is the onboarding card right now (M-108): onboarding fills it, no
+    /// other profile is signed in, and Add Profile is not covering the app. The window then drops
+    /// its messenger size floor and background so it can take the card's size and shape.
+    static func isCardWindow(_ workspace: WorkspaceState, coveredByAddProfile: Bool) -> Bool {
+        guard !coveredByAddProfile, workspace.signedInAccounts.count <= 1 else { return false }
+        switch workspace.phase {
+        case .onboarding:
+            return true
+        case .ready:
+            // The pane's defensive branch: nothing signed in shows onboarding too.
+            return workspace.activeAccount?.signedOut != false && workspace.signedInAccounts.isEmpty
+        case .bootstrapping, .failed:
+            return false
+        }
     }
 
     /// Whether the account-setup pane stands in for the sign-in panes: only for a checkpoint the
@@ -61,21 +95,14 @@ struct OnboardingView: View {
     }
 }
 
-/// The full-window onboarding runs under a clean titlebar: no window title and no toolbar hairline,
-/// only the traffic lights and the pane's own way out. The Add Profile sheet has no titlebar to
-/// clear.
+/// A new profile's setup over the window runs under a clean titlebar: no window title and no
+/// toolbar hairline, only the traffic lights over the dimmed window.
 private struct OnboardingWindowChrome: ViewModifier {
-    @Environment(\.onboardingPresentation) private var presentation
-
     func body(content: Content) -> some View {
-        if presentation == .window {
-            content
-                .navigationTitle("")
-                .toolbar(removing: .title)
-                .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-        } else {
-            content
-        }
+        content
+            .navigationTitle("")
+            .toolbar(removing: .title)
+            .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
     }
 }
 

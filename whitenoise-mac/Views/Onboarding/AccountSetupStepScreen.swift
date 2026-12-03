@@ -5,7 +5,7 @@ import SwiftUI
 ///
 /// `whitenoise-ios` opens these as sheets over the sign-in list, because on a phone a sheet is a
 /// screen. On the Mac a sheet is a modal dialog hovering over a pane that cannot be used while it
-/// is up, so the step takes the pane instead, the way Sign In and Sign Up do: the same toolbar Back,
+/// is up, so the step takes the card instead, the way Sign In and Sign Up do: the same header Back,
 /// the same centred column, the same capsule actions. What the sheet gave for free — the checklist
 /// still visible behind it — is kept by a Back to Setup named for the checklist it returns to, and
 /// by which step of the setup this is, over the step's heading. See `AccountSetupStepProgress`.
@@ -52,34 +52,29 @@ struct AccountSetupStepScreen: View {
             }
         }
         .environment(\.accountSetupStepProgress, AccountSetupStepProgressContext(guide: guide, step: step))
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background { Color(nsColor: .windowBackgroundColor).ignoresSafeArea() }
         .accessibilityIdentifier("onboarding.account-setup.step")
     }
 }
 
-/// A step screen's way back: the toolbar control, ⌘[ and Escape, all running the one action, and
+/// A step screen's way back: the card header's ‹, ⌘[ and Escape, all running the one action, and
 /// all off while MarmotKit works. A screen holding edits passes an action that asks before
-/// dropping them, so no key leaves by a route the toolbar control would have stopped.
+/// dropping them, so no key leaves by a route the header control would have stopped.
 ///
-/// It also gives the step its large capsule controls, on the step's content beneath the toolbar,
-/// so the toolbar item keeps the native toolbar size (see `onboardingPaneControls()`).
+/// It also gives the step its biggest capsule controls, on the step's content under the header,
+/// so the header's ‹ keeps its own size (see `onboardingPaneControls()`).
 struct AccountSetupStepBackControl: ViewModifier {
     let exit: OnboardingExitControl
     let isEnabled: Bool
 
     func body(content: Content) -> some View {
-        content
-            .onboardingPaneControls()
-            .toolbar {
-                ToolbarItem(placement: .navigation) {
-                    // Identified by its enabled state, as in `OnboardingScaffold`: the window's
-                    // toolbar does not always redraw an item whose `disabled` alone changed.
-                    OnboardingToolbarExitButton(exit: exit, isEnabled: isEnabled)
-                        .id(isEnabled)
-                }
-            }
-            .onExitCommand(perform: isEnabled ? exit.action : nil)
+        VStack(spacing: 0) {
+            OnboardingCardHeader(exit: exit, isExitEnabled: isEnabled)
+                .padding(.horizontal, OnboardingLayout.cardEdgeInset)
+            content
+                .onboardingPaneControls()
+        }
+        .padding(.top, OnboardingLayout.cardEdgeInset)
+        .onExitCommand(perform: isEnabled ? exit.action : nil)
     }
 }
 
@@ -160,32 +155,25 @@ enum AccountSetupStepLayoutMetrics {
     /// Between "Step N of M" and the heading it belongs to: close, so the two read as one label.
     static let progressToHeroSpacing: CGFloat = 4
     static let sectionSpacing: CGFloat = 16
-    /// The floor above the hero and under the actions — Sign Up's, so the profile screen, which
-    /// is Sign Up's pane plus Not Now, still fits the smallest window. A taller column scrolls.
-    static let edgePadding: CGFloat = OnboardingLayout.signUpEdgePadding
     /// The smallest window (`ContentView`'s minimum), which every step screen's `#Preview` draws in.
     static let previewSize = CGSize(width: 940, height: 620)
 }
 
 /// A step screen's body: a hero, the step's content and its actions, in the onboarding column,
-/// centred in the pane — Sign Up's layout. A step that needs more height than the window has
-/// (a relay step can stack four buttons under its list) scrolls instead of pushing its actions
-/// off the bottom edge.
+/// in the card — Sign Up's layout. The card is as tall as the column; a column taller than the
+/// window has room for scrolls inside the card instead of pushing its actions off the bottom edge.
 struct AccountSetupStepLayout<Hero: View, Content: View, Actions: View>: View {
     @ViewBuilder var hero: Hero
     @ViewBuilder var content: Content
     @ViewBuilder var actions: Actions
 
     var body: some View {
-        ScrollView {
+        OnboardingCardScroll {
             AccountSetupStepColumn(hero: { hero }, content: { content }, actions: { actions })
-                .padding(.vertical, AccountSetupStepLayoutMetrics.edgePadding)
+                .padding(.top, OnboardingLayout.cardHeaderToHeroSpacing)
+                .padding(.bottom, OnboardingLayout.cardBottomInset)
                 .frame(maxWidth: .infinity)
         }
-        .scrollBounceBehavior(.basedOnSize)
-        // A column shorter than the pane sits in its middle, as Sign Up's does, rather than at
-        // the top of the scroll view.
-        .defaultScrollAnchor(.center, for: .alignment)
     }
 }
 
@@ -230,7 +218,8 @@ struct AccountSetupStepColumn<Hero: View, Content: View, Actions: View>: View {
     }
 }
 
-/// A step screen's actions, stacked under its content as Sign Up stacks its one.
+/// A step screen's actions, stacked under its content as Sign Up stacks its one, at the same
+/// width.
 struct AccountSetupActionColumn<Actions: View>: View {
     @ViewBuilder var actions: Actions
 
@@ -238,6 +227,8 @@ struct AccountSetupActionColumn<Actions: View>: View {
         VStack(spacing: OnboardingLayout.actionSpacing) {
             actions
         }
+        // The scaffold's focused width (M-108), narrower than the column above.
+        .frame(width: OnboardingLayout.actionWidth)
     }
 }
 

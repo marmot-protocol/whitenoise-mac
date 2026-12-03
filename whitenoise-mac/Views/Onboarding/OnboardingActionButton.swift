@@ -12,25 +12,22 @@ import SwiftUI
 /// A named tier rather than a `ButtonStyle` passed in so onboarding panes pick a semantic role
 /// (`.primary` vs `.secondary`) and every call site goes through `onboardingActionTier(_:)`.
 enum OnboardingActionTier {
-    /// Native `.borderedProminent` primary. One per pane.
+    /// Native prominent glass (macOS 26; `.borderedProminent` before it), in ink. One per pane.
     case primary
-    /// Native `.bordered` secondary.
+    /// Native glass (macOS 26; `.bordered` before it).
     case secondary
     /// A borderless text button in primary ink, as wide as its title: an opt-out under the pane's
     /// full-width primary ("Not Now"), so the pair never reads as two equal bars.
     case plain
 }
 
-/// A full-width onboarding push button, at the native height of the pane's `.large` control size.
+/// An onboarding push button as wide as the action column, at the native height of the pane's control size.
 ///
 /// **One disabled look for both tiers.** A disabled `.borderedProminent` that is the window's
 /// default button draws AppKit's light disabled bezel, while one that is not keeps its monochrome
 /// tint, dimmed to a dark gray that reads as pressable. So a disabled primary draws as the
 /// disabled secondary — the same light bezel whatever its key equivalent.
 struct OnboardingActionButton: View {
-    /// In the Add Profile sheet the button sits in a footer row at the native large size, so it
-    /// hugs its title instead of filling the column (M-31).
-    @Environment(\.onboardingPresentation) private var presentation
     @Environment(\.isEnabled) private var isEnabled
     /// Already resolved by the caller, in-flight wording included — `Signing In…` rather than
     /// `Sign In` while the attempt runs.
@@ -42,7 +39,7 @@ struct OnboardingActionButton: View {
     var body: some View {
         Button(action: action) {
             OnboardingActionLabel(
-                title: title, isLoading: isLoading, fillsWidth: presentation == .window && tier != .plain)
+                title: title, isLoading: isLoading, fillsWidth: tier != .plain)
         }
         // A plain button has no bezel to swap; its label dims instead.
         .onboardingActionTier(isEnabled || tier == .plain ? tier : .secondary)
@@ -58,13 +55,21 @@ extension View {
     /// closure, and which is a control that hugs its two words rather than a full-width action.
     @ViewBuilder
     func onboardingActionTier(_ tier: OnboardingActionTier) -> some View {
-        switch tier {
-        case .primary: wnPrimaryButtonStyle()
-        case .secondary: wnSecondaryButtonStyle()
-        case .plain:
-            buttonStyle(.borderless)
-                .tint(WNColor.textPrimary)
-                .foregroundStyle(WNColor.textPrimary)
+        // The biggest glass buttons Apple draws, as on Xcode's welcome card (M-108).
+        if #available(macOS 26.0, *), tier != .plain {
+            switch tier {
+            case .primary: buttonStyle(.glassProminent).tint(WNColor.fillPrimary)
+            default: buttonStyle(.glass)
+            }
+        } else {
+            switch tier {
+            case .primary: wnPrimaryButtonStyle()
+            case .secondary: wnSecondaryButtonStyle()
+            case .plain:
+                buttonStyle(.borderless)
+                    .tint(WNColor.textPrimary)
+                    .foregroundStyle(WNColor.textPrimary)
+            }
         }
     }
 }

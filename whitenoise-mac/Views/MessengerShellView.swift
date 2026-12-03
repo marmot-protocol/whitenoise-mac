@@ -113,7 +113,11 @@ struct MessengerShellView: View {
                         }
                     }
                     .background {
-                        MessagesWindowBackground()
+                        // None while the window is the onboarding card: the card's rounded corners
+                        // are the window's, and a background would square them off (M-108).
+                        if !OnboardingView.isCardWindow(workspace, coveredByAddProfile: isCoveredByAddProfile) {
+                            MessagesWindowBackground()
+                        }
                     }
             }
         }

@@ -7,8 +7,8 @@ import SwiftUI
 /// This is `whitenoise-ios`'s `AccountSetupView`: every step is a named row with its state, and
 /// the one step that needs the user — the first unfinished one — is a row with a chevron that
 /// opens that step's own screen, as does the pane's Review and Continue button. The screen takes
-/// the pane, as Sign In and Sign Up do, rather than opening as a sheet over it, and its toolbar
-/// Back keeps the way back to this checklist. Each screen offers what the step actually needs rather
+/// the card, as Sign In and Sign Up do, rather than opening as a sheet over it, and its card
+/// header's Back keeps the way back to this checklist. Each screen offers what the step actually needs rather
 /// than a bare retry: the profile step Sign Up's photo, name and description form; the relay steps
 /// their defaults, an editor and a search; the single-device step its consent. See
 /// `AccountSetupStepScreen`.
@@ -78,7 +78,6 @@ private struct AccountSetupChecklistPane: View {
     var body: some View {
         OnboardingScaffold(
             exit: exit,
-            minimumEdgeSpacing: OnboardingLayout.signUpEdgePadding,
             maximumHeroToContentSpacing: OnboardingLayout.accountSetupHeroToContentSpacing,
             hero: { AccountSetupHeader(guide: guide) },
             content: {
@@ -138,7 +137,7 @@ private struct AccountSetupChecklistPane: View {
             )
         }
         // Once there is nothing left to cancel (setup reached ready, a command started, or a
-        // cancellation is already finishing), the question goes away with the toolbar control
+        // cancellation is already finishing), the question goes away with the header control
         // that asked it.
         .onChange(of: Self.canCancelSignIn(model)) { _, canCancel in
             if !canCancel { pendingCancel = nil }
@@ -150,8 +149,7 @@ private struct AccountSetupChecklistPane: View {
 
 /// The pane's hero: the mark with the heading and its line under it, grouped and spaced as Sign
 /// In's are, so the gap before the checklist is the wider one. Its own type rather than an
-/// `OnboardingMarkHero` passed straight in, because the scaffold leaves that type out of the Add
-/// Profile sheet, and this heading has to stay there.
+/// `OnboardingMarkHero` passed straight in, so its width and heading font are the setup's own.
 private struct AccountSetupHeader: View {
     @Environment(\.locale) private var locale
     let guide: AccountSetupGuide
