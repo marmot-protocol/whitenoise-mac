@@ -78,6 +78,7 @@ final class GiphySearchViewModel {
         if case .playing = preview(for: result) { return }
         if previews[result.id] == .unsupported { return }
         previews[result.id] = .loading
+        let cacheToken = cache.invalidationToken
         for candidate in result.candidates {
             do {
                 let playback: GiphyRemoteMediaLoader.PreparedPlayback
@@ -85,7 +86,10 @@ final class GiphySearchViewModel {
                     playback = cached
                 } else {
                     playback = try await prepare(candidate)
-                    cache.insert(playback, for: candidate.url)
+                    // A wipe while this download ran must stay a wipe.
+                    if cache.invalidationToken == cacheToken {
+                        cache.insert(playback, for: candidate.url)
+                    }
                 }
                 try Task.checkCancellation()
                 previews[result.id] = .playing(candidate, playback)

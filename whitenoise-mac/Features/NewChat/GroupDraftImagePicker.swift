@@ -13,17 +13,25 @@ import UniformTypeIdentifiers
 /// there is one — the same shape as `AccountSetupProfileAvatar`, and what `whitenoise-ios`'s
 /// Set Up Group step offers.
 ///
-/// A picked file goes through `AvatarCropSheet` like every other profile and group picture. The
-/// result stays here, held in `image`, until Create founds the group with it; nothing is uploaded
-/// before then, so there is no group change to retry and no advisory to host.
+/// The pill opens the same two sources `ProfileImageSourceMenu` offers a profile picture: a file
+/// on this Mac, or an image found on the web through the shared `WebImageSearchSheet`. Either one
+/// goes through `AvatarCropSheet` like every other profile and group picture. The result stays
+/// here, held in `image`, until Create founds the group with it; nothing is uploaded before then,
+/// so there is no group change to retry and no advisory to host.
 struct GroupDraftImagePicker: View {
     let name: String
     @Binding var image: GroupDraftImage?
+    /// Where **Find image on web** searches.
+    let searchClient: any GroupImageSearchClient
+    /// What downloads the result picked from the web search into the crop editor.
+    let imageSourceLoader: any GroupImageSourceLoading
     var isEnabled = true
     /// Where a failed file pick is reported. A failed load or crop shows in the crop editor.
     var onError: (String) -> Void = { _ in }
 
+    @State private var isSourceListPresented = false
     @State private var isFileImporterPresented = false
+    @State private var isWebSearchPresented = false
     @State private var cropModel: AvatarCropViewModel?
 
     static let avatarSize: CGFloat = 84
@@ -34,11 +42,23 @@ struct GroupDraftImagePicker: View {
 
             HStack(spacing: 8) {
                 Button {
-                    isFileImporterPresented = true
+                    isSourceListPresented = true
                 } label: {
                     Text(L10n.string(image == nil ? "Add photo" : "Change photo"))
                 }
                 .accessibilityIdentifier("compose.groupImage")
+                .popover(isPresented: $isSourceListPresented, arrowEdge: .bottom) {
+                    ProfileImageSourceList(
+                        chooseFile: {
+                            isSourceListPresented = false
+                            isFileImporterPresented = true
+                        },
+                        findOnWeb: {
+                            isSourceListPresented = false
+                            isWebSearchPresented = true
+                        }
+                    )
+                }
 
                 if image != nil {
                     Button {
@@ -73,6 +93,65 @@ struct GroupDraftImagePicker: View {
             }
         }
         .avatarCropSheet($cropModel)
+        .sheet(isPresented: $isWebSearchPresented) {
+            GroupDraftWebImageSheet(
+                name: name,
+                image: $image,
+                searchClient: searchClient,
+                imageSourceLoader: imageSourceLoader,
+                onClose: { isWebSearchPresented = false }
+            )
+        }
+    }
+}
+
+/// `WebImageSearchSheet` for the group-to-be. Committing the crop hands the picture to the draft
+/// and closes the search with it.
+private struct GroupDraftWebImageSheet: View {
+    let name: String
+    @Binding var image: GroupDraftImage?
+    let imageSourceLoader: any GroupImageSourceLoading
+    let onClose: () -> Void
+
+    @State private var model: WebImageSearchViewModel
+    @State private var cropModel: AvatarCropViewModel?
+
+    init(
+        name: String,
+        image: Binding<GroupDraftImage?>,
+        searchClient: any GroupImageSearchClient,
+        imageSourceLoader: any GroupImageSourceLoading,
+        onClose: @escaping () -> Void
+    ) {
+        self.name = name
+        _image = image
+        self.imageSourceLoader = imageSourceLoader
+        self.onClose = onClose
+        _model = State(initialValue: WebImageSearchViewModel(client: searchClient))
+    }
+
+    var body: some View {
+        WebImageSearchSheet(
+            model: model,
+            onCancel: onClose,
+            onNext: crop
+        ) {
+            WebImageSearchHeader(title: L10n.string("Find Image on Web")) {
+                GroupDraftAvatar(name: name, image: image, size: 46)
+            }
+        }
+        .avatarCropSheet($cropModel)
+    }
+
+    private func crop(_ result: GroupImageSearchResult) {
+        let loader = imageSourceLoader
+        cropModel = AvatarCropViewModel(
+            loadData: { try await AvatarImageCropSource.data(for: result, using: loader) },
+            commit: { data in
+                image = try await GroupDraftImage.prepared(fromCroppedImageData: data)
+                onClose()
+            }
+        )
     }
 }
 
@@ -116,16 +195,22 @@ private struct GroupDraftAvatar: View {
 
 #Preview("No picture") {
     @Previewable @State var image: GroupDraftImage?
-    GroupDraftImagePicker(name: "Hiking crew", image: $image)
-        .padding()
-        .frame(width: 320)
+    GroupDraftImagePicker(
+        name: "Hiking crew", image: $image,
+        searchClient: OpenverseGroupImageSearchClient(), imageSourceLoader: SecureGroupImageSourceLoader()
+    )
+    .padding()
+    .frame(width: 320)
 }
 
 #Preview("Unnamed") {
     @Previewable @State var image: GroupDraftImage?
-    GroupDraftImagePicker(name: "", image: $image)
-        .padding()
-        .frame(width: 320)
+    GroupDraftImagePicker(
+        name: "", image: $image,
+        searchClient: OpenverseGroupImageSearchClient(), imageSourceLoader: SecureGroupImageSourceLoader()
+    )
+    .padding()
+    .frame(width: 320)
 }
 
 #Preview("With picture") {
@@ -144,7 +229,10 @@ private struct GroupDraftAvatar: View {
             attachment: PendingMediaAttachment(
                 fileName: "avatar.jpg", mediaType: "image/jpeg", data: data, dim: "64x64"))
     }()
-    GroupDraftImagePicker(name: "Hiking crew", image: $image)
-        .padding()
-        .frame(width: 320)
+    GroupDraftImagePicker(
+        name: "Hiking crew", image: $image,
+        searchClient: OpenverseGroupImageSearchClient(), imageSourceLoader: SecureGroupImageSourceLoader()
+    )
+    .padding()
+    .frame(width: 320)
 }

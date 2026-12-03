@@ -958,10 +958,8 @@ final class ComposerPasteInterceptingTextView: NSTextView {
 /// stages again, or sends.
 struct PendingMediaDraftStrip: View {
     let attachments: [PendingMediaAttachment]
-    let uploadStates: [PendingMediaAttachment.ID: PendingMediaUploadState]
     let isSending: Bool
     let onRemove: (PendingMediaAttachment.ID) -> Void
-    let onRetryUpload: (PendingMediaAttachment.ID) -> Void
     var rejections: [ComposerAttachmentRejections.Item] = []
     var onDismissRejection: (ComposerAttachmentRejections.Item.ID) -> Void = { _ in }
 
@@ -974,9 +972,7 @@ struct PendingMediaDraftStrip: View {
                     ZStack(alignment: .topTrailing) {
                         PendingMediaDraftTile(
                             attachment: attachment,
-                            tileSize: tileSize,
-                            uploadState: uploadStates[attachment.id],
-                            onRetry: { onRetryUpload(attachment.id) }
+                            tileSize: tileSize
                         )
 
                         if !isSending {
@@ -1033,8 +1029,6 @@ private struct PendingMediaDraftRemoveButton: View {
 struct PendingMediaDraftTile: View {
     let attachment: PendingMediaAttachment
     let tileSize: CGSize
-    let uploadState: PendingMediaUploadState?
-    let onRetry: () -> Void
 
     var body: some View {
         Group {
@@ -1055,12 +1049,6 @@ struct PendingMediaDraftTile: View {
         .overlay {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
-        }
-        .overlay(alignment: .bottomTrailing) {
-            if let uploadState {
-                PendingMediaUploadStatusBadge(state: uploadState, onRetry: onRetry)
-                    .padding(5)
-            }
         }
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
@@ -1193,42 +1181,6 @@ private struct PendingMediaFilePreview: View {
     }
 }
 
-/// Only the states that need the user's attention get a badge. A finished upload deliberately
-/// shows nothing: the spinner going away is the confirmation, and a green tick sitting on every
-/// thumbnail for the rest of the draft's life is clutter that says nothing new. What is left to
-/// wait for is reported once, on the send button.
-private struct PendingMediaUploadStatusBadge: View {
-    let state: PendingMediaUploadState
-    let onRetry: () -> Void
-
-    var body: some View {
-        switch state {
-        case .uploading:
-            ProgressView()
-                .controlSize(.small)
-                .scaleEffect(0.62)
-                .frame(width: 24, height: 24)
-                .background(.regularMaterial, in: .circle)
-                .shadow(color: WNColor.shadow.opacity(0.1), radius: 4, y: 1)
-        case .uploaded:
-            EmptyView()
-        case .failed:
-            Button(action: onRetry) {
-                Label(L10n.string("Retry upload"), systemImage: "arrow.clockwise")
-                    .labelStyle(.iconOnly)
-                    .font(.caption.weight(.bold))
-                    .foregroundStyle(WNColor.fillContentQuaternary)
-                    .frame(width: 24, height: 24)
-                    .background(WNColor.statusError, in: .circle)
-            }
-            .buttonStyle(.plain)
-            .shadow(color: WNColor.shadow.opacity(0.12), radius: 4, y: 1)
-            .help(L10n.string("Retry upload"))
-            .accessibilityLabel(L10n.string("Retry upload"))
-        }
-    }
-}
-
 #Preview("Pending media draft strip") {
     let pdf = PendingMediaAttachment(
         id: UUID(),
@@ -1246,10 +1198,8 @@ private struct PendingMediaUploadStatusBadge: View {
     )
     PendingMediaDraftStrip(
         attachments: [pdf, video],
-        uploadStates: [pdf.id: .uploading, video.id: .failed],
         isSending: false,
         onRemove: { _ in },
-        onRetryUpload: { _ in },
         rejections: [
             ComposerAttachmentRejections.Item(
                 id: UUID(),
@@ -1354,15 +1304,11 @@ struct VoiceRecordingComposerView: View {
 /// sent as a message of its own rather than staged as one more attachment.
 struct VoiceMessageDraftComposerView: View {
     let attachment: PendingMediaAttachment
-    let uploadState: PendingMediaUploadState?
     let isSending: Bool
     let canSend: Bool
-    /// Worded by the shell exactly as it words it for the text composer. An unfinished upload no
-    /// longer keeps Send off — the recording carries on uploading from its bubble — so this is the
-    /// plain Send label; the bar still offers its own retry while the recording is staged.
+    /// Worded by the shell exactly as it words it for the text composer.
     let sendHelp: String
     let onDiscard: () -> Void
-    let onRetryUpload: () -> Void
     let onSend: () -> Void
 
     @State private var player: AVAudioPlayer?
@@ -1422,9 +1368,9 @@ struct VoiceMessageDraftComposerView: View {
                 Text(MediaDurationLabel.string(for: isPlaying ? elapsedSeconds : (attachment.durationSeconds ?? 0)))
                     .font(.caption.weight(.semibold).monospacedDigit())
                     .foregroundStyle(.secondary)
-                    .opacity(uploadState == .uploading || isSending ? 0 : 1)
+                    .opacity(isSending ? 0 : 1)
 
-                if uploadState == .uploading || isSending {
+                if isSending {
                     ProgressView()
                         .controlSize(.small)
                 }
@@ -1445,19 +1391,6 @@ struct VoiceMessageDraftComposerView: View {
             .help(L10n.string("Delete recording"))
             .accessibilityLabel(L10n.string("Delete recording"))
             .accessibilityIdentifier("composer.voiceDraft.delete")
-
-            if uploadState == .failed {
-                Button(action: onRetryUpload) {
-                    Label(L10n.string("Retry upload"), systemImage: "arrow.clockwise")
-                        .labelStyle(.iconOnly)
-                        .foregroundStyle(WNColor.intentionErrorContent)
-                        .frame(width: 20, height: 20)
-                }
-                .wnSecondaryButtonStyle()
-                .controlSize(.regular)
-                .help(L10n.string("Retry upload"))
-                .accessibilityLabel(L10n.string("Retry upload"))
-            }
 
             Button(action: send) {
                 Label(sendHelp, systemImage: "paperplane.fill")
@@ -1598,28 +1531,14 @@ struct VoiceMessageDraftComposerView: View {
         waveformSamples: [0.2, 0.5, 0.85, 0.4, 0.7, 0.3, 0.9, 0.6],
         isVoiceMessage: true
     )
-    VStack(spacing: 12) {
-        VoiceMessageDraftComposerView(
-            attachment: recording,
-            uploadState: nil,
-            isSending: false,
-            canSend: true,
-            sendHelp: L10n.string("Send"),
-            onDiscard: {},
-            onRetryUpload: {},
-            onSend: {}
-        )
-        VoiceMessageDraftComposerView(
-            attachment: recording,
-            uploadState: .failed,
-            isSending: false,
-            canSend: true,
-            sendHelp: L10n.string("Send"),
-            onDiscard: {},
-            onRetryUpload: {},
-            onSend: {}
-        )
-    }
+    VoiceMessageDraftComposerView(
+        attachment: recording,
+        isSending: false,
+        canSend: true,
+        sendHelp: L10n.string("Send"),
+        onDiscard: {},
+        onSend: {}
+    )
     .padding()
     .frame(width: 480)
 }
@@ -1857,8 +1776,7 @@ struct EditComposerContextView: View {
                 preservedDraft: "",
                 preservedMentionSelections: [],
                 preservedReplyContext: nil,
-                preservedMediaAttachments: [],
-                preservedMediaUploadStates: [:]
+                preservedMediaAttachments: []
             )
         )
     }

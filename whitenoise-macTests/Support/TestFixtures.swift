@@ -117,17 +117,44 @@ func pollUserDiscovery(
     return condition()
 }
 
+/// A web image search that answers from a fixed list of pages, without the network.
+///
+/// Every query gets the same pages; `failures` makes one page throw instead, once per entry, so a
+/// test can fail a page and then watch a retry succeed.
 actor FakeGroupImageSearchClient: GroupImageSearchClient {
-    private let results: [GroupImageSearchResult]
-    private(set) var queries: [String] = []
-
-    init(results: [GroupImageSearchResult]) {
-        self.results = results
+    struct Request: Equatable {
+        let query: String
+        let page: Int
     }
 
-    func searchImages(query: String) async throws -> [GroupImageSearchResult] {
-        queries.append(query)
-        return results
+    struct Failure: Error, LocalizedError {
+        var errorDescription: String? { "The image search service is unreachable." }
+    }
+
+    private let pages: [[GroupImageSearchResult]]
+    private var failures: [Int: Int]
+    private(set) var requests: [Request] = []
+
+    var queries: [String] { requests.map(\.query) }
+
+    init(results: [GroupImageSearchResult]) {
+        self.init(pages: [results])
+    }
+
+    /// `pages[0]` is page 1. A page past the end answers empty.
+    init(pages: [[GroupImageSearchResult]], failingPages: [Int] = []) {
+        self.pages = pages
+        self.failures = failingPages.reduce(into: [:]) { $0[$1, default: 0] += 1 }
+    }
+
+    func searchImages(query: String, page: Int) async throws -> GroupImageSearchPage {
+        requests.append(Request(query: query, page: page))
+        if let remaining = failures[page], remaining > 0 {
+            failures[page] = remaining - 1
+            throw Failure()
+        }
+        let results = pages.indices.contains(page - 1) ? pages[page - 1] : []
+        return GroupImageSearchPage(results: results, page: page, hasMorePages: page < pages.count)
     }
 }
 
@@ -200,6 +227,11 @@ final class FakeLocalNotificationCenter: LocalNotificationCenter {
     private(set) var didReachRequestAuthorizationGate = false
     private var requestAuthorizationGateContinuation: CheckedContinuation<Void, Never>?
     private(set) var postedRequests: [LocalNotificationRequest] = []
+    private(set) var deliveredRequests: [LocalNotificationRequest] = []
+    private(set) var removedExplicitIdentifiers: [String] = []
+    var postGateEnabled = false
+    private(set) var didReachPostGate = false
+    private var postGateContinuation: CheckedContinuation<Void, Never>?
     private var responseHandler: (@MainActor ([String: String]) -> Void)?
 
     init(
@@ -244,11 +276,40 @@ final class FakeLocalNotificationCenter: LocalNotificationCenter {
         requestAuthorizationGateContinuation = nil
     }
 
+    func releasePostGate() {
+        postGateContinuation?.resume()
+        postGateContinuation = nil
+    }
+
+    /// Seeds notifications that were already in Notification Center before this launch.
+    func seedDelivered(_ notification: LocalNotificationRequest) {
+        deliveredRequests.append(notification)
+    }
+
     func post(_ notification: LocalNotificationRequest) async throws {
+        if postGateEnabled {
+            didReachPostGate = true
+            await withCheckedContinuation { continuation in
+                postGateContinuation = continuation
+            }
+        }
         if let postError {
             throw postError
         }
         postedRequests.append(notification)
+        deliveredRequests.append(notification)
+    }
+
+    func removeNotifications(forAccountIdHexes accountIdHexes: Set<String>, includingIdentifiers: [String]) async {
+        removedExplicitIdentifiers.append(contentsOf: includingIdentifiers)
+        let matching = Set(
+            MacLocalNotificationCenter.notificationIdentifiers(
+                matchingAccountIdHexes: accountIdHexes,
+                in: deliveredRequests.map { ($0.identifier, $0.userInfo) },
+                includingIdentifiers: includingIdentifiers
+            )
+        )
+        deliveredRequests.removeAll { matching.contains($0.identifier) }
     }
 
     func setResponseHandler(_ handler: @escaping @MainActor ([String: String]) -> Void) {
@@ -292,6 +353,8 @@ final class GatedLocalNotificationCenter: LocalNotificationCenter {
     }
 
     func post(_ notification: LocalNotificationRequest) async throws {}
+
+    func removeNotifications(forAccountIdHexes accountIdHexes: Set<String>, includingIdentifiers: [String]) async {}
 
     func setResponseHandler(_ handler: @escaping @MainActor ([String: String]) -> Void) {
         responseHandler = handler
@@ -592,6 +655,7 @@ func notificationUpdate(
     notificationKey: String,
     groupIdHex: String = "direct-group",
     senderName: String,
+    senderAccountIdHex: String = "alice1234567890alice1234567890alice1234567890alice1234567890",
     previewText: String? = nil,
     isDm: Bool = true,
     groupName: String? = nil,
@@ -612,8 +676,7 @@ func notificationUpdate(
         isMention: false,
         messageIdHex: messageIdHex ?? "\(notificationKey)-message",
         sender: NotificationUserFfi(
-            accountIdHex: isFromSelf
-                ? account.accountIdHex : "alice1234567890alice1234567890alice1234567890alice1234567890",
+            accountIdHex: isFromSelf ? account.accountIdHex : senderAccountIdHex,
             displayName: senderName,
             pictureUrl: nil
         ),
@@ -1044,7 +1107,8 @@ func messageMediaDiskCache(
     evictionPolicy: MessageMediaDiskCache.EvictionPolicy = .standard,
     timestampProvider: @escaping MessageMediaDiskCache.TimestampProvider = { Date().timeIntervalSince1970 },
     sessionStartedAtUnixSeconds: TimeInterval = Date().timeIntervalSince1970,
-    keyDeleter: @escaping @Sendable () -> Void = {}
+    keyDeleter: @escaping @Sendable () -> Void = {},
+    hooks: MessageMediaDiskCache.Hooks = .none
 ) -> MessageMediaDiskCache {
     MessageMediaDiskCache(
         directoryResolver: { root },
@@ -1052,7 +1116,8 @@ func messageMediaDiskCache(
         keyDeleter: keyDeleter,
         timestampProvider: timestampProvider,
         evictionPolicy: evictionPolicy,
-        sessionStartedAtUnixSeconds: sessionStartedAtUnixSeconds
+        sessionStartedAtUnixSeconds: sessionStartedAtUnixSeconds,
+        hooks: hooks
     )
 }
 

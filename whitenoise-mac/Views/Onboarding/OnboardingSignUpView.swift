@@ -23,10 +23,11 @@ import SwiftUI
 ///   lists are English-only, so in the nine languages this app ships it would put an English
 ///   pseudonym into a field the user is about to publish under. An empty field with
 ///   `Enter your name` in it asks the same question without answering it in the wrong language.
-/// * **The photo picker is the app's own.** `ProfileImagePickerSheet` — a file import plus an
-///   Openverse search — rather than the prototype's Photos/Files/Web menu, which is a phone's
-///   three sources. It is the same sheet Settings → Profile opens, pointed at the draft instead
-///   of at an account; see `WorkspaceState.ProfileImagePickerDestination`.
+/// * **The photo picker is the app's own.** `ProfileImageSourceMenu` offers a file or a web
+///   search — the prototype's Photos/Files/Web menu without the phone's camera roll. The web
+///   search is `ProfileImagePickerSheet`, the same `WebImageSearchSheet` Settings → Profile and
+///   the group pickers open, pointed at the draft instead of at an account; see
+///   `WorkspaceState.ProfileImagePickerDestination`.
 /// * **The title is in the card's header.** Both phone clients label this screen in their nav
 ///   bar — `wn-ios-prototype` with a `navigationTitle`, Flutter with its
 ///   `WnSlateNavigationHeader`. The onboarding card's header row is that bar here (M-108):
@@ -142,7 +143,7 @@ struct OnboardingSignUpView: View {
             }
         }
         .sheet(isPresented: $workspace.isProfileImagePickerPresented) {
-            ProfileImagePickerSheet()
+            ProfileImagePickerSheet(searchClient: workspace.groupImageSearchClient)
                 // Sheets are hosted outside this view's hierarchy and inherit nothing from it, so
                 // the app-language locale has to be handed over again or the picker comes up in
                 // the system language while the pane behind it is not.
