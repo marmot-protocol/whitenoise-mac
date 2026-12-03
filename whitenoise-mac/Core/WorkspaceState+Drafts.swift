@@ -255,15 +255,6 @@ extension WorkspaceState {
                 )
             }
             pendingMediaAttachmentsByConversation[key] = attachments.isEmpty ? nil : attachments
-            pendingMediaUploadStatesByConversation[key] = nil
-            // Drafts persist plaintext, not Blossom references — deliberately, so a draft that sat
-            // across an epoch rotation cannot publish a stale `source_epoch`. Re-upload on restore
-            // instead, which is also the only staging path that bypasses
-            // `appendPendingMediaAttachment`. As there, an attachment over the inline cap is left
-            // to Send's own upload; the draft already holds its file, so it is not copied again.
-            for attachment in attachments where OutgoingMediaDraftProcessor.isInline(attachment) {
-                beginPendingMediaUpload(attachment, for: key)
-            }
         } catch {
             composerDraftRestores[key] = nil
             setBackgroundStatus(

@@ -17,7 +17,7 @@
         var signIns: [UnrecognizedSignInFfi] = []
         var compromiseItems: [CompromiseWarningItemFfi] = []
         var keyPackageRefreshOverdue = false
-        var chatsClosedToLinkedDevices: UInt32 = 0
+        var chatsClosedToLinkedDevices: [ChatClosedToLinkedDevicesFfi] = []
         var removedDeviceLeftoverChats: UInt32 = 0
         var startedFresh = false
         var historyImports: [ChatHistoryImportFfi] = []
@@ -189,7 +189,7 @@
             deviceLinking.updateDevice(slotIdHex) { $0.removalPending = true }
         }
 
-        func chatsClosedToLinkedDevices(accountRef: String) async throws -> UInt32 {
+        func chatsClosedToLinkedDevices(accountRef: String) async throws -> [ChatClosedToLinkedDevicesFfi] {
             try deviceLinking.read()
             return deviceLinking.chatsClosedToLinkedDevices
         }

@@ -14,11 +14,11 @@ import SwiftUI
 /// ratio with the image laid over it and clipped — no card, no corner radius, no caption. That
 /// austerity is the point: what the person is choosing is a *face*, and a 1.18:1 landscape thumb
 /// inside a glass card with a title and a credit line under it (which is what this grid used to
-/// be, see `GroupImageResultTile`) shows them a crop that the avatar will never take.
+/// be) shows them a crop that the avatar will never take.
 ///
-/// The credit does not disappear, it moves: `ProfileImagePickerSheet` prints the selected result's
-/// title and licence in the bar beside the confirm button, where exactly one line has to be read
-/// instead of twenty-one.
+/// The credit does not disappear, it moves: `WebImageSearchSheet` prints the selected result's
+/// title, creator and licence in the bar beside the confirm button, where exactly one credit has
+/// to be read instead of twenty.
 struct ProfileImageResultTile: View {
     let result: GroupImageSearchResult
     let isSelected: Bool
@@ -26,8 +26,8 @@ struct ProfileImageResultTile: View {
     @State private var isHovering = false
 
     /// Large enough for the tile at 2x on the sheet's fixed width — see
-    /// `ProfileImagePickerSheet.sheetWidth`, three columns of roughly 205pt.
-    private static let previewPixelSize: CGFloat = 448
+    /// `WebImageSearchSheet.sheetWidth`, four columns of roughly 143pt.
+    private static let previewPixelSize: CGFloat = 320
 
     private static let badgeSize: CGFloat = 24
     private static let badgeInset: CGFloat = 6
@@ -52,7 +52,7 @@ struct ProfileImageResultTile: View {
             .clipped()
             .overlay {
                 // The pointer affordance the phone has no need of. Drawn inside the square so it
-                // does not widen the tile and reopen the 1pt gutters.
+                // does not widen the tile into the grid's gutters.
                 if isHovering, !isSelected {
                     Rectangle()
                         .strokeBorder(WNColor.fillPrimary, lineWidth: 2)

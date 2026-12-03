@@ -406,17 +406,19 @@ private struct RetainedMediaTilePlaceholder: View {
     }
 }
 
-/// Truthful metadata subtitle for a file row in Shared Media → Files, using only already-known
-/// MIME type and retained local byte count (never touching disk or triggering a download).
+/// Truthful metadata subtitle for a file row in Shared Media → Files, using only the already-known
+/// type and name and the retained local byte count (never touching disk or triggering a download).
+/// The kind reads like the chat's document card ("PDF", never `application/pdf`), from the same
+/// resolution as the row's icon, so the two cannot disagree.
 nonisolated enum RetainedFileRowMetadata {
     static func subtitle(
         mediaType: String?,
+        fileName: String?,
         isRejected: Bool,
         retainedByteCount: UInt64?
     ) -> String {
         if isRejected { return L10n.string("Attachment couldn’t be read") }
-        let typeLabel =
-            mediaType?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty ?? "application/octet-stream"
+        let typeLabel = AttachmentContentType.kindLabel(mediaType: mediaType ?? "", fileName: fileName ?? "")
         guard let retainedByteCount, retainedByteCount > 0 else { return typeLabel }
         let formattedSize = ByteCountFormatter.string(
             fromByteCount: Int64(min(retainedByteCount, UInt64(Int64.max))),
@@ -424,10 +426,6 @@ nonisolated enum RetainedFileRowMetadata {
         )
         return "\(typeLabel) · \(formattedSize)"
     }
-}
-
-private extension String {
-    var nilIfEmpty: String? { isEmpty ? nil : self }
 }
 
 private struct RetainedFileRow: View {
@@ -525,6 +523,7 @@ private struct RetainedFileRow: View {
     private var subtitle: String {
         RetainedFileRowMetadata.subtitle(
             mediaType: item.reference?.mediaType,
+            fileName: item.reference.map { MessageMediaAttachment(id: item.id, reference: $0).fileName },
             isRejected: item.rejection != nil,
             retainedByteCount: localAsset?.reference != nil ? localAsset?.byteCount : nil
         )

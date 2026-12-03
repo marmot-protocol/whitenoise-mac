@@ -526,27 +526,6 @@ extension WorkspaceState {
     }
 
     #if DEBUG
-        /// Test hook: settle every queued relay refresh, including a drain already in flight.
-        ///
-        /// Starting a second drain instead of awaiting the live one races it: the in-flight
-        /// pass may already have popped the ids under test and still be suspended in
-        /// `refreshProfile`, so a fresh drain finds an empty queue and returns before
-        /// anything has been fetched.
-        func settlePeerProfileRefreshQueueForTesting() async {
-            while true {
-                if let task = peerProfileRefreshTask {
-                    // `runPeerProfileRefreshQueue` finishes its bookkeeping in a `defer`, so the
-                    // task slot is already cleared (and re-armed, if ids arrived late) here.
-                    await task.value
-                    continue
-                }
-                guard !queuedPeerProfileRefreshIds.isEmpty else { return }
-                let taskId = UUID()
-                peerProfileRefreshTaskId = taskId
-                await runPeerProfileRefreshQueue(taskId: taskId)
-            }
-        }
-
         /// Test hook: run the debounced re-projection body without the 250ms sleep.
         func runPeerProfileReprojectionForTesting() async {
             let taskId = UUID()

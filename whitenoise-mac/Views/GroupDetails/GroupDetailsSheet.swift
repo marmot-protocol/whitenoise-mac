@@ -223,9 +223,11 @@ struct GroupDetailsSheet: View {
                     .disabled(isGroupCommitInFlight)
 
                     // 6. Advanced information
-                    GroupLinkedDevicesSection(model: accountDevicesModel)
-                        .disabled(isGroupCommitInFlight)
-                        .task(id: snapshot.groupIdHex) { await accountDevicesModel.load() }
+                    GroupLinkedDevicesStatusSection(
+                        model: accountDevicesModel,
+                        members: snapshot.members,
+                        isDisabled: isGroupCommitInFlight
+                    )
                     GroupDetailsAdvancedSection(relays: snapshot.relays, groupIdHex: snapshot.groupIdHex)
                     if workspace.developerMode {
                         GroupDeveloperSection(
@@ -240,6 +242,15 @@ struct GroupDetailsSheet: View {
                     SettingsErrorView(error: workspace.lastError)
                 }
                 .formStyle(.grouped)
+                .task(
+                    id: AccountDevicesLoadKey(
+                        chatId: snapshot.groupIdHex,
+                        epoch: conversationModel.snapshot?.header.epoch,
+                        memberCount: conversationModel.snapshot?.header.memberCount
+                    )
+                ) {
+                    await accountDevicesModel.load()
+                }
             } else if workspace.isLoadingGroupDetails {
                 ProgressView()
                     .controlSize(.regular)
