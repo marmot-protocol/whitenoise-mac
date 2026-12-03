@@ -572,7 +572,7 @@ extension ChatItem {
         presented: PresentedChatRowFfi,
         activeAccountIdHex: String,
         nickname: String? = nil,
-        lastSenderNickname: String? = nil,
+        nicknames: ContactNicknames = .none,
         avatarBytes: AvatarBytesFfi? = nil,
         isBlockedDirectPeer: Bool = false,
         mentionNames: MarkdownMentionNames = [:],
@@ -635,7 +635,7 @@ extension ChatItem {
             groupAvatarURL: peer == nil ? pictureURL : nil,
             selectedAvatarPayload: AvatarAssetReads.drawablePayload(avatarBytes),
             mentionNames: mentionNames,
-            lastSenderNickname: lastSenderNickname
+            nicknames: nicknames
         )
 
         title = nickname ?? selectedTitle
