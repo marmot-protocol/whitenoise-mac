@@ -12,14 +12,15 @@ struct HistoryNoticeBanner: View {
     let onDismiss: () -> Void
 
     var body: some View {
-        // Monochrome (M-22): the neutral surface with a primary-color warning triangle; Dismiss
-        // inside the notice it dismisses; Title Case like the other sidebar notices.
+        // Monochrome (M-22): the neutral surface with a primary-color warning triangle; Title Case
+        // like the other sidebar notices. Dismiss is the × in the sidebar's box, and the callout's
+        // capsule elsewhere (Chat Info).
         WNCallout(
             title: L10n.string("History May Be Incomplete"),
             message: message,
             intent: .primary,
             systemImage: "exclamationmark.triangle",
-            action: WNCalloutAction(
+            dismiss: WNCalloutAction(
                 title: L10n.string("Dismiss"),
                 isDisabled: isDismissing,
                 perform: onDismiss
@@ -39,7 +40,8 @@ struct AccountHistoryNoticesView: View {
     var body: some View {
         let notices = model.accountNotices
         if !notices.isEmpty {
-            VStack(spacing: 8) {
+            // In the sidebar each box carries its own margin above and below.
+            VStack(spacing: placement == .sidebarRow ? 0 : 8) {
                 ForEach(notices, id: \.noticeId) { notice in
                     HistoryNoticeBanner(
                         message: HistoryNoticePresentation.message(for: notice.cause),
@@ -52,22 +54,18 @@ struct AccountHistoryNoticesView: View {
                         .font(.caption)
                         .foregroundStyle(WNColor.intentionErrorContent)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        // On the notices' text column: the sidebar rows have no inset of their own.
-                        .padding(.leading, placement == .sidebarRow ? Self.sidebarTextColumnLeading : 0)
-                        .padding(.trailing, placement == .sidebarRow ? MessagesLayout.chatRowSelectionPadding : 0)
+                        // On the boxes' text column: the sidebar rows have no inset of their own.
+                        .padding(.leading, placement == .sidebarRow ? WNSidebarCallout.textColumnLeading : 0)
+                        .padding(.trailing, placement == .sidebarRow ? WNSidebarCallout.padding : 0)
+                        .padding(.bottom, placement == .sidebarRow ? WNSidebarCallout.verticalMargin : 0)
                 }
             }
-            // A row of the chat list: the callout's own 8 pt is the row's only vertical padding.
+            // A row of the chat list: each box's own margin is the row's only vertical padding.
         }
     }
-
-    /// Where a sidebar callout's text starts: its inset, then the glyph on the avatar column.
-    private static let sidebarTextColumnLeading =
-        MessagesLayout.chatRowSelectionPadding + MessagesLayout.chatRowAvatarSize
-        + MessagesLayout.chatRowAvatarTextSpacing
 }
 
-#Preview("Banner") {
+#Preview("Banner, Chat Info") {
     HistoryNoticeBanner(
         message: HistoryNoticePresentation.message(for: .deliveryLoss),
         isDismissing: false,
@@ -77,14 +75,15 @@ struct AccountHistoryNoticesView: View {
     .frame(width: 320)
 }
 
-#Preview("Dismissing") {
+#Preview("Dismissing, sidebar") {
     HistoryNoticeBanner(
         message: HistoryNoticePresentation.message(for: .maintenanceBoundary),
         isDismissing: true,
         onDismiss: {}
     )
     .padding()
-    .frame(width: 320)
+    .environment(\.wnCalloutPlacement, .sidebarRow)
+    .frame(width: 300)
 }
 
 #Preview("Account notices") {
@@ -95,5 +94,6 @@ struct AccountHistoryNoticesView: View {
             HistoryNoticeFfi(noticeId: "c", cause: .epochGap, groupIdHex: "group", parkedAtMs: nil),
         ])
     )
-    .frame(width: 320)
+    .environment(\.wnCalloutPlacement, .sidebarRow)
+    .frame(width: 300)
 }

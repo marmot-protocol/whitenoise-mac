@@ -511,8 +511,8 @@ private struct SidebarAccountNoticeRows: View {
                     .modifier(SidebarNoticeRowHeightReader(row: .catchingUp, onChange: onRowHeightChange))
             }
         }
-        // The callouts sit on the chat rows' avatar and title columns and wrap in full, so each
-        // notice reads as one of the list's rows.
+        // The callouts are filled boxes inside the rows' margins and wrap in full; history notices
+        // dismiss from the × in their corner.
         .environment(\.wnCalloutPlacement, .sidebarRow)
         .listRowInsets(EdgeInsets())
         .listRowSeparator(.hidden)

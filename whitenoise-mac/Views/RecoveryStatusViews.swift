@@ -23,20 +23,19 @@ struct AccountCatchingUpRow: View {
 
     var body: some View {
         if model.isCatchingUp {
-            // On the chat rows' grid: the spinner centered in their avatar column, the text in
-            // their text column.
-            HStack(spacing: MessagesLayout.chatRowAvatarTextSpacing) {
+            // Centered in the column, with room above and below so it reads as a status line
+            // between the notices and the chats rather than as a row.
+            HStack(spacing: 6) {
                 ProgressView()
                     .controlSize(.small)
-                    .frame(width: MessagesLayout.chatRowAvatarSize)
                 Text(L10n.string("Catching up on messages…"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
             .accessibilityElement(children: .combine)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .center)
             .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
-            .padding(.vertical, 8)
+            .padding(.vertical, 16)
             .help(L10n.string("White Noise is fetching messages from while this device was offline."))
         }
     }

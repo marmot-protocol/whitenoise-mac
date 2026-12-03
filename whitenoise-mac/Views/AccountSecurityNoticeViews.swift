@@ -47,7 +47,7 @@ struct AccountDeviceWarningsBanner: View {
                 summary: summary,
                 onReview: onOpenDevicesSettings
             )
-            // A row of the chat list: the callout's own 8 pt is the row's only vertical padding.
+            // A row of the chat list: the box's own margin is the row's only vertical padding.
         }
     }
 }
@@ -96,7 +96,8 @@ struct AccountDeviceWarningsBannerContent: View {
 
     var body: some View {
         // The detail wraps in full: its last sentence ("Your chats and messages stay on this Mac")
-        // is the reassurance, and a line cap cut it off. The action sits inside the notice it acts on.
+        // is the reassurance, and a line cap cut it off. The action sits inside the notice it acts on;
+        // there is no dismissal here, since presenting these never acknowledges them (Devices does).
         WNCallout(
             title: primaryTitle,
             message: primaryMessage,
@@ -133,6 +134,7 @@ struct AccountDeviceWarningsBannerContent: View {
             onReview: {}
         )
     }
-    .padding()
-    .frame(width: 320)
+    .padding(.horizontal, 10)
+    .environment(\.wnCalloutPlacement, .sidebarRow)
+    .frame(width: 300)
 }
