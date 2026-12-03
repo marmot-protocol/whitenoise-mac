@@ -694,6 +694,8 @@ private struct ChatSidebarRow: View {
             .background {
                 if isSelecting, let selection {
                     ChatListPickedRowFill(model: selection, groupIdHex: chat.id)
+                        // Out to the open chat's fill, past the list's row inset (`chatRowFillOutset`).
+                        .padding(.horizontal, -MessagesLayout.chatRowFillOutset)
                 }
             }
             // A plain-style button exposes none of its label's text on its own, so without this the
