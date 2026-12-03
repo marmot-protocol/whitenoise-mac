@@ -327,7 +327,7 @@ struct SettingsDevicesStorageRelaysViewTests {
 
         let windowHeight: CGFloat = 640
         let host = HostedViewWindow(
-            MessengerShellView(settings: SettingsWindowCoordinator(workspace: workspace))
+            MessengerShellView(settings: SettingsWindowCoordinator(workspace: workspace), addProfile: AddProfileSheetModel())
                 .environment(workspace)
                 .environment(session)
                 .frame(width: 1040, height: windowHeight),
