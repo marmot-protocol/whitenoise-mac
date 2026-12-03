@@ -166,8 +166,9 @@ private struct AccountSetupHeader: View {
 
 // MARK: - Checklist
 
-/// Every step, top to bottom, as a named row with its state — iOS's grouped list, drawn as one
-/// outlined card. The step to review is the only row that is a button.
+/// Every step, top to bottom, as a named row with its state — iOS's list, drawn free on the card
+/// with no outline or dividers between rows (M-108). The step to review is the only row that is a
+/// button, and its hover fill is the only shape drawn.
 struct AccountSetupChecklist: View {
     @Environment(\.locale) private var locale
     let guide: AccountSetupGuide
@@ -175,11 +176,8 @@ struct AccountSetupChecklist: View {
     let review: (OnboardingStepFfi) -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(guide.steps.enumerated()), id: \.element.step) { index, step in
-                if index > 0 {
-                    Divider().padding(.leading, 48)
-                }
+        VStack(spacing: 4) {
+            ForEach(guide.steps, id: \.step) { step in
                 if guide.reviewStep == step.step {
                     Button {
                         review(step.step)
@@ -194,7 +192,7 @@ struct AccountSetupChecklist: View {
                 }
             }
         }
-        .modifier(AccountSetupCardChrome(padding: 0))
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -228,7 +226,10 @@ private struct AccountSetupChecklistRow: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(isReviewable && isHovered ? WNColor.fillTertiaryHover : .clear)
+        .background(
+            isReviewable && isHovered ? WNColor.fillTertiaryHover : .clear,
+            in: .rect(cornerRadius: 10, style: .continuous)
+        )
         .contentShape(.rect)
         .onHover { hovering in
             isHovered = hovering
@@ -264,7 +265,7 @@ struct AccountSetupCheckIcon: View {
     }
 }
 
-/// The card chrome the checklist, the recovery card and a relay step's address list share: a
+/// The card chrome the recovery card and a relay step's address list share: a
 /// native content container using `controlBackgroundColor` and `separatorColor` so grouped items
 /// read crisply on the window background in both Light and Dark mode. Status notices are not
 /// cards; see `AccountSetupCallout`.

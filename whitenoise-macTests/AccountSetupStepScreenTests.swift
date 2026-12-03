@@ -155,8 +155,8 @@ import Testing
         }
     }
 
-    /// A relay screen can stack four large buttons under its content. In every language they stay
-    /// one button wide each — inside the onboarding column, not wrapped into a second row.
+    /// A relay screen can stack four of the biggest buttons under its content. In every language
+    /// they stay one button tall each — inside the onboarding column, not wrapped onto two lines.
     @Test func theRelayActionColumnStaysInTheOnboardingColumnInEveryLanguage() throws {
         let searchDefaults = F.snapshot(steps: [
             F.step(.relays, .needsInput, actions: [.retry, .editRelays, .editDiscoveryRelays])
@@ -177,12 +177,12 @@ import Testing
                         AccountSetupRelayActions(plan: plan, model: model, active: .constant(nil)) { _ in }
                     }
                     .environment(\.locale, Locale(identifier: language))
-                    .controlSize(.large)
+                    .controlSize(.extraLarge)
                     .wnButtonShape(.capsule)
                     .frame(width: OnboardingLayout.contentWidth)
                 )
                 #expect(column.width == OnboardingLayout.contentWidth, "\(language)")
-                #expect(column.height < 4 * 60, "\(language): \(column.height)pt for four buttons")
+                #expect(column.height < 4 * 64, "\(language): \(column.height)pt for four buttons")
             }
         }
     }

@@ -185,8 +185,6 @@ struct AccountSetupRelayPlan: Equatable {
         case .discard: "Discard Changes"
         case .edit:
             isInbox ? (proposal == nil && !isPrimary ? "Choose Inbox Relays" : "Edit Inbox Relays") : "Edit Relays"
-        // Short enough that two secondary titles share one row at the column's width; longer
-        // translations fall back to a stack.
         case .discovery: "Find My Relays"
         case .searchDefaults: "Search Default Relays"
         }

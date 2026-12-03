@@ -179,9 +179,8 @@ private struct AccountSetupRelayOverview: View {
     }
 }
 
-/// A relay step's buttons: its primary action, the only full-width one, then the secondary ones
-/// under it — two alternatives side by side at equal widths when both titles fit, stacked when
-/// they do not or when there are more of them.
+/// A relay step's buttons, stacked at the card's focused width: the alternatives first, and the
+/// primary action — usually Use Default Relays — at the bottom, where the eye ends (M-108).
 struct AccountSetupRelayActions: View {
     let plan: AccountSetupRelayPlan
     let model: OnboardingCoordinator
@@ -189,28 +188,14 @@ struct AccountSetupRelayActions: View {
     let perform: (AccountSetupRelayPlan.Action) async -> Void
 
     var body: some View {
+        AccountSetupRelaySecondaryButtons(
+            plan: plan, actions: plan.secondaryActions, model: model, active: $active, perform: perform)
         if let primary = plan.primaryAction {
             AccountSetupStepButton(
                 titleKey: plan.titleKey(primary, isPrimary: true), model: model, active: $active, isDefault: true
             ) {
                 await perform(primary)
             }
-        }
-        let secondaries = plan.secondaryActions
-        if secondaries.count == 2 {
-            ViewThatFits(in: .horizontal) {
-                AccountSetupEqualWidthRow(spacing: OnboardingLayout.actionSpacing) {
-                    AccountSetupRelaySecondaryButtons(
-                        plan: plan, actions: secondaries, model: model, active: $active, perform: perform)
-                }
-                VStack(spacing: OnboardingLayout.actionSpacing) {
-                    AccountSetupRelaySecondaryButtons(
-                        plan: plan, actions: secondaries, model: model, active: $active, perform: perform)
-                }
-            }
-        } else {
-            AccountSetupRelaySecondaryButtons(
-                plan: plan, actions: secondaries, model: model, active: $active, perform: perform)
         }
     }
 }
@@ -231,34 +216,6 @@ private struct AccountSetupRelaySecondaryButtons: View {
                 model: model,
                 active: $active
             ) { await perform(action) }
-        }
-    }
-}
-
-/// Lays its subviews out in one row of equal widths. Its ideal width is that of the widest subview
-/// times their number, so `ViewThatFits` picks the row only when every title fits at that width.
-struct AccountSetupEqualWidthRow: Layout {
-    var spacing: CGFloat
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        guard !subviews.isEmpty else { return .zero }
-        let gaps = spacing * CGFloat(subviews.count - 1)
-        let ideal = subviews.map { $0.sizeThatFits(.unspecified) }
-        let width = proposal.width ?? (ideal.map(\.width).max() ?? 0) * CGFloat(subviews.count) + gaps
-        let column = max(0, (width - gaps) / CGFloat(subviews.count))
-        let height = subviews.map { $0.sizeThatFits(ProposedViewSize(width: column, height: nil)).height }.max() ?? 0
-        return CGSize(width: width, height: height)
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        guard !subviews.isEmpty else { return }
-        let gaps = spacing * CGFloat(subviews.count - 1)
-        let column = max(0, (bounds.width - gaps) / CGFloat(subviews.count))
-        for (index, subview) in subviews.enumerated() {
-            subview.place(
-                at: CGPoint(x: bounds.minX + CGFloat(index) * (column + spacing), y: bounds.minY),
-                proposal: ProposedViewSize(width: column, height: bounds.height)
-            )
         }
     }
 }
@@ -428,8 +385,9 @@ private struct AccountSetupRelaySearchPane: View {
     }
 }
 
-/// A heading over the addresses a relay step shows, each with the uses it would have — said once
-/// beside the heading when every address has the same ones.
+/// A heading over the addresses a relay step shows. An address's uses are named under it only when
+/// the addresses differ; when every address has the same ones (read and write, almost always),
+/// nothing is said, since the heading already says what the list is for.
 struct AccountSetupRelayAddressList: View {
     @Environment(\.locale) private var locale
     let headerKey: String
@@ -438,24 +396,18 @@ struct AccountSetupRelayAddressList: View {
     var body: some View {
         let sharedRoleKey = AccountSetupRelayPlan.sharedRoleKey(entries)
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline) {
-                Text(L10n.string(headerKey, locale: locale))
-                    .font(.subheadline.weight(.semibold))
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
-                if let sharedRoleKey {
-                    Text(L10n.string(sharedRoleKey, locale: locale))
-                        .font(.subheadline)
-                }
-            }
-            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+            Text(L10n.string(headerKey, locale: locale))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                .accessibilityAddTraits(.isHeader)
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                     // Inset at the leading edge only, as the checklist's are, under the addresses.
                     if index > 0 { Divider().padding(.leading, 12) }
                     VStack(alignment: .leading, spacing: 2) {
+                        // The text face Settings → Relays lists addresses in, not a code face.
                         Text(verbatim: entry.address)
-                            .font(.callout.monospaced())
+                            .font(.body)
                             .foregroundStyle(Color(nsColor: .labelColor))
                             .lineLimit(1)
                             .truncationMode(.middle)
