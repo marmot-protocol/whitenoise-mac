@@ -114,6 +114,9 @@ final class ConversationViewModel {
     /// because the window carries only a bounded reactor preview: a changed reactor list need not
     /// change the row.
     private(set) var reactionDetails: MessageReactionsViewModel?
+    /// Long messages the reader opened with "Read more". Kept here rather than in the bubble, whose
+    /// state goes with its table cell when the row scrolls away.
+    private(set) var expandedBodies = ExpandedMessageBodies()
     /// A blocked leave's cancel in flight (MarmotKit 0.15 `cancelLeave`), and why the last one failed.
     private(set) var isCancellingLeave = false
     /// Failed sends with a discard in flight, so a second click on Remove is dropped.
@@ -521,6 +524,19 @@ final class ConversationViewModel {
         // Started before the popover is presented, so its first frame shows the read in flight.
         model.start()
         reactionDetails = model
+    }
+
+    /// Opens a collapsed message in place, for as long as this conversation's transcript lives.
+    func expandBody(messageIdHex: String) {
+        expandedBodies.insert(messageIdHex)
+    }
+
+    /// The search's current match is drawn whole so its marked words are on screen; it stays open
+    /// once the search moves on or closes, rather than collapsing again and re-heighting under the
+    /// reader. A match short enough to be drawn whole anyway is recorded too, which changes nothing.
+    func searchMatchDidChange(to messageIdHex: String?) {
+        guard let messageIdHex else { return }
+        expandBody(messageIdHex: messageIdHex)
     }
 
     /// Closes the popover for `messageIdHex`. A close for a message whose popover was already
