@@ -364,7 +364,7 @@ struct SettingsDevicesStorageRelaysViewTests {
                 safetyModel: scope.safetyModel(groupIdHex: chatId),
                 disbandModel: scope.disbandModel(groupIdHex: chatId),
                 accountDevicesModel: accountDevices,
-                isBlocked: { _ in false },
+                blockedUsersModel: scope.blockedUsers,
                 onOpenSharedMediaLibrary: {},
                 onOpenSharedMediaViewer: { _ in }
             )
