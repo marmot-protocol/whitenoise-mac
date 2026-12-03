@@ -21,7 +21,7 @@ import SwiftUI
 /// closes it again. Each card state has exactly one control. See `ProfilePrivacyDisclosure`.
 ///
 /// Opening the card makes the form taller, so every screen that draws it has to scroll once it
-/// outgrows its window — Sign Up through `OnboardingShortWindowScroll`, the setup step through
+/// outgrows its window — Sign Up through the onboarding card's scroll, the setup step through
 /// `AccountSetupStepLayout`, Settings through `SettingsStackScaffold`. The card is at the top, so
 /// the scroll position staying put keeps it in view while it opens.
 struct ProfilePrivacyNote: View {

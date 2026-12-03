@@ -1,0 +1,221 @@
+//
+//  OnboardingCard.swift
+//  whitenoise-mac
+//
+//  The card every onboarding pane is drawn in, and the two places it stands (M-108).
+//
+
+import AppKit
+import SwiftUI
+
+/// The onboarding card (M-108): one fixed width, the height of its pane, rounded corners, on the
+/// window background, as Xcode's welcome card is.
+///
+/// It stands in one of two places, and looks the same in both:
+/// - **as the window**, when no other profile is signed in (a first launch, or after the last
+///   profile signed out): the main window takes the card's size and shape, with no title bar or
+///   traffic lights, and its ✕ closes the window. See `OnboardingCardWindowStyle`.
+/// - **over the app**, when another profile is signed in (Add Profile, and a new profile's account
+///   setup after it): the card sits centred over the window with a dimmed overlay under it. See
+///   `OnboardingCardOverlay`.
+struct OnboardingCard<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        content
+            .frame(width: OnboardingLayout.cardWidth)
+            .background(Color(nsColor: .windowBackgroundColor))
+            .clipShape(RoundedRectangle(cornerRadius: OnboardingLayout.cardCornerRadius, style: .continuous))
+    }
+}
+
+/// The card's top row: the pane's way out (✕ on Welcome, ‹ on the panes behind it) at the leading
+/// edge, where the window's close button would be, and the pane's title centred on the same line.
+struct OnboardingCardHeader: View {
+    let exit: OnboardingExitControl?
+    var isExitEnabled = true
+    var title: String?
+
+    var body: some View {
+        HStack {
+            if let exit {
+                GlassCircleCloseButton(symbol: exit.symbol, help: exit.helpKey, action: exit.action)
+                    .keyboardShortcut(Self.shortcut(for: exit))
+                    .accessibilityIdentifier(exit.accessibilityIdentifier)
+                    .disabled(!isExitEnabled)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(height: MessagesLayout.circleControlSize)
+        .overlay {
+            if let title {
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(WNColor.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+            }
+        }
+    }
+
+    /// ⌘[ goes back; Escape cancels Add Profile from wherever focus is in the card. Closing the
+    /// window takes a click: Escape on a first launch's Welcome does nothing.
+    private static func shortcut(for exit: OnboardingExitControl) -> KeyboardShortcut? {
+        switch exit {
+        case .back, .backToSetup: KeyboardShortcut("[", modifiers: .command)
+        case .cancel: .cancelAction
+        case .cancelSignIn, .closeWindow: nil
+        }
+    }
+}
+
+/// The card over the app: a dimmed overlay across the whole window, the card centred on it with
+/// its own shadow. The card's ✕ or ‹ is the way back.
+struct OnboardingCardOverlay<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        ZStack {
+            // Opaque to the pointer: nothing under it can be clicked while the card is up.
+            WNColor.overlayPrimary
+                .ignoresSafeArea()
+                .accessibilityHidden(true)
+
+            OnboardingCard { content }
+                .shadow(color: Color(nsColor: .shadowColor).opacity(0.25), radius: 24, y: 8)
+                .padding(OnboardingLayout.cardEdgeInset)
+        }
+    }
+}
+
+extension View {
+    /// Makes the window this view is in the onboarding card while the view is on screen: no title
+    /// bar, toolbar or traffic lights, a clear background so the card's rounded corners are the
+    /// window's, movable by its background, sized to the card and not resizable. The window gets
+    /// its usual chrome, size and position back when the view goes away.
+    func onboardingCardWindow() -> some View {
+        modifier(OnboardingCardWindowStyle())
+    }
+}
+
+private struct OnboardingCardWindowStyle: ViewModifier {
+    @State private var cardSize: CGSize = .zero
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { cardSize = $0 }
+            .toolbar(removing: .title)
+            .toolbarVisibility(.hidden, for: .windowToolbar)
+            .background { OnboardingCardWindowAccessor(cardSize: cardSize) }
+    }
+}
+
+/// Applies and later restores the window's chrome. AppKit, because SwiftUI's plain window style is
+/// a whole scene's and this window is the messenger's too once a profile is in.
+private struct OnboardingCardWindowAccessor: NSViewRepresentable {
+    let cardSize: CGSize
+
+    func makeNSView(context: Context) -> WindowView { WindowView() }
+
+    func updateNSView(_ view: WindowView, context: Context) {
+        view.cardSize = cardSize
+    }
+
+    static func dismantleNSView(_ view: WindowView, coordinator: ()) {
+        view.restore()
+    }
+
+    final class WindowView: NSView {
+        var cardSize: CGSize = .zero {
+            didSet { if cardSize != oldValue { fitWindow() } }
+        }
+        private var saved: Saved?
+
+        private struct Saved {
+            weak var window: NSWindow?
+            let frame: NSRect
+            let styleMask: NSWindow.StyleMask
+            let titlebarAppearsTransparent: Bool
+            let titleVisibility: NSWindow.TitleVisibility
+            let isMovableByWindowBackground: Bool
+            let backgroundColor: NSColor
+            let isOpaque: Bool
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window, saved == nil else { return }
+            saved = Saved(
+                window: window,
+                frame: window.frame,
+                styleMask: window.styleMask,
+                titlebarAppearsTransparent: window.titlebarAppearsTransparent,
+                titleVisibility: window.titleVisibility,
+                isMovableByWindowBackground: window.isMovableByWindowBackground,
+                backgroundColor: window.backgroundColor,
+                isOpaque: window.isOpaque
+            )
+            window.styleMask.insert(.fullSizeContentView)
+            window.styleMask.remove(.resizable)
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+            window.isMovableByWindowBackground = true
+            window.backgroundColor = .clear
+            window.isOpaque = false
+            setTrafficLightsHidden(true, in: window)
+            fitWindow()
+        }
+
+        /// The window takes the card's size, keeping its centre where it was.
+        private func fitWindow() {
+            guard let window, cardSize.width > 0, cardSize.height > 0 else { return }
+            let frame = window.frameRect(forContentRect: NSRect(origin: .zero, size: cardSize))
+            let old = window.frame
+            let origin = NSPoint(x: old.midX - frame.width / 2, y: old.midY - frame.height / 2)
+            window.setFrame(NSRect(origin: origin, size: frame.size), display: true, animate: false)
+            window.invalidateShadow()
+        }
+
+        func restore() {
+            guard let saved, let window = saved.window else { return }
+            self.saved = nil
+            window.styleMask = saved.styleMask
+            window.titlebarAppearsTransparent = saved.titlebarAppearsTransparent
+            window.titleVisibility = saved.titleVisibility
+            window.isMovableByWindowBackground = saved.isMovableByWindowBackground
+            window.backgroundColor = saved.backgroundColor
+            window.isOpaque = saved.isOpaque
+            setTrafficLightsHidden(false, in: window)
+            // The messenger opens at the size and place the window had before the card.
+            window.setFrame(saved.frame, display: true, animate: false)
+            window.invalidateShadow()
+        }
+
+        private func setTrafficLightsHidden(_ hidden: Bool, in window: NSWindow) {
+            for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+                window.standardWindowButton(button)?.isHidden = hidden
+            }
+        }
+    }
+}
+
+#Preview("Card") {
+    OnboardingCard {
+        VStack(spacing: 16) {
+            OnboardingCardHeader(exit: .cancel {}, title: "Sign In")
+            Text(verbatim: "Pane content")
+        }
+        .padding(OnboardingLayout.cardEdgeInset)
+    }
+    .padding(40)
+}
+
+#Preview("Over the app") {
+    OnboardingCardOverlay {
+        VStack(spacing: 16) {
+            OnboardingCardHeader(exit: .back {})
+            Text(verbatim: "Pane content")
+        }
+        .padding(OnboardingLayout.cardEdgeInset)
+    }
+    .frame(width: 940, height: 620)
+}

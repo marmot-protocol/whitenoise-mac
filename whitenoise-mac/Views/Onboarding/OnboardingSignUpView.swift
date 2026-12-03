@@ -27,33 +27,23 @@ import SwiftUI
 ///   Openverse search — rather than the prototype's Photos/Files/Web menu, which is a phone's
 ///   three sources. It is the same sheet Settings → Profile opens, pointed at the draft instead
 ///   of at an account; see `WorkspaceState.ProfileImagePickerDestination`.
-/// * **The title is a heading in the pane.** Both phone clients label this screen in their nav
+/// * **The title is in the card's header.** Both phone clients label this screen in their nav
 ///   bar — `wn-ios-prototype` with a `navigationTitle`, Flutter with its
-///   `WnSlateNavigationHeader`. A window has no such bar, so `Create Your Profile` stands over the
-///   avatar in the setup profile step's heading style, and the two screens that edit the same
-///   form read as one.
-/// * **The privacy note is `whitenoise-ios`'s, above the form.** An eye, its two lines and a
-///   `Learn more`, in a card that opens in place and closes from a chevron — see `ProfilePrivacyNote`.
+///   `WnSlateNavigationHeader`. The onboarding card's header row is that bar here (M-108):
+///   `Create Your Profile` stands beside Back, as `Sign In` does on its pane.
+/// * **The privacy note is `whitenoise-ios`'s, under the form.** An eye, its two lines and a
+///   `Learn more`, in a card that opens in place and closes from a chevron — see
+///   `ProfilePrivacyNote`. It follows About, the last thing it is about.
 ///
 /// The one thing kept exactly is the bar for submitting — a non-blank name, which is Flutter's
 /// `hasName` on `signup_create_profile_button`. Nothing else is required, and nothing is created
 /// until the button is pressed; see `WorkspaceState.completeSignUp()`.
 struct OnboardingSignUpView: View {
     @Environment(WorkspaceState.self) private var workspace
-    @Environment(\.onboardingPresentation) private var presentation
     /// About is a multi-line field, so Return is held back from Create Profile while it has focus.
     @FocusState private var isAboutFocused: Bool
     /// Back on a draft that holds something asks before throwing it away: the alert on screen.
     @State private var pendingExit: OnboardingSignUpExitAlert?
-
-    /// Whether the pane scrolls once it outgrows the window — always, in the app. Tests measuring
-    /// the pane's natural height turn it off: an `ImageRenderer` sizes a scroll view by rules that
-    /// are not the column's, so the height of the column itself is what they need.
-    private let scrollsWhenShort: Bool
-
-    init(scrollsWhenShort: Bool = true) {
-        self.scrollsWhenShort = scrollsWhenShort
-    }
 
     private var isCreating: Bool {
         workspace.authenticationActivity == .signUp
@@ -83,24 +73,12 @@ struct OnboardingSignUpView: View {
             exit: .back(requestBack),
             // Back would pull the pane away from a profile that is being created or uploaded.
             isExitEnabled: !isBusy,
-            minimumEdgeSpacing: OnboardingLayout.signUpEdgePadding,
-            maximumHeroToContentSpacing: OnboardingLayout.signUpHeroToContentSpacing,
-            // The privacy card opens in place, and opened it outgrows the shortest window; the
-            // pane then scrolls, with the card (at the top of the form) left in view.
-            scrollsWhenShort: scrollsWhenShort
+            title: L10n.string(workspace.signUpCreatedAccountRef != nil ? "Finish Setup" : "Create Your Profile"),
+            maximumHeroToContentSpacing: OnboardingLayout.signUpHeroToContentSpacing
         ) {
-            VStack(spacing: OnboardingLayout.signUpHeadingToAvatarSpacing) {
-                // The sheet already titles itself "Add Profile"; a second heading would compete.
-                if presentation == .window {
-                    OnboardingSignUpHeading(isFinishing: workspace.signUpCreatedAccountRef != nil)
-                }
-                OnboardingSignUpAvatar()
-            }
+            OnboardingSignUpAvatar()
         } content: {
             VStack(alignment: .leading, spacing: OnboardingLayout.titleToFieldsSpacing) {
-                // Where the old public-profile notice stood: above the form it is about.
-                ProfilePrivacyNote()
-
                 VStack(alignment: .leading, spacing: OnboardingLayout.fieldSpacing) {
                     WNInput(
                         label: L10n.string("Name"),
@@ -133,17 +111,14 @@ struct OnboardingSignUpView: View {
                     .accessibilityIdentifier("onboarding.sign-up.about")
                 }
 
-                // The sheet's actions are a footer row, which has no room for a line of text, so
-                // there the failure closes the form, directly over the footer.
-                if presentation == .sheet, let failure = workspace.lastError {
-                    OnboardingSignUpFailureLine(message: failure)
-                }
+                // Under the form it is about, after About (M-108).
+                ProfilePrivacyNote()
             }
         } actions: {
             // A failed attempt is about the button that made it, not about the field above it, so
             // the line sits on the button. Only while there is something to say: an empty
             // reserved line was a gap above a button that almost never fails.
-            if presentation == .window, let failure = workspace.lastError {
+            if let failure = workspace.lastError {
                 OnboardingSignUpFailureLine(message: failure)
             }
 
@@ -209,7 +184,7 @@ struct OnboardingSignUpView: View {
             && workspace.signUpDraft == SignUpDraft()
     }
 
-    /// Back from the toolbar, ⌘[ or the sheet's footer: straight out of an empty draft, through
+    /// Back from the card's header or ⌘[: straight out of an empty draft, through
     /// the confirmation out of one that holds a name, an About or a photo, or once a failed
     /// attempt has already created the profile (leaving then goes on into the app with it).
     private func requestBack() {
@@ -254,23 +229,6 @@ struct OnboardingSignUpExitAlert: Equatable {
     }
 }
 
-/// The pane's heading, over the avatar: the setup profile step's heading style.
-struct OnboardingSignUpHeading: View {
-    /// Once a failed attempt has created the profile, the pane finishes it rather than creating
-    /// one, so the heading says what the button under it says.
-    var isFinishing = false
-
-    var body: some View {
-        Text(L10n.string(isFinishing ? "Finish Setup" : "Create Your Profile"))
-            .font(OnboardingLayout.signUpHeadingFont)
-            .foregroundStyle(Color(nsColor: .labelColor))
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity)
-            .accessibilityAddTraits(.isHeader)
-    }
-}
-
 /// What the core said when the last Create Profile failed. Drawn only while there is a failure,
 /// as on the welcome pane; the pane is almost never in error, so a reserved empty line cost more
 /// than the one-time shift when it appears.
@@ -303,18 +261,6 @@ struct OnboardingRequiredFieldHint: View {
         .padding()
 }
 
-#Preview("Heading") {
-    OnboardingSignUpHeading()
-        .frame(width: OnboardingLayout.contentWidth)
-        .padding()
-}
-
-#Preview("Heading, finishing") {
-    OnboardingSignUpHeading(isFinishing: true)
-        .frame(width: OnboardingLayout.contentWidth)
-        .padding()
-}
-
 #Preview("Required hint") {
     WNInput(label: "Name", prompt: "Enter your name", text: .constant(""))
         .overlay(alignment: .topTrailing) {
@@ -325,7 +271,8 @@ struct OnboardingRequiredFieldHint: View {
 }
 
 #Preview {
-    OnboardingSignUpView()
-        .environment(WorkspaceState.preview())
-        .frame(width: 940, height: 620)
+    OnboardingCard {
+        OnboardingSignUpView()
+    }
+    .environment(WorkspaceState.preview())
 }

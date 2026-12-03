@@ -114,10 +114,6 @@ enum OnboardingLayout {
     /// heading.
     static let paneHeadingFont: Font = .title2.weight(.semibold)
 
-    /// The sign-up pane's heading over the avatar: the setup profile step's heading style, since
-    /// the two stand over the same form.
-    static let signUpHeadingFont: Font = .title3.weight(.semibold)
-
     /// Between the mark and the title under it, and the title and its secondary line.
     static let heroMarkToTitleSpacing: CGFloat = 16
     static let heroTitleToSubtitleSpacing: CGFloat = 6
@@ -126,21 +122,8 @@ enum OnboardingLayout {
 
     /// The avatar that stands where the mark stands on the other two panes.
     ///
-    /// **This is the number the window's height floor is spent on, so it is smaller than it looks
-    /// like it should be.** The hero is not the avatar alone: it is the avatar, a 10pt gap and the
-    /// `Add photo` pill, and the pane below it — two labelled fields one of which is three lines,
-    /// a public-profile notice, a reserved error line and a 44pt CTA — has to fit inside
-    /// `ContentView`'s 620pt minimum. Measured, not budgeted: at 88 with the pill under it the
-    /// pane draws 642pt and pushes its own button off a short window's bottom edge, which is what
-    /// `OnboardingTests.theSignUpPaneFitsTheSmallestWindow` fails on.
-    ///
-    /// 76, up from the 64 this shipped at, and every one of those 12pt was bought rather than
-    /// found: 4 off the hero-to-form gap and 8 off `signUpEdgePadding`. The bill is
-    /// settled by `theSignUpPaneFitsTheSmallestWindowInEveryLanguage`, not by this comment —
-    /// Russian draws the privacy card's summary on four lines, which puts the pane at exactly the
-    /// 620pt there is (with the larger `Add photo` pill and the card above the form). There is no
-    /// cushion left, so anything added here has to come off one of the two numbers above, and
-    /// re-measuring is the only way to know how much.
+    /// 76: sized when the pane had to fit a 620pt window. The card scrolls now (M-108), so this
+    /// is no longer a height budget, only the size the avatar reads well at beside the form.
     static let signUpAvatarSize: CGFloat = 76
 
     /// Between the sign-up hero and the form under it.
@@ -157,10 +140,6 @@ enum OnboardingLayout {
     /// It is well above the 10pt between the avatar and its own pill, so the pill still reads as
     /// belonging to the avatar rather than to the box under it.
     static let signUpHeroToContentSpacing: CGFloat = 20
-
-    /// Between the sign-up pane's heading and the avatar under it: the setup profile step's gap
-    /// between its heading and the same avatar, so the two screens stack alike.
-    static let signUpHeadingToAvatarSpacing: CGFloat = 16
 
     /// Between the avatar and the `Add photo` pill under it. `wn-ios-prototype` uses a bare
     /// `.padding(.top)` — the system's 16 on a phone — and the pill here is the smaller of the
@@ -235,4 +214,27 @@ enum OnboardingLayout {
 
     /// Between the account-setup pane's card and message line.
     static let accountSetupSectionSpacing: CGFloat = 16
+
+    // MARK: - The onboarding card (M-108)
+
+    /// The card's one width, the same on every pane (M-108): Xcode's welcome card is this wide.
+    /// The height follows each pane's content.
+    static let cardWidth: CGFloat = 480
+
+    /// The card's corners. When the card is the window, these are the window's corners.
+    static let cardCornerRadius: CGFloat = 24
+
+    /// From the card's edges to the header row's × or ‹ at the top, and to the content at the
+    /// bottom: the inset Xcode's welcome card gives its ✕.
+    static let cardEdgeInset: CGFloat = 20
+
+    /// Between the header row and the hero under it.
+    static let cardHeaderToHeroSpacing: CGFloat = 8
+
+    /// Under the last action, to the card's bottom edge.
+    static let cardBottomInset: CGFloat = 40
+
+    /// The actions' width: narrower than the fields above them, so the buttons read as focused
+    /// rather than as bars spanning the card (M-108).
+    static let actionWidth: CGFloat = 280
 }

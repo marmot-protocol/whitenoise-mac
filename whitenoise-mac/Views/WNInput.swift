@@ -201,18 +201,18 @@ extension View {
 
 /// How a typed-into box shows keyboard focus.
 enum WNInputFocusStyle {
-    /// The outline steps from `borderTertiary` to `borderPrimary`. The app's default.
+    /// The outline steps from `borderTertiary` to `borderPrimary`. Legacy; not the default.
     case outline
     /// The outline stays at rest and a soft halo is drawn just outside the box — the capsule
     /// search fields' focus cue (`capsuleFocusHalo`), following the box's own shape so a
-    /// multi-line field gets it too.
+    /// multi-line field gets it too. The app's default (C15, M-42): never a black ring.
     case halo
 }
 
 extension EnvironmentValues {
     /// How the `WNInput`s and key fields in this subtree show focus. Set once on a surface, the way
     /// `wnButtonShape` is.
-    @Entry var wnInputFocusStyle = WNInputFocusStyle.outline
+    @Entry var wnInputFocusStyle = WNInputFocusStyle.halo
 }
 
 extension View {

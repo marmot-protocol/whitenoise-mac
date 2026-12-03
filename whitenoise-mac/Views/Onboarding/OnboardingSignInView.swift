@@ -53,21 +53,23 @@ struct OnboardingSignInView: View {
             exit: .back { workspace.cancelLogin() },
             // Back would pull the pane away from an attempt that is still running.
             isExitEnabled: !workspace.isAuthenticating,
+            // The pane's name in the card's header row, so the hero can stay Welcome's (M-108).
+            title: L10n.string("Sign In"),
             maximumHeroToContentSpacing: OnboardingLayout.titledHeroToContentSpacing
         ) {
             OnboardingMarkHero(
-                markWidth: OnboardingLayout.smallMarkWidth,
-                title: L10n.string("Sign In"),
-                titleFont: OnboardingLayout.paneHeadingFont,
-                subtitle: L10n.string("Use the private key of a profile you already have.")
+                title: L10n.string("White Noise"),
+                subtitle: L10n.string("End-to-end encrypted group messaging.")
             )
         } content: {
             // Laid out as `WNInput` lays out a field: a flush label, the box, and the hint-or-error
             // line under it, so the key field and the sign-up fields are one family.
             VStack(alignment: .leading, spacing: WNInputMetrics.labelSpacing) {
+                // The label and the line under the field start where the field's text does.
                 Text(L10n.string("Private Key"))
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(WNColor.textPrimary)
+                    .padding(.leading, OnboardingKeyField.textInset)
 
                 OnboardingKeyField(
                     text: $workspace.loginIdentity,
@@ -82,6 +84,7 @@ struct OnboardingSignInView: View {
                     hint: L10n.string("It starts with nsec."),
                     minimumHeight: OnboardingMessageLine.singleLineReservedHeight
                 )
+                .padding(.leading, OnboardingKeyField.textInset)
             }
         } actions: {
             OnboardingActionButton(
@@ -113,8 +116,10 @@ struct OnboardingSignInView: View {
 }
 
 #Preview {
-    OnboardingSignInView()
-        .environment(WorkspaceState.preview())
-        .environment(SessionState())
-        .frame(width: 940, height: 620)
+    OnboardingCard {
+        OnboardingSignInView()
+    }
+    .environment(WorkspaceState.preview())
+    .environment(SessionState())
+    .padding(40)
 }
