@@ -82,6 +82,8 @@ struct OnboardingSignUpView: View {
                 VStack(alignment: .leading, spacing: OnboardingLayout.fieldSpacing) {
                     WNInput(
                         label: L10n.string("Name"),
+                        // The name is the one thing the pane needs before Create Profile.
+                        labelNote: L10n.string("Required"),
                         prompt: L10n.string("Enter your name"),
                         text: $workspace.signUpDraft.displayName,
                         isEnabled: !isBusy,
@@ -91,13 +93,6 @@ struct OnboardingSignUpView: View {
                     // An ink caret rather than the system accent (M-22), as in the key field.
                     .tint(WNColor.textPrimary)
                     .accessibilityIdentifier("onboarding.sign-up.name")
-                    // Says why Create Profile is still disabled: the name is the one thing the
-                    // pane needs. On the label's line, at its trailing end, so it takes no height
-                    // of its own: Name and About keep the form's usual gap, and nothing moves
-                    // when it goes.
-                    .overlay(alignment: .topTrailing) {
-                        OnboardingRequiredFieldHint(isShown: !workspace.signUpDraft.isSubmittable)
-                    }
 
                     WNInput(
                         label: L10n.string("About"),
@@ -130,7 +125,9 @@ struct OnboardingSignUpView: View {
                 guard canCreate else { return }
                 Task { await workspace.completeSignUp() }
             }
-            .disabled(!canCreate)
+            // Enabled while creating, so it keeps its ink with the spinner on it; it takes no
+            // clicks then (see `OnboardingActionButton`).
+            .disabled(!canCreate && !isCreating)
             // Return creates the profile, except while About has focus: there it belongs to the
             // field.
             .keyboardShortcut(canCreate && !isAboutFocused ? .defaultAction : nil)
@@ -240,32 +237,15 @@ private struct OnboardingSignUpFailureLine: View {
     }
 }
 
-/// The hint beside the label of a field the pane cannot go on without. It keeps its place while
-/// hidden, so nothing shifts as the user types. The label's text style, so the two share a
-/// baseline when laid over the label's line.
-struct OnboardingRequiredFieldHint: View {
-    let isShown: Bool
-
-    var body: some View {
-        Text(L10n.string("Required"))
-            .font(.subheadline)
-            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-            .opacity(isShown ? 1 : 0)
-            .accessibilityHidden(!isShown)
-    }
-}
-
 #Preview("Failure line") {
     OnboardingSignUpFailureLine(message: L10n.string("Couldn’t finish this step. Try again."))
         .frame(width: OnboardingLayout.contentWidth)
         .padding()
 }
 
-#Preview("Required hint") {
-    WNInput(label: "Name", prompt: "Enter your name", text: .constant(""))
-        .overlay(alignment: .topTrailing) {
-            OnboardingRequiredFieldHint(isShown: true)
-        }
+#Preview("Required name") {
+    WNInput(label: "Name", labelNote: "Required", prompt: "Enter your name", text: .constant(""))
+        .environment(\.wnInputLabelsAlignToText, true)
         .frame(width: OnboardingLayout.contentWidth)
         .padding()
 }
