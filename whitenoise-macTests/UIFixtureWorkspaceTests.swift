@@ -66,7 +66,7 @@ struct UIFixtureWorkspaceTests: WorkspaceTestSupport {
     /// development app's Application Support directory and keychain item. Its images go in its own.
     @Test func heavyChatFixtureCachesMediaInItsOwnDirectory() async throws {
         try await Self.withHeavyChat { state, _, _ in
-            let cacheDirectory = try #require(state.mediaDiskCache.testingResolvedDirectoryURL)
+            let cacheDirectory = try #require(state.mediaDiskCache.resolvedDirectoryURL)
             let fixtureRoot = URL(fileURLWithPath: state.storageRootPath, isDirectory: true)
             #expect(cacheDirectory.standardizedFileURL.path.hasPrefix(fixtureRoot.standardizedFileURL.path + "/"))
         }

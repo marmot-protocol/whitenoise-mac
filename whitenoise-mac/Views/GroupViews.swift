@@ -3,7 +3,7 @@
 //  whitenoise-mac
 //
 //  Group management UI: member rows, diagnostics rows, the follow control, and the
-//  group-image picker/results. Group info lives in `GroupDetails/`, a contact's profile in
+//  group-image picker. Group info lives in `GroupDetails/`, a contact's profile in
 //  `ContactDetails/`.
 //
 
@@ -254,19 +254,26 @@ struct ContactFollowControl: View {
     }
 }
 
+/// `WebImageSearchSheet` for the selected group's picture, from chat info or the conversation
+/// menu, with the group's other two sources — a file, or no picture — in the row under the search.
+///
+/// Every source goes through the crop editor, and committing the crop closes this sheet through
+/// `finishGroupImageUpdate`.
 struct GroupImagePickerSheet: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.endingGroupIds) private var endingGroupIds
     @Environment(\.isBulkLeavingChats) private var isBulkLeavingChats
+    @State private var model: WebImageSearchViewModel
     @State private var isFileImporterPresented = false
     @State private var cropModel: AvatarCropViewModel?
-    /// One prompter per host: Clear asks from this sheet, a crop commit from the crop sheet over it.
+    /// One prompter per host: Remove asks from this sheet, a crop commit from the crop sheet over it.
     @State private var clearAdvisory = GroupChangeAdvisoryPrompter()
     @State private var cropAdvisory = GroupChangeAdvisoryPrompter()
 
-    private let columns = [
-        GridItem(.adaptive(minimum: 132, maximum: 168), spacing: 12)
-    ]
+    /// One search model per presentation, so reopening the sheet starts a fresh search.
+    init(searchClient: any GroupImageSearchClient) {
+        _model = State(initialValue: WebImageSearchViewModel(client: searchClient))
+    }
 
     private var isGroupCommitInFlight: Bool {
         GroupCommitGuard.isInFlight(
@@ -274,134 +281,43 @@ struct GroupImagePickerSheet: View {
     }
 
     var body: some View {
-        @Bindable var workspace = workspace
-
-        VStack(spacing: 0) {
-            if let chat = workspace.selectedChat {
-                HStack(spacing: 12) {
-                    ProfileImageAvatarView(
-                        seed: chat.avatarSeed,
-                        initials: chat.title,
-                        sanitizedPictureURL: chat.sanitizedPictureURL,
-                        localImagePayload: chat.groupImagePayload,
-                        size: 46,
-                        isSelected: false
-                    )
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(chat.title)
-                            .font(.headline)
-                            .lineLimit(1)
-                        Text(L10n.string("Group image"))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Spacer()
-
-                    Button(L10n.string("Close"), role: .cancel) {
-                        workspace.closeGroupImagePicker()
-                    }
-                    .wnSecondaryButtonStyle()
-                    .controlSize(.small)
-                    .keyboardShortcut(.cancelAction)
-                }
-                .padding(.horizontal, 18)
-                .padding(.vertical, 16)
-
-                Divider()
-
-                VStack(spacing: 12) {
-                    HStack {
-                        Button {
-                            isFileImporterPresented = true
-                        } label: {
-                            Label(L10n.string("Choose from Mac"), systemImage: "photo.badge.plus")
-                        }
-                        .disabled(isGroupCommitInFlight)
-
-                        Text(L10n.string("or search the web"))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-
-                        Spacer()
-                    }
-
-                    HStack(spacing: 8) {
-                        TextField(L10n.string("Search images"), text: $workspace.groupImageSearchQuery)
-                            .textFieldStyle(.roundedBorder)
-                            .onSubmit {
-                                Task { await workspace.searchGroupImages() }
-                            }
-
-                        if workspace.isSearchingGroupImages {
-                            ProgressView()
-                                .controlSize(.small)
-                        }
-
-                        Button {
-                            Task { await workspace.searchGroupImages() }
-                        } label: {
-                            Label(L10n.string("Search"), systemImage: "magnifyingglass")
-                        }
-                        .wnPrimaryButtonStyle()
-                        .disabled(
-                            workspace.groupImageSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                || workspace.isSearchingGroupImages
+        WebImageSearchSheet(
+            model: model,
+            isCommitting: workspace.isSavingGroupImage || isGroupCommitInFlight,
+            hostError: workspace.lastError,
+            onCancel: { workspace.closeGroupImagePicker() },
+            onNext: { result in
+                let loader = workspace.groupImageSourceLoader
+                crop { try await AvatarImageCropSource.data(for: result, using: loader) }
+            },
+            header: {
+                WebImageSearchHeader(
+                    title: workspace.selectedChat?.title ?? L10n.string("Group image"),
+                    subtitle: L10n.string("Group image"),
+                    onClose: { workspace.closeGroupImagePicker() }
+                ) {
+                    if let chat = workspace.selectedChat {
+                        ProfileImageAvatarView(
+                            seed: chat.avatarSeed,
+                            initials: chat.title,
+                            sanitizedPictureURL: chat.sanitizedPictureURL,
+                            localImagePayload: chat.groupImagePayload,
+                            size: 46,
+                            isSelected: false
                         )
-                        .help(L10n.string("Search"))
-                    }
-
-                    Text(L10n.string("Search terms are sent to Openverse."))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-
-                    HStack {
-                        SettingsErrorView(error: workspace.lastError)
-                        Spacer()
-
-                        if chat.pictureURL != nil || chat.groupImageHashHex != nil {
-                            Button(role: .destructive) {
-                                Task { await workspace.clearGroupImage(advisory: clearAdvisory) }
-                            } label: {
-                                Label(L10n.string("Clear"), systemImage: "xmark.circle")
-                            }
-                            .controlSize(.small)
-                            .disabled(isGroupCommitInFlight)
-                        }
-                    }
-                    .frame(minHeight: 24)
-
-                    ScrollView {
-                        if workspace.groupImageResults.isEmpty {
-                            ContentUnavailableView(
-                                workspace.isSearchingGroupImages
-                                    ? L10n.string("Searching") : L10n.string("No images"),
-                                systemImage: "photo.on.rectangle.angled"
-                            )
-                            .frame(maxWidth: .infinity, minHeight: 300)
-                        } else {
-                            LazyVGrid(columns: columns, spacing: 12) {
-                                ForEach(workspace.groupImageResults) { result in
-                                    Button {
-                                        let loader = workspace.groupImageSourceLoader
-                                        crop { try await AvatarImageCropSource.data(for: result, using: loader) }
-                                    } label: {
-                                        GroupImageResultTile(result: result)
-                                    }
-                                    .buttonStyle(.plain)
-                                    .disabled(isGroupCommitInFlight)
-                                }
-                            }
-                            .padding(.vertical, 2)
-                        }
                     }
                 }
-                .padding(18)
+            },
+            sources: {
+                GroupImageOtherSources(
+                    hasImage: workspace.selectedChat.map { $0.pictureURL != nil || $0.groupImageHashHex != nil }
+                        ?? false,
+                    isDisabled: isGroupCommitInFlight,
+                    onChooseFile: { isFileImporterPresented = true },
+                    onRemove: { Task { await workspace.clearGroupImage(advisory: clearAdvisory) } }
+                )
             }
-        }
-        .frame(width: 620, height: 560)
+        )
         .fileImporter(
             isPresented: $isFileImporterPresented,
             allowedContentTypes: [.image],
@@ -423,8 +339,7 @@ struct GroupImagePickerSheet: View {
         }
     }
 
-    /// Opens the crop editor on whichever source was picked. Committing the crop closes this sheet
-    /// too, through `finishGroupImageUpdate`.
+    /// Opens the crop editor on whichever source was picked.
     private func crop(loadData: @escaping @MainActor () async throws -> Data) {
         cropModel = AvatarCropViewModel(
             loadData: loadData,
@@ -435,52 +350,35 @@ struct GroupImagePickerSheet: View {
     }
 }
 
-struct GroupImageResultTile: View {
-    let result: GroupImageSearchResult
+/// The group's sources besides the web: a file from this Mac, and taking the picture away.
+private struct GroupImageOtherSources: View {
+    let hasImage: Bool
+    let isDisabled: Bool
+    let onChooseFile: () -> Void
+    let onRemove: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 7) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(WNColor.fillSecondary)
+        HStack(spacing: 8) {
+            Button(action: onChooseFile) {
+                Label(L10n.string("Choose from Files"), systemImage: "folder")
+            }
 
-                if let imageURL = result.previewURL {
-                    DownsampledAsyncImage(url: imageURL, maxPixelSize: 320) { image in
-                        image
-                            .resizable()
-                            .scaledToFill()
-                    } placeholder: {
-                        Image(systemName: "photo")
-                            .font(.title2)
-                            .foregroundStyle(.secondary)
-                    }
-                } else {
-                    Image(systemName: "photo")
-                        .font(.title2)
-                        .foregroundStyle(.secondary)
+            if hasImage {
+                Button(role: .destructive, action: onRemove) {
+                    Label(L10n.string("Remove photo"), systemImage: "xmark.circle")
                 }
             }
-            .aspectRatio(1.18, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
 
-            Text(result.title)
-                .font(.caption.weight(.semibold))
-                .lineLimit(2)
-                .multilineTextAlignment(.leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            Text(result.creditLine)
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            Spacer(minLength: 0)
         }
-        .padding(8)
-        .background(WNColor.backgroundPrimary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(WNColor.borderTertiary, lineWidth: 1)
-        }
-        .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .wnSecondaryButtonStyle()
+        .controlSize(.small)
+        .disabled(isDisabled)
     }
+}
+
+#Preview("Group image sources") {
+    GroupImageOtherSources(hasImage: true, isDisabled: false, onChooseFile: {}, onRemove: {})
+        .padding()
+        .frame(width: 584)
 }

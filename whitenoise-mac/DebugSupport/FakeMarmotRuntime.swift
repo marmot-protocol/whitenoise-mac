@@ -375,10 +375,14 @@
         var startDirectConversationReusedGroupId: String?
         private(set) var createdGroupName: String?
         private(set) var createdGroupDescription: String?
-        /// The founding picture of the last group created through `createGroupWithInitialImage`.
+        /// The founding options of the last group created through `createGroupWithOptions`.
         /// Recorded only when a group was created: a create that adds nobody leaves it untouched, as
-        /// MDK founds nothing to carry the picture.
-        private(set) var createdGroupInitialImage: InitialGroupImageFfi?
+        /// MDK founds nothing to carry them.
+        private(set) var createdGroupOptions: CreateGroupOptionsFfi?
+        /// Member refs whose KeyPackages lack the message-retention component. Mirrors MDK: a create
+        /// with a nonzero `disappearingMessageSecs` requires it of every founding member, so these
+        /// are reported as `incompatibleKeyPackage` and left out; a create without a timer adds them.
+        var retentionIncapableMemberRefs: Set<String> = []
         /// Member refs MDK finds no published KeyPackage for, valued by the account id hex it reports.
         /// Since 0.17 `createGroup` and `inviteMembersDetailed` report each as a `missingKeyPackage`
         /// outcome (or `obsoleteKeyPackage`, below) and go ahead with everyone else;
@@ -515,19 +519,6 @@
         }
         private var _sendMediaAttachmentsCallCount = 0
         var sendMediaAttachmentsError: Error?
-        /// File names whose *next* upload attempt throws, so a test can drive the failed → retry path.
-        var uploadMediaFailingFileNames: Set<String> {
-            get { recordedStateLock.withLock { _uploadMediaFailingFileNames } }
-            set { recordedStateLock.withLock { _uploadMediaFailingFileNames = newValue } }
-        }
-        private var _uploadMediaFailingFileNames: Set<String> = []
-        /// File names whose upload returns success but no attachment, so a test can drive the
-        /// reference-less result the composer has to treat as a failure rather than as still in flight.
-        var uploadMediaEmptyResultFileNames: Set<String> {
-            get { recordedStateLock.withLock { _uploadMediaEmptyResultFileNames } }
-            set { recordedStateLock.withLock { _uploadMediaEmptyResultFileNames = newValue } }
-        }
-        private var _uploadMediaEmptyResultFileNames: Set<String> = []
         let uploadReleaseGate = UploadReleaseGate()
         private var _uploadedAttachmentSequence = 0
         private var storedMessageDraftsByAccountRef: [String: [String: MessageDraftFfi]] = [:]
@@ -2669,8 +2660,20 @@
         func createGroup(accountRef: String, name: String, memberRefs: [String], description: String?) async throws
             -> GroupCreationResultFfi
         {
+            try await foundGroup(name: name, memberRefs: memberRefs, description: description, retentionSecs: 0)
+        }
+
+        private func foundGroup(name: String, memberRefs: [String], description: String?, retentionSecs: UInt64)
+            async throws -> GroupCreationResultFfi
+        {
             createGroupAttempts.append(memberRefs)
-            let outcomes = memberRefs.map(memberResolutionOutcome(for:))
+            let outcomes = memberRefs.map { memberRef in
+                let outcome = memberResolutionOutcome(for: memberRef)
+                guard retentionSecs > 0, outcome.status == .selected, retentionIncapableMemberRefs.contains(memberRef)
+                else { return outcome }
+                return MemberResolutionOutcomeFfi(
+                    accountIdHex: outcome.accountIdHex, status: .incompatibleKeyPackage, selectedDeviceCount: 0)
+            }
             let selected = zip(memberRefs, outcomes).filter { $0.1.status == .selected }.map(\.0)
             if createGroupFailure != nil || (!memberRefs.isEmpty && selected.isEmpty) {
                 // Pass the gate before answering so a test can hold a create that adds nobody in
@@ -2697,7 +2700,7 @@
                     avatarThumbhash: nil,
                     imageHashHex: nil,
                     encryptedMedia: encryptedMediaComponent(),
-                    disappearingMessageSecs: 0,
+                    disappearingMessageSecs: retentionSecs,
                     archived: false,
                     pendingConfirmation: false,
                     selfMembership: .member,
@@ -2714,17 +2717,20 @@
             return GroupCreationResultFfi(groupIdHex: "created-group", memberOutcomes: outcomes)
         }
 
-        func createGroupWithInitialImage(
+        /// Mirrors MDK: the timer and picture are written into the founding state, so the created
+        /// group already carries them and no `updateMessageRetention` / `updateGroupImage` follows.
+        func createGroupWithOptions(
             accountRef: String,
             name: String,
             memberRefs: [String],
-            description: String?,
-            initialImage: InitialGroupImageFfi
+            options: CreateGroupOptionsFfi
         ) async throws -> GroupCreationResultFfi {
-            let result = try await createGroup(
-                accountRef: accountRef, name: name, memberRefs: memberRefs, description: description)
+            let result = try await foundGroup(
+                name: name, memberRefs: memberRefs, description: options.description,
+                retentionSecs: options.disappearingMessageSecs)
             guard let groupIdHex = result.groupIdHex else { return result }
-            createdGroupInitialImage = initialImage
+            createdGroupOptions = options
+            guard let initialImage = options.initialImage else { return result }
             let imageHashHex = MessageMediaDiskCacheKey.plaintextDigest(for: initialImage.plaintext)
             if let index = groups.firstIndex(where: { $0.groupIdHex == groupIdHex }) {
                 groups[index].imageHashHex = imageHashHex
@@ -4282,26 +4288,6 @@
             }
             for attachment in request.attachments {
                 await uploadReleaseGate.waitIfHeld(attachment.fileName)
-            }
-            // Claiming the failure inside the lock keeps two concurrent uploads of the same file name
-            // from both consuming the one-shot entry and both throwing.
-            let shouldFail = recordedStateLock.withLock { () -> Bool in
-                guard
-                    let failing = request.attachments.first(where: {
-                        _uploadMediaFailingFileNames.contains($0.fileName)
-                    })
-                else { return false }
-                _uploadMediaFailingFileNames.remove(failing.fileName)
-                return true
-            }
-            if shouldFail {
-                throw FakeMarmotRuntimeError.mediaUploadFailed
-            }
-            let returnsEmptyResult = recordedStateLock.withLock {
-                request.attachments.contains { _uploadMediaEmptyResultFileNames.contains($0.fileName) }
-            }
-            if returnsEmptyResult {
-                return MediaUploadResultFfi(attachments: [], sent: nil)
             }
             let attachments = request.attachments.map { attachment in
                 let sequence = recordedStateLock.withLock { () -> Int in
