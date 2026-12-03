@@ -176,7 +176,13 @@ private enum TableContextMenuOutline {
     private static let prefix = "WNNoContextMenuOutline_"
     private static let selector = NSSelectorFromString("drawContextMenuHighlightForRow:")
 
+    /// Tables already looked at, so the row views' layout and draw passes that call this skip the
+    /// class lookup after the first.
+    private static let handled = NSHashTable<NSTableView>.weakObjects()
+
     static func suppress(in tableView: NSTableView) {
+        guard !handled.contains(tableView) else { return }
+        handled.add(tableView)
         guard let current = object_getClass(tableView) else { return }
         let currentName = NSStringFromClass(current)
         guard !currentName.hasPrefix(prefix), !currentName.hasPrefix("NSKVONotifying_"),
@@ -191,6 +197,13 @@ private enum TableContextMenuOutline {
         guard let made = objc_allocateClassPair(base, name, 0) else { return nil }
         let drawNothing: @convention(block) (AnyObject, Int) -> Void = { _, _ in }
         class_addMethod(made, selector, imp_implementationWithBlock(drawNothing), method_getTypeEncoding(method))
+        // `-class` still names the table's own class, as key-value observing's subclasses do, so
+        // nothing that asks the table what it is sees the swap.
+        let classSelector = NSSelectorFromString("class")
+        if let classMethod = class_getInstanceMethod(base, classSelector) {
+            let reportBase: @convention(block) (AnyObject) -> AnyClass = { _ in base }
+            class_addMethod(made, classSelector, imp_implementationWithBlock(reportBase), method_getTypeEncoding(classMethod))
+        }
         objc_registerClassPair(made)
         return made
     }
