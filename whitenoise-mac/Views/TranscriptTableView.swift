@@ -347,6 +347,11 @@ where Row.ID == String {
     /// The applied `topObscuredHeight`: the band at the top of the clip view under the toolbar.
     private var topInset: CGFloat = 0
     private var measuredWidth: CGFloat = 0
+    /// The width is changing outside a live resize (Chat Info sliding in or out): off-screen rows
+    /// keep their heights until it stops, as in a live resize, so each frame re-measures only what
+    /// is on screen (M-148).
+    private var isSettlingWidth = false
+    private var widthSettle: DispatchWorkItem?
     private var observers: [NSObjectProtocol] = []
 
     private struct CachedHeight {
@@ -413,6 +418,8 @@ where Row.ID == String {
     func detach() {
         observers.forEach(NotificationCenter.default.removeObserver)
         observers = []
+        widthSettle?.cancel()
+        widthSettle = nil
     }
 
     // MARK: Data
@@ -474,6 +481,18 @@ where Row.ID == String {
         guard let tableView else { return }
         let pinnedToBottom = isAtBottom && followsBottom
         let anchor = pinnedToBottom ? nil : currentAnchor()
+        // Rows and the scroll origin move together, never animated: a resize that AppKit animates
+        // (Chat Info sliding in) would otherwise animate the rows' frames behind the scroll origin,
+        // clipping bubbles and moving the transcript up and down (M-148).
+        NSAnimationContext.beginGrouping()
+        NSAnimationContext.current.duration = 0
+        NSAnimationContext.current.allowsImplicitAnimation = false
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        defer {
+            CATransaction.commit()
+            NSAnimationContext.endGrouping()
+        }
         moveProgrammatically {
             change()
             tableView.layoutSubtreeIfNeeded()
@@ -682,7 +701,7 @@ where Row.ID == String {
             }
             if cached.row == row {
                 if cached.width == width { return cached.height }
-                if tableView?.inLiveResize == true, !isVisible(row.id) { return cached.height }
+                if tableView?.inLiveResize == true || isSettlingWidth, !isVisible(row.id) { return cached.height }
             }
         }
         let measured = measure(row, width: width)
@@ -707,6 +726,7 @@ where Row.ID == String {
         let width = columnWidth
         relayout {
             if width != measuredWidth {
+                if measuredWidth > 0, !tableView.inLiveResize { settleWidthLater() }
                 measuredWidth = width
                 tableView.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0..<tableView.numberOfRows))
             } else {
@@ -716,6 +736,22 @@ where Row.ID == String {
         if let bounds = scrollView?.contentView.bounds { lastClipBounds = bounds }
         confirmRequestIfLaidOut()
         viewportMoved()
+    }
+
+    /// Re-measures the off-screen rows once the width has held still for a moment, under the same
+    /// anchor or foot pin; the rows on screen already follow it frame by frame.
+    private func settleWidthLater() {
+        isSettlingWidth = true
+        widthSettle?.cancel()
+        let settle = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.isSettlingWidth = false
+                self.liveResizeEnded()
+            }
+        }
+        widthSettle = settle
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: settle)
     }
 
     func liveResizeEnded() {
