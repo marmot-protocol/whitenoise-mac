@@ -188,7 +188,11 @@ struct DeleteProfileConfirmationFooter: View {
                 SettingsErrorView(error: model.error)
             }
 
-            Button(role: .destructive, action: submit) {
+            // No `role: .destructive`: on this macOS a destructive role draws its own tinted style —
+            // red text on a pale red ground, the way an alert's destructive button looks — over
+            // `.borderedProminent`, so the armed button looked as dim as the disarmed one. Without
+            // the role the red tint fills the button with white text; the red is the warning.
+            Button(action: submit) {
                 HStack(spacing: 8) {
                     if model.isDeleting {
                         ProgressView().controlSize(.small)
