@@ -2103,10 +2103,9 @@ private struct EditBaseline {
 
 /// What the conversation footer shows and where, shared with the views that float beside it.
 private enum ConversationFooterLayout {
-    /// From the conversation's sides to the composer and the notices that replace it: the toolbar
-    /// pill's trailing inset, so the composer's ends stand on the same lines as the header's avatar
-    /// and the conversation pill.
-    static let horizontalInset: CGFloat = 8
+    /// From the conversation's sides to the composer and the notices that replace it: the
+    /// conversation's 16 pt side line, which the header's avatar and the transcript keep too.
+    static let horizontalInset: CGFloat = 16
     /// The footer's coordinate space, for controls that place something relative to its edges.
     nonisolated static let coordinateSpace = "conversationFooter"
 
