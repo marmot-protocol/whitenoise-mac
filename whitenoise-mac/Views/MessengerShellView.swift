@@ -954,6 +954,10 @@ private struct ConversationView: View {
                                     onScrollRequestApplied: scrollRequestApplied,
                                     bottomBar: nativeScrollEdges ? AnyView(footer) : nil,
                                     topObscuredHeight: nativeScrollEdges ? proxy.safeAreaInsets.top : 0,
+                                    // Chat Info's slide re-wraps the bubbles once, at the width
+                                    // they end at, rather than on every step (M-148).
+                                    trailingPaneWidth: inspectorPresented.wrappedValue
+                                        ? MessagesLayout.chatInfoColumnWidth : 0,
                                     // The main chat and each thread get a table of their own, so
                                     // going into a thread and back starts each from its own scroll
                                     // request.
