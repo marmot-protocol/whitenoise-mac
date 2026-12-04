@@ -191,9 +191,9 @@ struct SidebarProfileSwitcherView: View {
     }
 }
 
-/// The panel's padding (8.1): each row's artwork sits 8 pt in from the glass edge and its label
-/// 8 pt after its own artwork, so labels follow their artwork rather than one shared column. The
-/// resting bar uses the same two values, so the avatar and name stay put through the morph.
+/// The switcher's padding (8.1): the resting bar's avatar sits 8 pt in from the glass edge, the
+/// open panel's artwork 12 pt, and each label 8 pt after its own artwork, so labels follow their
+/// artwork rather than one shared column.
 private enum SidebarProfileSwitcherMetrics {
     /// From the glass edge to a row's artwork, and from the trailing slot to the glass edge: a chat
     /// row's padding inside its fill, so the bar's avatar starts on the chat avatars' line, the
@@ -201,9 +201,13 @@ private enum SidebarProfileSwitcherMetrics {
     static let contentInset: CGFloat = MessagesLayout.chatRowSelectionPadding
     /// From a row's artwork to its label.
     static let artworkLabelSpacing: CGFloat = 8
-    /// A panel row's own horizontal padding inside its highlight: the content inset less the
-    /// panel's inset to the highlight.
-    static let rowHorizontalPadding = contentInset - MessagesLayout.sidebarProfileSwitcherPanelInset
+    /// From the open panel's glass edge to a row's artwork, and from its trailing slot (check,
+    /// count) to the glass edge: the panel's own 12 pt, roomier than the resting bar's (owner,
+    /// board round 2026-12-03d), so the check and counts do not crowd the panel's edge.
+    static let panelContentInset: CGFloat = 12
+    /// A panel row's own horizontal padding inside its highlight: the panel's content inset less
+    /// its inset to the highlight.
+    static let rowHorizontalPadding = panelContentInset - MessagesLayout.sidebarProfileSwitcherPanelInset
 }
 
 /// The bar's contents: the active profile's avatar, its name, and the chevron that says the panel

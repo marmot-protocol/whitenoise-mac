@@ -1011,9 +1011,9 @@ struct MessageBubbleShape: Shape {
 /// reading as chrome.
 struct ChatAvatarPinBadge: View {
     var body: some View {
-        Image(systemName: "pin")
-            .font(.caption2.weight(.semibold))
-            .imageScale(.small)
+        // Fitted by its drawn shape, then nudged down half a point: the pin's head carries its
+        // weight, so a box-centred pin reads high in the circle (board round 2026-12-03d).
+        WNCenteredSymbol(name: "pin", size: WNBadge.Metrics.symbolSize, opticalOffset: 0.5)
             .foregroundStyle(WNColor.backgroundContentPrimary)
             .frame(
                 width: MessagesLayout.chatAvatarPinBadgeSize,
