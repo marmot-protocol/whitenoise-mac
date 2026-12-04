@@ -95,6 +95,11 @@ where Row.ID == String {
     /// leaves rows under it out of the reported viewport. Zero when the table starts below the
     /// toolbar (before macOS 26, or under the Find bar).
     var topObscuredHeight: CGFloat = 0
+    /// The width a trailing pane (Chat Info) takes from the table while it shows. A change lays the
+    /// rows out once, at the width they will have when the pane has finished sliding, and holds
+    /// them there while it slides: the bubbles re-wrap a single time instead of on every step of
+    /// the slide (M-148).
+    var trailingPaneWidth: CGFloat = 0
     /// What the rows belong to (the chat). A new value starts the table over, as a fresh mount
     /// would, while the table, its scroll view and the footer host stay in place.
     var contentID: String? = nil
@@ -352,6 +357,11 @@ where Row.ID == String {
     /// is on screen (M-148).
     private var isSettlingWidth = false
     private var widthSettle: DispatchWorkItem?
+    /// The applied `trailingPaneWidth`.
+    private var paneWidth: CGFloat = 0
+    /// While a trailing pane slides, the column's width: the one the table will have once it ends.
+    private var heldColumnWidth: CGFloat?
+    private var heldColumnRelease: DispatchWorkItem?
     private var observers: [NSObjectProtocol] = []
 
     private struct CachedHeight {
@@ -420,6 +430,8 @@ where Row.ID == String {
         observers = []
         widthSettle?.cancel()
         widthSettle = nil
+        heldColumnRelease?.cancel()
+        heldColumnRelease = nil
     }
 
     // MARK: Data
@@ -427,6 +439,7 @@ where Row.ID == String {
     func apply(rows newRows: [Row], followsBottom: Bool, scrollRequest: TranscriptScrollRequest?) {
         self.followsBottom = followsBottom
         guard let tableView else { return }
+        paneWidthChanged(to: max(0, configuration?.trailingPaneWidth ?? 0))
         let newTopInset = max(0, configuration?.topObscuredHeight ?? 0)
         if newTopInset != topInset {
             // The filler row carries the room above the first row; the reader stays where they were.
@@ -723,6 +736,10 @@ where Row.ID == String {
 
     private func containerResized() {
         guard let tableView else { return }
+        if let held = heldColumnWidth, let clip = scrollView?.contentView.bounds.width, abs(clip - held) < 0.5 {
+            // The slide has arrived: the column follows the table again, outside this notification.
+            DispatchQueue.main.async { [weak self] in self?.releaseHeldColumn() }
+        }
         let width = columnWidth
         relayout {
             if width != measuredWidth {
@@ -752,6 +769,51 @@ where Row.ID == String {
         }
         widthSettle = settle
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: settle)
+    }
+
+    /// A trailing pane opens or closes: the rows go to the width they will end at, now and once,
+    /// and the column holds it while the clip view steps there. Opening, the rows narrow at once
+    /// and the pane slides in to meet them; closing, they widen at once and the pane uncovers them.
+    /// Only the rows on screen are measured now; the rest follow once the slide is over, under the
+    /// same anchor or foot pin.
+    private func paneWidthChanged(to newWidth: CGFloat) {
+        guard newWidth != paneWidth else { return }
+        let change = newWidth - paneWidth
+        paneWidth = newWidth
+        guard let tableView, let column = tableView.tableColumns.first, measuredWidth > 0 else { return }
+        let target = max(1, (heldColumnWidth ?? measuredWidth) - change)
+        heldColumnWidth = target
+        widthSettle?.cancel()
+        isSettlingWidth = true
+        tableView.columnAutoresizingStyle = .noColumnAutoresizing
+        relayout {
+            measuredWidth = target
+            column.width = target
+            tableView.noteHeightOfRows(withIndexesChanged: IndexSet(integersIn: 0..<tableView.numberOfRows))
+        }
+        viewportMoved()
+        // In case the slide never reaches the target (the window resized under it).
+        heldColumnRelease?.cancel()
+        let release = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.releaseHeldColumn() }
+        }
+        heldColumnRelease = release
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: release)
+    }
+
+    /// The column follows the table's width again, and the rows off screen catch up.
+    private func releaseHeldColumn() {
+        guard heldColumnWidth != nil, let tableView else { return }
+        heldColumnWidth = nil
+        heldColumnRelease?.cancel()
+        heldColumnRelease = nil
+        tableView.columnAutoresizingStyle = .uniformColumnAutoresizingStyle
+        if let column = tableView.tableColumns.first, let clip = scrollView?.contentView.bounds.width, clip > 0 {
+            column.width = clip
+        }
+        isSettlingWidth = false
+        containerResized()
+        liveResizeEnded()
     }
 
     func liveResizeEnded() {
