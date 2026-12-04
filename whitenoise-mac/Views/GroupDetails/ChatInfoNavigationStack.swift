@@ -43,13 +43,6 @@ struct ChatInfoNavigationStack<ChatInfo: View, Contact: View>: View {
                 // fill drawn behind the profile hides the rows underneath.
                 chatInfo()
                     .mask { InspectorTopFadeMask(ramp: 24) }
-                    // Chat info's own ✕, pinned at the pane's top leading corner, as the small
-                    // cards close (M-136, M-147). Under the toolbar band, where it gets clicks;
-                    // it goes with chat info when a profile is pushed, whose Back takes its place.
-                    .overlay(alignment: .topLeading) {
-                        ChatInfoCloseButton(action: onClose)
-                            .padding(12)
-                    }
                     .opacity(isPushed ? 0 : 1)
                     .allowsHitTesting(!isPushed)
                     .accessibilityHidden(isPushed)
@@ -75,9 +68,34 @@ struct ChatInfoNavigationStack<ChatInfo: View, Contact: View>: View {
         // system's scroll-edge effect never reaches the inspector; a plain clip stopped rows in
         // a hard line instead.
         .mask { Rectangle().ignoresSafeArea() }
+        // Chat info's own ✕ at the pane's leading edge, on the line of the toolbar's Find and More
+        // pill over its trailing edge (M-136, M-147). Outside the fade masks, which clear the
+        // toolbar band. It goes with chat info when a profile is pushed: Back takes its place.
+        .overlay {
+            if showsChatInfo && !isPushed {
+                ChatInfoToolbarBandCloseButton(action: onClose)
+            }
+        }
         .animation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.3), value: isPushed)
         .onChange(of: currentContact, initial: true) { _, newContact in
             if let newContact { lastPushedContact = newContact }
+        }
+    }
+}
+
+/// The ✕ centred in the toolbar band over the pane's leading edge.
+private struct ChatInfoToolbarBandCloseButton: View {
+    /// From the pane's leading edge: the inset the toolbar keeps the pill from its trailing edge.
+    static let leadingInset: CGFloat = 8
+    let action: () -> Void
+
+    var body: some View {
+        GeometryReader { proxy in
+            ChatInfoCloseButton(action: action)
+                .frame(height: proxy.safeAreaInsets.top)
+                .padding(.leading, Self.leadingInset)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .ignoresSafeArea(edges: .top)
         }
     }
 }
