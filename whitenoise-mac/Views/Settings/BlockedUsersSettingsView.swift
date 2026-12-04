@@ -88,7 +88,7 @@ private struct BlockedUserSettingsRow: View {
             // The whole key, cut by layout rather than in the string, so selecting and copying it
             // copies the real value.
             Text(user.publicKey)
-                .font(.callout.monospaced())
+                .font(.callout)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .textSelection(.enabled)

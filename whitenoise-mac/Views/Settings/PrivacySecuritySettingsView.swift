@@ -37,10 +37,6 @@ struct PrivacySecuritySettingsView: View {
 
     var body: some View {
         SettingsScaffold(title: L10n.string("Privacy & Security")) {
-            SettingsSection {
-                SettingsNavigationRow(page: .blockedUsers, value: blockedUsersCount)
-            }
-
             RemoteContentSection(
                 gifPreference: gifPreference,
                 stickerPreference: stickerPreference,
@@ -79,6 +75,11 @@ struct PrivacySecuritySettingsView: View {
                     )
                 }
                 .disabled(workspace.isAccountMutationInProgress)
+            }
+
+            // Last on the page (M-138): who you've blocked is looked up now and then, not set.
+            SettingsSection {
+                SettingsNavigationRow(page: .blockedUsers, value: blockedUsersCount)
             }
         }
         .task {
