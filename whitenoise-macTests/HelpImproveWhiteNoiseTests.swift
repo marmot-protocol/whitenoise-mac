@@ -227,8 +227,8 @@ import Vision
         #expect(runtime.usageSettings.decision == .acceptanceRequired)
     }
 
-    /// ✕ always closes, even when the decline keeps failing, so nobody is trapped under a modal.
-    /// The receipt stays pending, and the next first entry asks again.
+    /// Escape always closes, even when the decline keeps failing, so nobody is trapped under a
+    /// modal. The receipt stays pending, and the next first entry asks again.
     @Test func closeAfterAFailedDeclineStillDismisses() async throws {
         let runtime = FakeMarmotRuntime(accounts: [])
         runtime.setUsageDiagnosticsConsentError = MarmotKitError.Io(details: "disk")
@@ -239,7 +239,7 @@ import Vision
         defer { host.close() }
 
         #expect(await host.settle { model.settings != nil && !model.isLoading })
-        host.click(at: Self.headerClose)
+        Self.pressEscape(in: host.window)
 
         #expect(await host.settle { closeCount == 1 })
         #expect(runtime.usageSettings.decision == .acceptanceRequired)
@@ -252,7 +252,17 @@ import Vision
     /// The header's leading and trailing 28pt circles, inside 16pt of horizontal and 12pt of
     /// vertical padding.
     private static let headerBack = CGPoint(x: 16 + 14, y: 12 + 14)
-    private static let headerClose = CGPoint(x: size.width - 16 - 14, y: 12 + 14)
+
+    /// Escape, as the key equivalent SwiftUI's `.cancelAction` shortcut answers.
+    private static func pressEscape(in window: NSWindow) {
+        guard
+            let event = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: "\u{1b}",
+                charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)
+        else { return }
+        _ = window.performKeyEquivalent(with: event)
+    }
 
     /// The centre, in window points, of the first recognized line at or below `top` that contains
     /// `word`. Located from the drawing so the test follows the copy rather than a pixel offset.

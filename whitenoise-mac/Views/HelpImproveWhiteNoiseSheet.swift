@@ -11,7 +11,8 @@
 //  they are flipped, so there is no Save and no Cancel — only closing, which records "leave both
 //  off" as a decline when nothing was chosen, so MarmotKit's receipt stops being pending and a
 //  second account signed up on this Mac is not asked again. Done stays up if that write fails;
-//  ✕ closes regardless, leaving the receipt pending, so the sheet can always be dismissed.
+//  Escape closes regardless, leaving the receipt pending, so the sheet can always be dismissed.
+//  There is no visible ✕: Back and Done are the sheet's ways on and out (board round 2026-12-04f).
 //
 //  The two switches are `DataSharingToggleRows`, the same rows Privacy & Security shows, so this
 //  offers exactly the settings it claims to and cannot drift from them.
@@ -68,13 +69,14 @@ struct HelpImproveWhiteNoiseSheet: View {
     }
 }
 
-/// The title — or "What’s shared" with a Back chevron while the disclosure is up — and the ✕.
+/// The title — or "What’s shared" with a Back chevron while the disclosure is up.
 ///
-/// `.outline` rather than the glass disc, which reads as a primary action and would compete with
-/// `Done` below. `help:` takes the catalog *key* — `GlassCircleCloseButton` localizes it itself.
+/// No ✕ beside `Done`: three ways out read as three different outcomes. Escape keeps what the ✕
+/// did — close without waiting on the receipt — through an invisible cancel button. `help:` takes
+/// the catalog *key* — `GlassCircleCloseButton` localizes it itself.
 private struct HelpImproveWhiteNoiseHeader: View {
     let showsSharingDetails: Bool
-    /// Only the ✕: while a write is in flight it could not close anyway, and Back is just
+    /// Only Escape's close: while a write is in flight it could not close anyway, and Back is just
     /// navigation inside the sheet.
     let isCloseDisabled: Bool
     let onBack: () -> Void
@@ -91,8 +93,14 @@ private struct HelpImproveWhiteNoiseHeader: View {
                     .font(.headline)
             }
             Spacer()
-            GlassCircleCloseButton(appearance: .outline, action: onClose)
+        }
+        .background {
+            Button(L10n.string("Close"), action: onClose)
+                .keyboardShortcut(.cancelAction)
                 .disabled(isCloseDisabled)
+                .opacity(0)
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
