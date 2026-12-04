@@ -17,12 +17,6 @@ struct WNBadge: View {
     nonisolated enum Emphasis: Equatable, Sendable {
         case prominent
         case neutral
-        /// A count with the prominent badge's shape on a mid-gray disc instead of the ink: a muted
-        /// chat's unread count, quieted but still plainly a badge (M-24). The pale neutral fill it
-        /// had before all but vanished on the sidebar, leaving a stray number. The digits are the
-        /// window's primary content colour (near-black in Light, white in Dark), as the pin on the
-        /// same gray is: white on that gray was only about 2.5:1 in Light (M-120).
-        case quiet
     }
 
     nonisolated enum Content: Equatable, Sendable {
@@ -68,7 +62,7 @@ struct WNBadge: View {
         self.init(content: .symbol(symbol), emphasis: emphasis)
     }
 
-    /// A count, capped at "99+". `.quiet` keeps the count's circle in the neutral fill.
+    /// A count, capped at "99+".
     init(count: Int, emphasis: Emphasis = .prominent) {
         self.init(content: .text(Metrics.countLabel(count)), emphasis: emphasis)
     }
@@ -104,9 +98,6 @@ struct WNBadge: View {
     private var horizontalPadding: CGFloat {
         switch (emphasis, content) {
         case (.neutral, _): Metrics.horizontalPadding
-        case (.quiet, .text(let value)) where value.count <= 1: 0
-        case (.quiet, .text): Metrics.countHorizontalPadding
-        case (.quiet, _): 0
         // A single digit is the same circle as the mention and invite glyphs beside it; padding
         // would make "2" 1 pt wider than "@". Two digits and "99+" widen into a capsule.
         case (.prominent, .text(let value)) where value.count <= 1: 0
@@ -124,7 +115,6 @@ struct WNBadge: View {
     private var fill: AnyShapeStyle {
         switch emphasis {
         case .prominent: AnyShapeStyle(WNColor.fillPrimary)
-        case .quiet: AnyShapeStyle(WNColor.backgroundContentTertiary)
         case .neutral: AnyShapeStyle(WNColor.fillSecondary)
         }
     }
@@ -132,7 +122,6 @@ struct WNBadge: View {
     private var foreground: AnyShapeStyle {
         switch emphasis {
         case .prominent: AnyShapeStyle(WNColor.fillContentPrimary)
-        case .quiet: AnyShapeStyle(WNColor.backgroundContentPrimary)
         case .neutral: AnyShapeStyle(WNColor.fillContentTertiary)
         }
     }
@@ -212,7 +201,6 @@ private struct WNBadgePreviewRow: View {
             WNBadge(count: 1)
             WNBadge(count: 12)
             WNBadge(count: 120)
-            WNBadge(count: 3, emphasis: .quiet)
             WNBadge(symbol: WNBadge.mentionSymbol)
             WNBadge(symbol: "plus")
             WNBadge(content: .dot)
