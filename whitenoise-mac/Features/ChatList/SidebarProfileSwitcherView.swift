@@ -137,8 +137,10 @@ struct SidebarProfileSwitcherView: View {
         // key (another app, the Settings window), or keyboard focus moving to another control.
     }
 
-    /// The foot's padding under the bar; the batch bar uses the same.
-    static let footBottomPadding: CGFloat = 12
+    /// The foot's padding under the bar; the batch bar uses the same. 16 pt, as the composer stands
+    /// off the bottom edge, so the two columns' feet sit level; the bar's sides keep the sidebar's
+    /// 12 pt row inset.
+    static let footBottomPadding: CGFloat = 16
 
     /// How tall the open panel may grow: from the bar's bottom edge up to just below the toolbar.
     /// `nil` until the bar has been laid out once.
