@@ -520,9 +520,9 @@ struct TranscriptRowHighlight: View {
     var isHovered = false
 
     /// The transcript rows' side margin (`TranscriptRowCell`'s horizontal padding), which the band
-    /// reaches into: the inset of the toolbar's trailing pill, so avatars, received bubbles in a
-    /// direct chat and sent bubbles stand on the same lines as the header and the composer.
-    static let transcriptSideMargin: CGFloat = 8
+    /// reaches into: the conversation's 16 pt side line, so avatars, received bubbles in a direct
+    /// chat and sent bubbles stand on the same lines as the header's avatar and the composer.
+    static let transcriptSideMargin: CGFloat = 16
     /// How far the band stays in from the transcript's edges, so it reaches as far past the row's
     /// content as the sidebar's selected row does past its own (`chatRowFillOutset`).
     static let edgeInset: CGFloat = transcriptSideMargin - MessagesLayout.chatRowFillOutset
@@ -546,7 +546,7 @@ struct TranscriptRowHighlight: View {
 }
 
 /// Selection mode's mark, drawn in one fixed column inside the selection band's trailing end, so
-/// every row's mark lines up, its trailing edge on the toolbar's line. Sent bubbles end on that line
+/// every row's mark lines up, its trailing edge on the conversation's side line. Sent bubbles end on that line
 /// at rest and step in by `contentClearance` while selecting, as iOS Messages makes room for its
 /// marks; received ones already end far from it.
 struct MessageSelectionMark: View {
@@ -563,7 +563,7 @@ struct MessageSelectionMark: View {
     /// How far past the row's trailing edge the mark's own trailing edge sits.
     static let trailingOffset: CGFloat = TranscriptRowHighlight.horizontalReach - bandInset
     /// How far a sent bubble stands in from the row's trailing edge: none at rest, so it ends on
-    /// the toolbar's line, and enough while selecting to keep `gap` from the mark.
+    /// the side line, and enough while selecting to keep `gap` from the mark.
     static func contentClearance(isSelecting: Bool) -> CGFloat {
         isSelecting ? size - trailingOffset + gap : 0
     }
@@ -857,7 +857,7 @@ struct MessageBubble: View {
         .frame(maxWidth: 660, alignment: message.isOutgoing ? .trailing : .leading)
         .frame(maxWidth: .infinity, alignment: message.isOutgoing ? .trailing : .leading)
         .padding(message.isOutgoing ? .leading : .trailing, 72)
-        // A sent bubble ends on the toolbar's line at rest and steps in while selecting, clear of
+        // A sent bubble ends on the side line at rest and steps in while selecting, clear of
         // selection mode's mark column.
         .padding(
             .trailing,

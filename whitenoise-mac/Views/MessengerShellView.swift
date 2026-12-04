@@ -695,7 +695,7 @@ private struct TranscriptRowCell: View {
                 Color.clear.frame(height: height)
             }
         }
-        // On the toolbar's line: the conversation pill's trailing inset, the header avatar's leading.
+        // On the conversation's side line, with the header's avatar and the composer's ends.
         .padding(.horizontal, TranscriptRowHighlight.transcriptSideMargin)
         .padding(.top, row.verticalInsets.top)
         .padding(.bottom, row.verticalInsets.bottom)
