@@ -922,7 +922,8 @@ private struct ConversationView: View {
                             // Behind the (then empty, transparent) table, so the footer and its
                             // pickers draw over it, and centred in the space above the footer.
                             if !hasTranscriptMessages {
-                                ConversationPlaceholder(isLoading: isLoadingInitialPage)
+                                ConversationPlaceholder(
+                                    isLoading: isLoadingInitialPage, isAwaitingInvitation: chat.pendingConfirmation)
                                     .padding(.bottom, nativeScrollEdges ? floatingComposerHeight : 0)
                                     .allowsHitTesting(false)
                             }
@@ -983,7 +984,8 @@ private struct ConversationView: View {
                             .ignoresSafeArea(.container, edges: nativeScrollEdges ? .top : [])
                         }
                     } else {
-                        ConversationPlaceholder(isLoading: isLoadingInitialPage)
+                        ConversationPlaceholder(
+                            isLoading: isLoadingInitialPage, isAwaitingInvitation: chat.pendingConfirmation)
                     }
                 }
                 .accessibilityIdentifier("conversation.transcript")
@@ -2193,12 +2195,15 @@ private struct ConversationFooter<Composer: View>: View {
 /// What an open chat shows before it has messages: its first page loading, or nothing yet.
 private struct ConversationPlaceholder: View {
     let isLoading: Bool
+    /// An invitation not yet answered has no history to show, and the footer already says what it
+    /// is and how to answer it, so the pane stays empty rather than saying "No Messages" above it.
+    var isAwaitingInvitation = false
 
     var body: some View {
         VStack {
             if isLoading {
                 TimelineInitialLoadingView()
-            } else {
+            } else if !isAwaitingInvitation {
                 EmptyConversationView()
             }
         }
