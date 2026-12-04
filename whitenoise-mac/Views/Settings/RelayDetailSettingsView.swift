@@ -169,10 +169,15 @@ struct RelayPublishStateLabel: View {
     let state: RelayPublishState
 
     var body: some View {
-        // Monochrome (M-22): the symbol and the word carry the state.
-        Label(state.label, systemImage: state.symbol)
-            .font(.subheadline)
-            .foregroundStyle(WNColor.backgroundContentSecondary)
+        // Monochrome (M-22): the symbol and the word carry the state. The symbol leads the word
+        // 4 pt apart, not at a label's default gap, and the word is the row's value size, like
+        // the URL above it (M-140).
+        HStack(spacing: 4) {
+            Image(systemName: state.symbol)
+                .accessibilityHidden(true)
+            Text(state.label)
+        }
+        .foregroundStyle(WNColor.backgroundContentSecondary)
     }
 }
 
