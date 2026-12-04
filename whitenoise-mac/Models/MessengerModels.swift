@@ -4516,7 +4516,7 @@ nonisolated enum DisplayText {
             return style
         }
         if calendar.isDate(date, inSameDayAs: now) {
-            return date.formatted(inDayTimeZone(timeOnlyStyle.locale(AppLanguage.twelveHourLocale(for: locale))))
+            return date.formatted(inDayTimeZone(timeOnlyStyle.locale(AppLanguage.deviceClockLocale(for: locale))))
         }
         // Civil dates rather than a `.day` count between start-of-day instants: on a day that begins
         // at 01:00 (a clock change at midnight) that count can read 0 for adjacent days. Not the
