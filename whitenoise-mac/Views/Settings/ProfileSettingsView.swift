@@ -96,7 +96,7 @@ struct ProfileAboutField: View {
             // A text box: three lines at rest, growing to six, then scrolling. No resize handle.
             .lineLimit(3...6)
             // Apple's rounded field, growing with its lines (C15).
-            .textFieldStyle(.roundedBorder)
+            .wnRoundedField()
             .frame(maxWidth: .infinity, alignment: .leading)
             .disabled(!isEnabled)
             .accessibilityIdentifier("settings.profile.about")
@@ -123,7 +123,7 @@ struct ProfileNostrAddressField: View {
                         prompt: Text(L10n.string("Optional"))
                     )
                     .labelsHidden()
-                    .textFieldStyle(.roundedBorder)
+                    .wnRoundedField()
                     .multilineTextAlignment(.leading)
                     .autocorrectionDisabled()
                     .disabled(!workspace.isProfileFormEnabled)

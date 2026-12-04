@@ -2,10 +2,9 @@
 //  EncryptedPrivateKeyExportSheet.swift
 //  whitenoise-mac
 //
-//  Backing up the active account's private key: one sheet for both ways (M-134). "Protect with a
-//  password" is on by default and sets the password for a NIP-49 (`ncryptsec1`) export; turned off,
-//  the fields go and Export… asks first, with the warning the page used to show for its own
-//  no-password button, before the plain key is saved. Either way the save panel follows.
+//  Backing up the active account's private key with a password: the sheet Export With a Password…
+//  opens from the backup alert on Profile Keys (M-141). The password sets a NIP-49 (`ncryptsec1`)
+//  export, typed twice; the save panel follows.
 //
 
 import SwiftUI
@@ -15,16 +14,11 @@ struct EncryptedPrivateKeyExportSheet: View {
     @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
     @Environment(\.dismiss) private var dismiss
 
-    /// Saves the key without a password; runs only after the warning is accepted.
-    let exportWithoutPassword: @MainActor () async -> Void
-
-    @State private var protectsWithPassword = true
-    @State private var isConfirmingRawExport = false
     @State private var password = ""
     @State private var confirmation = ""
 
     private var isReady: Bool {
-        !protectsWithPassword || PrivateKeyExportPasswordEntry.isReady(password: password, confirmation: confirmation)
+        PrivateKeyExportPasswordEntry.isReady(password: password, confirmation: confirmation)
     }
 
     private var showsMismatch: Bool {
@@ -37,40 +31,32 @@ struct EncryptedPrivateKeyExportSheet: View {
                 .font(.title3.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
 
-            // An option of this one backup, not a setting, so a checkbox (C06–C09).
-            WNToggle(isOn: $protectsWithPassword, presentation: .checkbox) {
-                Text(L10n.string("Protect with a password"))
+            VStack(alignment: .leading, spacing: 8) {
+                SecureField(L10n.string("Password"), text: $password)
+                    .wnRoundedField()
+                SecureField(L10n.string("Confirm Password"), text: $confirmation)
+                    .wnRoundedField()
+
+                if showsMismatch {
+                    SettingsStatusNote(
+                        text: L10n.string("Passwords don't match."),
+                        intention: .failure,
+                        systemImage: "exclamationmark.circle.fill"
+                    )
+                } else {
+                    Text(
+                        L10n.string(
+                            "Use a long, unique password. You'll need it to open the encrypted backup. White Noise never stores it."
+                        )
+                    )
+                    .font(.subheadline)
+                    .foregroundStyle(WNColor.backgroundContentSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            .disabled(workspace.isExportingPrivateKey)
 
-            if protectsWithPassword {
-                VStack(alignment: .leading, spacing: 8) {
-                    SecureField(L10n.string("Password"), text: $password)
-                        .textFieldStyle(.roundedBorder)
-                    SecureField(L10n.string("Confirm Password"), text: $confirmation)
-                        .textFieldStyle(.roundedBorder)
-
-                    if showsMismatch {
-                        SettingsStatusNote(
-                            text: L10n.string("Passwords don't match."),
-                            intention: .failure,
-                            systemImage: "exclamationmark.circle.fill"
-                        )
-                    } else {
-                        Text(
-                            L10n.string(
-                                "Use a long, unique password. You'll need it to open the encrypted backup. White Noise never stores it."
-                            )
-                        )
-                        .font(.subheadline)
-                        .foregroundStyle(WNColor.backgroundContentSecondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-
-                if !password.isEmpty {
-                    PasswordStrengthReadout(strength: .evaluate(password))
-                }
+            if !password.isEmpty {
+                PasswordStrengthReadout(strength: .evaluate(password))
             }
 
             // Above the footer, so the buttons stay the sheet's last row.
@@ -98,14 +84,9 @@ struct EncryptedPrivateKeyExportSheet: View {
                 .disabled(workspace.isExportingPrivateKey)
 
                 Button {
-                    if protectsWithPassword {
-                        Task { await export() }
-                    } else {
-                        isConfirmingRawExport = true
-                    }
+                    Task { await export() }
                 } label: {
-                    // With an ellipsis when the warning follows.
-                    Text(L10n.string(protectsWithPassword ? "Export" : "Export…")).frame(minWidth: 72)
+                    Text(L10n.string("Export")).frame(minWidth: 72)
                 }
                 .wnPrimaryButtonStyle()
                 .keyboardShortcut(.defaultAction)
@@ -123,30 +104,6 @@ struct EncryptedPrivateKeyExportSheet: View {
         .opensWithoutFieldFocus()
         .onAppear {
             workspace.setSettingsError(nil)
-        }
-        .onChange(of: protectsWithPassword) { _, protects in
-            if !protects {
-                password = ""
-                confirmation = ""
-            }
-        }
-        .confirmationDialog(
-            L10n.string("Export Without a Password?"),
-            isPresented: $isConfirmingRawExport,
-            titleVisibility: .visible
-        ) {
-            Button(L10n.string("Export Key"), role: .destructive) {
-                Task {
-                    await exportWithoutPassword()
-                    dismiss()
-                }
-            }
-            Button(L10n.string("Cancel"), role: .cancel) {}
-        } message: {
-            Text(
-                L10n.string(
-                    "We recommend exporting with a password to protect your private key. Without one, anyone with the exported key can use your profile. Keep it safe and don't share it."
-                ))
         }
     }
 
@@ -196,6 +153,6 @@ private struct PasswordStrengthReadout: View {
 }
 
 #Preview("Encrypted private key export") {
-    EncryptedPrivateKeyExportSheet(exportWithoutPassword: {})
+    EncryptedPrivateKeyExportSheet()
         .environment(WorkspaceState.preview())
 }

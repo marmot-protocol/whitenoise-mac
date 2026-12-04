@@ -223,11 +223,12 @@ private struct ProfileKeyFieldGroup<Title: View, Field: View, Status: View>: Vie
         VStack(alignment: .leading, spacing: 8) {
             title
             field
+            // On the field's leading edge with the title, as Apple aligns a field's label and
+            // its help text: one line for the title, the field and the note (owner, 2026-12-04).
             VStack(alignment: .leading, spacing: 4) {
                 SettingsFooterText(helper)
                 status
             }
-            .padding(.leading, WNInputMetrics.horizontalPadding)
         }
     }
 }
@@ -411,25 +412,26 @@ private struct ConcealedKeyBullets: View {
     }
 }
 
-/// The backup, under the iOS client's framing: one button that opens the backup sheet, where
-/// "Protect with a password" is on by default (M-134).
+/// The backup, under the iOS client's framing: one button that opens a choice between a backup with
+/// a password and one without (M-141).
 ///
 /// The password-protected backup is a NIP-49 `ncryptsec1` file that is useless to whoever finds it
-/// without the password; the other one is the account itself, in a file, so the sheet puts it
-/// behind a confirmation that says so.
+/// without the password; the other one is the account itself, in a file, so the alert that offers it
+/// says so.
 struct ProfileKeysBackupSection: View {
     @Environment(\.locale) private var locale
     let isExporting: Bool
     let exportWithoutPassword: @MainActor () async -> Void
-    /// Runs as the backup sheet opens, so a revealed key is not left on the page behind it.
+    /// Runs as the backup alert opens, so a revealed key is not left on the page behind it.
     var willBackUp: @MainActor () -> Void = {}
 
-    @State private var isShowingBackup = false
+    @State private var isChoosing = false
+    @State private var isShowingPasswordSheet = false
 
     var body: some View {
         // No rows: the group is a task, so its title and explanation sit on the page with the keys
         // above (`ProfileKeyGroups`), and the backup is one action trailing under the note, as a
-        // section footer draws them (M-33), with an ellipsis because a sheet follows.
+        // section footer draws them (M-33), with an ellipsis because a choice follows.
         VStack(alignment: .leading, spacing: 8) {
             Text(L10n.string("Back Up Your Private Key"))
             SettingsFooterText(
@@ -439,7 +441,7 @@ struct ProfileKeysBackupSection: View {
             )
             Button(L10n.string("Back Up Private Key…")) {
                 willBackUp()
-                isShowingBackup = true
+                isChoosing = true
             }
             .disabled(isExporting)
             // Stated, because the button sits in a section header, whose emphasised style would
@@ -450,8 +452,26 @@ struct ProfileKeysBackupSection: View {
             .wnSettingsRowButton()
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .sheet(isPresented: $isShowingBackup) {
-            EncryptedPrivateKeyExportSheet(exportWithoutPassword: exportWithoutPassword)
+        // The choice, as three stacked alert buttons (M-141): with a password first and the
+        // default, then without, then Cancel. The alert's text is the warning, so the no-password
+        // way goes straight to the save panel with no second question.
+        .alert(L10n.string("Back Up Private Key"), isPresented: $isChoosing) {
+            Button(L10n.string("Export With a Password…")) {
+                isShowingPasswordSheet = true
+            }
+            .keyboardShortcut(.defaultAction)
+            Button(L10n.string("Export Without a Password…")) {
+                Task { await exportWithoutPassword() }
+            }
+            Button(L10n.string("Cancel"), role: .cancel) {}
+        } message: {
+            Text(
+                L10n.string(
+                    "We recommend exporting with a password to protect your private key. Without one, anyone with the exported key can use your profile. Keep it safe and don't share it."
+                ))
+        }
+        .sheet(isPresented: $isShowingPasswordSheet) {
+            EncryptedPrivateKeyExportSheet()
                 .environment(\.locale, locale)
                 // The sheet inherits the settings scaffold's capsule; sheets keep their own shape.
                 .wnButtonShape(.rounded)
