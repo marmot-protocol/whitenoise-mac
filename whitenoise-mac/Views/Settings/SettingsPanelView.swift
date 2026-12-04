@@ -17,6 +17,8 @@ struct SettingsPanelView: View {
 
     var page: SettingsPage = .profile
     @State private var loadedLegacyAccountID: String?
+    /// The embedded support chat's "delete selected messages" confirmation, as the detail pane keeps its own.
+    @State private var isDeletingSupportMessageSelection = false
 
     private var loadKey: SettingsPanelLoadKey {
         SettingsPanelLoadKey(accountID: workspace.activeAccountId, page: page)
@@ -82,7 +84,12 @@ struct SettingsPanelView: View {
                         if let conversation = scope.selectedConversationModel,
                             conversation.groupIdHex == chat.id
                         {
-                            ConversationView(chat: chat, model: conversation, scope: scope)
+                            ConversationView(
+                                chat: chat,
+                                model: conversation,
+                                scope: scope,
+                                isDeletingMessageSelection: $isDeletingSupportMessageSelection
+                            )
                         } else {
                             ConversationSwitchingPlaceholderView(
                                 chat: chat,
