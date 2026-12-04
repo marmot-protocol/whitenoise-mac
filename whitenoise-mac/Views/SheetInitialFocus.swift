@@ -76,7 +76,7 @@ final class InitialFieldFocusResignerView: NSView {
 #Preview {
     VStack(alignment: .leading) {
         TextField("Name", text: .constant("Design Crew"))
-            .textFieldStyle(.roundedBorder)
+            .wnRoundedField()
     }
     .padding()
     .frame(width: 320)
