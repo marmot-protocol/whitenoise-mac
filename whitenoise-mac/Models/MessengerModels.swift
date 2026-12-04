@@ -3939,8 +3939,9 @@ enum SettingsPage: Equatable, Hashable, Identifiable {
         case .identityKeys:
             "key"
         case .devices:
-            // One device wide, so it sits in the sidebar's glyph column like its neighbours.
-            "laptopcomputer"
+            // A Mac and a phone: the page is about every device on the account, not this Mac.
+            // macOS 13+, under the deployment floor, so no fallback.
+            "macbook.and.iphone"
         case .relays:
             "antenna.radiowaves.left.and.right"
         case .keyPackages:
