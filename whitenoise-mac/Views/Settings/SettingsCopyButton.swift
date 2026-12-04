@@ -69,7 +69,7 @@ struct SettingsCopyIconButton: View {
     Form {
         SettingsSection {
             HStack(spacing: 8) {
-                SettingsValueRow(title: "npub", value: "npub1example…", monospaced: true)
+                SettingsValueRow(title: "npub", value: "npub1example…")
                 SettingsCopyButton(
                     title: "Copy",
                     value: "npub1example",

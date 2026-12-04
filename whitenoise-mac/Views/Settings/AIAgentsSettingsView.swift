@@ -179,7 +179,7 @@ private struct AIAgentPublicKeyField: View {
 
         HStack(spacing: 4) {
             Text(verbatim: npub)
-                .font(.body.monospaced())
+                .font(.body)
                 .foregroundStyle(WNColor.backgroundContentSecondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
