@@ -262,7 +262,7 @@ extension ChatItem {
         groupImagePayload: DownloadedMediaPayload? = nil,
         selectedAvatarPayload: DownloadedMediaPayload? = nil,
         mentionNames: MarkdownMentionNames = [:],
-        lastSenderNickname: String? = nil
+        nicknames: ContactNicknames = .none
     ) {
         let groupName = PeerDisplayText.sanitize(row.groupName) ?? ""
         // MDK classifies any conversation carrying a group name as a group whatever its member
@@ -299,7 +299,7 @@ extension ChatItem {
                 for: $0,
                 activeAccountIdHex: activeAccountIdHex,
                 mentionNames: mentionNames,
-                senderNickname: lastSenderNickname
+                nicknames: nicknames
             )
         }
         // MDK owns durable chat ordering. `updatedAt` includes maintenance-only
@@ -389,11 +389,63 @@ extension ChatItem {
         var attribution: ChatPreviewAttribution?
     }
 
+    /// The viewer's private label for `accountIdHex` in a chat-list preview, or nil where none
+    /// applies. Your own account never takes one: an account added *after* someone nicknamed it
+    /// still has the old entry on file, and it must not surface as your own name.
+    private static func previewNickname(
+        for accountIdHex: String?,
+        activeAccountIdHex: String?,
+        nicknames: ContactNicknames
+    ) -> String? {
+        guard let accountIdHex = accountIdHex?.nilIfBlank else { return nil }
+        if let activeAccountIdHex = activeAccountIdHex?.nilIfBlank,
+            ContactNicknames.normalizedHex(activeAccountIdHex) == ContactNicknames.normalizedHex(accountIdHex)
+        {
+            return nil
+        }
+        return PeerDisplayText.sanitize(nicknames.nickname(forContactAccountIdHex: accountIdHex))
+    }
+
+    /// The names a chat-list preview has for a group-system event's actor and subject. The row
+    /// carries no roster, so these are MDK's names on the event itself, with your nickname for
+    /// either person taking precedence as it does in the timeline — "Alice made Bobby an admin"
+    /// in the sidebar as well as in the chat once you have nicknamed Bob "Bobby".
+    private static func systemEventProfiles(
+        for preview: ChatListMessagePreviewFfi,
+        activeAccountIdHex: String?,
+        nicknames: ContactNicknames
+    ) -> [String: ChatPeerProfile] {
+        guard let event = preview.groupSystem else { return [:] }
+        var profiles: [String: ChatPeerProfile] = [:]
+        func record(_ accountIdHex: String?, publishedName: String?) {
+            guard let accountIdHex = accountIdHex?.nilIfBlank else { return }
+            let isSender = accountIdHex == preview.sender
+            let published =
+                PeerDisplayText.sanitize(publishedName)
+                ?? (isSender ? PeerDisplayText.sanitize(preview.senderDisplayName) : nil)
+            let nickname = previewNickname(
+                for: accountIdHex,
+                activeAccountIdHex: activeAccountIdHex,
+                nicknames: nicknames
+            )
+            guard let name = nickname ?? published else { return }
+            profiles[accountIdHex] = ChatPeerProfile(
+                accountIdHex: accountIdHex,
+                displayName: name,
+                publishedDisplayName: published,
+                pictureURL: nil
+            )
+        }
+        record(event.actorAccountIdHex, publishedName: event.actorDisplayName)
+        record(event.subjectAccountIdHex, publishedName: event.subjectDisplayName)
+        return profiles
+    }
+
     private static func previewProjection(
         for preview: ChatListMessagePreviewFfi,
         activeAccountIdHex: String?,
         mentionNames: MarkdownMentionNames = [:],
-        senderNickname: String? = nil
+        nicknames: ContactNicknames = .none
     ) -> PreviewProjection {
         if preview.deleted {
             let text =
@@ -410,8 +462,23 @@ extension ChatItem {
         // A GIF travels as its GIPHY envelope; the row names it rather than showing the CDN URL.
         let giphyLabel =
             presentation.isChatBubble ? RemoteGiphyMedia.envelopePreviewText(for: preview.plaintext) : nil
+        // A group-system row reads exactly as the timeline draws it: localized from MDK's structured
+        // event, never from the event's English `text`.
+        let systemEventText =
+            presentation == .groupSystem
+            ? MessageItem.systemText(
+                preview.groupSystem,
+                activeAccountIdHex: activeAccountIdHex,
+                senderProfiles: systemEventProfiles(
+                    for: preview,
+                    activeAccountIdHex: activeAccountIdHex,
+                    nicknames: nicknames
+                )
+            )
+            : nil
         let text =
             giphyLabel
+            ?? systemEventText
             ?? MessageItem.displayText(
                 presentation: presentation,
                 plaintext: preview.plaintext,
@@ -440,7 +507,19 @@ extension ChatItem {
                 ? attachmentPreview(kind: preview.attachmentKind, count: preview.attachmentCount)
                 : L10n.string("Unsupported message")
             attachmentKind = presentation.isChatBubble ? ChatPreviewAttachmentKind(preview.attachmentKind) : nil
+        } else if presentation.isChatBubble, giphyLabel == nil,
+            let flattened = MarkdownPlainText.flatten(preview.contentTokens, mentionNames: mentionNames)
+        {
+            // The bubble renders the core's Markdown parse, so the row reads the same words
+            // without the syntax: `**bold**` is "bold", a link is its label, a mention its name.
+            body = flattened
+            attachmentKind =
+                preview.attachmentCount > 0
+                ? ChatPreviewAttachmentKind(preview.attachmentKind)
+                : nil
         } else {
+            // No parse to read (an older row, or text that is all syntax): the plaintext, with
+            // canonical mentions still named.
             body = MentionDisplayResolver.resolve(in: text, mentionNames: mentionNames)
             attachmentKind =
                 presentation.isChatBubble && preview.attachmentCount > 0
@@ -464,6 +543,11 @@ extension ChatItem {
         // A private nickname outranks the published name here exactly as it does in the row title —
         // the last sender is the same person under the same label.
         let publishedSenderName = PeerDisplayText.sanitize(preview.senderDisplayName)
+        let senderNickname = previewNickname(
+            for: preview.sender,
+            activeAccountIdHex: activeAccountIdHex,
+            nicknames: nicknames
+        )
         return PreviewProjection(
             text: attributedPreviewText(body: body, senderName: senderNickname ?? publishedSenderName),
             attachmentKind: attachmentKind,

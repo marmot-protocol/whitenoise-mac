@@ -2,6 +2,21 @@
 
 All notable changes to White Noise for macOS are documented here.
 
+## 2026.12.04
+
+### Added
+- Shared web image search sheet across profile and group avatar pickers.
+- Copy action in agent disclosure sheets for full output and diffs.
+- Upgraded to Stable MarmotKit 0.21.0 for faster relay discovery, improved recovery pacing, and preflighted media uploads.
+
+### Fixed
+- Stop Notifications settings from hanging the app when clicked.
+- Stop double-uploading outgoing media attachments to Blossom and reconcile pending outgoing bubbles smoothly.
+- Create new groups with their disappearing-message timer applied in one step.
+- Keep a named group's title when its other member has a custom nickname, and apply nicknames across chat-list system previews.
+- Never show a sender's raw hex ID on notification banners.
+- Flatten Markdown and localize system events in chat-list previews, and show the file kind rather than the raw MIME type on document bubbles.
+
 ## 2026.12.01
 
 ### Added

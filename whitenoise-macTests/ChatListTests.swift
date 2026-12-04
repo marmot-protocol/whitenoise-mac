@@ -174,6 +174,27 @@ struct ChatListTests: WorkspaceTestSupport {
         #expect(state.existingDirectChat(peerAccountIdHex: aliceIdHex)?.id == "dm")
     }
 
+    /// The reported bug: a two-person conversation someone named is a group, but MDK still hands
+    /// its row the other member's id, so a nickname for that member replaced the group's name.
+    @MainActor
+    @Test func aNicknameNeverRetitlesANamedTwoMemberGroup() {
+        let aliceIdHex = String(repeating: "a1", count: 32)
+        var row = chatListRow(groupIdHex: "club", title: "Book club", preview: "Hi", sender: aliceIdHex, timelineAt: 1)
+        row.groupName = "Book club"
+        row.conversationKind = .group
+        var presented = Self.presentedChatRow(row)
+        presented.presentation.titleSource = .group
+        presented.presentation.avatarSource = .peerProfile
+        presented.presentation.peerId = aliceIdHex
+
+        let chat = ChatItem(presented: presented, activeAccountIdHex: "me", nickname: "Ali")
+
+        #expect(chat.title == "Book club")
+        #expect(chat.publishedTitle == nil)
+        #expect(chat.directPeerAccountIdHex == nil)
+        #expect(!chat.isDirect)
+    }
+
     /// A rename has to reach the "Name: message" line of every chat that person last spoke in —
     /// including groups, which carry no nicknamed title to relabel — and it has to land on the
     /// gesture rather than waiting for that chat's next message.
@@ -3266,21 +3287,18 @@ struct ChatListTests: WorkspaceTestSupport {
         let wrappedGenerations = state.bumpStaleResultGenerationsForTesting()
 
         #expect(wrappedGenerations.newChatLookup == 0)
-        #expect(wrappedGenerations.groupImageSearch == 0)
         #expect(wrappedGenerations.groupDetailsLoad == 0)
 
         let currentOwnership = state.ownsStaleResultGenerationsForTesting(
             generation: 0
         )
         #expect(currentOwnership.newChatLookup)
-        #expect(currentOwnership.groupImageSearch)
         #expect(currentOwnership.groupDetailsLoad)
 
         let staleOwnership = state.ownsStaleResultGenerationsForTesting(
             generation: UInt64.max
         )
         #expect(!staleOwnership.newChatLookup)
-        #expect(!staleOwnership.groupImageSearch)
         #expect(!staleOwnership.groupDetailsLoad)
 
         state.newChatQuery = "bob@example.com"
@@ -4284,7 +4302,7 @@ struct ChatListTests: WorkspaceTestSupport {
         )
 
         await state.applyPresentedChatListSnapshot(snapshot, account: accountItem)
-        await state.settlePeerProfileRefreshQueueForTesting()
+        await state.settlePeerProfileRefreshQueue()
 
         #expect(runtime.refreshedProfileIds.contains(unresolvedPeer))
         #expect(runtime.refreshedProfileIds.contains(unnamedGroupSender))

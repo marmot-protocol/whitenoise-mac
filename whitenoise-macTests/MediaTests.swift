@@ -855,7 +855,7 @@ struct MediaTests: WorkspaceTestSupport {
         )
 
         await cache.store(download, for: key)
-        let entryDirectory = try #require(cache.entryDirectory(for: key))
+        let entryDirectory = MessageMediaDiskCache.entryDirectory(for: key, root: root)
 
         let firstRead = try #require(await cache.cachedDownload(for: key))
         #expect(firstRead.data == plaintext)
@@ -907,7 +907,7 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(validKey.cacheID != bogusKey.cacheID)
 
         await cache.store(download, for: validKey)
-        let validEntryDirectory = try #require(cache.entryDirectory(for: validKey))
+        let validEntryDirectory = MessageMediaDiskCache.entryDirectory(for: validKey, root: root)
 
         #expect(await cache.cachedDownload(for: bogusKey) == nil)
         #expect(fileManager.fileExists(atPath: validEntryDirectory.path))
@@ -936,7 +936,7 @@ struct MediaTests: WorkspaceTestSupport {
         )
 
         await cache.store(download, for: key)
-        let entryDirectory = try #require(cache.entryDirectory(for: key))
+        let entryDirectory = MessageMediaDiskCache.entryDirectory(for: key, root: root)
         try Data("not a sealed payload".utf8).write(to: entryDirectory.appendingPathComponent("payload.bin"))
 
         #expect(await cache.cachedDownload(for: key) == nil)
@@ -962,7 +962,7 @@ struct MediaTests: WorkspaceTestSupport {
         )
 
         await cache.store(download, for: key)
-        let entryDirectory = try #require(cache.entryDirectory(for: key))
+        let entryDirectory = MessageMediaDiskCache.entryDirectory(for: key, root: root)
         try Data("not sealed metadata".utf8).write(to: entryDirectory.appendingPathComponent("metadata.bin"))
 
         #expect(await cache.cachedDownload(for: key) == nil)
@@ -1023,8 +1023,8 @@ struct MediaTests: WorkspaceTestSupport {
             ),
             for: sentinelKey
         )
-        let victimEntryDirectory = try #require(cache.entryDirectory(for: victimKey))
-        let sentinelEntryDirectory = try #require(cache.entryDirectory(for: sentinelKey))
+        let victimEntryDirectory = MessageMediaDiskCache.entryDirectory(for: victimKey, root: root)
+        let sentinelEntryDirectory = MessageMediaDiskCache.entryDirectory(for: sentinelKey, root: root)
         // Corrupt both sealed metadata blobs. Reading the victim exercises read-path deletion;
         // the unrelated sentinel must remain untouched by the subsequent store.
         try Data("not sealed metadata".utf8).write(to: victimEntryDirectory.appendingPathComponent("metadata.bin"))
@@ -1067,7 +1067,7 @@ struct MediaTests: WorkspaceTestSupport {
         )
 
         await cache.store(download, for: key)
-        let entryDirectory = try #require(cache.entryDirectory(for: key))
+        let entryDirectory = MessageMediaDiskCache.entryDirectory(for: key, root: root)
         let metadataURL = entryDirectory.appendingPathComponent("metadata.bin")
         let payloadURL = entryDirectory.appendingPathComponent("payload.bin")
         try fileManager.removeItem(at: metadataURL)
@@ -1099,7 +1099,7 @@ struct MediaTests: WorkspaceTestSupport {
         )
 
         await cache.store(download, for: key)
-        let entryDirectory = try #require(cache.entryDirectory(for: key))
+        let entryDirectory = MessageMediaDiskCache.entryDirectory(for: key, root: root)
         let metadataURL = entryDirectory.appendingPathComponent("metadata.bin")
         let payloadURL = entryDirectory.appendingPathComponent("payload.bin")
         try fileManager.removeItem(at: payloadURL)
@@ -1222,8 +1222,8 @@ struct MediaTests: WorkspaceTestSupport {
             )
         }
 
-        let secondEntryDirectory = try #require(cache.entryDirectory(for: keys[1]))
-        let thirdEntryDirectory = try #require(cache.entryDirectory(for: keys[2]))
+        let secondEntryDirectory = MessageMediaDiskCache.entryDirectory(for: keys[1], root: root)
+        let thirdEntryDirectory = MessageMediaDiskCache.entryDirectory(for: keys[2], root: root)
         let thirdModifiedAt = try #require(
             thirdEntryDirectory.resourceValues(
                 forKeys: [.contentModificationDateKey]
@@ -1320,7 +1320,21 @@ struct MediaTests: WorkspaceTestSupport {
             .appendingPathComponent("whitenoise-media-cache-tests-\(UUID().uuidString)", isDirectory: true)
         defer { try? fileManager.removeItem(at: root) }
 
-        let cache = messageMediaDiskCache(root: root)
+        // The commit's move fails once, and every rescan of the untracked footprint is counted:
+        // a failed commit must drop the tracked footprint, so the next store has to rescan.
+        let moveAttempts = AtomicCounter()
+        let footprintScans = AtomicCounter()
+        let cache = messageMediaDiskCache(
+            root: root,
+            hooks: MessageMediaDiskCache.Hooks(
+                beforePreparedEntryMove: {
+                    if moveAttempts.increment() == 2 {
+                        throw FakeMarmotRuntimeError.unused
+                    }
+                },
+                didScanCommittedFootprint: { footprintScans.increment() }
+            )
+        )
         let plaintext = Data("replacement remains recoverable".utf8)
         let key = MessageMediaDiskCacheKey(
             accountId: "account-a",
@@ -1343,22 +1357,17 @@ struct MediaTests: WorkspaceTestSupport {
         )
 
         await cache.store(original, for: key)
-        #expect(cache.testingTrackedFootprintIsInitialized())
+        #expect(footprintScans.value == 1)
 
-        let moveAttempts = AtomicCounter()
-        cache.testingSetBeforePreparedEntryMoveHook {
-            if moveAttempts.increment() == 1 {
-                throw FakeMarmotRuntimeError.unused
-            }
-        }
+        // The second move attempt is the replacement's, and it fails.
         await cache.store(replacement, for: key)
 
         #expect(try #require(await cache.cachedDownload(for: key)).fileName == "original.jpg")
-        #expect(!cache.testingTrackedFootprintIsInitialized())
+        #expect(footprintScans.value == 1)
 
         await cache.store(replacement, for: key)
         #expect(try #require(await cache.cachedDownload(for: key)).fileName == "replacement.jpg")
-        #expect(cache.testingTrackedFootprintIsInitialized())
+        #expect(footprintScans.value == 2)
     }
 
     @Test func messageMediaDiskCacheEvictsAfterManyStoresUnderCap() async throws {
@@ -1488,7 +1497,7 @@ struct MediaTests: WorkspaceTestSupport {
             ),
             for: unavailableKey
         )
-        let unavailableEntryDirectory = try #require(cache.entryDirectory(for: unavailableKey))
+        let unavailableEntryDirectory = MessageMediaDiskCache.entryDirectory(for: unavailableKey, root: root)
         let unavailableMetadataURL = unavailableEntryDirectory.appendingPathComponent("metadata.bin")
         try fileManager.removeItem(at: unavailableMetadataURL)
         try fileManager.createDirectory(at: unavailableMetadataURL, withIntermediateDirectories: false)
@@ -1751,8 +1760,8 @@ struct MediaTests: WorkspaceTestSupport {
             for: preservedKey
         )
 
-        let purgedEntryDirectory = try #require(cache.entryDirectory(for: purgedKey))
-        let unreadableEntryDirectory = try #require(cache.entryDirectory(for: unreadableKey))
+        let purgedEntryDirectory = MessageMediaDiskCache.entryDirectory(for: purgedKey, root: root)
+        let unreadableEntryDirectory = MessageMediaDiskCache.entryDirectory(for: unreadableKey, root: root)
         try Data("not sealed metadata".utf8).write(
             to: unreadableEntryDirectory.appendingPathComponent("metadata.bin")
         )
@@ -1807,8 +1816,8 @@ struct MediaTests: WorkspaceTestSupport {
             for: unavailableKey
         )
 
-        let purgedEntryDirectory = try #require(cache.entryDirectory(for: purgedKey))
-        let unavailableEntryDirectory = try #require(cache.entryDirectory(for: unavailableKey))
+        let purgedEntryDirectory = MessageMediaDiskCache.entryDirectory(for: purgedKey, root: root)
+        let unavailableEntryDirectory = MessageMediaDiskCache.entryDirectory(for: unavailableKey, root: root)
         let unavailableMetadataURL = unavailableEntryDirectory.appendingPathComponent("metadata.bin")
         let unavailablePayloadURL = unavailableEntryDirectory.appendingPathComponent("payload.bin")
         try fileManager.removeItem(at: unavailableMetadataURL)
@@ -1865,8 +1874,8 @@ struct MediaTests: WorkspaceTestSupport {
             for: futureKey
         )
 
-        let purgedEntryDirectory = try #require(cache.entryDirectory(for: purgedKey))
-        let futureEntryDirectory = try #require(cache.entryDirectory(for: futureKey))
+        let purgedEntryDirectory = MessageMediaDiskCache.entryDirectory(for: purgedKey, root: root)
+        let futureEntryDirectory = MessageMediaDiskCache.entryDirectory(for: futureKey, root: root)
         let futureMetadataURL = futureEntryDirectory.appendingPathComponent("metadata.bin")
         let futurePayloadURL = futureEntryDirectory.appendingPathComponent("payload.bin")
         let futureMetadataPlaintext = try JSONSerialization.data(withJSONObject: [
@@ -1963,9 +1972,9 @@ struct MediaTests: WorkspaceTestSupport {
                 return try keyProviderGate.symmetricKey()
             },
             keyDeleter: {},
-            sessionStartedAtUnixSeconds: 1_000
+            sessionStartedAtUnixSeconds: 1_000,
+            hooks: MessageMediaDiskCache.Hooks(beforeStagingSweep: { sweepGate.passIfArmed() })
         )
-        cache.testingSetBeforeStagingSweepHook { sweepGate.passIfArmed() }
         let firstPlaintext = Data("first store blocked behind initial staging sweep".utf8)
         let secondPlaintext = Data("second store must wait for staging sweep".utf8)
         let firstKey = MessageMediaDiskCacheKey(
@@ -2033,7 +2042,20 @@ struct MediaTests: WorkspaceTestSupport {
             .appendingPathComponent("whitenoise-media-cache-tests-\(UUID().uuidString)", isDirectory: true)
         defer { try? fileManager.removeItem(at: root) }
 
-        let cache = messageMediaDiskCache(root: root)
+        // The second commit parks inside its move — which runs holding the file-mutation lock —
+        // until the read below has had its chance to finish.
+        let moveAttempts = AtomicCounter()
+        let lockHeld = DispatchSemaphore(value: 0)
+        let releaseLock = DispatchSemaphore(value: 0)
+        let cache = messageMediaDiskCache(
+            root: root,
+            hooks: MessageMediaDiskCache.Hooks(beforePreparedEntryMove: {
+                if moveAttempts.increment() == 2 {
+                    lockHeld.signal()
+                    _ = releaseLock.wait(timeout: .now() + 5)
+                }
+            })
+        )
         let plaintext = Data("cached read should not block on file mutation lock".utf8)
         let reference = mediaDiskCacheReference(plaintext: plaintext)
         let key = MessageMediaDiskCacheKey(accountId: "account-a", groupIdHex: "group-a", reference: reference)
@@ -2048,13 +2070,23 @@ struct MediaTests: WorkspaceTestSupport {
         await cache.store(download, for: key)
         _ = try #require(await cache.cachedDownload(for: key))
 
-        let lockHeld = DispatchSemaphore(value: 0)
-        let releaseLock = DispatchSemaphore(value: 0)
+        let heldPlaintext = Data("store parked holding the file mutation lock".utf8)
+        let heldKey = MessageMediaDiskCacheKey(
+            accountId: "account-a",
+            groupIdHex: "group-a",
+            reference: mediaDiskCacheReference(plaintext: heldPlaintext, ciphertextByte: 0xb2)
+        )
         let holderTask = Task.detached {
-            cache.testingWithFileMutationLock {
-                lockHeld.signal()
-                _ = releaseLock.wait(timeout: .now() + 5)
-            }
+            await cache.store(
+                MessageMediaDownload(
+                    data: heldPlaintext,
+                    fileName: "held.png",
+                    mediaType: "image/png",
+                    sizeBytes: UInt64(heldPlaintext.count),
+                    payloadId: "held-lock-test"
+                ),
+                for: heldKey
+            )
         }
         #expect(await waitForSemaphore(lockHeld, timeout: .now() + 2) == .success)
 
@@ -4078,12 +4110,10 @@ struct MediaTests: WorkspaceTestSupport {
 
         // Shortened only now, so the load already in flight keeps the default ceiling and stays
         // `.loading` — the state the download path has to wait out.
-        let previousTimeout = MediaAttachmentDownloadConcurrency.ffiDownloadTimeoutNanoseconds
-        defer { MediaAttachmentDownloadConcurrency.ffiDownloadTimeoutNanoseconds = previousTimeout }
-        MediaAttachmentDownloadConcurrency.ffiDownloadTimeoutNanoseconds = 20_000_000
-
-        await fixture.state.downloadMediaAttachments(
-            fixture.message.mediaAttachments, for: fixture.message)
+        await MediaAttachmentDownloadConcurrency.$ffiDownloadTimeoutNanoseconds.withValue(20_000_000) {
+            await fixture.state.downloadMediaAttachments(
+                fixture.message.mediaAttachments, for: fixture.message)
+        }
 
         let feedback = try #require(fixture.state.mediaDownloadFeedback)
         #expect(feedback.savedCount == 0)
@@ -5420,10 +5450,11 @@ struct MediaTests: WorkspaceTestSupport {
         )
         var cachedTotal = 0
         var repeatedFormatterTotal = 0
+        let kind = AttachmentContentType.kindLabel(mediaType: download.mediaType, fileName: download.fileName)
 
         let cachedMilliseconds = measuredMilliseconds {
             for _ in 0..<100_000 {
-                cachedTotal += download.detailText(fallbackMediaType: "image/png").count
+                cachedTotal += download.detailText(fallbackMediaType: "image/png", fallbackFileName: "image.png").count
             }
         }
 
@@ -5433,7 +5464,7 @@ struct MediaTests: WorkspaceTestSupport {
                     fromByteCount: Int64(clamping: download.sizeBytes),
                     countStyle: .file
                 )
-                repeatedFormatterTotal += "\(download.mediaType) - \(size)".count
+                repeatedFormatterTotal += "\(kind) - \(size)".count
             }
         }
 
@@ -6232,10 +6263,13 @@ struct MediaTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func mediaAttachmentDownloadTimeoutReleasesLimiterAfterUnderlyingCallReturns() async throws {
-        let previousTimeout = MediaAttachmentDownloadConcurrency.ffiDownloadTimeoutNanoseconds
-        defer { MediaAttachmentDownloadConcurrency.ffiDownloadTimeoutNanoseconds = previousTimeout }
-        MediaAttachmentDownloadConcurrency.ffiDownloadTimeoutNanoseconds = 50_000_000
+        try await MediaAttachmentDownloadConcurrency.$ffiDownloadTimeoutNanoseconds.withValue(50_000_000) {
+            try await mediaAttachmentDownloadTimeoutReleasesLimiterAfterUnderlyingCallReturnsBody()
+        }
+    }
 
+    @MainActor
+    private func mediaAttachmentDownloadTimeoutReleasesLimiterAfterUnderlyingCallReturnsBody() async throws {
         let previousActiveAccount = UserDefaults.standard.object(forKey: "whitenoise.mac.activeAccountId")
         defer { restoreDefault(previousActiveAccount, forKey: "whitenoise.mac.activeAccountId") }
         UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")

@@ -66,6 +66,11 @@ These fail closed — the image simply does not load:
   cannot tell a complete image from a cut one.
 - **Content encodings** other than `identity`; we ask for `identity`.
 - **`206 Partial Content`**; no range was requested.
+- **Fake-IP DNS proxies and VPNs.** Clients running in fake-IP DNS mode (such as Clash/ClashX,
+  Surge enhanced mode, sing-box, or Stash) answer hostnames with synthetic addresses in
+  `198.18.0.0/15` or an IPv6 ULA (`fc00::/7`). Because answer admission applies the same
+  non-public address policy to every resolved address to block DNS rebinding, those resolutions
+  are rejected with `unsafeResolution` and remote media fails to load.
 
 ## Known limits
 
@@ -80,10 +85,19 @@ These fail closed — the image simply does not load:
   one, tracking by the image host, and image-decoder hardening are out of scope.
 - `NIP05Resolver` still uses `URLSession` on peer-controlled domains.
 
+## Diagnostics
+
+When `RemoteImageLoader.download(_:)` (backing `image(for:maxPixelSize:)` and `data(for:)`) or
+`RemoteImageLoader.page(for:)` catches a transport failure other than cancellation, it emits a
+unified log warning under subsystem `com.whitenoise.media`, category `RemoteImageLoader` in the
+form `remote_media_fetch_failed operation=<download|page> reason=<reason>` (for example
+`unsafeResolution`, `unsupportedFraming`, or `httpStatus(404)`). The log never includes the URL,
+hostname, resolved IP address, or account metadata.
+
 ## Testing
 
-Transport behavior is tested deterministically with fakes injected through `#if DEBUG`
-seams (`RemoteMediaTransport(testingResolver:connectionFactory:clock:dnsSlots:)`,
+Transport behavior is tested deterministically with fakes injected through the
+initialisers production also uses (`RemoteMediaTransport(resolver:connectionFactory:clock:dnsSlots:fetchSlots:)`,
 `RemoteImageLoader(transport:)`): a virtual clock, a holdable resolver and scripted
 connections. No test sleeps or opens a socket. See `RemoteMediaHTTPParserTests`,
 `RemoteMediaResolutionTests`, `RemoteMediaTransportTests` and the `remoteImageLoader…` tests in
