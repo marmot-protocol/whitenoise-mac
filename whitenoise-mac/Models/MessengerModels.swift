@@ -4518,11 +4518,21 @@ nonisolated enum DisplayText {
         if calendar.isDate(date, inSameDayAs: now) {
             return date.formatted(inDayTimeZone(timeOnlyStyle.locale(AppLanguage.twelveHourLocale(for: locale))))
         }
-        // Civil-day ordinals rather than a `.day` count between start-of-day instants: on a day that
-        // begins at 01:00 (a clock change at midnight) that count can read 0 for adjacent days.
-        let daysAgo = calendar.ordinality(of: .day, in: .era, for: now).flatMap { nowDay in
-            calendar.ordinality(of: .day, in: .era, for: date).map { nowDay - $0 }
+        // Civil dates rather than a `.day` count between start-of-day instants: on a day that begins
+        // at 01:00 (a clock change at midnight) that count can read 0 for adjacent days. Not the
+        // day's ordinal in the era either: the era starts on the zone's historical local mean time,
+        // minutes off today's offset in many zones, which puts 23:50 and 00:10 on one "day".
+        func civilDayNumber(_ instant: Date) -> Int? {
+            let day = calendar.dateComponents([.era, .year, .month, .day], from: instant)
+            var fixed = Calendar(identifier: calendar.identifier)
+            fixed.timeZone = .gmt
+            guard
+                let noon = fixed.date(
+                    from: DateComponents(era: day.era, year: day.year, month: day.month, day: day.day, hour: 12))
+            else { return nil }
+            return Int((noon.timeIntervalSinceReferenceDate / 86_400).rounded(.down))
         }
+        let daysAgo = civilDayNumber(now).flatMap { nowDay in civilDayNumber(date).map { nowDay - $0 } }
         switch daysAgo {
         case 1:
             return L10n.string("Yesterday", locale: locale)
