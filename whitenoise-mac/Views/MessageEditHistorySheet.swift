@@ -12,12 +12,58 @@ import SwiftUI
 private struct MessageEditHistoryModifier: ViewModifier {
     @Environment(WorkspaceState.self) private var workspace
     let model: ConversationViewModel
+    @State private var presented: LoadedEditHistory?
 
     func body(content: Content) -> some View {
-        @Bindable var workspace = workspace
+        content
+            // A sheet window takes its height once, when it opens, so the first page is read before
+            // the sheet is shown: opening on a spinner would leave the versions clipped in a sheet
+            // sized for the spinner. Changing or clearing the request cancels a read still running.
+            .task(id: workspace.messagePendingEditHistory?.id) {
+                guard let message = workspace.messagePendingEditHistory else {
+                    presented = nil
+                    return
+                }
+                let loaded = await LoadedEditHistory.firstPage(of: message, model: model)
+                guard !Task.isCancelled else { return }
+                presented = loaded
+            }
+            .sheet(
+                item: $presented,
+                onDismiss: { workspace.messagePendingEditHistory = nil }
+            ) { loaded in
+                MessageEditHistoryView(loaded: loaded, model: model)
+            }
+    }
+}
 
-        content.sheet(item: $workspace.messagePendingEditHistory) { message in
-            MessageEditHistoryView(message: message, model: model)
+/// The first page of a message's edit history, read before the sheet opens.
+private struct LoadedEditHistory: Identifiable {
+    let message: MessageItem
+    let versions: [TimelineEditVersionFfi]
+    let cursor: TimelineEditVersionFfi?
+    let hasMore: Bool
+    let errorMessage: String?
+
+    var id: String { message.id }
+
+    @MainActor
+    static func firstPage(of message: MessageItem, model: ConversationViewModel) async -> LoadedEditHistory {
+        do {
+            let page = try await model.editHistory(messageIdHex: message.id, before: nil)
+            let cursor = page.versions.first
+            return LoadedEditHistory(
+                message: message,
+                versions: page.versions.reversed(),
+                cursor: cursor,
+                hasMore: page.hasMoreBefore && cursor != nil,
+                errorMessage: nil
+            )
+        } catch {
+            return LoadedEditHistory(
+                message: message, versions: [], cursor: nil, hasMore: false,
+                errorMessage: UserFacingError.message(for: error)
+            )
         }
     }
 }
@@ -32,11 +78,20 @@ private struct MessageEditHistoryView: View {
     @Environment(\.dismiss) private var dismiss
     let message: MessageItem
     let model: ConversationViewModel
-    @State private var versions: [TimelineEditVersionFfi] = []
+    @State private var versions: [TimelineEditVersionFfi]
     @State private var cursor: TimelineEditVersionFfi?
-    @State private var hasMore = false
+    @State private var hasMore: Bool
     @State private var isLoading = false
     @State private var errorMessage: String?
+
+    init(loaded: LoadedEditHistory, model: ConversationViewModel) {
+        message = loaded.message
+        self.model = model
+        _versions = State(initialValue: loaded.versions)
+        _cursor = State(initialValue: loaded.cursor)
+        _hasMore = State(initialValue: loaded.hasMore)
+        _errorMessage = State(initialValue: loaded.errorMessage)
+    }
 
     var body: some View {
         MessageEditHistoryContentView(
@@ -47,7 +102,6 @@ private struct MessageEditHistoryView: View {
             onLoadMore: { Task { await loadNextPage() } },
             onClose: { dismiss() }
         )
-        .task(id: message.id) { await loadNextPage() }
     }
 
     @MainActor
