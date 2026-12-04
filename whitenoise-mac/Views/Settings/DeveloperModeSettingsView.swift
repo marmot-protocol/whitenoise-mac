@@ -52,15 +52,13 @@ struct DeveloperModeSettingsView: View {
             }
 
             // Versions and identifiers stay on one line, cut in the middle where the disposable
-            // part is; selectable, so the whole value can still be copied. Identifiers, versions,
-            // endpoints and hashes are set monospaced, like the storage location above; a value
-            // that is a plain word ("Configured") stays in the row's own face.
+            // part is; selectable, so the whole value can still be copied. Every value is in the
+            // regular font, identifiers included (M-133).
             SettingsSection(title: L10n.string("Diagnostics")) {
                 ForEach(workspace.diagnosticsInfo) { item in
                     SettingsValueRow(
                         title: item.title,
                         value: item.value,
-                        monospaced: !DeveloperDiagnosticsValue.isPlainWord(item.value),
                         truncatesMiddle: true,
                         isSelectable: true
                     )
@@ -73,13 +71,6 @@ struct DeveloperModeSettingsView: View {
     }
 }
 
-/// Which diagnostics values are words rather than something read character by character.
-enum DeveloperDiagnosticsValue {
-    static func isPlainWord(_ value: String) -> Bool {
-        [L10n.string("Configured"), L10n.string("Missing"), L10n.string("Unknown")].contains(value)
-    }
-}
-
 /// Where White Noise keeps its data on this Mac: the name, the path cut in the middle, and the
 /// button that opens it, all on one line. Selectable, because a developer reading this wants it in
 /// a terminal.
@@ -89,7 +80,7 @@ struct DeveloperStorageFolderRow: View {
     var body: some View {
         SettingsSingleLineValueRow(title: L10n.string("Location")) {
             Text(path)
-                .font(.system(.callout, design: .monospaced))
+                .font(.callout)
                 .foregroundStyle(WNColor.backgroundContentSecondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -229,7 +220,7 @@ struct AuditLogFileRow: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Text(file.fileName)
-                    .font(.caption.monospaced())
+                    .font(.caption)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer()
@@ -245,7 +236,7 @@ struct AuditLogFileRow: View {
                 .lineLimit(1)
 
             Text(file.path)
-                .font(.caption2.monospaced())
+                .font(.caption2)
                 .foregroundStyle(WNColor.backgroundContentTertiary)
                 .lineLimit(1)
                 .truncationMode(.middle)

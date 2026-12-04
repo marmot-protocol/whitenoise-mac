@@ -177,7 +177,6 @@ struct KeyPackageIdentifierRow: View {
         SettingsValueRow(
             title: title,
             value: value.isEmpty ? L10n.string("Unknown") : value,
-            monospaced: !value.isEmpty,
             truncatesMiddle: true,
             isSelectable: !value.isEmpty
         )
@@ -190,8 +189,7 @@ struct KeyPackageSizeRow: View {
     var body: some View {
         SettingsValueRow(
             title: L10n.string("Size"),
-            value: ManageStoragePresentation.byteText(bytes),
-            monospaced: true
+            value: ManageStoragePresentation.byteText(bytes)
         )
     }
 }
@@ -206,7 +204,7 @@ struct KeyPackageRelayList: View {
             VStack(alignment: .trailing, spacing: 2) {
                 ForEach(relays, id: \.self) { relay in
                     Text(relay)
-                        .font(.system(.callout, design: .monospaced))
+                        .font(.callout)
                         .foregroundStyle(WNColor.backgroundContentSecondary)
                         .lineLimit(1)
                         .truncationMode(.middle)

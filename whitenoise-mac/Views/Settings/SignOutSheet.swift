@@ -60,10 +60,12 @@ struct SignOutSheet: View {
     }
 
     var body: some View {
-        // A small version of the onboarding card (M-108): the glass ✕ in the header row, the
-        // profile centred under it, the one option, then one large action at the bottom.
+        // A small version of the onboarding card (M-108): the clear glass ✕ in the header row,
+        // the profile centred under it, the one option, then one large action at the bottom.
         VStack(spacing: 20) {
-            SignOutSheetHeader(isBusy: stage != nil, onClose: { dismiss() })
+            // A running teardown cannot be walked away from; the sheet also refuses interactive
+            // dismissal then.
+            ClearGlassCardHeader(title: L10n.string("Sign Out"), isCloseDisabled: stage != nil, onClose: { dismiss() })
 
             SignOutAccountIdentity(account: account)
 
@@ -172,34 +174,9 @@ struct SignOutSheet: View {
     }
 }
 
-/// The sheet's header row, as the onboarding card draws its own (M-108): the glass ✕ leading,
-/// which Escape also presses, and the sheet's name centred over the row.
-private struct SignOutSheetHeader: View {
-    let isBusy: Bool
-    let onClose: () -> Void
-
-    var body: some View {
-        HStack {
-            GlassCircleCloseButton(appearance: .glass, action: onClose)
-                .keyboardShortcut(.cancelAction)
-                .accessibilityLabel(Text(L10n.string("Close")))
-                // A running teardown cannot be walked away from; the sheet also refuses
-                // interactive dismissal then.
-                .disabled(isBusy)
-            Spacer(minLength: 0)
-        }
-        .frame(height: MessagesLayout.circleControlSize)
-        .overlay {
-            Text(L10n.string("Sign Out"))
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-        }
-    }
-}
-
 /// The sheet's task button. Signing out keeps this Mac's data and can be undone by signing in
-/// again, so it is the prominent action with Return, drawn like onboarding's primary button;
-/// only a wipe, which cannot be undone, turns it red and takes Return away (M-22, M-31).
+/// again, so it is a clear glass button with Return (M-136), never ink; only a wipe, which cannot
+/// be undone, turns it red and takes Return away (M-22, M-31).
 private struct SignOutConfirmButton: View {
     let wipesLocalData: Bool
     let isBusy: Bool
@@ -219,23 +196,22 @@ private struct SignOutConfirmButton: View {
                 SignOutConfirmLabel(title: L10n.string("Sign Out"), isBusy: isBusy)
             }
             .accessibilityValue(Text(busyLabel ?? ""))
-            .modifier(SignOutPrimaryChrome())
+            .modifier(SignOutSecondaryChrome())
             .keyboardShortcut(.defaultAction)
         }
     }
 }
 
-/// Onboarding's primary tier (M-108): prominent glass in the monochrome fill on macOS 26, whose
-/// label takes the fill's content ink; the native prominent button before it.
-private struct SignOutPrimaryChrome: ViewModifier {
+/// Onboarding's secondary tier (M-108, M-136): clear glass on macOS 26 with the primary label
+/// colour, the native bordered button before it.
+private struct SignOutSecondaryChrome: ViewModifier {
     func body(content: Content) -> some View {
         if #available(macOS 26.0, *) {
             content
-                .foregroundStyle(WNColor.fillContentPrimary)
-                .buttonStyle(.glassProminent)
-                .tint(WNColor.fillPrimary)
+                .foregroundStyle(WNColor.textPrimary)
+                .buttonStyle(.glass)
         } else {
-            content.wnPrimaryButtonStyle()
+            content.buttonStyle(.bordered)
         }
     }
 }
@@ -332,7 +308,7 @@ private struct SignOutWipeConfirmationField: View {
 
 #Preview("Sign out header and identity") {
     VStack(spacing: 20) {
-        SignOutSheetHeader(isBusy: false, onClose: {})
+        ClearGlassCardHeader(title: "Sign Out", onClose: {})
         SignOutAccountIdentity(account: AccountItem.samples[0])
     }
     .environment(WorkspaceState.preview())

@@ -4,8 +4,8 @@ import Testing
 
 @testable import whitenoise_mac
 
-/// The Delete Profile page's confirmation as drawn: the field is the consequences card's last row,
-/// and the hint and error lines under the card come and go with the model's state. Measured rather than inspected: the test host builds no accessibility tree.
+/// Delete Profile's confirmation card as drawn (M-135): one typeable field across the card, and the
+/// hint and error lines come and go with the model's state. Measured rather than inspected: the test host builds no accessibility tree.
 ///
 /// `.serialized` and `@MainActor` because hosting switches `NSAppearance`-dependent drawing, which
 /// off the main thread takes the test host down.
@@ -30,22 +30,12 @@ struct DeleteProfileViewTests {
         #expect(prompt.contains(challenge))
     }
 
-    /// Inside the page's grouped `Form`, the field is one editable box: its prompt is a real
-    /// placeholder on the field that takes typing, not a static row label with an unmarked
-    /// editable strip beside it — which is what made the page look filled in and untypeable.
-    @Test func theFieldInsideTheFormIsTheTypeableBox() throws {
+    /// The card holds one editable box: its prompt is a real placeholder on the field that takes
+    /// typing, and the box spans the card's column rather than sitting in a trailing half.
+    @Test func theCardHasOneTypeableBoxAcrossIt() throws {
         let model = DeleteProfileViewModel(removeAccount: { _ in nil })
-        let host = NSHostingView(
-            rootView: Form {
-                Section {
-                    DeleteProfileConfirmationField(model: model, challenge: challenge)
-                }
-            }
-            .formStyle(.grouped)
-            .frame(width: 520, height: 400)
-            .environment(WorkspaceState.preview())
-        )
-        host.frame = NSRect(x: 0, y: 0, width: 520, height: 400)
+        let host = NSHostingView(rootView: card(model).environment(WorkspaceState.preview()))
+        host.frame = NSRect(x: 0, y: 0, width: 380, height: 400)
         let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = host
         host.layoutSubtreeIfNeeded()
@@ -67,13 +57,13 @@ struct DeleteProfileViewTests {
     /// name, or nothing typed yet, does not.
     @Test func onlyAPaddedNameDrawsTheWhitespaceHint() {
         let model = DeleteProfileViewModel(removeAccount: { _ in nil })
-        let empty = footerHeight(model)
+        let empty = cardHeight(model)
 
         model.confirmation = challenge
-        let exact = footerHeight(model)
+        let exact = cardHeight(model)
 
         model.confirmation = " \(challenge) "
-        let padded = footerHeight(model)
+        let padded = cardHeight(model)
 
         #expect(exact == empty)
         #expect(padded > exact)
@@ -83,40 +73,31 @@ struct DeleteProfileViewTests {
     @Test func aFailedDeletionDrawsItsReasonUntilTheNextEdit() async {
         let model = DeleteProfileViewModel(removeAccount: { _ in "The relay refused." })
         model.confirmation = challenge
-        let before = footerHeight(model)
+        let before = cardHeight(model)
 
         let removed = await model.delete(account: account, challenge: challenge, isAccountMutationInProgress: false)
-        let failed = footerHeight(model)
+        let failed = cardHeight(model)
 
         model.confirmation = String(challenge.dropLast())
-        let edited = footerHeight(model)
+        let edited = cardHeight(model)
 
         #expect(!removed)
         #expect(failed > before)
         #expect(edited == before)
     }
 
-    /// The whole page lays out around the footer: the six consequences and the field, then the gate.
-    @Test func thePageIsTallerThanItsConfirmationFooter() {
-        let model = DeleteProfileViewModel(removeAccount: { _ in nil })
-        let page = Self.fittingSize(
-            DeleteProfileSettingsView(model: model, account: account, isAccountMutationInProgress: false)
-                .frame(width: 640)
+    private func card(_ model: DeleteProfileViewModel) -> DeleteProfileConfirmationCard {
+        DeleteProfileConfirmationCard(
+            model: model,
+            account: account,
+            challenge: challenge,
+            isAccountMutationInProgress: false,
+            onClose: {}
         )
-
-        #expect(page.height > footerHeight(model))
     }
 
-    private func footerHeight(_ model: DeleteProfileViewModel) -> CGFloat {
-        Self.fittingSize(
-            DeleteProfileConfirmationFooter(
-                model: model,
-                account: account,
-                challenge: challenge,
-                isAccountMutationInProgress: false
-            )
-            .frame(width: 520)
-        ).height
+    private func cardHeight(_ model: DeleteProfileViewModel) -> CGFloat {
+        Self.fittingSize(card(model)).height
     }
 
     private static func fittingSize(_ view: some View) -> CGSize {
