@@ -921,6 +921,9 @@ private struct LinkedDeviceSheetForm: View {
     /// Return in the name field: the same as the sheet's Done.
     let onCommit: () -> Void
 
+    /// How far a grouped form's section header sits in from its cards' edges.
+    private static let headerInset: CGFloat = 10
+
     var body: some View {
         let busy = model.isBusy(.device(slotIdHex: device.slotIdHex))
         // Measured trimmed, as Done measures it, so the caption never disagrees with it.
@@ -942,12 +945,15 @@ private struct LinkedDeviceSheetForm: View {
                         prompt: Text(L10n.string("e.g. iPhone"))
                     )
                     .labelsHidden()
-                    .textFieldStyle(.roundedBorder)
+                    .wnRoundedField()
                     // Stated, because the field sits in a section header, whose emphasised style
                     // would otherwise reach the text typed into it.
                     .font(.body)
                     .fontWeight(.regular)
                     .frame(maxWidth: .infinity)
+                    // Out to the cards' edges below, so the field is as wide as they are while its
+                    // title keeps the header's inset, on one line with "Details" (owner, 2026-12-04).
+                    .padding(.horizontal, -Self.headerInset)
                     .disabled(busy)
                     .onSubmit {
                         guard !busy, !isTooLong else { return }

@@ -331,7 +331,7 @@ private struct DeviceLabelField: View {
 
             TextField(title, text: $label, prompt: Text(prompt))
                 .labelsHidden()
-                .textFieldStyle(.roundedBorder)
+                .wnRoundedField()
                 .focused($isFocused)
                 .onAppear {
                     if focusOnAppear { isFocused = true }
