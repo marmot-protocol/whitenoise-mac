@@ -134,9 +134,9 @@ nonisolated enum AvatarPalette {
     static let neutral = AvatarColorSet(
         fill: Color(nsColor: .wnDynamic(
             "wn.avatarNeutralFill", light: WNColorRamp.white, dark: WNColorRamp.neutral650)),
-        // The selection ring in Light.
+        // The selection ring, kept well off the fill in both appearances (`AvatarPaletteTests`).
         border: Color(nsColor: .wnDynamic(
-            "wn.avatarNeutralBorder", light: WNColorRamp.neutral200, dark: WNColorRamp.neutral700)),
+            "wn.avatarNeutralBorder", light: WNColorRamp.neutral200, dark: WNColorRamp.neutral400)),
         content: WNColor.fillContentSecondary)
 
     static var accentCount: Int { accents.count }
