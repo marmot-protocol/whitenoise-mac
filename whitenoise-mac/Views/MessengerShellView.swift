@@ -826,9 +826,13 @@ private struct ConversationView: View {
     /// The search this view opened. Conversation models outlive a chat switch, so the switch ends
     /// it: coming back reopens the transcript at its landing, where a stale cursor would mislead.
     @State private var openedSearch: ConversationSearchViewModel?
-    /// Measured height of the floating Liquid Glass composer overlay, fed into `TranscriptRow.footer`
-    /// so the newest message rests above the composer while scrolled messages pass behind it.
+    /// Measured height of the conversation footer (composer and notices), fed into
+    /// `TranscriptRow.footer` so the newest message rests above the composer while scrolled
+    /// messages pass behind it.
     @State private var floatingComposerHeight: CGFloat = 68
+    /// How far the window's toolbar reaches over the top of the transcript, measured against the
+    /// window (`WindowToolbarOverlapReader`); nil until first measured. macOS 26 and later only.
+    @State private var transcriptToolbarOverlap: CGFloat?
     let chat: ChatItem
     let model: ConversationViewModel
     let chatListModel: ChatListViewModel
@@ -898,6 +902,8 @@ private struct ConversationView: View {
         )
         let searchMatchMessageId = model.search.isActive ? model.search.currentMatchMessageId : nil
         let searchHighlight = model.search.isActive ? MessageSearchHighlight(query: model.search.query) : nil
+        let hasTranscriptMessages = !messageIDs.isEmpty || !pendingOutgoingRows.isEmpty
+        let nativeScrollEdges = ConversationScrollEdges.areNative
         let transcriptRows = TranscriptRow.rows(
             displayItems: displayItems,
             paging: paging,
@@ -919,14 +925,42 @@ private struct ConversationView: View {
                     ? 28 : max(28, floatingComposerHeight + TranscriptEdgeFadeContainer.composerClearance)
             )
         }
+        // On macOS 26 the footer renders in its own `NSHostingView`, which sees this view's state
+        // only through the new root view each run of this body hands it. The composer is built here
+        // so its state is read here; the emoji picker's flag is otherwise read only through its
+        // binding inside that host, so it is read here too, or opening the picker would not run
+        // this body.
+        let _ = isComposerEmojiPickerPresented
+        let footer = ConversationFooter(
+            chat: chat,
+            model: model,
+            deviceLinking: deviceLinking,
+            blockedUsersModel: blockedUsersModel,
+            moderationReporter: session.accountScope?.moderationReporter,
+            isSelectionMode: workspace.isTimelineSelectionMode,
+            isBlockedDirectPeer: isBlockedDirectPeer,
+            measuredHeight: $floatingComposerHeight
+        ) {
+            if agentTranscript.hasAgentActivity || model.agents.failure != nil {
+                AgentActivityBar(
+                    runningTurn: agentTranscript.runningTurn,
+                    session: agentTranscript.session,
+                    waitingCount: agentTranscript.waiting.count,
+                    failure: model.agents.failure,
+                    actions: agentActions,
+                    onDismissFailure: model.agents.dismissFailure
+                )
+            }
+            composerControls
+        }
 
         let showsJumpToLatest = hasLanded && !isPinnedToBottom && !isShowingThread
         let isSelecting = workspace.isTimelineSelectionMode
         ZStack {
             VStack(spacing: 0) {
                 if model.search.isActive {
+                    // No divider: the transcript's faded top band separates the bar from the rows.
                     ConversationSearchBar(model: model.search, onClose: closeSearch)
-                    Divider()
                 }
                 if let openThreadId {
                     AgentThreadBar(
@@ -939,87 +973,134 @@ private struct ConversationView: View {
                 }
 
                 Group {
-                    if messageIDs.isEmpty && pendingOutgoingRows.isEmpty {
-                        VStack {
-                            if isLoadingInitialPage {
-                                TimelineInitialLoadingView()
-                            } else {
-                                EmptyConversationView()
+                    // From macOS 26 the table also stands behind an empty or loading chat: it
+                    // hosts the composer, which has to be there before the first message is.
+                    if hasTranscriptMessages || nativeScrollEdges {
+                        ZStack {
+                            // Behind the (then empty, transparent) table, so the footer and its
+                            // pickers draw over it, and centred in the space above the footer.
+                            if !hasTranscriptMessages {
+                                ConversationPlaceholder(isLoading: isLoadingInitialPage)
+                                    .padding(.bottom, nativeScrollEdges ? floatingComposerHeight : 0)
+                                    .allowsHitTesting(false)
                             }
-                        }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    } else {
-                        // An `NSTableView`: rows measured once and cached, only visible rows
-                        // hosted, and the reader's row held in place by explicit offset arithmetic
-                        // whenever the window changes — see `TranscriptTableView`.
-                        TranscriptTableView(
-                            rows: threadRows ?? transcriptRows,
-                            // The model changes this with the view it scrolls (`AgentChatModel`).
-                            scrollRequest: model.agents.scrollRequest,
-                            // Pin the foot only while the reader follows the live edge; a thread
-                            // holds its newest row in view as the subagent adds to it.
-                            followsBottom: threadRows != nil || (hasLanded && !paging.hasMoreAfter),
-                            onViewportChanged: viewportChanged,
-                            onLiveScrollChanged: { isScrolling in
-                                isActivelyScrolling = isScrolling
-                                pinnedDate.liveScrollChanged(isScrolling)
-                                if !isScrolling { markVisibleMessagesRead() }
-                            },
-                            onReaderScrolled: { pinnedDate.readerScrolled() },
-                            onScrollRequestApplied: scrollRequestApplied,
-                            // Read by the table under its own observation, so the date showing
-                            // and hiding does not rebuild this body.
-                            topStripHeight: { [pinnedDate] in
-                                pinnedDate.isShown && pinnedDate.label != nil
-                                    ? TranscriptPinnedDateView.bandHeight : 0
-                            },
-                            // Rows fade out before the composer's top edge, so none shows through
-                            // its glass; selection hides the composer.
-                            bottomObscuredHeight: isSelecting ? 0 : floatingComposerHeight,
-                            // The jump button floats over the rows like the composer's glass;
-                            // only hover actions beneath it are withheld.
-                            floatingControl: showsJumpToLatest
-                                ? JumpToLatestLayout.floatingControl(
-                                    isSelecting: isSelecting, composerHeight: floatingComposerHeight)
-                                : nil,
-                            // ⌘F with the transcript focused opens the same Find as the header's
-                            // button; not while selecting, which has its own Done and Escape.
-                            onFind: {
-                                guard !isSelecting else { return false }
-                                openSearch()
-                                return true
-                            },
-                            anchorsPosition: \.anchorsPosition,
-                            onTopRowChanged: { row, startsAbove in
-                                pinnedDate.label = row?.pinnedDayLabel(
-                                    startsAboveViewport: startsAbove, now: timestampReferenceDate, locale: locale)
-                            },
-                            cell: { row in
-                                TranscriptRowCell(
-                                    row: row,
-                                    workspace: workspace,
-                                    session: session,
-                                    safetyModel: safetyModel,
-                                    conversationModel: model,
-                                    locale: locale,
-                                    timestampReferenceDate: timestampReferenceDate,
-                                    openURL: openURL,
-                                    hoverSelectionCoordinator: hoverSelectionCoordinator,
-                                    composerFocusRequester: composerFocusRequester
-                                ) { gallery in
-                                    imageGallery = gallery
-                                } onNavigateToMessage: { targetMessageId in
-                                    Task { await revealMessage(targetMessageId) }
+
+                            // From macOS 26 the table runs under the toolbar, so messages scroll
+                            // beneath its glass (M-20, M-38). A probe measures how far the
+                            // toolbar reaches over it, against the window itself: this reader
+                            // ignores the top safe area, so its own inset covers only part of a
+                            // toolbar with a two-line title. A short ramp is added below that; rows
+                            // are hidden under the toolbar and fade in across the ramp, and the
+                            // table keeps the band out of what it reports as visible and lands
+                            // below it. The pinned date's strip is faded only while the date shows.
+                            // Under the Find or thread bar the table starts below them: the same
+                            // ramp fades rows in right below the bar, so none is cut off by it.
+                            GeometryReader { proxy in
+                                // An `NSTableView`: rows measured once and cached, only visible rows
+                                // hosted, and the reader's row held in place by explicit offset
+                                // arithmetic whenever the window changes — see `TranscriptTableView`.
+                                TranscriptTableView(
+                                    rows: hasTranscriptMessages ? (threadRows ?? transcriptRows) : [],
+                                    // The model changes this with the view it scrolls (`AgentChatModel`).
+                                    // An empty table has nowhere to land; the open lands once the
+                                    // first rows arrive, as it did when the table mounted with them.
+                                    scrollRequest: hasTranscriptMessages ? model.agents.scrollRequest : nil,
+                                    // Pin the foot only while the reader follows the live edge; a
+                                    // thread holds its newest row in view as the subagent adds to it.
+                                    followsBottom: threadRows != nil || (hasLanded && !paging.hasMoreAfter),
+                                    onViewportChanged: viewportChanged,
+                                    onLiveScrollChanged: { isScrolling in
+                                        isActivelyScrolling = isScrolling
+                                        pinnedDate.liveScrollChanged(isScrolling)
+                                        if !isScrolling { markVisibleMessagesRead() }
+                                    },
+                                    onReaderScrolled: { pinnedDate.readerScrolled() },
+                                    onScrollRequestApplied: scrollRequestApplied,
+                                    bottomBar: nativeScrollEdges ? AnyView(footer) : nil,
+                                    topObscuredHeight: nativeScrollEdges
+                                        ? (transcriptToolbarOverlap ?? proxy.safeAreaInsets.top)
+                                            + transcriptTopGap + TranscriptPinnedDateView.restingRampHeight : 0,
+                                    topFadeRampHeight: nativeScrollEdges ? TranscriptPinnedDateView.restingRampHeight : 0,
+                                    // Read by the table under its own observation, so the date
+                                    // showing and hiding does not rebuild this body.
+                                    topStripHeight: { [pinnedDate] in
+                                        pinnedDate.isShown && pinnedDate.label != nil
+                                            ? TranscriptPinnedDateView.bandHeight : 0
+                                    },
+                                    // Rows fade out before the composer's top edge, so none shows
+                                    // through its glass; selection hides the composer.
+                                    bottomObscuredHeight: isSelecting ? 0 : floatingComposerHeight,
+                                    // The jump button floats over the rows like the composer's
+                                    // glass; only hover actions beneath it are withheld.
+                                    floatingControl: showsJumpToLatest
+                                        ? JumpToLatestLayout.floatingControl(
+                                            isSelecting: isSelecting, composerHeight: floatingComposerHeight)
+                                        : nil,
+                                    // ⌘F with the transcript focused opens the same Find as the
+                                    // header's button; not while selecting, which has its own Done
+                                    // and Escape.
+                                    onFind: {
+                                        guard !isSelecting else { return false }
+                                        openSearch()
+                                        return true
+                                    },
+                                    // The main chat and each thread get a table of their own, so
+                                    // going into a thread and back starts each from its own scroll
+                                    // request.
+                                    contentID: openThreadId.map { "\(chat.id)/\($0)" } ?? chat.id,
+                                    anchorsPosition: \.anchorsPosition,
+                                    onTopRowChanged: { row, startsAbove in
+                                        pinnedDate.label = row?.pinnedDayLabel(
+                                            startsAboveViewport: startsAbove, now: timestampReferenceDate, locale: locale)
+                                    },
+                                    cell: { row in
+                                        TranscriptRowCell(
+                                            row: row,
+                                            workspace: workspace,
+                                            session: session,
+                                            safetyModel: safetyModel,
+                                            conversationModel: model,
+                                            locale: locale,
+                                            timestampReferenceDate: timestampReferenceDate,
+                                            openURL: openURL,
+                                            hoverSelectionCoordinator: hoverSelectionCoordinator,
+                                            composerFocusRequester: composerFocusRequester
+                                        ) { gallery in
+                                            imageGallery = gallery
+                                        } onNavigateToMessage: { targetMessageId in
+                                            Task { await revealMessage(targetMessageId) }
+                                        }
+                                    }
+                                )
+                                // Before macOS 26 the same, by identity: a fresh table per thread.
+                                .id(nativeScrollEdges ? nil : openThreadId ?? "")
+                                .background {
+                                    if nativeScrollEdges {
+                                        WindowToolbarOverlapReader(overlap: $transcriptToolbarOverlap)
+                                    }
+                                }
+                                .overlay(alignment: .top) {
+                                    // Centred in the strip below the toolbar, over rows still
+                                    // fading in, so it never covers a row at full contrast.
+                                    if nativeScrollEdges {
+                                        TranscriptPinnedDateView(model: pinnedDate)
+                                            .frame(height: TranscriptPinnedDateView.bandHeight)
+                                            .padding(
+                                                .top, transcriptToolbarOverlap ?? proxy.safeAreaInsets.top)
+                                    }
                                 }
                             }
-                        )
-                        // The main chat and each thread get a table of their own, so going into a
-                        // thread and back starts each from its own scroll request.
-                        .id(openThreadId ?? "")
+                            .ignoresSafeArea(.container, edges: nativeScrollEdges ? .top : [])
+                        }
+                    } else {
+                        ConversationPlaceholder(isLoading: isLoadingInitialPage)
                     }
                 }
                 .accessibilityIdentifier("conversation.transcript")
-                .id(chat.id)
+                // Before macOS 26 each chat gets a fresh table. From 26 the representable also
+                // hosts the footer, whose composer keeps its identity across chats as it did as an
+                // overlay, so it stays and builds a fresh table inside for each chat (`contentID`).
+                .id(nativeScrollEdges ? nil : chat.id)
                 // An arrival into a window the reader is at the foot of can change only
                 // `hasMoreAfter`, with no row or viewport change to react to.
                 .onChange(of: paging.hasMoreAfter) { _, _ in
@@ -1116,10 +1197,13 @@ private struct ConversationView: View {
                     if let exclusions { model.search.exclusions = exclusions }
                 }
                 .overlay(alignment: .top) {
-                    // Centred in the strip the transcript fades out while the date shows, so it
+                    // From macOS 26 the date sits in the transcript's own strip (above). Before,
+                    // centred in the strip the transcript fades out while the date shows, so it
                     // never covers a row at full contrast.
-                    TranscriptPinnedDateView(model: pinnedDate)
-                        .frame(height: TranscriptPinnedDateView.bandHeight)
+                    if !nativeScrollEdges {
+                        TranscriptPinnedDateView(model: pinnedDate)
+                            .frame(height: TranscriptPinnedDateView.bandHeight)
+                    }
                 }
                 .overlay(alignment: .bottomTrailing) {
                     if showsJumpToLatest {
@@ -1145,61 +1229,9 @@ private struct ConversationView: View {
                     }
                 }
                 .overlay(alignment: .bottom) {
-                    VStack(spacing: 6) {
-                        ChatHistoryReceivingNotice(model: deviceLinking, groupIdHex: chat.id)
-                            .padding(.horizontal, 16)
-
-                        if !workspace.isTimelineSelectionMode {
-                            VStack(spacing: 8) {
-                                // The core rejects sends to a group the local account left or was
-                                // removed from (`invalid_transition`), so the whole composer —
-                                // reply/media drafts included — gives way to an explanatory notice.
-                                if !chat.lifecycle.allowsMessaging {
-                                    // A disband ends the group for everyone, members included, so it
-                                    // outranks where this account stood in it.
-                                    GroupLifecycleComposerNotice(lifecycle: chat.lifecycle)
-                                } else if chat.isNoLongerMember {
-                                    MembershipEndedComposerNotice(membership: chat.selfMembership)
-                                } else if isBlockedDirectPeer {
-                                    BlockedConversationComposerNotice()
-                                } else if chat.pendingConfirmation {
-                                    PendingGroupInviteComposerNotice(
-                                        chat: chat,
-                                        blockedUsersModel: blockedUsersModel,
-                                        moderationReporter: session.accountScope?.moderationReporter
-                                    )
-                                } else if BlockedLeavePresentation.isBlocked(
-                                    leaveRequestPending: chat.leaveRequestPending, leaveBlocked: chat.leaveBlocked)
-                                {
-                                    BlockedLeaveNotice(
-                                        canCancel: model.canCancelBlockedLeave,
-                                        isCancelling: model.isCancellingLeave,
-                                        failure: model.cancelLeaveFailure,
-                                        onCancel: { Task { await model.cancelBlockedLeave() } }
-                                    )
-                                } else {
-                                    if agentTranscript.hasAgentActivity || model.agents.failure != nil {
-                                        AgentActivityBar(
-                                            runningTurn: agentTranscript.runningTurn,
-                                            session: agentTranscript.session,
-                                            waitingCount: agentTranscript.waiting.count,
-                                            failure: model.agents.failure,
-                                            actions: agentActions,
-                                            onDismissFailure: model.agents.dismissFailure
-                                        )
-                                    }
-                                    composerControls
-                                }
-                            }
-                            .padding(.horizontal, 16)
-                            .padding(.bottom, 14)
-                        }
-                    }
-                    .onGeometryChange(for: CGFloat.self) { proxy in
-                        ceil(proxy.size.height)
-                    } action: { newHeight in
-                        guard newHeight > 0, abs(newHeight - floatingComposerHeight) > 1 else { return }
-                        floatingComposerHeight = newHeight
+                    // From macOS 26 the footer is in the transcript's bottom accessory instead.
+                    if !nativeScrollEdges {
+                        footer
                     }
                 }
             }
@@ -1989,6 +2021,13 @@ private struct ConversationView: View {
     /// window's paging and foot never act on it, and its own rows and foot set what is read.
     private var isShowingThread: Bool { !model.agents.threadPath.isEmpty }
 
+    /// The hidden margin kept below the toolbar's measured overlap before rows start to fade in,
+    /// so no text reads right under the chat's subtitle. None under the Find or thread bar: the
+    /// table starts below the bar, and rows fade in right below it.
+    private var transcriptTopGap: CGFloat {
+        model.search.isActive || isShowingThread ? 0 : TranscriptPinnedDateView.toolbarGap
+    }
+
     /// The reader's position counts from here: page toward the edge they are near and mark what
     /// they have reached.
     private func readingPositionChanged(pages: Bool = true) {
@@ -2184,6 +2223,120 @@ struct EmptyDrawerState: View {
     }
 }
 
+/// Whether the conversation uses the system's bottom scroll edge (macOS 26 and later). Then the
+/// footer is hosted in the transcript's bottom split-item accessory, so AppKit draws its scroll
+/// edge behind it (M-3, M-17). Before 26 the footer floats over the transcript as it always has.
+private enum ConversationScrollEdges {
+    static var areNative: Bool {
+        if #available(macOS 26, *) { return true }
+        return false
+    }
+}
+
+/// The conversation footer: the "receiving earlier messages" notice, then the composer or the
+/// notice that replaces it. Reports its height, which the transcript's foot row reserves so the
+/// newest message rests above it on every system.
+private struct ConversationFooter<Composer: View>: View {
+    let chat: ChatItem
+    let model: ConversationViewModel
+    let deviceLinking: DeviceLinkingViewModel
+    let blockedUsersModel: BlockedUsersViewModel
+    let moderationReporter: ModerationReporter?
+    let isSelectionMode: Bool
+    let isBlockedDirectPeer: Bool
+    @Binding var measuredHeight: CGFloat
+    let composer: Composer
+
+    init(
+        chat: ChatItem,
+        model: ConversationViewModel,
+        deviceLinking: DeviceLinkingViewModel,
+        blockedUsersModel: BlockedUsersViewModel,
+        moderationReporter: ModerationReporter?,
+        isSelectionMode: Bool,
+        isBlockedDirectPeer: Bool,
+        measuredHeight: Binding<CGFloat>,
+        @ViewBuilder composer: () -> Composer
+    ) {
+        self.chat = chat
+        self.model = model
+        self.deviceLinking = deviceLinking
+        self.blockedUsersModel = blockedUsersModel
+        self.moderationReporter = moderationReporter
+        self.isSelectionMode = isSelectionMode
+        self.isBlockedDirectPeer = isBlockedDirectPeer
+        self._measuredHeight = measuredHeight
+        // Built by the caller's body, so the state the composer reads is that view's dependency
+        // wherever the footer is hosted.
+        self.composer = composer()
+    }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            ChatHistoryReceivingNotice(model: deviceLinking, groupIdHex: chat.id)
+                .padding(.horizontal, 16)
+
+            if !isSelectionMode {
+                VStack(spacing: 8) {
+                    // The core rejects sends to a group the local account left or was
+                    // removed from (`invalid_transition`), so the whole composer —
+                    // reply/media drafts included — gives way to an explanatory notice.
+                    if !chat.lifecycle.allowsMessaging {
+                        // A disband ends the group for everyone, members included, so it
+                        // outranks where this account stood in it.
+                        GroupLifecycleComposerNotice(lifecycle: chat.lifecycle)
+                    } else if chat.isNoLongerMember {
+                        MembershipEndedComposerNotice(membership: chat.selfMembership)
+                    } else if isBlockedDirectPeer {
+                        BlockedConversationComposerNotice()
+                    } else if chat.pendingConfirmation {
+                        PendingGroupInviteComposerNotice(
+                            chat: chat,
+                            blockedUsersModel: blockedUsersModel,
+                            moderationReporter: moderationReporter
+                        )
+                    } else if BlockedLeavePresentation.isBlocked(
+                        leaveRequestPending: chat.leaveRequestPending, leaveBlocked: chat.leaveBlocked)
+                    {
+                        BlockedLeaveNotice(
+                            canCancel: model.canCancelBlockedLeave,
+                            isCancelling: model.isCancellingLeave,
+                            failure: model.cancelLeaveFailure,
+                            onCancel: { Task { await model.cancelBlockedLeave() } }
+                        )
+                    } else {
+                        composer
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 14)
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            ceil(proxy.size.height)
+        } action: { newHeight in
+            guard newHeight > 0, abs(newHeight - measuredHeight) > 1 else { return }
+            measuredHeight = newHeight
+        }
+    }
+}
+
+/// What an open chat shows before it has messages: its first page loading, or nothing yet.
+private struct ConversationPlaceholder: View {
+    let isLoading: Bool
+
+    var body: some View {
+        VStack {
+            if isLoading {
+                TimelineInitialLoadingView()
+            } else {
+                EmptyConversationView()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
 private struct EmptyConversationView: View {
     @Environment(\.locale) private var locale
 
@@ -2291,6 +2444,41 @@ private struct EmptyDetailView: View {
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
     }
 }
+
+#Preview("Conversation placeholder — loading") {
+    ConversationPlaceholder(isLoading: true)
+        .frame(width: 480, height: 360)
+}
+
+#Preview("Conversation placeholder — empty") {
+    ConversationPlaceholder(isLoading: false)
+        .frame(width: 480, height: 360)
+}
+
+#if DEBUG
+    #Preview("Conversation footer") {
+        @Previewable @State var height: CGFloat = 0
+        let runtime = FakeMarmotRuntime(accounts: [], storageRootPath: NSTemporaryDirectory())
+        let chat = ChatItem.samples[0]
+        ConversationFooter(
+            chat: chat,
+            model: ConversationViewModel(account: AccountItem.samples[0], groupIdHex: chat.id, runtime: runtime),
+            deviceLinking: .preview(),
+            blockedUsersModel: BlockedUsersViewModel(accountRef: "preview", runtime: runtime),
+            moderationReporter: nil,
+            isSelectionMode: false,
+            isBlockedDirectPeer: false,
+            measuredHeight: $height
+        ) {
+            Text(verbatim: "Composer")
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .background { MessagesComposerFieldBackground() }
+        }
+        .environment(WorkspaceState.preview())
+        .environment(SessionState())
+        .frame(width: 480)
+    }
+#endif
 
 #Preview("Startup") {
     StartupView()
