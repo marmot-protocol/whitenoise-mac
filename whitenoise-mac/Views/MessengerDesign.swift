@@ -997,8 +997,8 @@ struct MessageBubbleShape: Shape {
     }
 }
 
-/// The pin marker on a pinned chat's avatar: the outline pin in the primary content colour
-/// (near-black in Light, white in Dark) on the muted count's mid-gray disc, with no ring, the unread badge's size, centred on the avatar's edge at its bottom-trailing point
+/// The pin marker on a pinned chat's avatar: the outline pin in the primary content colour on the
+/// base surface's disc (a black pin on white in Light, white on black in Dark), with no ring, the unread badge's size, centred on the avatar's edge at its bottom-trailing point
 /// so it never covers the initials (M-120).
 ///
 /// It sits on the avatar rather than beside the title — the prototype's placement — for two
@@ -1007,23 +1007,20 @@ struct MessageBubbleShape: Shape {
 /// last message; and the avatar corner is a slot the collapsed row already uses, so the same mark
 /// survives the drawer narrowing to avatars.
 ///
-/// The disc is the opaque mid gray of a muted chat's count rather than a wash because it is drawn
-/// over an avatar whose fill is an accent ramp step — a translucent mark would take that accent's
-/// hue and stop reading as chrome. Mid gray reads without a ring on the light and dark sidebar,
-/// on the selection fill and on any avatar, and stays quieter than the ink unread badges.
+/// The disc is opaque rather than a wash because it is drawn over an avatar whose fill is an accent
+/// ramp step — a translucent mark would take that accent's hue and stop reading as chrome. A mid
+/// gray disc was tried and read low-contrast in both appearances (board round 2026-12-04c).
 struct ChatAvatarPinBadge: View {
     var body: some View {
         // Fitted by its drawn shape, then nudged down half a point: the pin's head carries its
         // weight, so a box-centred pin reads high in the circle (board round 2026-12-03d).
         WNCenteredSymbol(name: "pin", size: WNBadge.Metrics.symbolSize, opticalOffset: 0.5)
-            // Near-black in Light, white in Dark: a white pin on the mid gray was only about 2.5:1
-            // in Light (board round 2026-12-04b).
             .foregroundStyle(WNColor.backgroundContentPrimary)
             .frame(
                 width: MessagesLayout.chatAvatarPinBadgeSize,
                 height: MessagesLayout.chatAvatarPinBadgeSize
             )
-            .background(WNColor.backgroundContentTertiary, in: Circle())
+            .background(WNColor.backgroundPrimary, in: Circle())
             .offset(x: MessagesLayout.chatAvatarPinBadgeOffset, y: MessagesLayout.chatAvatarPinBadgeOffset)
             .accessibilityLabel(L10n.string("Pinned"))
     }
