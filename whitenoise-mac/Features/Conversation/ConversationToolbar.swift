@@ -249,7 +249,7 @@ struct ConversationToolbarHeaderLabel: View {
     static let avatarSpacing: CGFloat = 12
     /// Where the title starts, from the item's leading edge: the inset, the avatar and the gap.
     static var titleLeadingOffset: CGFloat {
-        MessagesLayout.conversationHeaderInset + MessagesLayout.conversationHeaderAvatarSize + avatarSpacing
+        MessagesLayout.conversationHeaderLeadingInset + MessagesLayout.conversationHeaderAvatarSize + avatarSpacing
     }
 
     let chat: ChatItem
@@ -285,7 +285,8 @@ struct ConversationToolbarHeaderLabel: View {
                 }
             }
         }
-        .padding(MessagesLayout.conversationHeaderInset)
+        .padding([.top, .bottom, .trailing], MessagesLayout.conversationHeaderInset)
+        .padding(.leading, MessagesLayout.conversationHeaderLeadingInset)
         .frame(minWidth: 0, alignment: .leading)
         .layoutPriority(-1)
         .contentShape(Rectangle())
