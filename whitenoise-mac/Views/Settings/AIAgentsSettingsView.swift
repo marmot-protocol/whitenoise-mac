@@ -32,17 +32,11 @@ struct AIAgentsSettingsView: View {
                 )
             ) {
                 if let npub = model.publicNpub {
-                    // Named as Profile Keys names the same value; the value itself is the npub, in one
-                    // pill with its Copy button (C15).
+                    // Named as Profile Keys names the same value. The npub sits in a read-only
+                    // field with one copy glyph, rather than a pill with a titled button: it is a
+                    // value to read and take, not a search field.
                     SettingsSingleLineValueRow(title: L10n.string("Public Key")) {
-                        WNPillValueRow(value: npub) {
-                            SettingsCopyButton(
-                                title: L10n.string("Copy"),
-                                value: npub,
-                                actionDescription: L10n.string("Copy Public Key"),
-                                concealed: false
-                            )
-                        }
+                        AIAgentPublicKeyField(npub: npub)
                     }
                 } else {
                     Text(L10n.string("No active account"))
@@ -73,22 +67,33 @@ private struct AIAgentConnectorsHeader: View {
     }
 }
 
-/// One agent: its name and what it is, with Copy Prompt trailing. The prompt itself stays
-/// readable from the info button before the reader pastes it anywhere.
+/// One agent: its name and what it is, with Copy Prompt and then the info button trailing, where
+/// System Settings puts a row's ⓘ. The info button opens the prompt in a sheet, so it can be read
+/// before it is pasted anywhere.
 private struct AIAgentConnectorSettingsRow: View {
     let connector: AIAgentConnector
     let npub: String?
     @State private var isShowingPrompt = false
 
     var body: some View {
-        HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
+        let prompt = npub.map { connector.prompt(npub: $0) } ?? ""
+
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(connector.name)
                 Text(connector.subtitle)
                     .font(.caption)
                     .foregroundStyle(WNColor.backgroundContentSecondary)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+
+            SettingsCopyButton(
+                title: L10n.string("Copy Prompt"),
+                value: prompt,
+                actionDescription: L10n.string("Copy Prompt"),
+                concealed: false
+            )
+            .disabled(npub == nil)
 
             Button {
                 isShowingPrompt = true
@@ -100,43 +105,115 @@ private struct AIAgentConnectorSettingsRow: View {
             .help(L10n.string("Preview Prompt"))
             .accessibilityLabel(L10n.string("Preview Prompt"))
             .disabled(npub == nil)
-            .popover(isPresented: $isShowingPrompt, arrowEdge: .bottom) {
-                AIAgentPromptPopover(prompt: npub.map { connector.prompt(npub: $0) } ?? "")
+            .sheet(isPresented: $isShowingPrompt) {
+                AIAgentPromptSheet(title: connector.name, prompt: prompt)
+                    // The sheet inherits the settings scaffold's capsule; sheets keep their own shape.
+                    .wnButtonShape(.rounded)
             }
-
-            SettingsCopyButton(
-                title: L10n.string("Copy Prompt"),
-                value: npub.map { connector.prompt(npub: $0) } ?? "",
-                actionDescription: L10n.string("Copy Prompt"),
-                concealed: false
-            )
-            .disabled(npub == nil)
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, 4)
     }
 }
 
-/// The full installation prompt, selectable, for reading before it is pasted.
-private struct AIAgentPromptPopover: View {
+/// A System Settings-style info sheet: the connector's name, its full installation prompt as
+/// selectable text, and Done. Return and Escape both close it.
+private struct AIAgentPromptSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    let title: String
     let prompt: String
 
     var body: some View {
-        ScrollView {
-            Text(prompt)
-                .font(.caption.monospaced())
-                .foregroundStyle(WNColor.backgroundContentSecondary)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(16)
+        VStack(alignment: .leading, spacing: 16) {
+            Text(title)
+                .font(.headline)
+
+            ScrollView {
+                // Prose, so body text rather than a code face; selectable so a part can be taken.
+                Text(prompt)
+                    .font(.body)
+                    .foregroundStyle(WNColor.backgroundContentPrimary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(maxHeight: 360)
+            .fixedSize(horizontal: false, vertical: true)
+
+            HStack {
+                Spacer(minLength: 0)
+                Button {
+                    dismiss()
+                } label: {
+                    Text(L10n.string("Done"))
+                        .frame(minWidth: 72)
+                }
+                .wnPrimaryButtonStyle()
+                .keyboardShortcut(.defaultAction)
+            }
         }
-        .frame(width: 420)
-        .frame(maxHeight: 320)
+        .padding(20)
+        .frame(width: 480)
+        .background {
+            // Escape closes the sheet too, through an invisible cancel button behind it.
+            Button(L10n.string("Done")) {
+                dismiss()
+            }
+            .keyboardShortcut(.cancelAction)
+            .opacity(0)
+            .frame(width: 0, height: 0)
+            .accessibilityHidden(true)
+        }
     }
 }
 
-#Preview("Prompt popover") {
-    AIAgentPromptPopover(prompt: AIAgentConnector.allCases[0].prompt(npub: "npub1example"))
+/// The npub as a read-only value in a plain text field's chrome — rounded-rect corners on the
+/// text background, not the search pill — with its copy glyph inside the trailing edge. The text
+/// holds the whole key and is selectable; only the layout shortens it.
+private struct AIAgentPublicKeyField: View {
+    let npub: String
+
+    @Environment(\.controlSize) private var controlSize
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+
+        HStack(spacing: 4) {
+            Text(verbatim: npub)
+                .font(.body.monospaced())
+                .foregroundStyle(WNColor.backgroundContentSecondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityLabel(Text(L10n.string("Public Key")))
+                .accessibilityValue(Text(verbatim: npub))
+
+            SettingsCopyIconButton(
+                value: npub,
+                actionDescription: L10n.string("Copy Public Key"),
+                concealed: false
+            )
+        }
+        .padding(.leading, 8)
+        .padding(.trailing, 4)
+        .frame(minHeight: WNPillFieldMetrics.height(for: controlSize))
+        .background(WNColor.backgroundPrimary, in: shape)
+        .overlay(shape.strokeBorder(WNColor.borderTertiary, lineWidth: 1))
+    }
+}
+
+#Preview("Prompt sheet") {
+    AIAgentPromptSheet(
+        title: AIAgentConnector.allCases[0].name,
+        prompt: AIAgentConnector.allCases[0].prompt(npub: "npub1example")
+    )
+}
+
+#Preview("Public key field") {
+    AIAgentPublicKeyField(npub: "npub1qy88wumn8ghj7mn0wvhxcmmv9uq3zamnwvaz7tmwdaehgu3wd3skuep0")
+        .environment(WorkspaceState.preview())
+        .frame(width: 420)
+        .padding()
 }
 
 #Preview("Connectors header") {
