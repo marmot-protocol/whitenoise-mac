@@ -125,9 +125,10 @@ nonisolated struct TranscriptViewport: Equatable {
 /// messages scroll beneath the toolbar's glass (M-20, M-38). The band under the toolbar is not part
 /// of the viewport the table reports: a row there is not visible for read marking or paging, and
 /// every landing puts its row below the band. On macOS 26 and later rows are hidden under the
-/// toolbar, fade in over a short ramp below it (and across the pinned date's strip while the date
-/// shows), and fade out above the floating composer (`TranscriptEdgeFadeContainer`), so a message
-/// never meets the title, the pinned date or the composer at full contrast.
+/// toolbar, fade in over a short ramp below it, and fade out above the floating composer
+/// (`TranscriptEdgeFadeContainer`), so a message never meets the title or the composer at full
+/// contrast. The fade holds still while the reader scrolls: the pinned date floats over rows in
+/// its own glass rather than pushing the fade further down.
 struct TranscriptTableView<Row: Identifiable & Equatable, Cell: View>: NSViewControllerRepresentable
 where Row.ID == String {
     let rows: [Row]
@@ -154,12 +155,6 @@ where Row.ID == String {
     /// The lower part of `topObscuredHeight` over which rows fade in (macOS 26 and later); rows
     /// above it are hidden.
     var topFadeRampHeight: CGFloat = 0
-    /// The strip transient chrome (the pinned date) covers below `topObscuredHeight`'s hidden
-    /// part while it shows, zero otherwise; rows fade out under it (macOS 26 and later). Read
-    /// under observation tracking by the table itself, so the caller's body does not observe it
-    /// and the chrome showing or hiding does not rebuild the conversation. Landings and the
-    /// reported viewport do not change with it.
-    var topStripHeight: (@MainActor () -> CGFloat)? = nil
     /// How far the floating composer reaches up from the bottom of the table (macOS 26 and later):
     /// rows are gone by its top edge. Zero fades only the last few points above the window's edge.
     var bottomObscuredHeight: CGFloat = 0
@@ -265,7 +260,6 @@ where Row.ID == String {
         container.topHiddenHeight = max(0, topObscuredHeight) - ramp
         container.topRampHeight = ramp
         container.bottomFadeEnd = max(0, bottomObscuredHeight)
-        host.trackTopStrip(topStripHeight)
     }
 
     /// A fresh scroll view and table driven by `coordinator`, with this update's rows applied.
@@ -342,9 +336,6 @@ final class TranscriptEdgeFadeContainer: NSView {
     static let composerClearance: CGFloat = 20
     /// How far above the window's bottom edge rows start to fade when no composer floats there.
     static let bottomFadeLength: CGFloat = 26
-    /// How long the band takes to grow or shrink when chrome in it (the pinned date) appears or
-    /// goes, in step with that chrome's own fade.
-    private static let chromeChangeDuration: CFTimeInterval = 0.25
 
     /// Where rows are hidden, measured from the top: the toolbar's overlap, under which nothing
     /// shows.
@@ -363,17 +354,6 @@ final class TranscriptEdgeFadeContainer: NSView {
         }
     }
 
-    /// The pinned date's strip while the date shows, zero while it is hidden. Rows under it are
-    /// hidden, and reach full opacity over `TranscriptPinnedDateView.rampHeight`
-    /// below it. A change animates.
-    var topStripHeight: CGFloat = 0 {
-        didSet {
-            guard topStripHeight != oldValue else { return }
-            animatesNextFade = true
-            needsLayout = true
-        }
-    }
-
     /// How far the composer reaches up from the bottom: rows reach zero opacity at that line.
     /// Zero fades across `bottomFadeLength` at the window's edge instead.
     var bottomFadeEnd: CGFloat = 0 {
@@ -385,7 +365,6 @@ final class TranscriptEdgeFadeContainer: NSView {
     /// The mask: one vertical fade across the full width.
     private let maskRoot = CALayer()
     private let fade = CAGradientLayer()
-    private var animatesNextFade = false
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -412,39 +391,23 @@ final class TranscriptEdgeFadeContainer: NSView {
 
     private func updateFade() {
         guard let layer, bounds.height > 0 else { return }
-        let animates =
-            animatesNextFade && layer.mask === maskRoot && maskRoot.frame == layer.bounds
-            && !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        animatesNextFade = false
         CATransaction.begin()
-        if animates {
-            CATransaction.setAnimationDuration(Self.chromeChangeDuration)
-            CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeInEaseOut))
-        } else {
-            CATransaction.setDisableActions(true)
-        }
+        CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
         if layer.mask !== maskRoot { layer.mask = maskRoot }
         maskRoot.frame = layer.bounds
         fade.frame = maskRoot.bounds
         let height = bounds.height
         let topStart = min(max(0, topHiddenHeight), height)
-        let strip = max(0, topStripHeight)
-        // While the date shows: hidden under it, then the date's ramp. At rest: the resting ramp
-        // alone, eased in.
-        let holdEnd = min(topStart + strip, height)
-        let ramp = strip > 0 ? TranscriptPinnedDateView.rampHeight : max(0, topRampHeight)
-        let topEnd = min(holdEnd + ramp, height)
+        let topEnd = min(topStart + max(0, topRampHeight), height)
         let bottomReach = max(0, bottomFadeEnd)
         let bottomEnd = bottomReach > 0 ? max(topEnd, height - bottomReach) : height
         let bottomStart = max(
             topEnd, bottomEnd - (bottomReach > 0 ? Self.composerClearance : Self.bottomFadeLength))
-        // (distance from the top, opacity). The stop count stays fixed so a change can animate
-        // between two sets of locations.
+        // (distance from the top, opacity)
         let stops: [(CGFloat, CGFloat)] = [
             (topStart, 0),
-            (holdEnd, 0),
-            (holdEnd + (topEnd - holdEnd) * 0.5, strip > 0 ? 0.56 : 0.35),
+            (topStart + (topEnd - topStart) * 0.5, 0.35),
             (topEnd, 1),
             (bottomStart, 1),
             (bottomStart + (bottomEnd - bottomStart) * 0.5, 0.35),
@@ -547,36 +510,6 @@ final class TranscriptTableHost<Row: Identifiable & Equatable, Cell: View> where
     var contentID: String?
     weak var container: NSView?
     weak var bottomBarHost: NSHostingView<AnyView>?
-    private var readTopStrip: (@MainActor () -> CGFloat)?
-    private var isTrackingTopStrip = false
-
-    /// Keeps the container's top strip in step with `read`, re-reading it whenever what it read
-    /// changes. One observation is outstanding at a time; each change re-registers on the next
-    /// turn with the latest closure.
-    func trackTopStrip(_ read: (@MainActor () -> CGFloat)?) {
-        readTopStrip = read
-        if !isTrackingTopStrip { applyTopStrip() }
-    }
-
-    private func applyTopStrip() {
-        guard let container = container as? TranscriptEdgeFadeContainer else { return }
-        guard let read = readTopStrip else {
-            container.topStripHeight = 0
-            return
-        }
-        isTrackingTopStrip = true
-        let height = withObservationTracking {
-            read()
-        } onChange: { [weak self] in
-            // Called before the change lands; read it on the next turn.
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.isTrackingTopStrip = false
-                self.applyTopStrip()
-            }
-        }
-        container.topStripHeight = max(0, height)
-    }
 }
 
 /// The one-pane split that hosts the footer accessory on macOS 26 and later.

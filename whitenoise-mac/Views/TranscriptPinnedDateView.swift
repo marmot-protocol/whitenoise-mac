@@ -81,12 +81,10 @@ final class TranscriptPinnedDate {
 }
 
 struct TranscriptPinnedDateView: View {
-    /// The strip below the toolbar (or the Find bar) the date is centred in. On macOS 26 and later
-    /// rows there are fully hidden while the date shows, and only then: at rest the
-    /// strip is not reserved, so a resting row is never washed out under a date that is gone.
+    /// The strip below the toolbar (or the Find bar) the date is centred in. It floats over the
+    /// rows in its own glass: the transcript's top fade stays where it is at rest, so nothing
+    /// grows under the toolbar while the reader scrolls and shrinks back once they stop.
     static let bandHeight: CGFloat = 28
-    /// The short ramp over which rows fade in below the date's strip while it shows.
-    static let rampHeight: CGFloat = 12
     /// The ramp over which rows fade in below the toolbar at rest: long enough that the topmost
     /// partial row eases out rather than being cut under the subtitle. Every landing under the
     /// toolbar puts its row, sender name included, below the whole ramp.

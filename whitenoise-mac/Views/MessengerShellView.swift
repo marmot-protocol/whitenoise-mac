@@ -1023,12 +1023,6 @@ private struct ConversationView: View {
                                         ? (transcriptToolbarOverlap ?? proxy.safeAreaInsets.top)
                                             + transcriptTopGap + TranscriptPinnedDateView.restingRampHeight : 0,
                                     topFadeRampHeight: nativeScrollEdges ? TranscriptPinnedDateView.restingRampHeight : 0,
-                                    // Read by the table under its own observation, so the date
-                                    // showing and hiding does not rebuild this body.
-                                    topStripHeight: { [pinnedDate] in
-                                        pinnedDate.isShown && pinnedDate.label != nil
-                                            ? TranscriptPinnedDateView.bandHeight : 0
-                                    },
                                     // Rows fade out before the composer's top edge, so none shows
                                     // through its glass; selection hides the composer.
                                     bottomObscuredHeight: isSelecting ? 0 : floatingComposerHeight,
