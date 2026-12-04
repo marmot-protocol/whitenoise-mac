@@ -157,6 +157,10 @@ private struct WNBadgeGlyph: View {
 /// A symbol fitted into a square by its drawn shape, so it sits at the exact centre of the circle
 /// around it. A symbol set as text keeps its type metrics (the baseline, the cap height), which
 /// leave a `+` or a pin a fraction of a point off centre in a 16 pt circle.
+///
+/// Bold, because fitting scales the symbol down from its text size and thins its strokes with it:
+/// bold at 8 pt matches the stroke of the badge's medium caption digits, where semibold read
+/// lighter than the "2" beside it (board round 2026-12-04).
 struct WNCenteredSymbol: View {
     let name: String
     let size: CGFloat
@@ -168,7 +172,7 @@ struct WNCenteredSymbol: View {
     var body: some View {
         Image(systemName: name)
             .resizable()
-            .fontWeight(.semibold)
+            .fontWeight(.bold)
             .scaledToFit()
             .frame(width: size * scale, height: size * scale)
             .offset(y: opticalOffset * scale)
