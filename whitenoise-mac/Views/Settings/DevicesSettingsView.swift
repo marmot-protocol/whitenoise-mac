@@ -775,7 +775,9 @@ struct LinkedDeviceSheet: View {
                     device: device,
                     profileName: profileName
                 )
-                LinkedDeviceSheetForm(model: model, device: device, label: $label)
+                LinkedDeviceSheetForm(model: model, device: device, label: $label) {
+                    finish(device: device, hasUnsavedName: hasUnsavedName)
+                }
                 // Settings-style sheet: its controls apply as they change, so it ends with one Done
                 // (M-9, M-31) as the default action, in the large sheet-footer capsule (M-4).
                 HStack(spacing: 8) {
@@ -787,23 +789,15 @@ struct LinkedDeviceSheet: View {
                     }
                     Spacer(minLength: 0)
                     Button {
-                        // A typed name is saved with the same rename as Save, then the sheet
-                        // closes; if the rename fails the sheet stays, showing why, with the name.
-                        guard hasUnsavedName else {
-                            dismiss()
-                            return
-                        }
-                        Task {
-                            if await model.rename(slotIdHex: device.slotIdHex, label: label) { dismiss() }
-                        }
+                        finish(device: device, hasUnsavedName: hasUnsavedName)
                     } label: {
                         Text(L10n.string("Done")).frame(minWidth: 72)
                     }
                     .wnPrimaryButtonStyle()
                     // A name too long to save is explained under the field; Done waits for it.
                     .disabled(hasUnsavedName && (busy || isNameTooLong))
-                    // Not while a new name is typed but unsaved, so Return in the name field still
-                    // saves it rather than closing the sheet on it.
+                    // Not while a new name is typed: Return in the name field does what Done does
+                    // through the field's own submit, so the two never both fire.
                     .keyboardShortcut(hasUnsavedName ? nil : KeyboardShortcut.defaultAction)
                 }
                 .modifier(LinkedDeviceSheetFooterButtons())
@@ -877,6 +871,19 @@ struct LinkedDeviceSheet: View {
             if isGone { dismiss() }
         }
     }
+
+    /// Done, and Return in the name field: a typed name is saved with the device's rename, then
+    /// the sheet closes; if the rename fails the sheet stays, showing why, with the name. There is
+    /// no separate Save (M-139).
+    private func finish(device: LinkedDeviceFfi, hasUnsavedName: Bool) {
+        guard hasUnsavedName else {
+            dismiss()
+            return
+        }
+        Task {
+            if await model.rename(slotIdHex: device.slotIdHex, label: label) { dismiss() }
+        }
+    }
 }
 
 private struct LinkedDeviceSheetHeader: View {
@@ -911,48 +918,50 @@ private struct LinkedDeviceSheetForm: View {
     let model: DeviceLinkingViewModel
     let device: LinkedDeviceFfi
     @Binding var label: String
+    /// Return in the name field: the same as the sheet's Done.
+    let onCommit: () -> Void
 
     var body: some View {
         let busy = model.isBusy(.device(slotIdHex: device.slotIdHex))
-        // Measured trimmed, as Save and Done measure it, so the caption never disagrees with them.
+        // Measured trimmed, as Done measures it, so the caption never disagrees with it.
         let isTooLong =
             label.trimmingCharacters(in: .whitespacesAndNewlines).utf8.count
             > DeviceLinkPresentation.maxLabelBytes
-        let canSave =
-            !busy && !isTooLong
-            && DeviceLinkPresentation.savedLabel(label) != DeviceLinkPresentation.savedLabel(device.label)
 
         Form {
-            SettingsSection(title: L10n.string("Device Name")) {
-                HStack(spacing: 8) {
+            // The field sits on the sheet itself, in the header of a section with no rows, never
+            // in a card (no box in a box, M-139), the way Profile Keys sets its fields.
+            Section {
+                EmptyView()
+            } header: {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(L10n.string("Device Name"))
                     TextField(
                         L10n.string("Device Name"),
                         text: $label,
                         prompt: Text(L10n.string("e.g. iPhone"))
                     )
                     .labelsHidden()
-                    // A field across the row, so it reads as editable rather than as a value (C15).
                     .textFieldStyle(.roundedBorder)
+                    // Stated, because the field sits in a section header, whose emphasised style
+                    // would otherwise reach the text typed into it.
+                    .font(.body)
+                    .fontWeight(.regular)
                     .frame(maxWidth: .infinity)
                     .disabled(busy)
                     .onSubmit {
-                        guard canSave else { return }
-                        Task { await model.rename(slotIdHex: device.slotIdHex, label: label) }
+                        guard !busy, !isTooLong else { return }
+                        onCommit()
                     }
 
-                    // Neutral: Done is the sheet's one prominent, default button.
-                    Button(L10n.string("Save")) {
-                        Task { await model.rename(slotIdHex: device.slotIdHex, label: label) }
+                    if isTooLong {
+                        Text(L10n.string("That name is too long."))
+                            .font(.caption)
+                            .fontWeight(.regular)
+                            .foregroundStyle(WNColor.intentionErrorContent)
                     }
-                    .wnSecondaryButtonStyle()
-                    .disabled(!canSave)
                 }
-
-                if isTooLong {
-                    Text(L10n.string("That name is too long."))
-                        .font(.caption)
-                        .foregroundStyle(WNColor.intentionErrorContent)
-                }
+                .textCase(nil)
             }
 
             SettingsSection {
