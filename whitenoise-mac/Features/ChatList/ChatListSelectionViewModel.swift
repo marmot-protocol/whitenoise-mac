@@ -152,8 +152,20 @@ final class ChatListSelectionViewModel {
         hasRetriedFailedRead = false
     }
 
+    /// A click is the user's own decision about the chat, so it also takes the chat out of
+    /// `selectionHiddenBySearch`: between a new search and its read the two can overlap, and the
+    /// read's reconcile would otherwise put back a chat the user just deselected. In that gap the
+    /// chat's checkmark shows it unchecked, since `isSelected` reads only `selectedIds`, and the
+    /// click follows what is on screen: it selects the chat. Keep `isSelected` off the hidden set,
+    /// or clicks there would seem inverted.
+    ///
+    /// A click that empties the selection leaves the rest of the hidden set alone. It is a decision
+    /// about one chat, not about the ones the search set aside, which the user never saw it touch;
+    /// they come back selected, in plain view, when the search is erased. Clearing them is Deselect
+    /// All's job (`deselectAll()`, or `toggleAll()` once everything is selected).
     func toggle(_ groupIdHex: String) {
         guard isActive, !isBusy else { return }
+        selectionHiddenBySearch.remove(groupIdHex)
         selectedIds = ChatListSelection.toggling(selectedIds, id: groupIdHex)
         anchorId = groupIdHex
     }
@@ -199,9 +211,14 @@ final class ChatListSelectionViewModel {
         ChatListSelection.ordered(selectedIds, by: selectableIds ?? visibleOrder)
     }
 
+    /// Select All, or Deselect All once everything is selected. Deselect All also forgets the
+    /// chats a search set aside: the bar has just said nothing is selected, so erasing the search
+    /// must not bring any back. A search that matches nothing has nothing to select or clear, so
+    /// it does nothing there rather than drop the chats the search set aside.
     func toggleAll() {
-        guard isActive, !isBusy, let selectableIds else { return }
+        guard isActive, !isBusy, let selectableIds, !selectableIds.isEmpty else { return }
         selectedIds = ChatListSelection.togglingAll(selectedIds, visibleIds: Set(selectableIds))
+        if selectedIds.isEmpty { selectionHiddenBySearch = [] }
     }
 
     /// The Select All row's checkbox: whether none, some or every selectable chat is selected.
@@ -216,10 +233,13 @@ final class ChatListSelectionViewModel {
     }
 
     /// Clears the selection but stays in selection mode, so the next click picks a chat instead of
-    /// opening it.
+    /// opening it. Like Deselect All through `toggleAll()`, it also forgets the chats a search set
+    /// aside: the bar has just said nothing is selected, so erasing the search must not bring any
+    /// back.
     func deselectAll() {
         guard isActive, !isBusy else { return }
         selectedIds = []
+        selectionHiddenBySearch = []
     }
 
     /// The list changed under the selection — a new filter, a search, a chat that moved away.

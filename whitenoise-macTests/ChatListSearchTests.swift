@@ -512,6 +512,126 @@ struct ChatListSearchTests {
         #expect(selection.selectedIds == ["a", "b", "c"])
     }
 
+    /// A chat a search set aside, then clicked on and off under the next search before its read
+    /// landed, used to come back selected: the read's reconcile restored it from the hidden set.
+    @MainActor
+    @Test func aChatDeselectedBeforeTheSearchReadLandsStaysDeselected() async throws {
+        let runtime = searchRuntime(groupIds: ["a", "b", "c"])
+        let inbox = ChatListSearchQuery.unfiltered(.chats)
+        let first = try #require(ChatListSearchQuery.matches(text: "bee", view: .chats))
+        let second = try #require(ChatListSearchQuery.matches(text: "ay", view: .chats))
+        runtime.chatListQueryIdsByQuery[first] = ["b", "c"]
+        runtime.chatListQueryIdsByQuery[second] = ["a", "c"]
+        let selection = ChatListSelectionViewModel(accountRef: "account", runtime: runtime)
+        selection.updateVisibleChats(["a", "b", "c"], query: inbox, isWindowed: true)
+        selection.begin(with: "a")
+        selection.toggle("b")
+        await selection.viewIdsTask?.value
+
+        selection.updateVisibleChats(["b", "c"], query: first, isWindowed: true)
+        await selection.viewIdsTask?.value
+        #expect(selection.selectionHiddenBySearch == ["a"])
+
+        // "a" is on screen again, but the second search's read has not landed.
+        selection.updateVisibleChats(["a", "c"], query: second, isWindowed: true)
+        selection.toggle("a")
+        selection.toggle("a")
+        await selection.viewIdsTask?.value
+
+        #expect(selection.selectedIds.isEmpty)
+        #expect(selection.selectionHiddenBySearch == ["b"])
+    }
+
+    /// Deselect All under a search, from the checkbox (`toggleAll()`) or the Options menu
+    /// (`deselectAll()`), used to clear only what the search showed, so erasing the search brought
+    /// the chats it had hidden back selected.
+    @MainActor
+    @Test(arguments: [true, false])
+    func deselectAllDuringASearchAlsoForgetsTheChatsItHid(throughCheckbox: Bool) async throws {
+        let runtime = searchRuntime(groupIds: ["a", "b", "c"])
+        let inbox = ChatListSearchQuery.unfiltered(.chats)
+        let query = try #require(ChatListSearchQuery.matches(text: "chat", view: .chats))
+        runtime.chatListQueryIdsByQuery[query] = ["b", "c"]
+        let selection = ChatListSelectionViewModel(accountRef: "account", runtime: runtime)
+        selection.updateVisibleChats(["a", "b", "c"], query: inbox, isWindowed: true)
+        selection.begin(with: "a")
+        selection.toggle("b")
+        await selection.viewIdsTask?.value
+
+        selection.updateVisibleChats(["b", "c"], query: query, isWindowed: true)
+        await selection.viewIdsTask?.value
+        #expect(selection.selectedIds == ["b"])
+        #expect(selection.selectionHiddenBySearch == ["a"])
+        if throughCheckbox {
+            selection.toggleAll()
+            #expect(selection.selectedIds == ["b", "c"])
+            #expect(selection.selectionHiddenBySearch == ["a"])
+            selection.toggleAll()
+        } else {
+            selection.deselectAll()
+        }
+        #expect(selection.selectedIds.isEmpty)
+        #expect(selection.selectionHiddenBySearch.isEmpty)
+
+        selection.updateVisibleChats(["a", "b", "c"], query: inbox, isWindowed: true)
+        await selection.viewIdsTask?.value
+
+        #expect(selection.selectedIds.isEmpty)
+        #expect(selection.selectionHiddenBySearch.isEmpty)
+    }
+
+    /// The Select All checkbox under a search that matches nothing has nothing to act on, and
+    /// must not take the chats the search set aside with it.
+    @MainActor
+    @Test func toggleAllOnASearchThatMatchesNothingKeepsTheChatsItHid() async throws {
+        let runtime = searchRuntime(groupIds: ["a", "b"])
+        let inbox = ChatListSearchQuery.unfiltered(.chats)
+        let noMatch = try #require(ChatListSearchQuery.matches(text: "zzz", view: .chats))
+        runtime.chatListQueryIdsByQuery[noMatch] = []
+        let selection = ChatListSelectionViewModel(accountRef: "account", runtime: runtime)
+        selection.updateVisibleChats(["a", "b"], query: inbox, isWindowed: true)
+        selection.begin(with: "a")
+        selection.toggle("b")
+        await selection.viewIdsTask?.value
+
+        selection.updateVisibleChats([], query: noMatch, isWindowed: true)
+        await selection.viewIdsTask?.value
+        #expect(!selection.canToggleAll)
+        selection.toggleAll()
+        #expect(selection.selectionHiddenBySearch == ["a", "b"])
+
+        selection.updateVisibleChats(["a", "b"], query: inbox, isWindowed: true)
+        await selection.viewIdsTask?.value
+
+        #expect(selection.selectedIds == ["a", "b"])
+    }
+
+    /// Unticking the last visible chat is a decision about that chat alone: the chats the search
+    /// set aside stay set aside and come back when it is erased.
+    @MainActor
+    @Test func clickingTheLastVisibleChatOffKeepsTheChatsTheSearchHid() async throws {
+        let runtime = searchRuntime(groupIds: ["a", "b"])
+        let inbox = ChatListSearchQuery.unfiltered(.chats)
+        let query = try #require(ChatListSearchQuery.matches(text: "bee", view: .chats))
+        runtime.chatListQueryIdsByQuery[query] = ["b"]
+        let selection = ChatListSelectionViewModel(accountRef: "account", runtime: runtime)
+        selection.updateVisibleChats(["a", "b"], query: inbox, isWindowed: true)
+        selection.begin(with: "a")
+        selection.toggle("b")
+        await selection.viewIdsTask?.value
+
+        selection.updateVisibleChats(["b"], query: query, isWindowed: true)
+        await selection.viewIdsTask?.value
+        selection.toggle("b")
+        #expect(selection.selectedIds.isEmpty)
+        #expect(selection.selectionHiddenBySearch == ["a"])
+
+        selection.updateVisibleChats(["a", "b"], query: inbox, isWindowed: true)
+        await selection.viewIdsTask?.value
+
+        #expect(selection.selectedIds == ["a"])
+    }
+
     @MainActor
     @Test func endingSelectionDuringASearchForgetsTheChatsItHid() async throws {
         let runtime = searchRuntime(groupIds: ["a", "b"])
