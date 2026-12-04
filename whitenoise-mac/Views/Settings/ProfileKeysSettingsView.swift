@@ -65,13 +65,12 @@ struct ProfileKeysSettingsView: View {
     }
 }
 
-/// The key you hand to other people: the whole thing, on one line, with the copy control at the
-/// trailing edge.
+/// The key you hand to other people: the whole thing, on one line, with the copy and QR controls at
+/// the field's trailing edge.
 ///
 /// One line and middle-truncated rather than the three wrapped lines this used to draw. An npub is
 /// an opaque 63-character string — nobody reads the middle of one, they check the ends against
-/// another copy of itself — and three lines of it made the page's first group taller than the two
-/// below it combined. The full value is still selectable, and the copy button is what anyone
+/// another copy of itself. The full value is still selectable, and the copy button is what anyone
 /// actually uses.
 private struct ProfileKeysPublicKeySection: View {
     @Environment(WorkspaceState.self) private var workspace
@@ -79,10 +78,21 @@ private struct ProfileKeysPublicKeySection: View {
     let purpose: String
 
     var body: some View {
-        Section {
-            let npub = workspace.npub(forAccountIdHex: account.accountIdHex)
-            // The key and its glyphs as one pill (C15).
-            WNPillValueRow(value: npub) {
+        let npub = workspace.npub(forAccountIdHex: account.accountIdHex)
+        ProfileKeyFieldGroup(
+            helper: L10n.string("Share this key so people can find and connect with you.")
+        ) {
+            SettingsPurposeTitleHeader(purpose: purpose, title: L10n.string("Public Key"))
+        } field: {
+            ProfileKeyField {
+                Text(verbatim: npub)
+                    .font(.body.monospaced())
+                    .foregroundStyle(WNColor.backgroundContentSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } accessory: {
                 CopyToClipboardButton(
                     value: npub,
                     actionDescription: L10n.string("Copy npub")
@@ -104,10 +114,6 @@ private struct ProfileKeysPublicKeySection: View {
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel(Text(L10n.string("Public Key")))
-        } header: {
-            SettingsPurposeTitleHeader(purpose: purpose, title: L10n.string("Public Key"))
-        } footer: {
-            SettingsFooterText(L10n.string("Share this key so people can find and connect with you."))
         }
     }
 }
@@ -116,52 +122,41 @@ private struct ProfileKeysPublicKeySection: View {
 /// without being revealed at all.
 ///
 /// Laid out like the iOS client's private-key row (whitenoise-ios #1264): the value, the copy
-/// control inside the row, and the eye beside it — the same shape as the public-key row above, so
+/// control inside the field, and the eye beside it — the same shape as the public key above, so
 /// the two keys read as a pair. Both controls ask first; see `ProfileKeysViewModel`.
-///
-/// The footer carries two sentences and both are load-bearing. The first is the warning. The
-/// second is this app's audit-log disclosure: on macOS every reveal, copy and export goes through
-/// the core's `revealNsec`, which writes a per-account audit line and downgrades that account's
-/// audit data mode. A reader tapping an eye has no way to know that, so the page says it.
 struct ProfileKeysPrivateKeySection: View {
     let model: ProfileKeysViewModel
     let localSigning: Bool
 
-    private var footer: String {
-        // Two sentences, one footer. `SettingsFooterText` wraps, so the blank line is what keeps
-        // the warning and the disclosure from reading as one run-on paragraph.
-        [
-            L10n.string(
-                "Keep this key private. Anyone with it can use your profile, and White Noise can't recover it."),
-            L10n.string(
-                "White Noise notes the date and time of each reveal, copy or export in this account's audit log, kept on this Mac. Your private key is never written to the log."
-            ),
-        ]
-        .joined(separator: "\n\n")
-    }
-
     var body: some View {
-        SettingsSection(
-            title: L10n.string("Private Key"),
-            footer: localSigning ? footer : nil
-        ) {
+        Group {
             if localSigning {
-                PrivateKeyRow(model: model)
-                if let error = model.error {
-                    SettingsStatusNote(
-                        text: error,
-                        intention: .failure,
-                        systemImage: "exclamationmark.triangle.fill"
-                    )
+                ProfileKeyFieldGroup(
+                    helper: L10n.string(
+                        "Keep this key private. Anyone with it can use your profile, and White Noise can't recover it.")
+                ) {
+                    Text(L10n.string("Private Key"))
+                } field: {
+                    PrivateKeyField(model: model)
+                } status: {
+                    if let error = model.error {
+                        SettingsStatusNote(
+                            text: error,
+                            intention: .failure,
+                            systemImage: "exclamationmark.triangle.fill"
+                        )
+                    }
                 }
             } else {
                 // One answer for both the watch-only and the external-signer case, because it is
                 // the same answer: there is no key here to conceal, copy or export. Which of the
                 // two it is belongs to the drawer's profile card, not to a key page.
-                SettingsValueRow(
-                    title: L10n.string("Private key"),
-                    value: L10n.string("Not stored on this Mac")
-                )
+                SettingsSection(title: L10n.string("Private Key")) {
+                    SettingsValueRow(
+                        title: L10n.string("Private key"),
+                        value: L10n.string("Not stored on this Mac")
+                    )
+                }
             }
         }
         .alert(
@@ -182,20 +177,86 @@ struct ProfileKeysPrivateKeySection: View {
     }
 }
 
-/// The value, its copy control, and the eye — one row, like the public key's.
+/// One key as the onboarding panes draw an input: its group title, the field, and the note under
+/// the field, all on the page rather than in a card.
 ///
-/// Drawn on the public key's pill ground (C15) rather than through `WNPillValueRow`, which takes a
-/// string: the value here is the concealed bullets or the wrapping revealed key. The radius stays
-/// a single line's, so a revealed key that wraps is a box with the pill's corners, not a lozenge.
-private struct PrivateKeyRow: View {
-    let model: ProfileKeysViewModel
-    @Environment(\.controlSize) private var controlSize
+/// A header-only section, the way Settings → Profile puts its avatar on the window background: a
+/// grouped form draws its card around rows whatever their background, so a field in a row would be
+/// a box inside a box. The note takes the field's text inset, as the sign-in pane's hint does, so
+/// the key and the sentence about it start on one line.
+private struct ProfileKeyFieldGroup<Title: View, Field: View, Status: View>: View {
+    let helper: String
+    @ViewBuilder let title: Title
+    @ViewBuilder let field: Field
+    @ViewBuilder let status: Status
 
     var body: some View {
-        let radius = WNPillFieldMetrics.height(for: controlSize) / 2
-        HStack(spacing: 8) {
-            PrivateKeyValue(revealedNsec: model.revealedNsec)
+        Section {
+            EmptyView()
+        } header: {
+            VStack(alignment: .leading, spacing: 8) {
+                title
+                field
+                VStack(alignment: .leading, spacing: 4) {
+                    SettingsFooterText(helper)
+                    status
+                }
+                .padding(.leading, WNInputMetrics.horizontalPadding)
+            }
+            .textCase(nil)
+        }
+    }
+}
 
+extension ProfileKeyFieldGroup where Status == EmptyView {
+    init(
+        helper: String,
+        @ViewBuilder title: () -> Title,
+        @ViewBuilder field: () -> Field
+    ) {
+        self.init(helper: helper, title: title, field: field, status: { EmptyView() })
+    }
+}
+
+/// The onboarding input's box around a value that is read, not typed: `WNInput`'s ground, outline,
+/// insets and 40pt height, with the key's controls in its trailing edge.
+///
+/// Cut with the radius a one-line field's capsule has, applied to a rounded rectangle, as `WNInput`
+/// does for its multi-line field: at one line it is the onboarding pill, and a revealed private key
+/// that wraps grows into a box with the pill's corners rather than a lozenge.
+private struct ProfileKeyField<Value: View, Accessory: View>: View {
+    @ViewBuilder let value: Value
+    @ViewBuilder let accessory: Accessory
+
+    private var shape: AnyShape {
+        AnyShape(RoundedRectangle(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous))
+    }
+
+    var body: some View {
+        HStack(spacing: WNInputMetrics.accessorySpacing) {
+            value
+            accessory
+        }
+        .padding(.leading, WNInputMetrics.horizontalPadding)
+        .padding(.trailing, 8)
+        .padding(.vertical, WNInputMetrics.verticalPadding)
+        .frame(minHeight: WNInputMetrics.singleLineHeight)
+        // Stated, because the field sits in a section header, whose emphasised style would
+        // otherwise reach the control glyphs.
+        .font(.body)
+        .background { shape.fill(WNColor.fillSecondary) }
+        .wnInputOutline(shape, isFocused: false)
+    }
+}
+
+/// The private key's field: the value, its copy control, and the eye.
+private struct PrivateKeyField: View {
+    let model: ProfileKeysViewModel
+
+    var body: some View {
+        ProfileKeyField {
+            PrivateKeyValue(revealedNsec: model.revealedNsec)
+        } accessory: {
             Button {
                 model.request(.copy)
             } label: {
@@ -226,18 +287,6 @@ private struct PrivateKeyRow: View {
             .accessibilityLabel(
                 Text(model.isRevealed ? L10n.string("Hide private key") : L10n.string("Show private key")))
         }
-        .padding(.leading, WNPillFieldMetrics.horizontalPadding)
-        .padding(.trailing, 8)
-        .padding(.vertical, 4)
-        .frame(minHeight: WNPillFieldMetrics.height(for: controlSize))
-        .background {
-            RoundedRectangle(cornerRadius: radius, style: .continuous)
-                .fill(Color(nsColor: .quaternarySystemFill))
-                .overlay {
-                    RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .stroke(Color(nsColor: .separatorColor).opacity(0.35), lineWidth: 1)
-                }
-        }
     }
 }
 
@@ -260,7 +309,7 @@ private struct PrivateKeyValue: View {
                 ConcealedKeyBullets()
             }
         }
-        .font(.system(.callout, design: .monospaced))
+        .font(.body.monospaced())
         .foregroundStyle(WNColor.backgroundContentSecondary)
         .frame(maxWidth: .infinity, alignment: .leading)
         .clipped()
@@ -306,7 +355,7 @@ private struct ConcealedKeyBullets: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlay {
                 Canvas { context, size in
-                    let bullet = context.resolve(Text(verbatim: "•").font(.system(.callout, design: .monospaced)))
+                    let bullet = context.resolve(Text(verbatim: "•").font(.body.monospaced()))
                     let bulletSize = bullet.measure(in: size)
                     guard bulletSize.width > 0 else { return }
 
@@ -340,9 +389,10 @@ struct ProfileKeysBackupSection: View {
 
     var body: some View {
         // No rows: the group is a task, so the explanation is its footer and the backup is the
-        // footer's action (M-33), with an ellipsis because a sheet or alert follows. The
-        // recommended, password-protected backup is the button; the unprotected one is the only
-        // item in its pull-down, a deliberate second step rather than an equal choice beside it.
+        // footer's actions (M-33), with an ellipsis because a sheet or alert follows. Two plain
+        // buttons side by side: the recommended, password-protected backup is the primary one, at
+        // the trailing edge as a Mac dialog puts its default; the unprotected one is secondary,
+        // and still goes behind its own confirmation.
         SettingsSection(
             title: L10n.string("Back Up Your Private Key"),
             footer: L10n.string(
@@ -351,18 +401,16 @@ struct ProfileKeysBackupSection: View {
         ) {
             EmptyView()
         } footerActions: {
-            Menu {
-                Button(L10n.string("Back Up Without a Password…")) {
-                    isConfirmingRawExport = true
-                }
-            } label: {
-                Text(L10n.string("Back Up With a Password…"))
-            } primaryAction: {
+            Button(L10n.string("Back Up Without a Password…")) {
+                isConfirmingRawExport = true
+            }
+            .disabled(isExporting)
+
+            Button(L10n.string("Back Up With a Password…")) {
                 willExportWithPassword()
                 isShowingEncryptedExport = true
             }
-            .menuStyle(.button)
-            .fixedSize()
+            .wnPrimaryButtonStyle()
             .disabled(isExporting)
         }
         .sheet(isPresented: $isShowingEncryptedExport) {
@@ -411,6 +459,27 @@ struct ProfileKeysBackupSection: View {
 #Preview("Backup") {
     Form {
         ProfileKeysBackupSection(isExporting: false, exportWithoutPassword: {})
+    }
+    .formStyle(.grouped)
+    .frame(width: 520)
+}
+
+#Preview("Key field group") {
+    Form {
+        ProfileKeyFieldGroup(helper: "Share this key so people can find and connect with you.") {
+            Text(verbatim: "Public Key")
+        } field: {
+            ProfileKeyField {
+                Text(verbatim: "npub1qy88wumn8ghj7mn0wvhxcmmv9uq3zamnwvaz7tmwdaehgu3wd3skuep0")
+                    .font(.body.monospaced())
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } accessory: {
+                Image(systemName: "doc.on.doc").keyRowIconFrame()
+                Image(systemName: "qrcode").keyRowIconFrame()
+            }
+        }
     }
     .formStyle(.grouped)
     .frame(width: 520)

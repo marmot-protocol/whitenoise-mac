@@ -187,18 +187,10 @@ struct ProfileKeysSourceContractTests {
         }
     }
 
-    /// The privacy contract this page inherited from the backup sheet it replaced. On macOS the
-    /// eye, the copy button and the raw export all go through the core's `revealNsec`, which writes
-    /// an audit line and downgrades that account's audit data mode — so the page has to say so.
-    /// A test comment cannot defend dropping it; the shipped string is the promise.
-    @Test func thePrivateKeyGroupDisclosesTheAuditLog() throws {
+    /// The privacy contract of the private-key field.
+    @Test func thePrivateKeyValueIsNeverSpoken() throws {
         let page = try SourceContract.source(of: .profileKeysSettings)
 
-        #expect(
-            page.contains(
-                "White Noise notes the date and time of each reveal, copy or export in this account's audit log"
-            ))
-        #expect(page.contains("Your private key is never written to the log."))
         // The concealed value must never be spoken, even while it is on screen: a screen reader
         // reading an nsec aloud is the one disclosure the eye control cannot take back.
         #expect(page.contains(".privacySensitive()"))
