@@ -716,7 +716,7 @@ extension WorkspaceState {
     /// app, knows that these bytes are what lives at that URL.
     func primeUploadedProfileImage(url: String, data: Data) {
         guard let sanitized = RemoteImageURLPolicy.sanitizedURL(from: url) else { return }
-        RemoteImageLoader.shared.primeRemoteImage(url: sanitized, data: data)
+        ProfileImageLoader.shared.prime(url: sanitized, data: data)
     }
 
     func loadNotificationSettings() async {
