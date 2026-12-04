@@ -26,6 +26,21 @@ struct ContentView: View {
     let settings: SettingsWindowCoordinator
     @State private var timestampReferenceDate = Date()
 
+    /// The window's minimum width: the chat list (300 pt), Chat Info (380 pt) and a 300 pt
+    /// transcript between them (M-148).
+    private static let minimumWindowWidth: CGFloat = 980
+
+    /// SwiftUI hosts Chat Info beside this whole view, so while it shows, this view gives it its
+    /// 380 pt and the window's minimum stays the same. Asking for all 980 here as well would make
+    /// the window need 1,360 pt: opening Chat Info in a narrower window then slid everything off the
+    /// leading edge and snapped it back once the pane was in.
+    private var minimumContentWidth: CGFloat {
+        let showsChatInfo =
+            !workspace.isTimelineSelectionMode
+            && (workspace.isGroupDetailsPresented || workspace.contactDetailsTarget != nil)
+        return Self.minimumWindowWidth - (showsChatInfo ? MessagesLayout.chatInfoColumnWidth : 0)
+    }
+
     var body: some View {
         @Bindable var workspace = workspace
 
@@ -86,8 +101,7 @@ struct ContentView: View {
             // The one deliberate exception is the chat transcript, which re-disables it and
             // re-enables per bubble on hover; see ConversationView (whitenoise-mac#205).
             .textSelection(.enabled)
-            // The chat list (300 pt), chat info (380 pt) and a 300 pt transcript between them (M-148).
-            .frame(minWidth: 980, minHeight: 620)
+            .frame(minWidth: minimumContentWidth, minHeight: 620)
             .preferredColorScheme(workspace.preferredColorScheme)
             .environment(\.locale, workspace.preferredLocale)
             .environment(\.timestampReferenceDate, timestampReferenceDate)
