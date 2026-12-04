@@ -184,7 +184,10 @@ struct DeleteProfileConfirmationCard: View {
                         prompt: Text(L10n.string("Profile name"))
                     )
                     .labelsHidden()
-                    .wnRoundedField()
+                    // The large drawn pill, the size of the red button under it (owner, 2026-12-04):
+                    // one large control family in the card, with the soft halo on focus (M-42).
+                    .wnPillField(.drawn)
+                    .controlSize(.extraLarge)
                     .autocorrectionDisabled()
                     .disabled(model.isDeleting)
                 }
