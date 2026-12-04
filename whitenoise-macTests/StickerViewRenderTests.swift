@@ -1,4 +1,5 @@
 import AppKit
+import Vision
 import MarmotKit
 import SwiftUI
 import Testing
@@ -366,14 +367,33 @@ import os
             host.clickHeaderTrailingControl()
             return
         }
-        let buttons = host.window.contentView.map(nativeButtons(in:)) ?? []
-        #expect(buttons.count == 1, "the empty picker offers one way into the browser")
-        buttons.first?.performClick(nil)
+        // Found by its drawn title and clicked there: a capsule push button (C15) is drawn by
+        // SwiftUI rather than hosted as an `NSButton`, so the view tree has none to press.
+        let title = L10n.string("Browse Sticker Packs")
+        let point = host.snapshot().flatMap { centerOfText(title, in: $0) }
+        #expect(point != nil, "the empty picker offers Browse Sticker Packs")
+        if let point { host.click(at: point) }
     }
 
-    private static func nativeButtons(in view: NSView) -> [NSButton] {
-        if let button = view as? NSButton { return [button] }
-        return view.subviews.flatMap(nativeButtons(in:))
+    /// The centre, in points from the window's top-left corner, of the first recognized line that
+    /// contains `phrase`.
+    private static func centerOfText(_ phrase: String, in rep: NSBitmapImageRep) -> CGPoint? {
+        guard let image = rep.cgImage else { return nil }
+        let target = phrase.lowercased()
+        for level in [VNRequestTextRecognitionLevel.accurate, .fast] {
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = level
+            request.usesLanguageCorrection = false
+            try? VNImageRequestHandler(cgImage: image).perform([request])
+            for observation in request.results ?? [] {
+                guard observation.topCandidates(1).first?.string.lowercased().contains(target) == true else { continue }
+                let box = observation.boundingBox
+                return CGPoint(
+                    x: box.midX * CGFloat(image.width) / HostedViewWindow.scale,
+                    y: (1 - box.midY) * CGFloat(image.height) / HostedViewWindow.scale)
+            }
+        }
+        return nil
     }
 
     /// The pack browser, reached the way a person reaches it — the picker's Sticker Packs button —
