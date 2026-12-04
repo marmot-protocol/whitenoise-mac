@@ -714,7 +714,8 @@ private struct TranscriptRowCell: View {
 /// Where the jump-to-latest button floats over the transcript's trailing corner.
 private enum JumpToLatestLayout {
     static let size: CGFloat = 36
-    static let trailing: CGFloat = 18
+    /// On the conversation's side line, with the composer's end and the sent bubbles.
+    static let trailing: CGFloat = TranscriptRowHighlight.transcriptSideMargin
     /// Above the composer's top edge.
     static let composerGap: CGFloat = 12
     /// Above the window's bottom edge while selecting, when the composer is hidden.
