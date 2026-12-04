@@ -74,7 +74,10 @@ struct ConversationToolbarModifier: ViewModifier {
         let workspace = messenger.workspace
         guard let currentChat = messenger.activeChat(matching: chat.id) else { return }
         if isDetailsPanePresented {
-            workspace.closeGroupDetails()
+            // At once, not sliding: the pane's content is gone on the first frame of a slide (M-148).
+            var transaction = Transaction(animation: nil)
+            transaction.disablesAnimations = true
+            withTransaction(transaction) { workspace.closeGroupDetails() }
         } else {
             Task {
                 guard let refreshedChat = messenger.activeChat(matching: currentChat.id) else {

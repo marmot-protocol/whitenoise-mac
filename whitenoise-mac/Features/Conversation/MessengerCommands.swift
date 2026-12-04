@@ -346,7 +346,10 @@ struct ConversationMenuItems: View {
         let isInspectorOpen = workspace.isGroupDetailsPresented || workspace.contactDetailsTarget != nil
         Button(L10n.string(isInspectorOpen ? "Hide Chat Info" : "Show Chat Info", locale: locale)) {
             if isInspectorOpen {
-                workspace.closeGroupDetails()
+                // At once, not sliding: the pane's content is gone on the first frame of a slide (M-148).
+                var transaction = Transaction(animation: nil)
+                transaction.disablesAnimations = true
+                withTransaction(transaction) { workspace.closeGroupDetails() }
             } else {
                 Task {
                     guard isCurrent() else { return }
