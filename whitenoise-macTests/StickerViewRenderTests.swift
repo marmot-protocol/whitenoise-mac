@@ -142,9 +142,10 @@ import os
         #expect(DrawnPixels.fixturePixels(in: empty) == 0)
 
         // The empty page's Browse Sticker Packs button opens the browser, which lists the pack as
-        // text: more drawn than the empty state, still without loading any artwork.
+        // text, still without loading any artwork. The browser is told by its own section title,
+        // not by drawing more than the empty page, whose height is the empty state's to choose.
         Self.openBrowser(in: host, library: library)
-        let browser = await host.settleDrawing { DrawnPixels.inkedRows($0) > DrawnPixels.inkedRows(empty) + 40 }
+        let browser = await host.settleDrawing { DrawnText.contains(L10n.string("Add by Link"), in: $0) }
         #expect(browser != nil)
         #expect(runtime.fetchStickerAssetRequests.isEmpty)
 
@@ -183,10 +184,9 @@ import os
 
         let empty = try #require(await host.steadyDrawing())
         Self.openBrowser(in: host, library: library)
-        let browser = try #require(
-            await host.settleDrawing { DrawnPixels.inkedRows($0) > DrawnPixels.inkedRows(empty) + 20 }
+        _ = try #require(
+            await host.settleDrawing { DrawnText.contains(L10n.string("Add by Link"), in: $0) }
         )
-        #expect(DrawnText.contains("Add by Link", in: browser))
 
         // Paste a pack coordinate into the Add by Link field and submit it.
         let linkField = try #require(
