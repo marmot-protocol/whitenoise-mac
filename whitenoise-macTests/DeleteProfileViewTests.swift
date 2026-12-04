@@ -4,8 +4,8 @@ import Testing
 
 @testable import whitenoise_mac
 
-/// The Delete Profile page's confirmation form as drawn: its hint and error rows come and go with
-/// the model's state. Measured rather than inspected: the test host builds no accessibility tree.
+/// The Delete Profile page's confirmation as drawn: the field is the consequences card's last row,
+/// and the hint and error lines under the card come and go with the model's state. Measured rather than inspected: the test host builds no accessibility tree.
 ///
 /// `.serialized` and `@MainActor` because hosting switches `NSAppearance`-dependent drawing, which
 /// off the main thread takes the test host down.
@@ -37,12 +37,9 @@ struct DeleteProfileViewTests {
         let model = DeleteProfileViewModel(removeAccount: { _ in nil })
         let host = NSHostingView(
             rootView: Form {
-                DeleteProfileConfirmationForm(
-                    model: model,
-                    account: account,
-                    challenge: challenge,
-                    isAccountMutationInProgress: false
-                )
+                Section {
+                    DeleteProfileConfirmationField(model: model, challenge: challenge)
+                }
             }
             .formStyle(.grouped)
             .frame(width: 520, height: 400)
@@ -70,13 +67,13 @@ struct DeleteProfileViewTests {
     /// name, or nothing typed yet, does not.
     @Test func onlyAPaddedNameDrawsTheWhitespaceHint() {
         let model = DeleteProfileViewModel(removeAccount: { _ in nil })
-        let empty = formHeight(model)
+        let empty = footerHeight(model)
 
         model.confirmation = challenge
-        let exact = formHeight(model)
+        let exact = footerHeight(model)
 
         model.confirmation = " \(challenge) "
-        let padded = formHeight(model)
+        let padded = footerHeight(model)
 
         #expect(exact == empty)
         #expect(padded > exact)
@@ -86,33 +83,33 @@ struct DeleteProfileViewTests {
     @Test func aFailedDeletionDrawsItsReasonUntilTheNextEdit() async {
         let model = DeleteProfileViewModel(removeAccount: { _ in "The relay refused." })
         model.confirmation = challenge
-        let before = formHeight(model)
+        let before = footerHeight(model)
 
         let removed = await model.delete(account: account, challenge: challenge, isAccountMutationInProgress: false)
-        let failed = formHeight(model)
+        let failed = footerHeight(model)
 
         model.confirmation = String(challenge.dropLast())
-        let edited = formHeight(model)
+        let edited = footerHeight(model)
 
         #expect(!removed)
         #expect(failed > before)
         #expect(edited == before)
     }
 
-    /// The whole page lays out around the form: identity, the six consequences, then the gate.
-    @Test func thePageIsTallerThanItsConfirmationForm() {
+    /// The whole page lays out around the footer: the six consequences and the field, then the gate.
+    @Test func thePageIsTallerThanItsConfirmationFooter() {
         let model = DeleteProfileViewModel(removeAccount: { _ in nil })
         let page = Self.fittingSize(
             DeleteProfileSettingsView(model: model, account: account, isAccountMutationInProgress: false)
                 .frame(width: 640)
         )
 
-        #expect(page.height > formHeight(model))
+        #expect(page.height > footerHeight(model))
     }
 
-    private func formHeight(_ model: DeleteProfileViewModel) -> CGFloat {
+    private func footerHeight(_ model: DeleteProfileViewModel) -> CGFloat {
         Self.fittingSize(
-            DeleteProfileConfirmationForm(
+            DeleteProfileConfirmationFooter(
                 model: model,
                 account: account,
                 challenge: challenge,

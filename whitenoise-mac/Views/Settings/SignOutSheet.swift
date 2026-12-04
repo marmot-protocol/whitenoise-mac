@@ -60,75 +60,64 @@ struct SignOutSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            // A step above the profile name under it, like the other sheets' titles.
-            Text(L10n.string("Sign Out"))
-                .font(.title3.weight(.semibold))
-                .accessibilityAddTraits(.isHeader)
+        // A small version of the onboarding card (M-108): the glass ✕ in the header row, the
+        // profile centred under it, the one option, then one large action at the bottom.
+        VStack(spacing: 20) {
+            SignOutSheetHeader(isBusy: stage != nil, onClose: { dismiss() })
 
             SignOutAccountIdentity(account: account)
 
-            // An option of this one sign-out, not a setting, so a checkbox rather than a switch,
-            // worded like the explanation under it and the red button it turns on. The explanation
-            // is part of the checkbox's label, so it lines up with the label's text rather than
-            // with the box, and the tint stays monochrome (M-22). It describes what checking the
-            // box does and stays the same either way; the button title already shows the state.
-            WNToggle(isOn: $wipesLocalData, presentation: .checkbox) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(L10n.string("Erase data from this Mac"))
+            VStack(alignment: .leading, spacing: 12) {
+                // An option of this one sign-out, not a setting, so a checkbox rather than a switch,
+                // worded like the explanation under it and the red button it turns on. The
+                // explanation is part of the checkbox's label, so it lines up with the label's text
+                // rather than with the box, and the tint stays monochrome (M-22). It describes what
+                // checking the box does and stays the same either way; the button title already
+                // shows the state.
+                WNToggle(isOn: $wipesLocalData, presentation: .checkbox) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(L10n.string("Erase data from this Mac"))
 
-                    SettingsFooterText(
-                        L10n.string(
-                            "Removes this account and all of its local data from this Mac. This can’t be undone.")
-                    )
-                    if wipesLocalData, handsOffToLinkedDevices {
-                        SettingsFooterText(L10n.string(LinkedDeviceHandOff.note))
+                        SettingsFooterText(
+                            L10n.string(
+                                "Removes this account and all of its local data from this Mac. This can’t be undone.")
+                        )
+                        if wipesLocalData, handsOffToLinkedDevices {
+                            SettingsFooterText(L10n.string(LinkedDeviceHandOff.note))
+                        }
                     }
                 }
-            }
-            .disabled(stage != nil)
-
-            if wipesLocalData {
-                SignOutWipeConfirmationField(
-                    challenge: challenge,
-                    confirmationInput: $confirmationInput,
-                    isDisabled: stage != nil
-                )
-            }
-
-            // Above the footer, so the buttons stay the sheet's last row.
-            if let error = settings?.lastError {
-                SettingsErrorView(error: error)
-            }
-
-            HStack(spacing: 10) {
-                Spacer(minLength: 0)
-
-                // One minimum for both, so the pair reads as matched capsules.
-                Button(role: .cancel) {
-                    dismiss()
-                } label: {
-                    Text(L10n.string("Cancel")).frame(minWidth: 72)
-                }
-                .wnSecondaryButtonStyle()
-                .keyboardShortcut(.cancelAction)
                 .disabled(stage != nil)
 
-                SignOutConfirmButton(
-                    wipesLocalData: wipesLocalData,
-                    isBusy: stage != nil,
-                    busyLabel: stage.map { L10n.string($0.labelKey) },
-                    action: { Task { await signOut() } }
-                )
-                .disabled(stage == nil && !canSignOut)
+                if wipesLocalData {
+                    SignOutWipeConfirmationField(
+                        challenge: challenge,
+                        confirmationInput: $confirmationInput,
+                        isDisabled: stage != nil
+                    )
+                }
+
+                // Above the button, so the action stays the sheet's last row.
+                if let error = settings?.lastError {
+                    SettingsErrorView(error: error)
+                }
             }
-            // Large capsules of one height in a sheet footer (M-4, M-31), set on the footer itself
-            // because the sheet does not sit under a Settings scaffold.
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            // The one action, full width at the onboarding buttons' size (M-108). No Cancel: the
+            // ✕ and Escape close the sheet.
+            SignOutConfirmButton(
+                wipesLocalData: wipesLocalData,
+                isBusy: stage != nil,
+                busyLabel: stage.map { L10n.string($0.labelKey) },
+                action: { Task { await signOut() } }
+            )
+            .disabled(stage == nil && !canSignOut)
             .wnButtonShape(.capsule)
-            .controlSize(.large)
+            .controlSize(.extraLarge)
         }
         .padding(20)
-        .frame(width: 420)
+        .frame(width: 380)
         .interactiveDismissDisabled(stage != nil)
         .onAppear {
             workspace.setSettingsError(nil)
@@ -183,9 +172,34 @@ struct SignOutSheet: View {
     }
 }
 
+/// The sheet's header row, as the onboarding card draws its own (M-108): the glass ✕ leading,
+/// which Escape also presses, and the sheet's name centred over the row.
+private struct SignOutSheetHeader: View {
+    let isBusy: Bool
+    let onClose: () -> Void
+
+    var body: some View {
+        HStack {
+            GlassCircleCloseButton(appearance: .glass, action: onClose)
+                .keyboardShortcut(.cancelAction)
+                .accessibilityLabel(Text(L10n.string("Close")))
+                // A running teardown cannot be walked away from; the sheet also refuses
+                // interactive dismissal then.
+                .disabled(isBusy)
+            Spacer(minLength: 0)
+        }
+        .frame(height: MessagesLayout.circleControlSize)
+        .overlay {
+            Text(L10n.string("Sign Out"))
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+        }
+    }
+}
+
 /// The sheet's task button. Signing out keeps this Mac's data and can be undone by signing in
-/// again, so it is the neutral primary action with Return; only a wipe, which cannot be undone,
-/// turns it red and takes Return away (M-22, M-31).
+/// again, so it is the prominent action with Return, drawn like onboarding's primary button;
+/// only a wipe, which cannot be undone, turns it red and takes Return away (M-22, M-31).
 private struct SignOutConfirmButton: View {
     let wipesLocalData: Bool
     let isBusy: Bool
@@ -205,8 +219,23 @@ private struct SignOutConfirmButton: View {
                 SignOutConfirmLabel(title: L10n.string("Sign Out"), isBusy: isBusy)
             }
             .accessibilityValue(Text(busyLabel ?? ""))
-            .wnPrimaryButtonStyle()
+            .modifier(SignOutPrimaryChrome())
             .keyboardShortcut(.defaultAction)
+        }
+    }
+}
+
+/// Onboarding's primary tier (M-108): prominent glass in the monochrome fill on macOS 26, whose
+/// label takes the fill's content ink; the native prominent button before it.
+private struct SignOutPrimaryChrome: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content
+                .foregroundStyle(WNColor.fillContentPrimary)
+                .buttonStyle(.glassProminent)
+                .tint(WNColor.fillPrimary)
+        } else {
+            content.wnPrimaryButtonStyle()
         }
     }
 }
@@ -223,32 +252,34 @@ private struct SignOutConfirmLabel: View {
             }
             Text(title)
         }
-        .frame(minWidth: 72)
+        .frame(maxWidth: .infinity)
     }
 }
 
+/// The profile being signed out, centred under the header like the onboarding card's hero.
 private struct SignOutAccountIdentity: View {
     let account: AccountItem
 
     var body: some View {
-        HStack(spacing: 12) {
+        VStack(spacing: 12) {
             ProfileImageAvatarView(
                 seed: account.accountIdHex,
                 // The display name, as the Profile page passes it, so the monogram is the same two
                 // letters wherever this account is shown.
                 initials: account.displayName,
                 sanitizedPictureURL: account.sanitizedPictureURL,
-                size: 48,
+                size: 72,
                 isSelected: false
             )
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(spacing: 4) {
                 Text(account.displayName)
-                    .font(.headline)
+                    .font(.title3.weight(.semibold))
                     .lineLimit(1)
                 CopyableKeyLabel(accountIdHex: account.accountIdHex, showsCopyButton: false)
             }
         }
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -288,12 +319,23 @@ private struct SignOutWipeConfirmationField: View {
 }
 
 #Preview("Sign out buttons") {
-    HStack {
+    VStack(spacing: 12) {
         SignOutConfirmButton(wipesLocalData: false, isBusy: false, busyLabel: nil, action: {})
         SignOutConfirmButton(wipesLocalData: true, isBusy: false, busyLabel: nil, action: {})
         SignOutConfirmButton(wipesLocalData: true, isBusy: true, busyLabel: "Signing out…", action: {})
     }
     .wnButtonShape(.capsule)
-    .controlSize(.large)
+    .controlSize(.extraLarge)
+    .frame(width: 340)
     .padding()
+}
+
+#Preview("Sign out header and identity") {
+    VStack(spacing: 20) {
+        SignOutSheetHeader(isBusy: false, onClose: {})
+        SignOutAccountIdentity(account: AccountItem.samples[0])
+    }
+    .environment(WorkspaceState.preview())
+    .frame(width: 340)
+    .padding(20)
 }

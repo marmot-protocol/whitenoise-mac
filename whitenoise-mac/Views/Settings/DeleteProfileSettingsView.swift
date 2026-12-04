@@ -3,10 +3,10 @@
 //  whitenoise-mac
 //
 //  Settings → Delete Profile, ported from `whitenoise-ios`'s deletion form (`SignOutForm` with
-//  `intent: .deleteProfile`): what deletion takes with it and what it cannot reach, then the
-//  typed confirmation and the one button that acts. The profile being deleted is named by the
-//  selected sidebar card and by the confirmation prompt, which asks for its name, so the page
-//  repeats no identity card above the consequences and the button fits at the opening size.
+//  `intent: .deleteProfile`): what deletion takes with it and what it cannot reach, the typed
+//  confirmation as the last row of that same card, and under the card the one large button that
+//  acts. The profile being deleted is named by the selected sidebar card and by the confirmation
+//  prompt, which asks for its name, so the page repeats no identity card above the consequences.
 //
 //  A page rather than a sheet because that is what iOS does — the row pushes a destination — and
 //  because the explanation is the point of the page: six labelled consequences do not fit in the
@@ -33,19 +33,22 @@ struct DeleteProfileSettingsView: View {
 
     var body: some View {
         SettingsScaffold(title: L10n.string("Delete Profile")) {
-            SettingsSection {
+            Section {
                 ForEach(DeleteProfileConsequence.list(handsOffToLinkedDevices: handsOffToLinkedDevices)) {
                     consequence in
                     DeleteProfileConsequenceRow(consequence: consequence)
                 }
-            }
 
-            DeleteProfileConfirmationForm(
-                model: model,
-                account: account,
-                challenge: challenge,
-                isAccountMutationInProgress: isAccountMutationInProgress
-            )
+                // The gate closes the list it guards rather than standing in a card of its own.
+                DeleteProfileConfirmationField(model: model, challenge: challenge)
+            } footer: {
+                DeleteProfileConfirmationFooter(
+                    model: model,
+                    account: account,
+                    challenge: challenge,
+                    isAccountMutationInProgress: isAccountMutationInProgress
+                )
+            }
         }
         .onAppear { model.beginVisit() }
     }
@@ -128,11 +131,45 @@ private struct DeleteProfileConsequenceRow: View {
     }
 }
 
-/// The gate and the button: the phrase to type above a bordered field, and the one red
-/// action trailing in the section footer (M-33). The phrase is typed exactly — see
-/// `ProfileDeletionConfirmation`.
-struct DeleteProfileConfirmationForm: View {
+/// The card's last row: the phrase to type, then the field it is typed into. The phrase is typed
+/// exactly — see `ProfileDeletionConfirmation`.
+struct DeleteProfileConfirmationField: View {
     @Bindable var model: DeleteProfileViewModel
+    let challenge: String
+
+    var body: some View {
+        // The phrase to type stays in view above the field rather than in its placeholder, which
+        // vanishes with the first keystroke. A sentence naming the profile, never the bare name,
+        // which would read as already typed. Set like the consequence titles above it, as the
+        // card's last item.
+        VStack(alignment: .leading, spacing: 8) {
+            Text(DeleteProfileConfirmationHint.prompt(challenge: challenge))
+                .font(.body.weight(.medium))
+                .accessibilityHidden(true)
+
+            TextField(
+                DeleteProfileConfirmationHint.prompt(challenge: challenge),
+                text: $model.confirmation,
+                prompt: Text(L10n.string("Profile name"))
+            )
+            .labelsHidden()
+            // Apple's rounded field on its own text background at full width, so the edit area
+            // shows before the first keystroke; a plain field in the card reads as a blank row.
+            .textFieldStyle(.roundedBorder)
+            .frame(maxWidth: .infinity)
+            .autocorrectionDisabled()
+            .disabled(model.isDeleting)
+            // No submit action: Return in the field never deletes. Only the button does.
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Under the card: why the button is still off or why the deletion failed, then the page's one
+/// red control — full width at the onboarding buttons' size, so the irreversible step reads as
+/// the end of the page rather than a row action (M-5).
+struct DeleteProfileConfirmationFooter: View {
+    let model: DeleteProfileViewModel
     let account: AccountItem
     let challenge: String
     let isAccountMutationInProgress: Bool
@@ -142,37 +179,15 @@ struct DeleteProfileConfirmationForm: View {
     }
 
     var body: some View {
-        SettingsSection(
-            footer: model.showsExtraWhitespaceHint(challenge: challenge)
-                ? L10n.string("Remove extra spaces before or after the profile name.") : nil
-        ) {
-            // The phrase to type stays in view above the field rather than in its placeholder,
-            // which vanishes with the first keystroke. A sentence naming the profile, never the
-            // bare name, which would read as already typed.
-            VStack(alignment: .leading, spacing: 6) {
-                Text(DeleteProfileConfirmationHint.prompt(challenge: challenge))
-                    .accessibilityHidden(true)
-
-                TextField(
-                    DeleteProfileConfirmationHint.prompt(challenge: challenge),
-                    text: $model.confirmation,
-                    prompt: Text(L10n.string("Profile name"))
-                )
-                .labelsHidden()
-                // Apple's rounded field at full width, so the edit area shows before the first keystroke;
-                // a plain field in the card reads as a blank row.
-                .textFieldStyle(.roundedBorder)
-                .frame(maxWidth: .infinity)
-                .autocorrectionDisabled()
-                .disabled(model.isDeleting)
-                // No submit action: Return in the field never deletes. Only the button does.
+        VStack(alignment: .leading, spacing: 12) {
+            if model.showsExtraWhitespaceHint(challenge: challenge) {
+                SettingsFooterText(L10n.string("Remove extra spaces before or after the profile name."))
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
 
             if model.error != nil {
                 SettingsErrorView(error: model.error)
             }
-        } footerActions: {
+
             Button(role: .destructive, action: submit) {
                 HStack(spacing: 8) {
                     if model.isDeleting {
@@ -180,15 +195,17 @@ struct DeleteProfileConfirmationForm: View {
                     }
                     Text(L10n.string(model.isDeleting ? "Deleting…" : "Delete Profile"))
                 }
+                .frame(maxWidth: .infinity)
             }
-            // The page's one red control (M-5): a regular Settings capsule, trailing like the
-            // other pages' actions (M-4, M-33).
             .wnDestructiveButtonStyle()
+            .wnButtonShape(.capsule)
+            .controlSize(.extraLarge)
             // Stays red with its spinner while the deletion runs, as iOS's loading button does,
             // rather than greying out as though the gate had closed. `submit` still ignores taps:
-            // the gate is shut while busy.
+            // the gate is shut while busy. Dimmed until the typed name matches.
             .disabled(!model.isDeleting && !canDelete)
         }
+        .padding(.top, 8)
     }
 
     private func submit() {
@@ -218,4 +235,23 @@ enum DeleteProfileConfirmationHint {
     )
     .environment(WorkspaceState.preview())
     .frame(width: 640, height: 820)
+}
+
+#Preview("Confirmation row and button") {
+    let model = DeleteProfileViewModel.preview()
+    Form {
+        Section {
+            DeleteProfileConfirmationField(model: model, challenge: "Mara Vale")
+        } footer: {
+            DeleteProfileConfirmationFooter(
+                model: model,
+                account: AccountItem.samples[0],
+                challenge: "Mara Vale",
+                isAccountMutationInProgress: false
+            )
+        }
+    }
+    .formStyle(.grouped)
+    .environment(WorkspaceState.preview())
+    .frame(width: 560)
 }
