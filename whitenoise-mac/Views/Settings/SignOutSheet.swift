@@ -69,13 +69,13 @@ struct SignOutSheet: View {
 
             SignOutAccountIdentity(account: account)
 
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 16) {
                 // An option of this one sign-out, not a setting, so a checkbox rather than a switch,
                 // worded like the explanation under it and the red button it turns on. The
                 // explanation is part of the checkbox's label, so it lines up with the label's text
                 // rather than with the box, and the tint stays monochrome (M-22). It describes what
                 // checking the box does and stays the same either way; the button title already
-                // shows the state.
+                // shows the state. The option sits in the card's gray box (M-146).
                 WNToggle(isOn: $wipesLocalData, presentation: .checkbox) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(L10n.string("Erase data from this Mac"))
@@ -90,33 +90,37 @@ struct SignOutSheet: View {
                     }
                 }
                 .disabled(stage != nil)
+                .confirmationCardBox()
 
-                if wipesLocalData {
-                    SignOutWipeConfirmationField(
-                        challenge: challenge,
-                        confirmationInput: $confirmationInput,
-                        isDisabled: stage != nil
+                VStack(alignment: .leading, spacing: 12) {
+                    if wipesLocalData {
+                        SignOutWipeConfirmationField(
+                            challenge: challenge,
+                            confirmationInput: $confirmationInput,
+                            isDisabled: stage != nil
+                        )
+                    }
+
+                    // Above the button, so the action stays the sheet's last row.
+                    if let error = settings?.lastError {
+                        SettingsErrorView(error: error)
+                    }
+
+                    // The one action, full width at the onboarding buttons' size (M-108), as tall
+                    // as the field over it and close under it (M-146). No Cancel: the ✕ and Escape
+                    // close the sheet.
+                    SignOutConfirmButton(
+                        wipesLocalData: wipesLocalData,
+                        isBusy: stage != nil,
+                        busyLabel: stage.map { L10n.string($0.labelKey) },
+                        action: { Task { await signOut() } }
                     )
-                }
-
-                // Above the button, so the action stays the sheet's last row.
-                if let error = settings?.lastError {
-                    SettingsErrorView(error: error)
+                    .disabled(stage == nil && !canSignOut)
+                    .wnButtonShape(.capsule)
+                    .controlSize(.extraLarge)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-
-            // The one action, full width at the onboarding buttons' size (M-108). No Cancel: the
-            // ✕ and Escape close the sheet.
-            SignOutConfirmButton(
-                wipesLocalData: wipesLocalData,
-                isBusy: stage != nil,
-                busyLabel: stage.map { L10n.string($0.labelKey) },
-                action: { Task { await signOut() } }
-            )
-            .disabled(stage == nil && !canSignOut)
-            .wnButtonShape(.capsule)
-            .controlSize(.extraLarge)
         }
         .padding(20)
         .frame(width: 380)
@@ -265,28 +269,29 @@ private struct SignOutWipeConfirmationField: View {
     let isDisabled: Bool
 
     var body: some View {
-        // The phrase to type is named in the sentence above the field; the field's own prompt
-        // stays neutral, so an empty field never looks as though the name is already typed.
+        // The phrase to type is named in the sentence under the field, started over its text
+        // (M-146); the field's own prompt stays neutral, so an empty field never looks as though
+        // the name is already typed.
         VStack(alignment: .leading, spacing: 8) {
-            SettingsFooterText(
-                String(
-                    format: L10n.string(
-                        "Type “%@” to confirm permanent removal of this account and its local data."),
-                    challenge)
-            )
-
             TextField(
                 L10n.string("Erase data from this Mac"),
                 text: $confirmationInput,
                 prompt: Text(L10n.string("Profile name"))
             )
             .labelsHidden()
-            // The large drawn pill, the size of the Sign Out button under it, as Delete Profile's
-            // card has it (M-145).
+            // The drawn pill at the Sign Out button's height, as Delete Profile's card has it
+            // (M-145, M-146).
             .wnPillField(.drawn)
-            .controlSize(.extraLarge)
+            .controlSize(.large)
             .autocorrectionDisabled()
             .disabled(isDisabled)
+
+            PillFieldNote(
+                text: String(
+                    format: L10n.string(
+                        "Type “%@” to confirm permanent removal of this account and its local data."),
+                    challenge)
+            )
         }
     }
 }

@@ -166,58 +166,64 @@ struct DeleteProfileConfirmationCard: View {
                 onClose: onClose
             )
 
-            VStack(alignment: .leading, spacing: 12) {
-                SettingsFooterText(
-                    L10n.string("Removes this account and all of its local data from this Mac. This can’t be undone.")
+            VStack(alignment: .leading, spacing: 16) {
+                // What cannot be undone, in the gray warning box (M-146).
+                ConfirmationWarningNote(
+                    text: L10n.string("Removes this account and all of its local data from this Mac. This can’t be undone.")
                 )
 
-                VStack(alignment: .leading, spacing: 8) {
-                    // The phrase stays in view above the field rather than in its placeholder,
-                    // which vanishes with the first keystroke.
-                    Text(DeleteProfileConfirmationHint.prompt(challenge: challenge))
-                        .font(.body.weight(.medium))
-                        .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        // The phrase stays in view above the field rather than in its placeholder,
+                        // which vanishes with the first keystroke. It starts over the field's
+                        // text, not at its edge (M-146).
+                        Text(DeleteProfileConfirmationHint.prompt(challenge: challenge))
+                            .font(.body.weight(.medium))
+                            .padding(.horizontal, WNPillFieldMetrics.horizontalPadding)
+                            .accessibilityHidden(true)
 
-                    TextField(
-                        DeleteProfileConfirmationHint.prompt(challenge: challenge),
-                        text: $model.confirmation,
-                        prompt: Text(L10n.string("Profile name"))
-                    )
-                    .labelsHidden()
-                    // The large drawn pill, the size of the red button under it (owner, 2026-12-04):
-                    // one large control family in the card, with the soft halo on focus (M-42).
-                    .wnPillField(.drawn)
+                        TextField(
+                            DeleteProfileConfirmationHint.prompt(challenge: challenge),
+                            text: $model.confirmation,
+                            prompt: Text(L10n.string("Profile name"))
+                        )
+                        .labelsHidden()
+                        // The drawn pill at the red button's height, so the field and the button
+                        // under it are one size (M-145, M-146).
+                        .wnPillField(.drawn)
+                        .controlSize(.large)
+                        .autocorrectionDisabled()
+                        .disabled(model.isDeleting)
+
+                        if model.showsExtraWhitespaceHint(challenge: challenge) {
+                            PillFieldNote(text: L10n.string("Remove extra spaces before or after the profile name."))
+                        }
+                    }
+
+                    if model.error != nil {
+                        SettingsErrorView(error: model.error)
+                    }
+
+                    // No `role: .destructive`: over this style it draws red text on a pale red
+                    // ground, so the armed button would look as dim as the disarmed one. The red
+                    // fill is the warning. It stays red with its spinner while the deletion runs;
+                    // `submit` ignores clicks then.
+                    Button(action: submit) {
+                        HStack(spacing: 8) {
+                            if model.isDeleting {
+                                ProgressView().controlSize(.small)
+                            }
+                            Text(L10n.string(model.isDeleting ? "Deleting…" : "Delete Profile"))
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .wnDestructiveButtonStyle()
+                    .wnButtonShape(.capsule)
                     .controlSize(.extraLarge)
-                    .autocorrectionDisabled()
-                    .disabled(model.isDeleting)
-                }
-
-                if model.showsExtraWhitespaceHint(challenge: challenge) {
-                    SettingsFooterText(L10n.string("Remove extra spaces before or after the profile name."))
-                }
-
-                if model.error != nil {
-                    SettingsErrorView(error: model.error)
+                    .disabled(!model.isDeleting && !canDelete)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-
-            // No `role: .destructive`: over this style it draws red text on a pale red ground, so
-            // the armed button would look as dim as the disarmed one. The red fill is the warning.
-            // It stays red with its spinner while the deletion runs; `submit` ignores clicks then.
-            Button(action: submit) {
-                HStack(spacing: 8) {
-                    if model.isDeleting {
-                        ProgressView().controlSize(.small)
-                    }
-                    Text(L10n.string(model.isDeleting ? "Deleting…" : "Delete Profile"))
-                }
-                .frame(maxWidth: .infinity)
-            }
-            .wnDestructiveButtonStyle()
-            .wnButtonShape(.capsule)
-            .controlSize(.extraLarge)
-            .disabled(!model.isDeleting && !canDelete)
         }
         .padding(20)
         .frame(width: 380)
