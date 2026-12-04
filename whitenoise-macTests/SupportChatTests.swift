@@ -120,6 +120,15 @@ struct SupportChatTests {
         #expect(state.selection == .chat("created-group"))
         #expect(model.supportChatId(from: source) == "created-group")
         #expect(!model.showsFailure)
+
+        // The embedded transcript is the account scope's conversation for the started chat. Its
+        // window must open, or the page sits on "Loading messages…" instead of the empty chat.
+        let scope = AccountScope(account: try #require(state.activeAccount), runtime: runtime)
+        let conversation = scope.selectConversation(groupIdHex: "created-group")
+        #expect(await waitFor { conversation.snapshot != nil || conversation.error != nil })
+        #expect(conversation.error == nil)
+        #expect(conversation.snapshot?.messages.isEmpty == true)
+        conversation.stop()
     }
 
     /// A build without a support account shows the links alone instead of a chat that cannot start.
