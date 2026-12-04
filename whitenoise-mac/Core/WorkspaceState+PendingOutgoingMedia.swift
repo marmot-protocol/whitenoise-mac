@@ -45,20 +45,15 @@ extension WorkspaceState {
     func retryPendingOutgoingMediaMessage(_ id: PendingOutgoingMediaMessage.ID) {
         guard let draftKey = selectedComposerDraftKey,
             let index = pendingOutgoingMediaMessagesByConversation[draftKey]?.firstIndex(where: { $0.id == id }),
-            let message = pendingOutgoingMediaMessagesByConversation[draftKey]?[index],
-            message.state == .failed,
+            pendingOutgoingMediaMessagesByConversation[draftKey]?[index].state == .failed,
             let account = activeAccount,
             account.id == draftKey.accountId,
             let client
         else { return }
-        if message.needsFreshClientTokenOnRetry {
-            pendingOutgoingMediaMessagesByConversation[draftKey]?[index].clientToken = UUID().uuidString.lowercased()
-            pendingOutgoingMediaMessagesByConversation[draftKey]?[index].needsFreshClientTokenOnRetry = false
-        }
         // Off `.failed` synchronously, so the guard above makes retries single-flight: MDK uploads
         // to Blossom with fresh nonces before checking `client_token`, so a second click before the
         // UI hides Retry must not launch a concurrent upload for the same message.
-        pendingOutgoingMediaMessagesByConversation[draftKey]?[index].state = .uploading
+        pendingOutgoingMediaMessagesByConversation[draftKey]?[index].prepareRetry()
         pendingOutgoingMediaSendTasks[id]?.cancel()
         pendingOutgoingMediaSendTasks[id] = Task { [weak self] in
             guard !Task.isCancelled else { return }
@@ -218,7 +213,8 @@ extension WorkspaceState {
                 }
             }
             lastError = UserFacingError.message(for: error)
-            markPendingOutgoingMediaMessageFailed(
+            setPendingOutgoingMediaMessageState(
+                .failed,
                 for: id,
                 in: draftKey,
                 needsFreshClientTokenOnRetry: refusedNewMembers
@@ -261,23 +257,18 @@ extension WorkspaceState {
     private func setPendingOutgoingMediaMessageState(
         _ state: PendingOutgoingMediaMessageState,
         for id: PendingOutgoingMediaMessage.ID,
-        in draftKey: ComposerDraftKey
-    ) {
-        guard let index = pendingOutgoingMediaMessagesByConversation[draftKey]?.firstIndex(where: { $0.id == id })
-        else { return }
-        pendingOutgoingMediaMessagesByConversation[draftKey]?[index].state = state
-    }
-
-    private func markPendingOutgoingMediaMessageFailed(
-        for id: PendingOutgoingMediaMessage.ID,
         in draftKey: ComposerDraftKey,
-        needsFreshClientTokenOnRetry: Bool
+        needsFreshClientTokenOnRetry: Bool = false
     ) {
         guard let index = pendingOutgoingMediaMessagesByConversation[draftKey]?.firstIndex(where: { $0.id == id })
         else { return }
-        pendingOutgoingMediaMessagesByConversation[draftKey]?[index].state = .failed
-        pendingOutgoingMediaMessagesByConversation[draftKey]?[index].needsFreshClientTokenOnRetry =
-            needsFreshClientTokenOnRetry
+        if state == .failed {
+            pendingOutgoingMediaMessagesByConversation[draftKey]?[index].markFailed(
+                needsFreshClientTokenOnRetry: needsFreshClientTokenOnRetry
+            )
+        } else {
+            pendingOutgoingMediaMessagesByConversation[draftKey]?[index].state = state
+        }
     }
 
     private func removePendingOutgoingMediaMessage(

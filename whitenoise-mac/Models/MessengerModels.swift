@@ -1553,6 +1553,21 @@ nonisolated struct PendingOutgoingMediaMessage: Identifiable, Hashable, Sendable
         self.needsFreshClientTokenOnRetry = needsFreshClientTokenOnRetry
     }
 
+    /// Transitions this failed submission back to `.uploading`, minting a fresh client token only
+    /// when MDK terminally refused the previous token with `.refusedNewMembers`.
+    mutating func prepareRetry() {
+        if needsFreshClientTokenOnRetry {
+            clientToken = UUID().uuidString.lowercased()
+            needsFreshClientTokenOnRetry = false
+        }
+        state = .uploading
+    }
+
+    mutating func markFailed(needsFreshClientTokenOnRetry: Bool) {
+        state = .failed
+        self.needsFreshClientTokenOnRetry = needsFreshClientTokenOnRetry
+    }
+
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.id == rhs.id
             && lhs.clientToken == rhs.clientToken
@@ -1663,6 +1678,21 @@ nonisolated struct PendingOutgoingTextMessage: Identifiable, Hashable, Sendable 
         self.replyContext = replyContext
         self.createdAt = createdAt
         self.state = state
+        self.needsFreshClientTokenOnRetry = needsFreshClientTokenOnRetry
+    }
+
+    /// Transitions this failed submission back to `.publishing`, minting a fresh client token only
+    /// when MDK terminally refused the previous token with `.refusedNewMembers`.
+    mutating func prepareRetry() {
+        if needsFreshClientTokenOnRetry {
+            clientToken = UUID().uuidString.lowercased()
+            needsFreshClientTokenOnRetry = false
+        }
+        state = .publishing
+    }
+
+    mutating func markFailed(needsFreshClientTokenOnRetry: Bool) {
+        state = .failed
         self.needsFreshClientTokenOnRetry = needsFreshClientTokenOnRetry
     }
 }

@@ -50,21 +50,16 @@ extension WorkspaceState {
     func retryPendingOutgoingTextMessage(_ id: PendingOutgoingTextMessage.ID) {
         guard let draftKey = selectedComposerDraftKey,
             let index = pendingOutgoingTextMessagesByConversation[draftKey]?.firstIndex(where: { $0.id == id }),
-            let message = pendingOutgoingTextMessagesByConversation[draftKey]?[index],
-            message.state == .failed,
+            pendingOutgoingTextMessagesByConversation[draftKey]?[index].state == .failed,
             let account = activeAccount,
             account.id == draftKey.accountId,
             let client
         else { return }
-        if message.needsFreshClientTokenOnRetry {
-            pendingOutgoingTextMessagesByConversation[draftKey]?[index].clientToken = UUID().uuidString.lowercased()
-            pendingOutgoingTextMessagesByConversation[draftKey]?[index].needsFreshClientTokenOnRetry = false
-        }
         // Off `.failed` synchronously, so the guard above is what makes this single-flight: the
         // publishing task only reaches its own transition a main-actor hop later, and until then a
         // second Retry press reads the same failed row and starts another round-trip. The media
         // retry relights its bubble the same way.
-        pendingOutgoingTextMessagesByConversation[draftKey]?[index].state = .publishing
+        pendingOutgoingTextMessagesByConversation[draftKey]?[index].prepareRetry()
         pendingOutgoingTextSendTasks[id]?.cancel()
         pendingOutgoingTextSendTasks[id] = Task { [weak self] in
             // Checked before publishing, as in `beginPendingOutgoingTextSend`: the cancellation
@@ -175,7 +170,8 @@ extension WorkspaceState {
                 }
             }
             lastError = UserFacingError.message(for: error)
-            markPendingOutgoingTextMessageFailed(
+            setPendingOutgoingTextMessageState(
+                .failed,
                 for: id,
                 in: draftKey,
                 needsFreshClientTokenOnRetry: refusedNewMembers
@@ -202,23 +198,18 @@ extension WorkspaceState {
     private func setPendingOutgoingTextMessageState(
         _ state: PendingOutgoingTextMessageState,
         for id: PendingOutgoingTextMessage.ID,
-        in draftKey: ComposerDraftKey
-    ) {
-        guard let index = pendingOutgoingTextMessagesByConversation[draftKey]?.firstIndex(where: { $0.id == id })
-        else { return }
-        pendingOutgoingTextMessagesByConversation[draftKey]?[index].state = state
-    }
-
-    private func markPendingOutgoingTextMessageFailed(
-        for id: PendingOutgoingTextMessage.ID,
         in draftKey: ComposerDraftKey,
-        needsFreshClientTokenOnRetry: Bool
+        needsFreshClientTokenOnRetry: Bool = false
     ) {
         guard let index = pendingOutgoingTextMessagesByConversation[draftKey]?.firstIndex(where: { $0.id == id })
         else { return }
-        pendingOutgoingTextMessagesByConversation[draftKey]?[index].state = .failed
-        pendingOutgoingTextMessagesByConversation[draftKey]?[index].needsFreshClientTokenOnRetry =
-            needsFreshClientTokenOnRetry
+        if state == .failed {
+            pendingOutgoingTextMessagesByConversation[draftKey]?[index].markFailed(
+                needsFreshClientTokenOnRetry: needsFreshClientTokenOnRetry
+            )
+        } else {
+            pendingOutgoingTextMessagesByConversation[draftKey]?[index].state = state
+        }
     }
 
     private func removePendingOutgoingTextMessage(
