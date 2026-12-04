@@ -281,7 +281,10 @@ private struct SignOutWipeConfirmationField: View {
                 prompt: Text(L10n.string("Profile name"))
             )
             .labelsHidden()
-            .wnRoundedField()
+            // The large drawn pill, the size of the Sign Out button under it, as Delete Profile's
+            // card has it (M-145).
+            .wnPillField(.drawn)
+            .controlSize(.extraLarge)
             .autocorrectionDisabled()
             .disabled(isDisabled)
         }
