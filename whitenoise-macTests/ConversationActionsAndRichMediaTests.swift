@@ -555,27 +555,37 @@ struct ConversationActionsAndRichMediaTests {
             "read: \(DrawnText.recognized(in: drawn))"
         )
 
-        // Activate Retry via a real click on the rendered button and Done via Escape (.cancelAction).
+        // Activate Retry via a real click on the rendered button and Done via Return (its default
+        // action).
         let retryPoint = try #require(Self.centerOfText(L10n.string("Retry"), in: drawn))
         host.click(at: retryPoint)
         #expect(await host.settle { retried })
 
-        let escapeEvent = try #require(
-            NSEvent.keyEvent(
-                with: .keyDown,
-                location: .zero,
-                modifierFlags: [],
-                timestamp: 0,
-                windowNumber: host.window.windowNumber,
-                context: nil,
-                characters: "\u{1b}",
-                charactersIgnoringModifiers: "\u{1b}",
-                isARepeat: false,
-                keyCode: 53
+        func key(_ characters: String, code: UInt16) throws -> NSEvent {
+            try #require(
+                NSEvent.keyEvent(
+                    with: .keyDown,
+                    location: .zero,
+                    modifierFlags: [],
+                    timestamp: 0,
+                    windowNumber: host.window.windowNumber,
+                    context: nil,
+                    characters: characters,
+                    charactersIgnoringModifiers: characters,
+                    isARepeat: false,
+                    keyCode: code
+                )
             )
-        )
-        #expect(host.window.performKeyEquivalent(with: escapeEvent))
+        }
+        #expect(host.window.performKeyEquivalent(with: try key("\r", code: 36)))
         #expect(await host.settle { closed })
+
+        // Escape is the sheet's `.onExitCommand`, which an offscreen host window never delivers,
+        // so its wiring is held by the source, as the image gallery's is.
+        let sheetSource = try String(
+            contentsOf: SourceContract.viewsDirectory.appending(path: "MessageEditHistorySheet.swift"), encoding: .utf8
+        ).components(separatedBy: .whitespacesAndNewlines).joined()
+        #expect(sheetSource.contains(".onExitCommand(perform:onClose)"))
     }
 
     private static func centerOfText(_ phrase: String, in rep: NSBitmapImageRep) -> CGPoint? {
