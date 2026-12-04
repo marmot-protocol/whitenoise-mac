@@ -3072,6 +3072,45 @@ struct SettingsTests: WorkspaceTestSupport {
         #expect(state.profileDraft.about.isEmpty)
     }
 
+    /// An account with no published metadata opens Settings → Profile with an empty Name field.
+    /// The roster's label for it — here the 64-character hex id, which is what an account with no
+    /// name is called — is how the app refers to the account, not a name anybody chose. Prefilled,
+    /// it was published as `name` / `display_name` the first time any other field was saved.
+    @MainActor
+    @Test func aProfileWithNoMetadataOpensWithAnEmptyNameInsteadOfTheAccountKey() async throws {
+        let accountIdHex = String(repeating: "6f", count: 32)
+        let account = AccountSummaryFfi(
+            label: accountIdHex,
+            accountIdHex: accountIdHex,
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.accountIdsMissingProfiles.insert(accountIdHex)
+        let state = WorkspaceState(clientFactory: { runtime })
+
+        await state.bootstrap()
+        let labelBeforeLoad = try #require(state.activeAccount?.displayName)
+        await state.loadSettingsData()
+
+        #expect(state.profileDraft.displayName.isEmpty, "the account's key was prefilled as its name")
+        #expect(state.profileDraft.name.isEmpty)
+        #expect(state.publishedProfile?.displayName.isEmpty == true)
+        #expect(state.hasUnsavedProfileEdits == false)
+        // The account keeps whatever the roster called it; only the form stops claiming it.
+        #expect(state.activeAccount?.displayName == labelBeforeLoad)
+
+        // Editing another field cannot publish a name nobody typed: Save waits for one.
+        state.profileDraft.about = "A marmot."
+        #expect(state.hasUnsavedProfileEdits)
+        #expect(state.canSaveProfileEdits == false)
+        #expect(state.profileDraft.metadata.name == nil)
+        #expect(state.profileDraft.metadata.displayName == nil)
+    }
+
     /// Save publishes the canonical spelling of the address and moves the baseline onto it, which
     /// is what puts the actions away. A failed publish does neither — the fields stay as typed and
     /// the row stays up, so the same Save can be pressed again.

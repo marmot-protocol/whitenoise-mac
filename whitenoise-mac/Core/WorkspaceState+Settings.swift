@@ -158,7 +158,7 @@ extension WorkspaceState {
                 try client.userProfile(accountIdHex: accountIdHex)
             }
             guard !Task.isCancelled, activeAccountId == accountId else { return }
-            profileDraft = ProfileDraft(profile: profile, fallbackName: fallbackName)
+            profileDraft = ProfileDraft(profile: profile)
             publishedProfile = profileDraft
             let displayName = profileDraft.primaryDisplayName(fallback: fallbackName)
             updateActiveAccountProfile(displayName: displayName, pictureURL: profileDraft.picture)
@@ -166,7 +166,7 @@ extension WorkspaceState {
         } catch {
             guard !Task.isCancelled, activeAccountId == accountId else { return }
             setSettingsError(UserFacingError.message(for: error), accountId: accountId)
-            profileDraft = ProfileDraft(fallbackName: fallbackName)
+            profileDraft = ProfileDraft()
             // A profile that could not be read is not a profile with unsaved edits in it. Without
             // this the page would open showing Cancel and Save over a form nobody has touched.
             publishedProfile = profileDraft
@@ -381,7 +381,7 @@ extension WorkspaceState {
                 bootstrapRelays: relaySettings.networkBootstrapRelays
             )
             guard activeAccountId == accountId else { return }
-            profileDraft = ProfileDraft(profile: published, fallbackName: activeAccount.displayName)
+            profileDraft = ProfileDraft(profile: published)
             let displayName = profileDraft.primaryDisplayName(fallback: activeAccount.displayName)
             updateActiveAccountProfile(displayName: displayName, pictureURL: profileDraft.picture, confirmed: true)
             // Only a publish that landed moves the baseline, which is what puts Cancel and Save

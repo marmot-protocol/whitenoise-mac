@@ -2007,15 +2007,15 @@ extension NotificationSettingsSnapshot {
 struct PreviewRuntimeError: Error {}
 
 extension ProfileDraft {
-    init(fallbackName: String) {
-        self.init(name: "", displayName: fallbackName, about: "", picture: "", banner: "", nip05: "", lud16: "")
-    }
-
-    init(profile: UserProfileMetadataFfi?, fallbackName: String) {
-        let resolvedName = firstNonBlank([profile?.displayName, profile?.name, fallbackName]) ?? fallbackName
+    /// The form as the account's published metadata fills it, and nothing else. An account with no
+    /// name in its kind 0 opens with an empty Name field: the roster's label for it (a short npub,
+    /// or the 64-character hex id) is how the app *refers* to the account, not a name the user
+    /// chose, and prefilling it would publish that key as `name` / `display_name` the next time any
+    /// other field is saved. `canSaveProfileEdits` keeps Save off until a name is typed.
+    init(profile: UserProfileMetadataFfi?) {
         self.init(
             name: profile?.name ?? "",
-            displayName: resolvedName,
+            displayName: firstNonBlank([profile?.displayName, profile?.name]) ?? "",
             about: profile?.about ?? "",
             picture: profile?.picture ?? "",
             banner: profile?.banner ?? "",
