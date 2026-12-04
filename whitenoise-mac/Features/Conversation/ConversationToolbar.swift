@@ -85,7 +85,7 @@ struct ConversationToolbarModifier: ViewModifier {
     func body(content: Content) -> some View {
         let workspace = messenger.workspace
         let infoTitle = L10n.string(
-            isDetailsPanePresented ? "Hide Info" : "Info",
+            isDetailsPanePresented ? "Hide Chat Info" : "Show Chat Info",
             locale: locale
         )
 
@@ -129,10 +129,13 @@ struct ConversationToolbarModifier: ViewModifier {
                 } else {
                     ToolbarItem(placement: .navigation) {
                         Button(action: toggleChatInfo) {
+                            // The header is Chat Info's one toolbar control: it opens and closes the
+                            // pane, and holds a soft fill while the pane is open (M-147).
                             ConversationToolbarHeaderLabel(
                                 chat: chat,
                                 subtitle: toolbarSubtitle,
-                                disappearingSeconds: toolbarDisappearingSeconds
+                                disappearingSeconds: toolbarDisappearingSeconds,
+                                isHighlighted: isDetailsPanePresented
                             )
                         }
                         .buttonStyle(.plain)
@@ -148,38 +151,18 @@ struct ConversationToolbarModifier: ViewModifier {
                         ToolbarSpacer(.flexible, placement: .primaryAction)
                     }
 
-                    // Find, Info and More: one trailing group of unframed template symbols (M-20).
+                    // Find and More: one trailing group of unframed template symbols (M-20). No
+                    // Info button: the header opens Chat Info, and More and the Conversation menu
+                    // name it (M-147).
                     ToolbarItemGroup(placement: .primaryAction) {
-                        // Drawn "on" while the Find bar is open, like Info; turning it off closes the
-                        // bar as Done and Escape do.
-                        Toggle(
-                            isOn: Binding(
-                                get: { model.search.isActive },
-                                set: { $0 ? onSearch() : onCloseSearch() }
-                            )
-                        ) {
+                        // A plain button, no "on" state: the open Find bar already shows it is
+                        // open, and Done and Escape close it (M-147).
+                        Button(action: onSearch) {
                             Label(L10n.string("Find", locale: locale), systemImage: "magnifyingglass")
                         }
-                        .toggleStyle(.button)
-                        .tint(WNColor.fillPrimary)
                         .help(L10n.string("Find in Conversation…", locale: locale))
                         .disabled(!canSearch)
                         .accessibilityIdentifier("conversation.search.open")
-
-                        // A button-style toggle shows whether chat info is open natively; switching
-                        // it runs the same open/close as the title button.
-                        Toggle(
-                            isOn: Binding(
-                                get: { isDetailsPanePresented },
-                                set: { _ in toggleChatInfo() }
-                            )
-                        ) {
-                            Label(L10n.string("Info", locale: locale), systemImage: "info.circle")
-                        }
-                        .toggleStyle(.button)
-                        .tint(WNColor.fillPrimary)
-                        .help(infoTitle)
-                        .accessibilityIdentifier("conversation.info.toggle")
 
                         Menu {
                             ConversationMenuItems(
@@ -232,6 +215,8 @@ struct ConversationToolbarHeaderLabel: View {
     let subtitle: String
     /// The chat's disappearing-message timer, drawn after the subtitle in its compact form.
     var disappearingSeconds: UInt64? = nil
+    /// Chat Info is open: the header, which toggles it, holds a soft fill (M-147).
+    var isHighlighted = false
 
     var body: some View {
         HStack(spacing: Self.avatarSpacing) {
@@ -251,7 +236,7 @@ struct ConversationToolbarHeaderLabel: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                     // The full name over the title itself, which a narrow header truncates; the
-                    // rest of the button keeps its own Info / Hide Info help.
+                    // rest of the button keeps its own Show / Hide Chat Info help.
                     .help(chat.title)
                 if !subtitle.isEmpty || (disappearingSeconds ?? 0) > 0 {
                     DisappearingMessageHeaderSubtitle(durationSeconds: disappearingSeconds, subtitle: subtitle)
@@ -262,6 +247,11 @@ struct ConversationToolbarHeaderLabel: View {
             }
         }
         .padding(MessagesLayout.conversationHeaderInset)
+        .background {
+            if isHighlighted {
+                Capsule().fill(WNColor.fillSecondary)
+            }
+        }
         .frame(minWidth: 0, alignment: .leading)
         .layoutPriority(-1)
         .contentShape(Rectangle())
@@ -300,12 +290,6 @@ struct ConversationSwitchingPlaceholderView: View {
                     Button {
                     } label: {
                         Label(L10n.string("Find", locale: locale), systemImage: "magnifyingglass")
-                    }
-                    .disabled(true)
-
-                    Button {
-                    } label: {
-                        Label(L10n.string("Info", locale: locale), systemImage: "info.circle")
                     }
                     .disabled(true)
 
