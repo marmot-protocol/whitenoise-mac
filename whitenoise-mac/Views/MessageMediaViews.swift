@@ -3651,9 +3651,9 @@ struct MessageDebugMetadataView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(message.debugTitle)
-                .font(.caption2.weight(.semibold).monospaced())
+                .font(.caption2.weight(.semibold))
             Text(message.debugDetail)
-                .font(.caption2.monospaced())
+                .font(.caption2)
                 .lineLimit(1)
         }
         .foregroundStyle(WNColor.backgroundContentTertiary)
