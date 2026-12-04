@@ -8,11 +8,16 @@ import SwiftUI
 nonisolated enum ChatRowSelectionAppearance: Equatable, Sendable {
     /// Neither the open chat nor the row whose context menu is showing.
     case unselected
-    /// The open chat, or the row a context menu was opened on while that menu is showing.
+    /// The open chat.
     case selected
+    /// The row a context menu was opened on, while that menu is showing: the selection's fill at
+    /// half strength, so the menu's row is plainly marked without passing for the open chat
+    /// (board round 2026-12-03d).
+    case contextMenuTarget
 
     static func resolve(isOpen: Bool, isContextMenuTarget: Bool) -> Self {
-        isOpen || isContextMenuTarget ? .selected : .unselected
+        if isOpen { return .selected }
+        return isContextMenuTarget ? .contextMenuTarget : .unselected
     }
 }
 
@@ -28,8 +33,14 @@ struct ChatRowSelectionBackground: View {
             // The system's own quiet selection gray, which is already neutral.
             RoundedRectangle(cornerRadius: MessagesLayout.chatRowSelectionCornerRadius, style: .continuous)
                 .fill(Color(nsColor: .unemphasizedSelectedContentBackgroundColor))
+        case .contextMenuTarget:
+            RoundedRectangle(cornerRadius: MessagesLayout.chatRowSelectionCornerRadius, style: .continuous)
+                .fill(Color(nsColor: .unemphasizedSelectedContentBackgroundColor).opacity(Self.contextMenuTargetOpacity))
         }
     }
+
+    /// Half the selection's gray, as the owner asked for the row a menu is open on.
+    static let contextMenuTargetOpacity: Double = 0.5
 }
 
 /// Turns off the sidebar list's own selection drawing for the row it sits in, so the system
