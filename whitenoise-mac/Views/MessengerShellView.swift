@@ -759,6 +759,8 @@ private struct ConversationView: View {
     @State private var composerMentionInsertion: ComposerMentionInsertion?
     @State private var imageGallery: MessageImageGalleryPresentation?
     @State private var isSharedMediaLibraryPresented = false
+    /// Chat Info has finished sliding in; the toolbar's ✕ waits for it (M-148).
+    @State private var isChatInfoSettledOpen = false
     @State private var sharedMediaCategory: SharedMediaLibraryCategory = .media
     @State private var sharedMediaViewer: SharedMediaViewerPresentation?
     @State private var findSelectionRevision = 0
@@ -1197,6 +1199,7 @@ private struct ConversationView: View {
             isCatchingUp: session.accountScope?.recoveryStatus.isCatchingUp(groupIdHex: chat.id) == true,
             isGroupDetailsPresented: workspace.isGroupDetailsPresented,
             isDetailsPanePresented: workspace.isGroupDetailsPresented || workspace.contactDetailsTarget != nil,
+            showsChatInfoClose: inspectorPresented.wrappedValue && isChatInfoSettledOpen,
             blockedUsersModel: blockedUsersModel,
             isGroupImagePickerPresented: $workspace.isGroupImagePickerPresented,
             onSearch: openSearch,
@@ -1231,6 +1234,11 @@ private struct ConversationView: View {
                 }
             }
             .inspectorColumnWidth(min: 280, ideal: 320, max: 420)
+            .background { ChatInfoSettledOpenProbe { isChatInfoSettledOpen = true } }
+        }
+        // The ✕ leaves with the first frame of closing, not the last.
+        .onChange(of: inspectorPresented.wrappedValue) { _, isPresented in
+            if !isPresented { isChatInfoSettledOpen = false }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSTextView.didChangeSelectionNotification)) { _ in
             findSelectionRevision &+= 1

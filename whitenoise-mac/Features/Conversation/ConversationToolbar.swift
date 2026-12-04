@@ -32,6 +32,9 @@ struct ConversationToolbarModifier: ViewModifier {
     let isCatchingUp: Bool
     let isGroupDetailsPresented: Bool
     let isDetailsPanePresented: Bool
+    /// Chat Info is open and has finished sliding in: only then does its ✕ show (M-148), so the
+    /// ✕ and the gap that places it never crowd the toolbar before the pane is there to hold them.
+    let showsChatInfoClose: Bool
     let blockedUsersModel: BlockedUsersViewModel
     let isGroupImagePickerPresented: Binding<Bool>
     let onSearch: () -> Void
@@ -153,7 +156,7 @@ struct ConversationToolbarModifier: ViewModifier {
                     // sets over the pane: the ✕ at the pane's leading edge, Find and More at its
                     // trailing edge, on one line (M-147). The toolbar draws it, so it takes clicks
                     // in the toolbar band, which a view inside the pane cannot.
-                    if isDetailsPanePresented {
+                    if showsChatInfoClose {
                         ToolbarItem(placement: .primaryAction) {
                             Button(action: toggleChatInfo) {
                                 Label(L10n.string("Hide Chat Info", locale: locale), systemImage: "xmark")
@@ -349,6 +352,7 @@ extension View {
         isCatchingUp: Bool,
         isGroupDetailsPresented: Bool,
         isDetailsPanePresented: Bool,
+        showsChatInfoClose: Bool,
         blockedUsersModel: BlockedUsersViewModel,
         isGroupImagePickerPresented: Binding<Bool>,
         onSearch: @escaping () -> Void,
@@ -365,6 +369,7 @@ extension View {
                 isCatchingUp: isCatchingUp,
                 isGroupDetailsPresented: isGroupDetailsPresented,
                 isDetailsPanePresented: isDetailsPanePresented,
+                showsChatInfoClose: showsChatInfoClose,
                 blockedUsersModel: blockedUsersModel,
                 isGroupImagePickerPresented: isGroupImagePickerPresented,
                 onSearch: onSearch,
