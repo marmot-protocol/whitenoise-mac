@@ -98,23 +98,32 @@ import Testing
     /// Asserted on the drawn pixels rather than on the metric, because the metric being right is
     /// not the part that broke: a tier that forgot to *read* it would still pass a value check.
     ///
-    /// The probe is how far in the ground starts 6pt below the button's top edge. That row is
-    /// chosen because it is where the two shapes are furthest apart while both are still well
-    /// inside the button: a 12pt corner has almost finished turning by then and begins at 1.5pt,
-    /// while a pill's 22pt corner is only a quarter of the way round and begins at 6.5pt. The
-    /// bounds below leave a 2pt margin on each side of those two measurements.
-    /// On macOS 15.6, standard `.bordered`/`.borderedProminent` push buttons ignore
-    /// `buttonBorderShape` and fall back to native macOS 15 geometry, so this pixel-outline check
-    /// runs on macOS 26+ where SwiftUI honors `.capsule` and `.roundedRectangle(radius:)`.
+    /// The probe is how far in the ground starts 6pt below the button's top edge, at the panes'
+    /// own control size. A pill's corner is half the button's height and is still turning there;
+    /// a 12pt rounded rectangle of the same size has almost finished turning. The rounded
+    /// rectangle is drawn as a plain shape rather than as a button: every push button in the app is
+    /// a pill now (M-80), and Liquid Glass draws one whatever shape it is handed, so no button is
+    /// left to stand in as the positive control.
     @Test(.enabled(if: ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 26))
-    func theOnboardingTiersDrawAPillAndTheAppsOwnTiersDoNot() throws {
-        let capsule = try Self.leftEdgeOnset(shape: .capsule)
-        let rounded = try Self.leftEdgeOnset(shape: .rounded)
+    func theOnboardingTiersDrawAPill() throws {
+        let button = OnboardingActionButton(title: "Sign In", tier: .primary) {}
+            .controlSize(.extraLarge)
+            .frame(width: OnboardingLayout.contentWidth)
+        let buttonRep = try Self.rasterize(appearance: .aqua) { button }
+        let pill = try Self.leftEdgeOnset(in: buttonRep)
+        let height = CGFloat(Self.inkedRowSpan(in: buttonRep)) / Self.renderScale
 
-        #expect(capsule >= 4.5, "the onboarding button's edge starts at \(capsule)pt — that is not a pill")
+        let rounded = try Self.leftEdgeOnset(
+            in: try Self.rasterize(appearance: .aqua) {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(.black)
+                    .frame(width: OnboardingLayout.contentWidth, height: height)
+            })
+
+        #expect(pill >= 3, "the onboarding button's edge starts at \(pill)pt — that is not a pill")
         #expect(
-            rounded <= 3.5,
-            "the rounded tier's edge starts at \(rounded)pt — this test can no longer tell the two apart")
+            rounded <= 2.5,
+            "a 12pt rounded rectangle's edge starts at \(rounded)pt — this test can no longer tell the two apart")
     }
 
     /// The panes get the shape from the scaffold they are built on, which sets it on the whole
@@ -821,22 +830,26 @@ import Testing
     ///
     /// Probes `.primary` (opaque monochrome `.borderedProminent`) so `alphaComponent` reads the
     /// native `buttonBorderShape` directly in `ImageRenderer`.
-    private static func leftEdgeOnset(shape: WNButtonShape) throws -> CGFloat {
-        let button = OnboardingActionButton(title: "Sign In", tier: .primary) {}
-            .controlSize(.large)
-            .wnButtonShape(shape)
-            .frame(width: OnboardingLayout.contentWidth)
-
-        let rep = try rasterize(appearance: .aqua) { button }
-        let row = Int(6 * Self.renderScale)
+    private static func leftEdgeOnset(in rep: NSBitmapImageRep) throws -> CGFloat {
+        let top = (0..<rep.pixelsHigh).first { y in
+            (0..<rep.pixelsWide).contains { (rep.colorAt(x: $0, y: y)?.alphaComponent ?? 0) > 0.5 }
+        } ?? 0
+        let row = top + Int(6 * Self.renderScale)
 
         for x in 0..<rep.pixelsWide {
             guard let pixel = rep.colorAt(x: x, y: row)?.usingColorSpace(.sRGB) else { continue }
             if pixel.alphaComponent > 0.5 { return CGFloat(x) / Self.renderScale }
         }
 
-        Issue.record("the button drew nothing on the row the probe reads")
+        Issue.record("nothing was drawn on the row the probe reads")
         return .infinity
+    }
+
+    /// How many pixel rows carry anything opaque: the drawn shape's height.
+    private static func inkedRowSpan(in rep: NSBitmapImageRep) -> Int {
+        (0..<rep.pixelsHigh).filter { y in
+            (0..<rep.pixelsWide).contains { (rep.colorAt(x: $0, y: y)?.alphaComponent ?? 0) > 0.5 }
+        }.count
     }
 
     /// Everything here rasterizes at 2×, so a probe can convert pixels back to points.
