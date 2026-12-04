@@ -1113,7 +1113,7 @@ private struct ConversationView: View {
                                 }
                             }
                             .padding(.horizontal, ConversationFooterLayout.horizontalInset)
-                            .padding(.bottom, 14)
+                            .padding(.bottom, ConversationFooterLayout.bottomInset)
                             // The ended-membership, ended-group and blocked footers have no field
                             // or card of their own, so the footer's standard surface runs to the
                             // conversation's sides and bottom and keeps scrolled messages out from
@@ -2106,6 +2106,9 @@ private enum ConversationFooterLayout {
     /// From the conversation's sides to the composer and the notices that replace it: the
     /// conversation's 16 pt side line, which the header's avatar and the transcript keep too.
     static let horizontalInset: CGFloat = 16
+    /// From the window's bottom edge to the composer: the same as its sides, so it sits evenly in
+    /// the conversation's bottom corners.
+    static let bottomInset: CGFloat = horizontalInset
     /// The footer's coordinate space, for controls that place something relative to its edges.
     nonisolated static let coordinateSpace = "conversationFooter"
 
