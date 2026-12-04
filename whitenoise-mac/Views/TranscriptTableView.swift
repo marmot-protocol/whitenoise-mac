@@ -353,10 +353,12 @@ where Row.ID == String {
         let row: Row
         let width: CGFloat
         let height: CGFloat
-        /// The off-screen sizing host gives this row's height: it measured it, and the live cell
-        /// has not reported a different one. Such a row is re-measured at once when the column
-        /// width changes, so it reflows in the same frame as the width.
-        var matchesSizingHost = false
+        /// The off-screen sizing host's measurement and the width it measured at. A live row's
+        /// height can differ from it (the cell knows state the host does not); when the width
+        /// changes, the row takes the host's change in height, so text reflows in the same frame
+        /// while the cell's own difference is kept.
+        var hostHeight: CGFloat = 0
+        var hostWidth: CGFloat = -1
     }
 
     /// Rows whose live cells reported a new height, re-heighted together on the next turn.
@@ -611,11 +613,13 @@ where Row.ID == String {
             if cached.width != width {
                 heights[id] = CachedHeight(
                     row: cached.row, width: width, height: cached.height,
-                    matchesSizingHost: cached.matchesSizingHost)
+                    hostHeight: cached.hostHeight, hostWidth: cached.hostWidth)
             }
             return
         }
-        heights[id] = CachedHeight(row: cached.row, width: width, height: height)
+        heights[id] = CachedHeight(
+            row: cached.row, width: width, height: height,
+            hostHeight: cached.hostHeight, hostWidth: cached.hostWidth)
         // Next run-loop turn: outside the geometry callback that reported it, so the table does not
         // re-tile in the middle of SwiftUI's update. Every cell that reports in this turn is
         // re-heighted in that one pass, so a resize settles in one step rather than one row at a
@@ -654,17 +658,21 @@ where Row.ID == String {
     /// its natural height (`cellReported`): the cell knows state the off-screen sizing host does
     /// not, such as a GIF's decoded aspect ratio, which a fresh measurement would reset. A value
     /// change that does resize the row (an edit, a reaction) changes the live cell's natural
-    /// height, which it reports. A live row whose height the sizing host gives is the exception:
-    /// it is re-measured at a new width straight away, so opening or closing Chat Info reflows the
-    /// visible rows in the frame the width changes instead of a beat later. During a live resize,
-    /// off-screen rows keep their last height until the resize ends.
+    /// height, which it reports. At a new width a live row does not wait for that report: it
+    /// takes the sizing host's change in height between the two widths, so opening or closing
+    /// Chat Info reflows the visible rows in the frame the width changes instead of row by row a
+    /// beat later; the cell's report then confirms it. During a live resize, off-screen rows keep
+    /// their last height until the resize ends.
     private func height(of row: Row) -> CGFloat {
         let width = columnWidth
         if let cached = heights[row.id] {
-            if liveCellIds.contains(row.id), cached.matchesSizingHost, cached.row == row, cached.width != width {
-                let measured = measure(row, width: width)
-                heights[row.id] = CachedHeight(row: row, width: width, height: measured, matchesSizingHost: true)
-                return measured
+            if liveCellIds.contains(row.id), cached.row == row, cached.width != width, width > 0 {
+                let oldHost = cached.hostWidth == cached.width ? cached.hostHeight : measure(row, width: cached.width)
+                let newHost = measure(row, width: width)
+                let height = max(1, cached.height + newHost - oldHost)
+                heights[row.id] = CachedHeight(
+                    row: row, width: width, height: height, hostHeight: newHost, hostWidth: width)
+                return height
             }
             if liveCellIds.contains(row.id) {
                 if cached.row != row {
@@ -678,7 +686,8 @@ where Row.ID == String {
             }
         }
         let measured = measure(row, width: width)
-        heights[row.id] = CachedHeight(row: row, width: width, height: measured, matchesSizingHost: true)
+        heights[row.id] = CachedHeight(
+            row: row, width: width, height: measured, hostHeight: measured, hostWidth: width)
         return measured
     }
 
