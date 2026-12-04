@@ -818,6 +818,7 @@ private struct ConversationView: View {
                     // slide, which would only widen the chat over an empty strip (M-148).
                     var transaction = Transaction(animation: nil)
                     transaction.disablesAnimations = true
+                    InspectorCollapse.collapseNow(in: NSApp.keyWindow)
                     withTransaction(transaction) { workspace.closeGroupDetails() }
                 }
             }
