@@ -3658,8 +3658,21 @@ struct PureValueTests {
         )
 
         #expect(draft.metadata.banner == "https://example.com/banner.jpg")
-        let restored = ProfileDraft(profile: draft.metadata, fallbackName: "Fallback")
+        let restored = ProfileDraft(profile: draft.metadata)
         #expect(restored.banner == "https://example.com/banner.jpg")
+    }
+
+    /// The draft is the published metadata and nothing else: no profile, or one without a name,
+    /// leaves Name empty; `name` stands in only when `display_name` is absent.
+    @MainActor
+    @Test func profileDraftNameComesOnlyFromPublishedMetadata() {
+        #expect(ProfileDraft(profile: nil).displayName.isEmpty)
+        let nameless = UserProfileMetadataFfi(
+            name: nil, displayName: "  ", about: "Hi", picture: nil, banner: nil, nip05: nil, lud16: nil)
+        #expect(ProfileDraft(profile: nameless).displayName.isEmpty)
+        let nameOnly = UserProfileMetadataFfi(
+            name: "pebble", displayName: nil, about: nil, picture: nil, banner: nil, nip05: nil, lud16: nil)
+        #expect(ProfileDraft(profile: nameOnly).displayName == "pebble")
     }
 
     /// What gets published is `NIP05Identifier`'s canonical spelling — lowercased local part,
