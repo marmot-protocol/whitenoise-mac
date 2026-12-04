@@ -149,26 +149,9 @@ struct ConversationToolbarModifier: ViewModifier {
                         ToolbarSpacer(.flexible, placement: .primaryAction)
                     }
 
-                    // While Chat Info is open, a clear ✕ over the pane's leading edge closes it,
-                    // the way the small cards close (M-136, M-147); the spacer after it keeps Find
-                    // and More at the trailing edge.
-                    if isDetailsPanePresented {
-                        ToolbarItem(placement: .primaryAction) {
-                            Button(action: toggleChatInfo) {
-                                Label(L10n.string("Hide Chat Info", locale: locale), systemImage: "xmark")
-                            }
-                            .help(L10n.string("Hide Chat Info", locale: locale))
-                            .accessibilityIdentifier("conversation.info.close")
-                        }
-
-                        if #available(macOS 26.0, *) {
-                            ToolbarSpacer(.flexible, placement: .primaryAction)
-                        }
-                    }
-
                     // Find and More: one trailing group of unframed template symbols (M-20). No
-                    // Info button: the header opens Chat Info, and More and the Conversation menu
-                    // name it (M-147).
+                    // Info button: the header opens and closes Chat Info, the pane has its own ✕,
+                    // and More and the Conversation menu name it (M-147).
                     ToolbarItemGroup(placement: .primaryAction) {
                         // No "on" state: the open Find bar already shows it is open. Clicked while
                         // the bar is open, it closes it, as Done and Escape do (M-147).
