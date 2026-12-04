@@ -138,7 +138,8 @@ nonisolated struct ChatItem: Identifiable, Hashable {
     /// answer is localized, so it is resolved at render time by `previewPlaceholder(locale:)`.
     ///
     /// `private(set)` so the only in-place writer is `relabelingPreviewSender` below, which
-    /// recomposes the attribution prefix from `previewAttribution`.
+    /// recomposes the attribution prefix from `previewAttribution`, or a group-system line from
+    /// `previewSystemEvent`.
     private(set) var preview: String
     /// Set when the last message carries attachments, so the row can mark the preview with a
     /// media glyph. Travels with `preview` — anything that carries one forward carries both.
@@ -146,6 +147,10 @@ nonisolated struct ChatItem: Identifiable, Hashable {
     /// The parts `preview` was composed from, set only when the line is attributed to another
     /// account. Travels with `preview` for the same reason `previewAttachmentKind` does.
     let previewAttribution: ChatPreviewAttribution?
+    /// The event `preview` was composed from, set only when the line is a group-system event.
+    /// Travels with `preview` for the same reason `previewAttribution` does, and is rewritten
+    /// alongside it by `relabelingPreviewSender`.
+    private(set) var previewSystemEvent: ChatPreviewSystemEvent?
     /// MDK's activity time: what the chat list sorts by. Not what the row prints — a history
     /// import or other maintenance moves it without anyone having said anything (see
     /// `displayedAt`).
@@ -335,13 +340,24 @@ nonisolated struct ChatItem: Identifiable, Hashable {
         return (senderName, previewAttribution.body)
     }
 
-    /// A copy whose last-message attribution reflects `nickname`, or `self` when this row's
-    /// preview is not attributed to that account.
+    /// A copy whose last-message line reflects `nickname` — the attribution prefix when that
+    /// account sent it, or the wording of a group-system event that names them — or `self` when
+    /// the line does not name that account.
     ///
     /// Recomposing the line beats re-projecting the row: a nickname write must not put chat-list
     /// enrichment (roster + profile FFI) back on a user gesture. Rows the nickname does not touch
     /// return unchanged so an unrelated contact's rename never churns the chat-list generation.
     nonisolated func relabelingPreviewSender(accountIdHex: String, nickname: String?) -> ChatItem {
+        if let previewSystemEvent {
+            guard
+                let relabeled = previewSystemEvent.relabeling(contactAccountIdHex: accountIdHex, nickname: nickname),
+                let text = relabeled.text
+            else { return self }
+            var copy = self
+            copy.previewSystemEvent = relabeled
+            copy.preview = text
+            return copy
+        }
         guard let previewAttribution,
             ContactNicknames.normalizedHex(previewAttribution.senderAccountIdHex) == accountIdHex
         else { return self }
@@ -421,6 +437,7 @@ nonisolated struct ChatItem: Identifiable, Hashable {
         preview: String,
         previewAttachmentKind: ChatPreviewAttachmentKind? = nil,
         previewAttribution: ChatPreviewAttribution? = nil,
+        previewSystemEvent: ChatPreviewSystemEvent? = nil,
         updatedAt: Date?,
         lastMessageAt: Date? = nil,
         avatarSeed: String,
@@ -455,6 +472,7 @@ nonisolated struct ChatItem: Identifiable, Hashable {
         self.preview = preview
         self.previewAttachmentKind = previewAttachmentKind
         self.previewAttribution = previewAttribution
+        self.previewSystemEvent = previewSystemEvent
         self.updatedAt = updatedAt
         self.lastMessageAt = lastMessageAt
         self.avatarSeed = avatarSeed
@@ -686,6 +704,19 @@ nonisolated struct ChatPreviewAttribution: Hashable, Sendable {
     let publishedSenderName: String?
     /// The last-message line without its attribution prefix.
     let body: String
+}
+
+/// The parts a group-system preview was composed from, so a nickname change can reword the line
+/// in place — "Alice made Bobby an admin" — the way `ChatPreviewAttribution` lets a sender prefix
+/// be renamed. The wording itself is `MessageItem`'s, applied by `text`.
+nonisolated struct ChatPreviewSystemEvent: Hashable, Sendable {
+    let event: GroupSystemEventFfi
+    let activeAccountIdHex: String?
+    /// The published names for the event's actor and subject, keyed by the id as the event
+    /// carries it: what each falls back to with no nickname on file, and what clearing one restores.
+    let publishedNames: [String: String]
+    /// The private labels the line currently applies, keyed the same way.
+    var nicknames: [String: String]
 }
 
 /// Which attachment glyph a chat row draws ahead of its last-message preview.
