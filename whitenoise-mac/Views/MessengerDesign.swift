@@ -416,9 +416,8 @@ enum MessagesLayout {
     /// and top edges instead of sitting flush against them.
     static let conversationHeaderInset: CGFloat = 8
     /// The identity's leading room: the toolbar already sets its item 4 pt in from the pane, so the
-    /// avatar starts 8 pt in, on the line the conversation pill's trailing edge, the transcript and
-    /// the composer keep.
-    static let conversationHeaderLeadingInset: CGFloat = 4
+    /// avatar starts 16 pt in, on the side line the transcript and the composer keep.
+    static let conversationHeaderLeadingInset: CGFloat = 12
 
     /// Top padding for a header on the window's top edge, given whether a window-level notice
     /// band is already there holding the traffic lights.
