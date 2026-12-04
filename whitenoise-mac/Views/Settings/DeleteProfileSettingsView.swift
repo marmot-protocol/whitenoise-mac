@@ -184,7 +184,7 @@ struct DeleteProfileConfirmationCard: View {
                         prompt: Text(L10n.string("Profile name"))
                     )
                     .labelsHidden()
-                    .textFieldStyle(.roundedBorder)
+                    .wnRoundedField()
                     .autocorrectionDisabled()
                     .disabled(model.isDeleting)
                 }

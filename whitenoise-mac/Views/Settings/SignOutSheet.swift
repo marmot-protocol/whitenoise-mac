@@ -281,7 +281,7 @@ private struct SignOutWipeConfirmationField: View {
                 prompt: Text(L10n.string("Profile name"))
             )
             .labelsHidden()
-            .textFieldStyle(.roundedBorder)
+            .wnRoundedField()
             .autocorrectionDisabled()
             .disabled(isDisabled)
         }
