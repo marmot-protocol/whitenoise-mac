@@ -338,7 +338,9 @@ import Testing
             )
             .environment(workspace)
             .textSelection(.enabled),
-            size: CGSize(width: 260, height: 640)
+            // Tall enough for the whole list: the version is its last item (M-99), and a row the
+            // list has scrolled out of view is never drawn.
+            size: CGSize(width: 260, height: 1_000)
         )
         defer { host.close() }
         _ = await host.steadyDrawing()
