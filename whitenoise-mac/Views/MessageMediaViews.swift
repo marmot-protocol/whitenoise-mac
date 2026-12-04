@@ -348,6 +348,7 @@ struct ConversationMessageRow: View {
                 deliveryIndicator: message.pollDeliveryIndicator,
                 timeHelp: message.timestampHelp(locale: timestampLocale),
                 senderAvatar: pollSenderAvatar,
+                isSelecting: workspace.isTimelineSelectionMode,
                 retention: MessageRetentionCountdown(message: message).map {
                     PollFooterRetention(
                         countdown: $0, help: message.retentionExpirationLabel(locale: timestampLocale))
@@ -367,7 +368,11 @@ struct ConversationMessageRow: View {
                 }
             }
             // An own event keeps the same trailing edge as a sent bubble.
-            .padding(.trailing, message.isOutgoing ? MessageSelectionMark.contentClearance : 0)
+            .padding(
+                .trailing,
+                message.isOutgoing
+                    ? MessageSelectionMark.contentClearance(isSelecting: workspace.isTimelineSelectionMode) : 0
+            )
         } else {
             TimelineNoticeRow(message: message, showsDebugMetadata: showsDebugMetadata)
         }
@@ -515,11 +520,12 @@ struct TranscriptRowHighlight: View {
     var isHovered = false
 
     /// The transcript rows' side margin (`TranscriptRowCell`'s horizontal padding), which the band
-    /// reaches into.
-    static let transcriptSideMargin: CGFloat = 28
-    /// How far the band stays in from the transcript's edges: off the sidebar divider and the
-    /// window edge, as the sidebar's selected row stays off its own.
-    static let edgeInset: CGFloat = 9
+    /// reaches into: the inset of the toolbar's trailing pill, so avatars, received bubbles in a
+    /// direct chat and sent bubbles stand on the same lines as the header and the composer.
+    static let transcriptSideMargin: CGFloat = 8
+    /// How far the band stays in from the transcript's edges, so it reaches as far past the row's
+    /// content as the sidebar's selected row does past its own (`chatRowFillOutset`).
+    static let edgeInset: CGFloat = transcriptSideMargin - MessagesLayout.chatRowFillOutset
     /// How far the fill reaches past the row's content on each side.
     static let horizontalReach: CGFloat = transcriptSideMargin - edgeInset
     /// The rounded rectangle the system sidebar draws for its selected row (M-22).
@@ -540,9 +546,9 @@ struct TranscriptRowHighlight: View {
 }
 
 /// Selection mode's mark, drawn in one fixed column inside the selection band's trailing end, so
-/// every row's mark lines up, and clear of the overlay scroller at the window's edge. Sent bubbles
-/// always stand `contentClearance` in from the row's edge, selecting or not, so the column is free
-/// without the bubbles moving; received ones already end far from it.
+/// every row's mark lines up, its trailing edge on the toolbar's line. Sent bubbles end on that line
+/// at rest and step in by `contentClearance` while selecting, as iOS Messages makes room for its
+/// marks; received ones already end far from it.
 struct MessageSelectionMark: View {
     let isSelected: Bool
 
@@ -556,9 +562,11 @@ struct MessageSelectionMark: View {
     static let bandInset: CGFloat = TranscriptRowHighlight.edgeInset
     /// How far past the row's trailing edge the mark's own trailing edge sits.
     static let trailingOffset: CGFloat = TranscriptRowHighlight.horizontalReach - bandInset
-    /// How far a sent bubble stands in from the row's trailing edge, so it keeps `gap` from the
-    /// mark while selecting.
-    static let contentClearance: CGFloat = size - trailingOffset + gap
+    /// How far a sent bubble stands in from the row's trailing edge: none at rest, so it ends on
+    /// the toolbar's line, and enough while selecting to keep `gap` from the mark.
+    static func contentClearance(isSelecting: Bool) -> CGFloat {
+        isSelecting ? size - trailingOffset + gap : 0
+    }
 
     var body: some View {
         Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
@@ -849,9 +857,13 @@ struct MessageBubble: View {
         .frame(maxWidth: 660, alignment: message.isOutgoing ? .trailing : .leading)
         .frame(maxWidth: .infinity, alignment: message.isOutgoing ? .trailing : .leading)
         .padding(message.isOutgoing ? .leading : .trailing, 72)
-        // A sent bubble always keeps clear of selection mode's mark column, at rest too, so entering
-        // or leaving selection moves nothing.
-        .padding(.trailing, message.isOutgoing ? MessageSelectionMark.contentClearance : 0)
+        // A sent bubble ends on the toolbar's line at rest and steps in while selecting, clear of
+        // selection mode's mark column.
+        .padding(
+            .trailing,
+            message.isOutgoing
+                ? MessageSelectionMark.contentClearance(isSelecting: workspace.isTimelineSelectionMode) : 0
+        )
         // Sender avatar in a leading gutter for incoming group messages (never DMs or own). Every
         // row of a run keeps the gutter so its bubbles line up; only the run's last row fills it.
         .padding(.leading, showsSenderIdentity ? 36 : 0)

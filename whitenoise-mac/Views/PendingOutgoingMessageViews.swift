@@ -47,7 +47,7 @@ struct PendingOutgoingMessageBubble: View {
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, bubbleGutter)
         // The committed row's trailing edge, so nothing moves sideways when the send lands.
-        .padding(.trailing, MessageSelectionMark.contentClearance)
+        .padding(.trailing, MessageSelectionMark.contentClearance(isSelecting: workspace.isTimelineSelectionMode))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityLabel)
         // The whole row is the hover target, matching `MessageBubble`: the ⋯ appears when the
@@ -463,7 +463,7 @@ struct PendingOutgoingTextBubble: View {
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, bubbleGutter)
         // The committed row's trailing edge, so nothing moves sideways when the send lands.
-        .padding(.trailing, MessageSelectionMark.contentClearance)
+        .padding(.trailing, MessageSelectionMark.contentClearance(isSelecting: workspace.isTimelineSelectionMode))
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityLabel)
         .contentShape(.rect)

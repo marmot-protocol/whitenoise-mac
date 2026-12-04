@@ -44,6 +44,8 @@ struct PollMessageRow: View {
     /// An incoming group poll's sender, drawn in the same leading gutter as a bubble's. Nil for an
     /// own poll and in a direct chat, which reserve no gutter.
     var senderAvatar: PollSenderAvatar? = nil
+    /// The transcript is in selection mode: an own poll steps in with the sent bubbles.
+    var isSelecting = false
     /// The poll's own disappearing countdown, drawn after its time as a bubble's is.
     var retention: PollFooterRetention? = nil
 
@@ -70,7 +72,7 @@ struct PollMessageRow: View {
         .frame(maxWidth: .infinity, alignment: isOutgoing ? .trailing : .leading)
         .padding(isOutgoing ? .leading : .trailing, 72)
         // An own poll keeps the same trailing edge as a sent bubble.
-        .padding(.trailing, isOutgoing ? MessageSelectionMark.contentClearance : 0)
+        .padding(.trailing, isOutgoing ? MessageSelectionMark.contentClearance(isSelecting: isSelecting) : 0)
         // Every row of a run keeps the gutter so its cards line up with the run's bubbles; only the
         // run's last row fills it, level with the card's bottom as a bubble's avatar is.
         .padding(.leading, senderAvatar == nil ? 0 : PollSenderAvatar.gutterWidth)
