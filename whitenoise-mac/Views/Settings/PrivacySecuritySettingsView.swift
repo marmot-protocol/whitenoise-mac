@@ -274,8 +274,7 @@ private struct StoredDiagnosticLogsSection: View {
                 if hasLogs {
                     SettingsValueRow(
                         title: L10n.string("On this Mac"),
-                        value: AuditLogByteCount.string(storedByteCount),
-                        monospaced: true
+                        value: AuditLogByteCount.string(storedByteCount)
                     )
                 } else {
                     Text(L10n.string("No logs stored on this Mac"))

@@ -340,7 +340,6 @@ struct SettingsActionNavigationRow: View {
 /// How a read-only value is reported beside its name: the name at the row's weight, the
 /// value de-emphasised at the trailing edge.
 ///
-/// `monospaced` is for a value read character by character — a byte count, a key, a path.
 /// `truncatesMiddle` keeps both ends of a value whose middle is the disposable part, which
 /// is a path or an identifier rather than a sentence.
 ///
@@ -350,7 +349,6 @@ struct SettingsActionNavigationRow: View {
 struct SettingsValueRow: View {
     let title: String
     let value: String
-    var monospaced = false
     var truncatesMiddle = false
     var isSelectable = false
 
@@ -359,7 +357,6 @@ struct SettingsValueRow: View {
             SettingsSingleLineValueRow(title: title) {
                 SettingsValueText(
                     value: value,
-                    monospaced: monospaced,
                     truncatesMiddle: true,
                     isSelectable: isSelectable
                 )
@@ -370,7 +367,6 @@ struct SettingsValueRow: View {
             LabeledContent(title) {
                 SettingsValueText(
                     value: value,
-                    monospaced: monospaced,
                     truncatesMiddle: false,
                     isSelectable: isSelectable
                 )
@@ -400,7 +396,6 @@ struct SettingsSingleLineValueRow<Value: View>: View {
 /// The de-emphasised value of `SettingsValueRow`.
 private struct SettingsValueText: View {
     let value: String
-    let monospaced: Bool
     let truncatesMiddle: Bool
     let isSelectable: Bool
 
@@ -408,7 +403,6 @@ private struct SettingsValueText: View {
         // See `SettingsFooterText` for why selectability is a branch and not a ternary.
         let readout =
             Text(value)
-            .font(monospaced ? .system(.callout, design: .monospaced) : nil)
             .foregroundStyle(WNColor.backgroundContentSecondary)
             .lineLimit(truncatesMiddle ? 1 : nil)
             .truncationMode(truncatesMiddle ? .middle : .tail)
@@ -578,7 +572,6 @@ struct SettingsVersionFooter: View {
             SettingsValueRow(
                 title: "Marmot",
                 value: "0.19.0 · 3f9c2a1b7e5d4c6a8b0f1e2d3c4b5a69 · 2026-11-28T10:42:17Z",
-                monospaced: true,
                 truncatesMiddle: true,
                 isSelectable: true
             )
