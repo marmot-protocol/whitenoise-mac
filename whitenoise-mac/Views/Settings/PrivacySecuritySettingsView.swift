@@ -287,8 +287,7 @@ private struct StoredDiagnosticLogsSection: View {
             ) {
                 SettingsValueRow(
                     title: L10n.string("On This Mac"),
-                    value: AuditLogByteCount.string(storedByteCount),
-                    monospaced: true
+                    value: AuditLogByteCount.string(storedByteCount)
                 )
 
                 HStack(spacing: 10) {

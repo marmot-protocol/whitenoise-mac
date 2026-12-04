@@ -33,7 +33,7 @@ struct AIAgentsSettingsView: View {
             SettingsSection(title: L10n.string("Manual Setup")) {
                 if let npub = model.publicNpub {
                     HStack(spacing: 8) {
-                        SettingsValueRow(title: "npub", value: npub, monospaced: true, isSelectable: true)
+                        SettingsValueRow(title: "npub", value: npub, isSelectable: true)
                         CopyToClipboardButton(
                             value: npub,
                             actionDescription: L10n.string("Copy npub"),
