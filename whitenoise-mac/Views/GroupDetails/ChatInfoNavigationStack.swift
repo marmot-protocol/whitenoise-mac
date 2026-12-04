@@ -28,8 +28,6 @@ struct ChatInfoNavigationStack<ChatInfo: View, Contact: View>: View {
     @ViewBuilder let chatInfo: () -> ChatInfo
     /// The profile view; the flag is true when it was pushed over chat info.
     @ViewBuilder let contactDetails: (NewChatRecipient, Bool) -> Contact
-    /// Closes the inspector: chat info's ✕ (M-147).
-    var onClose: () -> Void = {}
 
     /// The profile last shown on top, so it stays drawn while going back slides it away.
     @State private var lastPushedContact: NewChatRecipient?
@@ -68,62 +66,9 @@ struct ChatInfoNavigationStack<ChatInfo: View, Contact: View>: View {
         // system's scroll-edge effect never reaches the inspector; a plain clip stopped rows in
         // a hard line instead.
         .mask { Rectangle().ignoresSafeArea() }
-        // Chat info's own ✕ at the pane's leading edge, on the line of the toolbar's Find and More
-        // pill over its trailing edge (M-136, M-147). Outside the fade masks, which clear the
-        // toolbar band. It goes with chat info when a profile is pushed: Back takes its place.
-        .overlay {
-            if showsChatInfo && !isPushed {
-                ChatInfoToolbarBandCloseButton(action: onClose)
-            }
-        }
         .animation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.3), value: isPushed)
         .onChange(of: currentContact, initial: true) { _, newContact in
             if let newContact { lastPushedContact = newContact }
-        }
-    }
-}
-
-/// The ✕ centred in the toolbar band over the pane's leading edge.
-private struct ChatInfoToolbarBandCloseButton: View {
-    /// From the pane's leading edge: the inset the toolbar keeps the pill from its trailing edge.
-    static let leadingInset: CGFloat = 8
-    let action: () -> Void
-
-    var body: some View {
-        GeometryReader { proxy in
-            ChatInfoCloseButton(action: action)
-                .frame(height: proxy.safeAreaInsets.top)
-                .padding(.leading, Self.leadingInset)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .ignoresSafeArea(edges: .top)
-        }
-    }
-}
-
-/// A clear glass ✕ (bordered before macOS 26), drawn like the small Settings cards' close button
-/// (`ClearGlassCircleButton`, M-136), which lives on a branch this one does not build on.
-/// Converge on one when both land.
-private struct ChatInfoCloseButton: View {
-    let action: () -> Void
-
-    var body: some View {
-        let title = L10n.string("Hide Chat Info")
-        let button = Button(action: action) {
-            Image(systemName: "xmark")
-                .font(.title3)
-                .foregroundStyle(WNColor.textPrimary)
-                .frame(width: 22, height: 22)
-        }
-        .buttonBorderShape(.circle)
-        .controlSize(.large)
-        .help(title)
-        .accessibilityLabel(title)
-        .accessibilityIdentifier("chat-info.close")
-
-        if #available(macOS 26.0, *) {
-            button.buttonStyle(.glass)
-        } else {
-            button.buttonStyle(.bordered)
         }
     }
 }
