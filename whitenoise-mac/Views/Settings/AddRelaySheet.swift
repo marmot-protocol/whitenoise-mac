@@ -161,7 +161,7 @@ private struct AddRelaySheetForm: View {
             )
             .labelsHidden()
             // Apple's rounded field across the sheet, so it reads as editable (C15).
-            .textFieldStyle(.roundedBorder)
+            .wnRoundedField()
             .frame(maxWidth: .infinity)
             .onSubmit(onSubmit)
 
