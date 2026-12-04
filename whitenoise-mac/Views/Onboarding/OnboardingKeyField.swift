@@ -198,10 +198,10 @@ private struct OnboardingKeyInput: View {
         HStack(spacing: WNInputMetrics.accessorySpacing) {
             Group {
                 if isRevealed {
-                    // A revealed key is an identifier to read character by character (M-60).
+                    // A revealed key in the regular font, like every key in the app (M-133).
                     TextField(L10n.string("nsec1…"), text: singleLineText)
                         .autocorrectionDisabled()
-                        .font(.body.monospaced())
+                        .font(.body)
                 } else {
                     SecureField(L10n.string("nsec1…"), text: singleLineText)
                         .font(.body)
