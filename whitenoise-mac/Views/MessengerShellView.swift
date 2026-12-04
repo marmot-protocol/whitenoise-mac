@@ -1230,6 +1230,14 @@ private struct ConversationView: View {
             }
             .inspectorColumnWidth(MessagesLayout.chatInfoColumnWidth)
         }
+        // Chat Info's content leaves on the first frame of closing, so a slide would only widen the
+        // chat over an empty strip, cutting the bubbles at its moving edge: it closes at once, and
+        // the bubbles re-wrap a single time. Opening slides (M-148).
+        .transaction(value: inspectorPresented.wrappedValue) { transaction in
+            guard !inspectorPresented.wrappedValue else { return }
+            transaction.animation = nil
+            transaction.disablesAnimations = true
+        }
         .onReceive(NotificationCenter.default.publisher(for: NSTextView.didChangeSelectionNotification)) { _ in
             findSelectionRevision &+= 1
         }
