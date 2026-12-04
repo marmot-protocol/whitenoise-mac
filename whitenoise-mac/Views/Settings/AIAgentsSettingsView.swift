@@ -67,9 +67,9 @@ private struct AIAgentConnectorsHeader: View {
     }
 }
 
-/// One agent: its name and what it is, with Copy Prompt and then the info button trailing, where
-/// System Settings puts a row's ⓘ. The info button opens the prompt in a sheet, so it can be read
-/// before it is pasted anywhere.
+/// One agent: its name and what it is, then the info button and Copy Prompt on the trailing edge,
+/// where every Settings row keeps its button (the owner's call, 2026-12-04). The info button opens
+/// the prompt in a sheet, so it can be read before it is pasted anywhere.
 private struct AIAgentConnectorSettingsRow: View {
     let connector: AIAgentConnector
     let npub: String?
@@ -87,14 +87,6 @@ private struct AIAgentConnectorSettingsRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            SettingsCopyButton(
-                title: L10n.string("Copy Prompt"),
-                value: prompt,
-                actionDescription: L10n.string("Copy Prompt"),
-                concealed: false
-            )
-            .disabled(npub == nil)
-
             Button {
                 isShowingPrompt = true
             } label: {
@@ -110,13 +102,22 @@ private struct AIAgentConnectorSettingsRow: View {
                     // The sheet inherits the settings scaffold's capsule; sheets keep their own shape.
                     .wnButtonShape(.rounded)
             }
+
+            SettingsCopyButton(
+                title: L10n.string("Copy Prompt"),
+                value: prompt,
+                actionDescription: L10n.string("Copy Prompt"),
+                concealed: false
+            )
+            .disabled(npub == nil)
         }
         .padding(.vertical, 4)
     }
 }
 
-/// A System Settings-style info sheet: the connector's name, its full installation prompt as
-/// selectable text, and Done. Return and Escape both close it.
+/// A System Settings-style info sheet: the connector's name, its full installation prompt in a gray
+/// box (the text Copy Prompt puts on the pasteboard) with its links live, then Copy Prompt and Done.
+/// Return and Escape both close it.
 private struct AIAgentPromptSheet: View {
     @Environment(\.dismiss) private var dismiss
     let title: String
@@ -127,20 +128,30 @@ private struct AIAgentPromptSheet: View {
             Text(title)
                 .font(.headline)
 
-            ScrollView {
-                // Prose, so body text rather than a code face; selectable so a part can be taken.
-                Text(prompt)
-                    .font(.body)
-                    .foregroundStyle(WNColor.backgroundContentPrimary)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            GroupBox {
+                ScrollView {
+                    // Prose, so body text rather than a code face; selectable so a part can be
+                    // taken, and its URLs open in the browser.
+                    Text(PromptLinks.attributed(prompt))
+                        .font(.body)
+                        .foregroundStyle(WNColor.backgroundContentPrimary)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(4)
+                }
+                .frame(maxHeight: 360)
+                .fixedSize(horizontal: false, vertical: true)
             }
-            .frame(maxHeight: 360)
-            .fixedSize(horizontal: false, vertical: true)
 
-            HStack {
+            HStack(spacing: 8) {
                 Spacer(minLength: 0)
+                SettingsCopyButton(
+                    title: L10n.string("Copy Prompt"),
+                    value: prompt,
+                    actionDescription: L10n.string("Copy Prompt"),
+                    concealed: false
+                )
                 Button {
                     dismiss()
                 } label: {
@@ -163,6 +174,25 @@ private struct AIAgentPromptSheet: View {
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
         }
+    }
+}
+
+/// The prompt with each web address it mentions made a link.
+enum PromptLinks {
+    static func attributed(_ text: String) -> AttributedString {
+        var result = AttributedString(text)
+        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+        else { return result }
+        let whole = NSRange(text.startIndex..., in: text)
+        for match in detector.matches(in: text, range: whole) {
+            guard let url = match.url,
+                  let range = Range(match.range, in: text),
+                  let lower = AttributedString.Index(range.lowerBound, within: result),
+                  let upper = AttributedString.Index(range.upperBound, within: result)
+            else { continue }
+            result[lower..<upper].link = url
+        }
+        return result
     }
 }
 
