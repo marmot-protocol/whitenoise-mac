@@ -17,9 +17,11 @@ struct WNBadge: View {
     nonisolated enum Emphasis: Equatable, Sendable {
         case prominent
         case neutral
-        /// A count with the prominent badge's shape and digits in a mid gray instead of the ink: a
-        /// muted chat's unread count, quieted but still plainly a badge (M-24). The pale neutral fill
-        /// it had before all but vanished on the sidebar, leaving a stray number.
+        /// A count with the prominent badge's shape on a mid-gray disc instead of the ink: a muted
+        /// chat's unread count, quieted but still plainly a badge (M-24). The pale neutral fill it
+        /// had before all but vanished on the sidebar, leaving a stray number. The digits are the
+        /// window's primary content colour (near-black in Light, white in Dark), as the pin on the
+        /// same gray is: white on that gray was only about 2.5:1 in Light (M-120).
         case quiet
     }
 
@@ -116,6 +118,8 @@ struct WNBadge: View {
     private var minimumDiameter: CGFloat? { emphasis == .neutral ? nil : circleDiameter }
 
     static let handSetUnreadSymbol = "asterisk"
+    /// The mention mark's symbol name; drawn as the text "@" (see `WNBadgeGlyph`).
+    static let mentionSymbol = "at"
 
     private var fill: AnyShapeStyle {
         switch emphasis {
@@ -128,7 +132,7 @@ struct WNBadge: View {
     private var foreground: AnyShapeStyle {
         switch emphasis {
         case .prominent: AnyShapeStyle(WNColor.fillContentPrimary)
-        case .quiet: AnyShapeStyle(WNColor.backgroundPrimary)
+        case .quiet: AnyShapeStyle(WNColor.backgroundContentPrimary)
         case .neutral: AnyShapeStyle(WNColor.fillContentTertiary)
         }
     }
@@ -146,6 +150,14 @@ private struct WNBadgeGlyph: View {
             Text(verbatim: value)
                 .font(.caption2.weight(.medium))
                 .monospacedDigit()
+        // The mention mark is the typed "@" in the digits' caption font, heavy: the `at` symbol is
+        // drawn with finer strokes than a digit at this size, and a stretched-to-fit symbol ignores
+        // its weight, so it read thinner than the count beside it whatever weight it was given.
+        // Even heavy, the "@" packs more strokes into the circle, so it is the closest match rather
+        // than an exact one (board round 2026-12-04b).
+        case .symbol(WNBadge.mentionSymbol):
+            Text(verbatim: "@")
+                .font(.caption2.weight(.heavy))
         case .symbol(let name):
             WNCenteredSymbol(name: name, size: WNBadge.Metrics.symbolSize)
         case .dot:
@@ -201,7 +213,7 @@ private struct WNBadgePreviewRow: View {
             WNBadge(count: 12)
             WNBadge(count: 120)
             WNBadge(count: 3, emphasis: .quiet)
-            WNBadge(symbol: "at")
+            WNBadge(symbol: WNBadge.mentionSymbol)
             WNBadge(symbol: "plus")
             WNBadge(content: .dot)
             WNBadge(text: "Leaving", emphasis: .neutral)
