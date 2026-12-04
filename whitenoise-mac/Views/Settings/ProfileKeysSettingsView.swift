@@ -34,17 +34,30 @@ struct ProfileKeysSettingsView: View {
             purpose: workspace.activeAccount == nil ? Self.purpose : nil
         ) {
             if let account = workspace.activeAccount {
-                ProfileKeysPublicKeySection(account: account, purpose: Self.purpose)
-                ProfileKeysPrivateKeySection(model: model, localSigning: account.localSigning)
-                if account.localSigning {
-                    ProfileKeysBackupSection(
-                        isExporting: workspace.isExportingPrivateKey,
-                        exportWithoutPassword: {
-                            model.hidePrivateKey()
-                            await workspace.exportActiveAccountPrivateKey(.raw)
-                        },
-                        willExportWithPassword: model.hidePrivateKey
-                    )
+                ProfileKeyGroups {
+                    ProfileKeysPublicKeySection(account: account, purpose: Self.purpose)
+                    ProfileKeysPrivateKeySection(model: model, localSigning: account.localSigning)
+                    if account.localSigning {
+                        ProfileKeysBackupSection(
+                            isExporting: workspace.isExportingPrivateKey,
+                            exportWithoutPassword: {
+                                model.hidePrivateKey()
+                                await workspace.exportActiveAccountPrivateKey(.raw)
+                            },
+                            willExportWithPassword: model.hidePrivateKey
+                        )
+                    }
+                }
+                if !account.localSigning {
+                    // The "Private Key" title closes the groups above; its card follows in a
+                    // section with no header of its own, as Settings → Profile puts its fields
+                    // under the avatar.
+                    Section {
+                        SettingsValueRow(
+                            title: L10n.string("Private key"),
+                            value: L10n.string("Not stored on this Mac")
+                        )
+                    }
                 }
             } else {
                 SettingsSection {
@@ -150,13 +163,9 @@ struct ProfileKeysPrivateKeySection: View {
             } else {
                 // One answer for both the watch-only and the external-signer case, because it is
                 // the same answer: there is no key here to conceal, copy or export. Which of the
-                // two it is belongs to the drawer's profile card, not to a key page.
-                SettingsSection(title: L10n.string("Private Key")) {
-                    SettingsValueRow(
-                        title: L10n.string("Private key"),
-                        value: L10n.string("Not stored on this Mac")
-                    )
-                }
+                // two it is belongs to the drawer's profile card, not to a key page. Only the
+                // title is drawn here; the page puts the "Not stored on this Mac" card under it.
+                Text(L10n.string("Private Key"))
             }
         }
         .alert(
@@ -177,13 +186,38 @@ struct ProfileKeysPrivateKeySection: View {
     }
 }
 
-/// One key as the onboarding panes draw an input: its group title, the field, and the note under
-/// the field, all on the page rather than in a card.
+/// The page's key groups, all on the window background in the header of one section with no rows,
+/// the way Settings → Profile puts its avatar there: a grouped form draws its card around rows
+/// whatever their background, so a field in a row would be a box inside a box.
 ///
-/// A header-only section, the way Settings → Profile puts its avatar on the window background: a
-/// grouped form draws its card around rows whatever their background, so a field in a row would be
-/// a box inside a box. The note takes the field's text inset, as the sign-in pane's hint does, so
-/// the key and the sentence about it start on one line.
+/// One section for all of them, never one each. After a section with no rows the form demotes the
+/// next section's header — its title drops to small grey regular text, glued to the note above it
+/// with no gap between the groups. Inside one header every title is plain `Text` taking the form's
+/// own header style, as "Public Key" always did, and the gap between groups is stated here.
+private struct ProfileKeyGroups<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    /// Between one group's last line and the next group's title: the gap the grouped form leaves
+    /// between a group and the next group's title on the other Settings pages.
+    static var groupSpacing: CGFloat { 28 }
+
+    var body: some View {
+        Section {
+            EmptyView()
+        } header: {
+            VStack(alignment: .leading, spacing: Self.groupSpacing) {
+                content
+            }
+            .textCase(nil)
+        }
+    }
+}
+
+/// One key as the onboarding panes draw an input: its group title, the field, and the note under
+/// the field, all on the page rather than in a card. Placed inside `ProfileKeyGroups`.
+///
+/// The note takes the field's text inset, as the sign-in pane's hint does, so the key and the
+/// sentence about it start on one line.
 private struct ProfileKeyFieldGroup<Title: View, Field: View, Status: View>: View {
     let helper: String
     @ViewBuilder let title: Title
@@ -191,19 +225,14 @@ private struct ProfileKeyFieldGroup<Title: View, Field: View, Status: View>: Vie
     @ViewBuilder let status: Status
 
     var body: some View {
-        Section {
-            EmptyView()
-        } header: {
-            VStack(alignment: .leading, spacing: 8) {
-                title
-                field
-                VStack(alignment: .leading, spacing: 4) {
-                    SettingsFooterText(helper)
-                    status
-                }
-                .padding(.leading, WNInputMetrics.horizontalPadding)
+        VStack(alignment: .leading, spacing: 8) {
+            title
+            field
+            VStack(alignment: .leading, spacing: 4) {
+                SettingsFooterText(helper)
+                status
             }
-            .textCase(nil)
+            .padding(.leading, WNInputMetrics.horizontalPadding)
         }
     }
 }
@@ -388,30 +417,39 @@ struct ProfileKeysBackupSection: View {
     @State private var isConfirmingRawExport = false
 
     var body: some View {
-        // No rows: the group is a task, so the explanation is its footer and the backup is the
-        // footer's actions (M-33), with an ellipsis because a sheet or alert follows. Two plain
-        // buttons side by side: the recommended, password-protected backup is the primary one, at
-        // the trailing edge as a Mac dialog puts its default; the unprotected one is secondary,
-        // and still goes behind its own confirmation.
-        SettingsSection(
-            title: L10n.string("Back Up Your Private Key"),
-            footer: L10n.string(
-                "Keep your private key somewhere safe. If you lose it, White Noise can't recover it. We recommend protecting your backup with a password."
+        // No rows: the group is a task, so its title and explanation sit on the page with the keys
+        // above (`ProfileKeyGroups`), and the backup is its actions trailing under the note, as a
+        // section footer draws them (M-33), with an ellipsis because a sheet or alert follows. Two
+        // plain buttons side by side: the recommended, password-protected backup is the primary
+        // one, at the trailing edge as a Mac dialog puts its default; the unprotected one is
+        // secondary, and still goes behind its own confirmation.
+        VStack(alignment: .leading, spacing: 8) {
+            Text(L10n.string("Back Up Your Private Key"))
+            SettingsFooterText(
+                L10n.string(
+                    "Keep your private key somewhere safe. If you lose it, White Noise can't recover it. We recommend protecting your backup with a password."
+                )
             )
-        ) {
-            EmptyView()
-        } footerActions: {
-            Button(L10n.string("Back Up Without a Password…")) {
-                isConfirmingRawExport = true
-            }
-            .disabled(isExporting)
+            HStack {
+                Button(L10n.string("Back Up Without a Password…")) {
+                    isConfirmingRawExport = true
+                }
+                .disabled(isExporting)
 
-            Button(L10n.string("Back Up With a Password…")) {
-                willExportWithPassword()
-                isShowingEncryptedExport = true
+                Button(L10n.string("Back Up With a Password…")) {
+                    willExportWithPassword()
+                    isShowingEncryptedExport = true
+                }
+                .wnPrimaryButtonStyle()
+                .disabled(isExporting)
             }
-            .wnPrimaryButtonStyle()
-            .disabled(isExporting)
+            // Stated, because the buttons sit in a section header, whose emphasised style would
+            // otherwise reach their labels.
+            .font(.body)
+            .fontWeight(.regular)
+            .wnSecondaryButtonStyle()
+            .wnSettingsRowButton()
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .sheet(isPresented: $isShowingEncryptedExport) {
             EncryptedPrivateKeyExportSheet()
@@ -437,9 +475,12 @@ struct ProfileKeysBackupSection: View {
     }
 }
 
-#Preview("Private key, concealed") {
+#Preview("Private key, concealed, then backup") {
     Form {
-        ProfileKeysPrivateKeySection(model: .preview(), localSigning: true)
+        ProfileKeyGroups {
+            ProfileKeysPrivateKeySection(model: .preview(), localSigning: true)
+            ProfileKeysBackupSection(isExporting: false, exportWithoutPassword: {})
+        }
     }
     .formStyle(.grouped)
     .frame(width: 520)
@@ -447,18 +488,12 @@ struct ProfileKeysBackupSection: View {
 
 #Preview("Private key, revealed") {
     Form {
-        ProfileKeysPrivateKeySection(
-            model: .preview(revealedNsec: "nsec1qqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0jqxz3xm"),
-            localSigning: true
-        )
-    }
-    .formStyle(.grouped)
-    .frame(width: 520)
-}
-
-#Preview("Backup") {
-    Form {
-        ProfileKeysBackupSection(isExporting: false, exportWithoutPassword: {})
+        ProfileKeyGroups {
+            ProfileKeysPrivateKeySection(
+                model: .preview(revealedNsec: "nsec1qqqsyqcyq5rqwzqfpg9scrgwpugpzysnzs23v9ccrydpk8qarc0jqxz3xm"),
+                localSigning: true
+            )
+        }
     }
     .formStyle(.grouped)
     .frame(width: 520)
@@ -466,18 +501,20 @@ struct ProfileKeysBackupSection: View {
 
 #Preview("Key field group") {
     Form {
-        ProfileKeyFieldGroup(helper: "Share this key so people can find and connect with you.") {
-            Text(verbatim: "Public Key")
-        } field: {
-            ProfileKeyField {
-                Text(verbatim: "npub1qy88wumn8ghj7mn0wvhxcmmv9uq3zamnwvaz7tmwdaehgu3wd3skuep0")
-                    .font(.body.monospaced())
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            } accessory: {
-                Image(systemName: "doc.on.doc").keyRowIconFrame()
-                Image(systemName: "qrcode").keyRowIconFrame()
+        ProfileKeyGroups {
+            ProfileKeyFieldGroup(helper: "Share this key so people can find and connect with you.") {
+                Text(verbatim: "Public Key")
+            } field: {
+                ProfileKeyField {
+                    Text(verbatim: "npub1qy88wumn8ghj7mn0wvhxcmmv9uq3zamnwvaz7tmwdaehgu3wd3skuep0")
+                        .font(.body.monospaced())
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } accessory: {
+                    Image(systemName: "doc.on.doc").keyRowIconFrame()
+                    Image(systemName: "qrcode").keyRowIconFrame()
+                }
             }
         }
     }
