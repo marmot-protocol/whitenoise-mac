@@ -1639,7 +1639,9 @@ private struct MemberChip: View {
             .padding(.leading, 4)
             .padding(.trailing, 8)
             .padding(.vertical, MemberChipMetrics.verticalPadding)
-            .background(Color(nsColor: .quaternarySystemFill), in: shape)
+            // The darker system fill: the quaternary one all but vanished on the sidebar's gray
+            // (board round 2026-12-03d).
+            .background(Color(nsColor: .secondarySystemFill), in: shape)
             .contentShape(shape)
         }
         .buttonStyle(.plain)
