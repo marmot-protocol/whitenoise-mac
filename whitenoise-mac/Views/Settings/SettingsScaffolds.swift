@@ -111,6 +111,10 @@ struct SettingsScaffold<Content: View>: View {
     /// puts it in that group's header with `SettingsPurposeTitleHeader` instead.
     var purpose: String?
     var errorSectionTitle: String?
+    /// An error the page already draws inside its own content — Notifications' permission
+    /// guidance, in the permission card — so the error group at the bottom skips that one message
+    /// rather than showing it twice. Any other error still draws there.
+    var inlineError: String?
     /// Shown as a chevron before the title, for a page that is a step inside another page
     /// rather than a destination in the sidebar — Relays' relay detail and Key Packages are two
     /// of these.
@@ -122,6 +126,7 @@ struct SettingsScaffold<Content: View>: View {
         subtitle: String? = nil,
         purpose: String? = nil,
         errorSectionTitle: String? = nil,
+        inlineError: String? = nil,
         back: SettingsBackDestination? = nil,
         @ViewBuilder content: () -> Content
     ) {
@@ -129,8 +134,15 @@ struct SettingsScaffold<Content: View>: View {
         self.subtitle = subtitle
         self.purpose = purpose
         self.errorSectionTitle = errorSectionTitle
+        self.inlineError = inlineError
         self.back = back
         self.content = content()
+    }
+
+    /// The error for the bottom group: the window's, unless the page draws it itself.
+    private var bottomError: String? {
+        guard let error = settings?.lastError, error != inlineError else { return nil }
+        return error
     }
 
     var body: some View {
@@ -155,7 +167,7 @@ struct SettingsScaffold<Content: View>: View {
                     SettingsPurposeHeader(text: purpose)
                 }
                 content
-                SettingsErrorSection(title: errorSectionTitle, error: settings?.lastError)
+                SettingsErrorSection(title: errorSectionTitle, error: bottomError)
             }
             // Buttons styled `.wnPrimaryButtonStyle()`, `.wnSecondaryButtonStyle()` or
             // `.wnDestructiveButtonStyle()` on a settings page are capsules (M-4), at the regular

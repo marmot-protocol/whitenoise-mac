@@ -19,7 +19,13 @@ struct NotificationsSettingsView: View {
 
     var body: some View {
         // No purpose header: those are for Relays, Profile Keys and Developer Tools only (M-33).
-        SettingsScaffold(title: L10n.string("Notifications")) {
+        // While the permission card is up it carries the "allow notifications, then try again"
+        // guidance as its own explanation, so the page's bottom error group leaves it out.
+        SettingsScaffold(
+            title: L10n.string("Notifications"),
+            inlineError: workspace.notificationAuthorizationStatus.canPostNotifications
+                ? nil : WorkspaceState.notificationPermissionGuidance
+        ) {
             // First, and only while there is something to ask for. Every control below it is
             // inert without the permission, so a reader who lands here with notifications off
             // meets the one button that changes that before the switches it would enable.
@@ -87,6 +93,15 @@ struct NotificationsSettingsView: View {
 /// Once permission is settled this draws nothing, because a granted permission is not a setting.
 struct NotificationPermissionSection: View {
     @Environment(WorkspaceState.self) private var workspace
+    @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
+
+    /// The "allow notifications, then try again" guidance, once asking has failed or been refused.
+    /// It replaces the row's subtitle while it stands, in red, rather than opening a second box at
+    /// the bottom of the page (the scaffold skips it there).
+    private var guidance: String? {
+        let guidance = WorkspaceState.notificationPermissionGuidance
+        return settings?.lastError == guidance ? guidance : nil
+    }
 
     var body: some View {
         switch workspace.notificationAuthorizationStatus {
@@ -102,9 +117,10 @@ struct NotificationPermissionSection: View {
                     }
                     .wnPrimaryButtonStyle()
                 } label: {
-                    SettingsToggleLabel(
+                    NotificationPermissionLabel(
                         title: L10n.string("Notifications aren't allowed yet"),
-                        subtitle: L10n.string("Allow notifications to use these options.")
+                        subtitle: L10n.string("Allow notifications to use these options."),
+                        guidance: guidance
                     )
                 }
             }
@@ -117,9 +133,10 @@ struct NotificationPermissionSection: View {
                     }
                     .wnSecondaryButtonStyle()
                 } label: {
-                    SettingsToggleLabel(
+                    NotificationPermissionLabel(
                         title: L10n.string("Notifications are off"),
-                        subtitle: L10n.string("Turn them on in System Settings to use these options.")
+                        subtitle: L10n.string("Turn them on in System Settings to use these options."),
+                        guidance: guidance
                     )
                 }
             }
@@ -128,6 +145,46 @@ struct NotificationPermissionSection: View {
             EmptyView()
         }
     }
+}
+
+/// The permission row's words: its state, then either the usual explanation or, once asking has
+/// failed, the guidance in the error colour in its place.
+struct NotificationPermissionLabel: View {
+    let title: String
+    let subtitle: String
+    let guidance: String?
+
+    var body: some View {
+        if let guidance {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(title)
+                    .foregroundStyle(WNColor.backgroundContentPrimary)
+                Text(guidance)
+                    .font(.caption)
+                    .foregroundStyle(WNColor.intentionErrorContent)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } else {
+            SettingsToggleLabel(title: title, subtitle: subtitle)
+        }
+    }
+}
+
+#Preview("Permission row, with and without guidance") {
+    Form {
+        NotificationPermissionLabel(
+            title: "Notifications are off",
+            subtitle: "Turn them on in System Settings to use these options.",
+            guidance: nil
+        )
+        NotificationPermissionLabel(
+            title: "Notifications are off",
+            subtitle: "Turn them on in System Settings to use these options.",
+            guidance: "Open System Settings > Notifications and allow White Noise notifications, then try again."
+        )
+    }
+    .formStyle(.grouped)
+    .frame(width: 520)
 }
 
 /// The generic wake-up, as the dependent switch under Local notifications (C06, M-33): local
