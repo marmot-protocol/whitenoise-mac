@@ -948,7 +948,7 @@ struct ChatRowContent: View {
                         // The unread signals are prominent `WNBadge`s (M-24); a muted chat's count is
                         // the one quiet exception, while its mention mark stays prominent.
                         if chat.hasMention {
-                            WNBadge(symbol: "at")
+                            WNBadge(symbol: WNBadge.mentionSymbol)
                                 .help(L10n.string("You were mentioned"))
                         }
                         UnreadCountBadge(count: chat.unreadCount, isMuted: chat.muted)
