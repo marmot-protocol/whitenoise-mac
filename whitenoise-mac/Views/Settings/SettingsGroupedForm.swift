@@ -7,13 +7,13 @@
 //  is not here — it is `WNToggle` — and neither are the rows of a choice, which are
 //  `WNSelect`'s: settings is not the only surface that shows either one.
 //
-//  The one idea here is that a group's explanation belongs *under* the group, not inside
-//  it. Each page used to end a `Section` with a bare `Text` in secondary grey, which put a
+//  The one idea here is that a group's explanation belongs outside the card, not inside
+//  it — under a titled group's title, or under an untitled group's card. Each page used to end a `Section` with a bare `Text` in secondary grey, which put a
 //  paragraph on the same visual tier as the toggle it described — inside the same card, in
 //  the same row rhythm, reachable by the same keyboard focus. Worse, the eleven pages
 //  disagreed about which rung that paragraph was set at: `.medium10` on some, `.medium12`
-//  on others, the form's inherited body size on the rest. `SettingsSection`'s `footer`
-//  takes it out of the card and settles the rung in one place.
+//  on others, the form's inherited body size on the rest. `SettingsSection` takes it out of
+//  the card, decides where it sits, and settles the rung in one place.
 //
 //  A group here holds one decision. Two toggles that explain themselves differently are
 //  two groups — a `Divider()` between rows of one `Section` was standing in for that
@@ -24,17 +24,24 @@ import SwiftUI
 
 /// A group of settings rows, with an optional name above it and an optional note below it.
 ///
-/// Where an explanation goes (owner rule, after System Settings' Notification Center): a titled
-/// group carries it as `description`, directly under the title and above the card; a group with
-/// no title carries it as `footer`, under the card. A `description` given without a `title` is
-/// drawn as the footer, so the rule holds whichever a caller passes.
+/// Where an explanation goes (owner rule, after System Settings' Notification Center and Relays'
+/// Account Relays): a titled group carries it directly under the title and above the card; a
+/// group with no title carries it under the card. The section settles this itself, so the rule
+/// holds whichever slot a caller passes:
+/// - titled, with a `footer` and no `description`: the footer is drawn as the description;
+/// - untitled, with a `description`: the description is drawn as the footer;
+/// - titled, with both: the description goes above the card, the footer stays under it.
 ///
-/// The note is the reason this exists: `Section`'s own `footer` renders outside the group's
-/// card, which is where an explanation belongs. Prefer one `SettingsSection` per decision
+/// A selectable footer (`isFooterSelectable`) is a value to copy — a path under the button that
+/// opens it — not an explanation, so it stays under the card even in a titled group.
+///
+/// The note is the reason this exists: `Section`'s own header and footer render outside the
+/// group's card, which is where an explanation belongs. Prefer one `SettingsSection` per decision
 /// so each one can be explained on its own.
 ///
 /// A list's actions (Add Relay…, Clear…) go in `footerActions`: regular buttons trailing under
-/// the note, outside the card, the way System Settings ends a list (M-33). An action that opens a
+/// the card (and any note left there), the way System Settings ends a list (M-33). They stay below
+/// the card even when a titled group's note moves above it. An action that opens a
 /// sheet keeps its ellipsis. The footer cuts them to the Settings capsule and makes them neutral
 /// by default; a style named on one button — `.wnPrimaryButtonStyle()`, say — overrides that
 /// default for that button alone.
@@ -45,8 +52,10 @@ import SwiftUI
 /// `showsFooterActions` false, no footer is built at all.
 struct SettingsSection<Content: View, FooterActions: View>: View {
     var title: String?
-    /// Explains the whole group, under its title. Only meaningful with a `title`.
+    /// Explains the whole group, under its title. Without a `title` it is drawn as the footer.
     var description: String?
+    /// The note under the card. With a `title` and no `description` it is drawn as the
+    /// description instead, unless it is selectable.
     var footer: String?
     /// Passed through to the footer — see `SettingsFooterText.isSelectable`.
     var isFooterSelectable = false
@@ -65,9 +74,18 @@ struct SettingsSection<Content: View, FooterActions: View>: View {
         @ViewBuilder footerActions: () -> FooterActions
     ) {
         self.title = title
-        // Untitled, the explanation belongs under the card.
-        self.description = title == nil ? nil : description
-        self.footer = title == nil ? (footer ?? description) : footer
+        if title == nil {
+            // Untitled, the explanation belongs under the card.
+            self.description = nil
+            self.footer = footer ?? description
+        } else if description == nil, !isFooterSelectable {
+            // Titled, the explanation belongs under the title, above the card.
+            self.description = footer
+            self.footer = nil
+        } else {
+            self.description = description
+            self.footer = footer
+        }
         self.isFooterSelectable = isFooterSelectable
         self.showsFooterActions = showsFooterActions
         self.content = content()
