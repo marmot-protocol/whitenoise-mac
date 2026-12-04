@@ -26,7 +26,8 @@ struct WNBadge: View {
     nonisolated enum Content: Equatable, Sendable {
         case text(String)
         case symbol(String)
-        /// A bare disc with nothing to count: a chat marked unread by hand.
+        /// A chat marked unread by hand, with nothing to count: the count circle with a centred
+        /// asterisk, the same size as the counts and the `+` beside it (board round 2026-12-03d).
         case dot
     }
 
@@ -40,7 +41,9 @@ struct WNBadge: View {
         /// Messages and Signal, so the mark sits under the row's time instead of competing with it,
         /// with room around the digits and the `@` so neither presses on the edge.
         static let circleDiameter: CGFloat = 16
-        static let dotDiameter: CGFloat = 8
+        /// The box a glyph (`@`, `+`, the hand-set unread asterisk) is fitted into, centred in the
+        /// circle by its drawn shape rather than by its type metrics.
+        static let symbolSize: CGFloat = 8
         /// The hairline that keeps a neutral capsule visible on the light sidebar.
         static let neutralBorderWidth: CGFloat = 1
 
@@ -76,12 +79,7 @@ struct WNBadge: View {
     var body: some View {
         switch content {
         case .dot:
-            // Centred in a count circle's box, so the dot sits on the same line as the counts
-            // and `+` beside it instead of riding at the top of the preview row.
-            Circle()
-                .fill(fill)
-                .frame(width: Metrics.dotDiameter, height: Metrics.dotDiameter)
-                .frame(width: circleDiameter, height: circleDiameter)
+            WNBadge(content: .symbol(Self.handSetUnreadSymbol), emphasis: emphasis)
         case .text, .symbol:
             WNBadgeGlyph(content: content)
                 .lineLimit(1)
@@ -117,6 +115,8 @@ struct WNBadge: View {
 
     private var minimumDiameter: CGFloat? { emphasis == .neutral ? nil : circleDiameter }
 
+    static let handSetUnreadSymbol = "asterisk"
+
     private var fill: AnyShapeStyle {
         switch emphasis {
         case .prominent: AnyShapeStyle(WNColor.fillPrimary)
@@ -134,9 +134,9 @@ struct WNBadge: View {
     }
 }
 
-/// The badge's glyph or words in the caption style. A count's digits are semibold and monospaced,
-/// so the capsule does not change width as the number ticks; a glyph is drawn a size smaller, so
-/// the `@` and `+` sit inside their circle with the same room around them as a digit.
+/// The badge's glyph or words in the caption style. A count's digits are medium and monospaced,
+/// so the capsule does not change width as the number ticks and its strokes match the `+` and `@`
+/// beside it (board round 2026-12-03d: semibold digits read heavier than the glyphs).
 private struct WNBadgeGlyph: View {
     let content: WNBadge.Content
 
@@ -144,15 +144,34 @@ private struct WNBadgeGlyph: View {
         switch content {
         case .text(let value):
             Text(verbatim: value)
-                .font(.caption2.weight(.semibold))
+                .font(.caption2.weight(.medium))
                 .monospacedDigit()
         case .symbol(let name):
-            Image(systemName: name)
-                .font(.caption2.weight(.semibold))
-                .imageScale(.small)
+            WNCenteredSymbol(name: name, size: WNBadge.Metrics.symbolSize)
         case .dot:
             EmptyView()
         }
+    }
+}
+
+/// A symbol fitted into a square by its drawn shape, so it sits at the exact centre of the circle
+/// around it. A symbol set as text keeps its type metrics (the baseline, the cap height), which
+/// leave a `+` or a pin a fraction of a point off centre in a 16 pt circle.
+struct WNCenteredSymbol: View {
+    let name: String
+    let size: CGFloat
+    /// A downward nudge, in points, for a glyph whose weight sits off its box's centre (a pin's head).
+    var opticalOffset: CGFloat = 0
+
+    @ScaledMetric(relativeTo: .caption2) private var scale: CGFloat = 1
+
+    var body: some View {
+        Image(systemName: name)
+            .resizable()
+            .fontWeight(.semibold)
+            .scaledToFit()
+            .frame(width: size * scale, height: size * scale)
+            .offset(y: opticalOffset * scale)
     }
 }
 
