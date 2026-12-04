@@ -779,6 +779,12 @@ private struct ConversationView: View {
     /// `TranscriptRow.footer` so the newest message rests above the composer while scrolled
     /// messages pass behind it.
     @State private var floatingComposerHeight: CGFloat = 68
+    /// Chat Info opens a run-loop turn after it is asked for, once the conversation's smaller
+    /// minimum width has reached the window. Presented in the same turn, the slide can start
+    /// against the old minimum: the split view then widens past the window, the whole content
+    /// slides off to the left and snaps back when the slide ends (M-148). Closing is at once.
+    @State private var isInspectorShown = false
+    @State private var inspectorReveal: DispatchWorkItem?
     let chat: ChatItem
     let model: ConversationViewModel
     let chatListModel: ChatListViewModel
@@ -793,12 +799,15 @@ private struct ConversationView: View {
     /// the transcript does.
     let avatarAssets: AvatarAssetStore
 
+    /// Chat Info is asked for: the window's minimum makes room for it from this moment.
+    private var wantsInspector: Bool {
+        !workspace.isTimelineSelectionMode
+            && (workspace.isGroupDetailsPresented || workspace.contactDetailsTarget != nil)
+    }
+
     private var inspectorPresented: Binding<Bool> {
         Binding(
-            get: {
-                !workspace.isTimelineSelectionMode
-                    && (workspace.isGroupDetailsPresented || workspace.contactDetailsTarget != nil)
-            },
+            get: { wantsInspector && isInspectorShown },
             set: { presented in
                 if presented {
                     guard !workspace.isTimelineSelectionMode else { return }
@@ -1208,6 +1217,18 @@ private struct ConversationView: View {
         // Native trailing inspector beside the selected conversation (N06, #1042). Attached after
         // `.conversationToolbar` so the conversation toolbar stays cleanly scoped to the chat pane
         // and never triggers macOS toolbar overflow when the inspector animates open or closed.
+        .onChange(of: wantsInspector, initial: true) { wasWanted, wants in
+            inspectorReveal?.cancel()
+            inspectorReveal = nil
+            guard wants, !wasWanted else {
+                // Closing, or already open when the conversation appears: no slide to wait for.
+                isInspectorShown = wants
+                return
+            }
+            let reveal = DispatchWorkItem { MainActor.assumeIsolated { isInspectorShown = true } }
+            inspectorReveal = reveal
+            DispatchQueue.main.async(execute: reveal)
+        }
         .inspector(isPresented: inspectorPresented) {
             Group {
                 if let contact = workspace.contactDetailsTarget {
