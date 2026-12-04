@@ -607,7 +607,8 @@ struct SettingsDevicesStorageRelaysViewTests {
 
         let sheetSize = Self.hostedSize(AddRelaySheet(model: model))
         #expect(sheetSize.width >= 440)
-        #expect(sheetSize.height >= 360)
+        // Title, the URL field with its helper, and the footer: no longer the Use For group.
+        #expect(sheetSize.height >= 140)
     }
 
     @Test func developerModeKeyPackagesQuarantinedGroupsAndAIAgentsRenderCleanly() async {

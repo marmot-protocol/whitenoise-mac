@@ -2,14 +2,15 @@
 //  AddRelaySheet.swift
 //  whitenoise-mac
 //
-//  Adding a relay: a URL, what the account should use it for, and one press that publishes both.
+//  Adding a relay: a URL, and one press that publishes it to both of the account's relay lists.
 //
-//  `wn-ios-prototype`'s `AddRelaySheet`, kept whole: "a URL field, the helper ... and a `Use For`
-//  selection. Every new relay role starts selected. Add remains system-disabled for a duplicate,
-//  malformed, or empty URL and for an empty role selection." Add applies immediately — nothing is
-//  staged, which is why this sheet has no Save of its own. It stays open while the relay lists are
-//  published, so a failure is shown here with the URL and roles still in place, and closes once
-//  publication succeeds.
+//  `wn-ios-prototype`'s `AddRelaySheet` without its `Use For` selection: every new relay role
+//  started selected there, and here every new relay simply takes both — Profile and Inbox — so the
+//  sheet asks only for the URL. Which lists a relay is on is still edited afterwards, on the
+//  relay's own page. Add remains system-disabled for a duplicate, malformed, or empty URL. Add
+//  applies immediately — nothing is staged, which is why this sheet has no Save of its own. It
+//  stays open while the relay lists are published, so a failure is shown here with the URL still
+//  in place, and closes once publication succeeds.
 //
 //  The one difference is the rule the helper states. The prototype accepts `wss://` only; this app
 //  also accepts cleartext `ws://` on a loopback host so a local development relay is usable, and
@@ -23,8 +24,6 @@ struct AddRelaySheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var relayURL = ""
-    /// "Every new relay role starts selected."
-    @State private var selectedRoles = Set(RelayRole.allCases)
     /// True from the press of Add until publication finishes.
     @State private var isAdding = false
     /// The last attempt's failure, kept until the next attempt.
@@ -37,27 +36,15 @@ struct AddRelaySheet: View {
         RelayURLValidator.normalized(relayURL)
     }
 
-    /// The uses already published for the relay this sheet last tried to add, when that attempt
-    /// succeeded for only some of them. They stay checked and locked: `addRelay` only adds uses, so
-    /// unchecking one here could not take it back.
-    private var publishedRoles: Set<RelayRole> {
-        let key = RelayURLValidator.identity(normalizedURL)
-        guard !key.isEmpty, key == attemptedKey, let endpoint = model.endpoints.first(where: { $0.id == key })
-        else { return [] }
-        return endpoint.roles
-    }
-
-    /// What Add asks for: the checked uses and the ones already published.
-    private var requestedRoles: Set<RelayRole> {
-        selectedRoles.union(publishedRoles)
-    }
+    /// What Add asks for: every use, so a new relay joins both the Profile and the Inbox list.
+    private static let requestedRoles = Set(RelayRole.allCases)
 
     private var isDuplicate: Bool {
         let key = RelayURLValidator.identity(normalizedURL)
         guard !key.isEmpty, let endpoint = model.endpoints.first(where: { $0.id == key }) else { return false }
         // A relay this sheet published for only some of its uses, the rest failing, can be added
         // again for the uses still missing; `addRelay` skips the ones it already has.
-        return key != attemptedKey || requestedRoles.isSubset(of: endpoint.roles)
+        return key != attemptedKey || Self.requestedRoles.isSubset(of: endpoint.roles)
     }
 
     /// Malformed only once something has been typed, so an untouched field is not scolded.
@@ -69,20 +56,17 @@ struct AddRelaySheet: View {
         !normalizedURL.isEmpty
             && !isMalformed
             && !isDuplicate
-            && !requestedRoles.isEmpty
             && !model.isSaving
             && !isAdding
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            // No hairlines under the title or over the buttons: the form's own spacing separates
-            // them, as in the other short-editor sheets (M-31).
+            // No hairlines under the title or over the buttons: the form's spacing separates them,
+            // as in the other short-editor sheets (M-31).
             AddRelaySheetHeader()
             AddRelaySheetForm(
                 relayURL: $relayURL,
-                selectedRoles: $selectedRoles,
-                publishedRoles: publishedRoles,
                 validationError: validationError,
                 addError: addError,
                 isAdding: isAdding,
@@ -121,7 +105,7 @@ struct AddRelaySheet: View {
     private func add() {
         guard canAdd else { return }
         let relay = normalizedURL
-        let roles = requestedRoles
+        let roles = Self.requestedRoles
         addError = nil
         attemptedKey = RelayURLValidator.identity(relay)
         isAdding = true
@@ -149,87 +133,58 @@ private struct AddRelaySheetHeader: View {
             Spacer()
         }
         .padding(.horizontal, 20)
-        // The form's own top inset is the gap to the first row.
+        // The form's top inset is the gap to the field's label.
         .padding(.top, 16)
     }
 }
 
+/// The URL field on the sheet itself, not in a grouped card: its label above, the field, and the
+/// helper — or what is wrong with the typed URL — under it.
 private struct AddRelaySheetForm: View {
     @Binding var relayURL: String
-    @Binding var selectedRoles: Set<RelayRole>
-    /// Uses a partly failed Add already published for this URL: shown checked and locked.
-    let publishedRoles: Set<RelayRole>
     let validationError: String?
     let addError: String?
     let isAdding: Bool
     let onSubmit: () -> Void
 
     var body: some View {
-        Form {
-            SettingsSection(
-                title: L10n.string("Relay URL"),
-                footer: validationError == nil ? L10n.string("Enter a relay URL that starts with “wss://”.") : nil
-            ) {
-                TextField(
-                    L10n.string("Relay URL"),
-                    text: $relayURL,
-                    prompt: Text(L10n.string("wss://relay.example.com"))
+        VStack(alignment: .leading, spacing: 8) {
+            Text(L10n.string("Relay URL"))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(WNColor.textPrimary)
+                .accessibilityHidden(true)
+
+            TextField(
+                L10n.string("Relay URL"),
+                text: $relayURL,
+                prompt: Text(L10n.string("wss://relay.example.com"))
+            )
+            .labelsHidden()
+            // Apple's rounded field across the sheet, so it reads as editable (C15).
+            .textFieldStyle(.roundedBorder)
+            .frame(maxWidth: .infinity)
+            .onSubmit(onSubmit)
+
+            // The helper, replaced by the complaint while there is one, so the sheet grows by at
+            // most a line.
+            Text(validationError ?? L10n.string("Enter a relay URL that starts with “wss://”."))
+                .font(.caption)
+                .foregroundStyle(
+                    validationError == nil ? WNColor.backgroundContentSecondary : WNColor.intentionErrorContent
                 )
-                .labelsHidden()
-                // A field across the row, so it reads as editable rather than as a value (C15).
-                .textFieldStyle(.roundedBorder)
-                .frame(maxWidth: .infinity)
-                .onSubmit(onSubmit)
-
-                if let validationError {
-                    Text(validationError)
-                        .font(.caption)
-                        .foregroundStyle(WNColor.intentionErrorContent)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-
-            // The same `Use For` section `RelayDetailSettingsView` draws, so the choice made here
-            // and the choice edited later are visibly the same choice: one per role, each explained
-            // in its subtitle, no glyphs (M-33). A checkbox here, since it is an option of this
-            // sheet that applies with Add, not a live setting (M-60).
-            SettingsSection(
-                title: L10n.string("Use For"),
-                // Add is unavailable with no role chosen; this says why.
-                footer: selectedRoles.union(publishedRoles).isEmpty
-                    ? L10n.string("Choose at least one use for this relay.") : nil
-            ) {
-                ForEach(RelayRole.allCases) { role in
-                    WNToggle(
-                        isOn: Binding(
-                            get: { selectedRoles.contains(role) || publishedRoles.contains(role) },
-                            set: { isSelected in
-                                if isSelected {
-                                    selectedRoles.insert(role)
-                                } else {
-                                    selectedRoles.remove(role)
-                                }
-                            }
-                        ),
-                        presentation: .checkbox
-                    ) {
-                        SettingsToggleLabel(title: role.label, subtitle: role.explanation)
-                    }
-                    .disabled(publishedRoles.contains(role))
-                }
-            }
+                .fixedSize(horizontal: false, vertical: true)
 
             // Last, so the failure sits just above the buttons that retry it.
-            if addError != nil {
-                SettingsSection {
-                    SettingsErrorView(error: addError)
-                }
+            if let addError {
+                SettingsErrorView(error: addError)
+                    .padding(.top, 4)
             }
         }
         .disabled(isAdding)
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
-        .scrollDisabled(true)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20)
+        .padding(.top, 16)
+        .padding(.bottom, 20)
     }
 }
 
@@ -272,8 +227,8 @@ private struct AddRelaySheetFooter: View {
         .wnButtonShape(.capsule)
         .buttonBorderShape(.capsule)
         .controlSize(.large)
-        // As far from the bottom edge as from the trailing one; the form's own bottom inset is
-        // the gap above.
+        // As far from the bottom edge as from the trailing one; the form's bottom inset is the gap
+        // above.
         .padding(.horizontal, 20)
         .padding(.bottom, 20)
     }

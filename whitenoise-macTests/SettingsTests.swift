@@ -3636,10 +3636,10 @@ struct SettingsTests: WorkspaceTestSupport {
         #expect(model.settings == before)
     }
 
-    /// The prototype's Add Relay sheet activates every selected role in one action, which here is
-    /// two published lists from one press.
+    /// The Add Relay sheet puts a new relay on both lists in one action: two published lists from
+    /// one press.
     @MainActor
-    @Test func addRelayAssignsEverySelectedRoleInOneAction() async throws {
+    @Test func addRelayAssignsEveryRoleInOneAction() async throws {
         let (model, _) = await relayEditingModel()
 
         await model.addRelay("wss://new.example", roles: [.profile, .inbox])
