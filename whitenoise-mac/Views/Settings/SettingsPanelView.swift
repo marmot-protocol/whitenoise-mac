@@ -69,7 +69,28 @@ struct SettingsPanelView: View {
             case .agents:
                 AIAgentsSettingsView(model: model.agentSettings)
             case .support:
-                SupportSettingsView()
+                SupportSettingsView(
+                    model: model.support,
+                    source: .workspace(workspace),
+                    selectedChatId: workspace.selectedChat?.id
+                ) {
+                    // The selected conversation exactly as the main window's detail pane draws it.
+                    if let chat = workspace.selectedChat,
+                        let scope = session.accountScope,
+                        scope.account.id == workspace.activeAccountId
+                    {
+                        if let conversation = scope.selectedConversationModel,
+                            conversation.groupIdHex == chat.id
+                        {
+                            ConversationView(chat: chat, model: conversation, scope: scope)
+                        } else {
+                            ConversationSwitchingPlaceholderView(
+                                chat: chat,
+                                metadata: workspace.conversationMetadataByChat[chat.id]
+                            )
+                        }
+                    }
+                }
             case .donate:
                 DonateSettingsView()
             case .developerMode:

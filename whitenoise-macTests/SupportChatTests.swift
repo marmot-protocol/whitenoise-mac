@@ -1,0 +1,139 @@
+//
+//  SupportChatTests.swift
+//  whitenoise-macTests
+//
+//  Settings → Support: finding, opening and starting the chat with White Noise Support.
+//
+
+import Foundation
+import MarmotKit
+import Testing
+
+@testable import whitenoise_mac
+
+@MainActor
+struct SupportChatTests {
+    private static let supportKey = "npub1support"
+    /// What `FakeMarmotRuntime.normalizeMemberRef` answers for a reference it was not taught.
+    private static let supportAccountIdHex = "alice1234567890alice1234567890alice1234567890alice1234567890"
+
+    private static func directChat(_ id: String, peer: String = supportAccountIdHex) -> ChatItem {
+        ChatItem(
+            id: id,
+            title: "White Noise Support",
+            subtitle: "",
+            preview: "",
+            updatedAt: .now,
+            avatarSeed: peer,
+            directPeerAccountIdHex: peer,
+            pictureURL: nil,
+            unreadCount: 0,
+            isDirect: true
+        )
+    }
+
+    private static func groupChat(_ id: String) -> ChatItem {
+        ChatItem(
+            id: id,
+            title: "Project Room",
+            subtitle: "",
+            preview: "",
+            updatedAt: .now,
+            avatarSeed: id,
+            pictureURL: nil,
+            unreadCount: 0,
+            isDirect: false
+        )
+    }
+
+    private static func workspace() async throws -> (WorkspaceState, FakeMarmotRuntime, String) {
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        return (state, runtime, try #require(state.activeAccountId))
+    }
+
+    /// Opening the page must not create the support chat or send anything: iOS creates it only on
+    /// Start Chat. An archived support chat is opened where it is, not unarchived.
+    @Test func openingSupportNeverCreatesOrChangesAChat() async throws {
+        let (state, runtime, accountId) = try await Self.workspace()
+        let source = SupportChatSource.workspace(state)
+        let model = SupportChatViewModel(pubkey: Self.supportKey, runtime: runtime)
+
+        await model.resolveContact()
+        #expect(model.contact?.accountIdHex == Self.supportAccountIdHex)
+        #expect(model.supportChatId(from: source) == nil)
+        #expect(runtime.startDirectConversationPeers.isEmpty)
+        #expect(runtime.createdGroupMemberRefs.isEmpty)
+
+        state.upsertArchivedChat(Self.directChat("archived-support"), forAccountId: accountId)
+        let chatId = try #require(model.supportChatId(from: source))
+        #expect(chatId == "archived-support")
+        model.open(chatId, from: source)
+
+        #expect(state.selection == .chat("archived-support"))
+        #expect(runtime.archivedGroup == nil)
+        #expect(runtime.startDirectConversationPeers.isEmpty)
+        #expect(runtime.createdGroupMemberRefs.isEmpty)
+    }
+
+    /// An existing support chat is the one the page opens, and leaving the page puts back the
+    /// conversation that was open before.
+    @Test func existingSupportChatIsFoundOpenedAndLeftAsFound() async throws {
+        let (state, runtime, accountId) = try await Self.workspace()
+        for chat in [
+            Self.groupChat("project"),
+            Self.directChat("someone-else", peer: String(repeating: "c", count: 64)),
+            Self.directChat("support-dm"),
+        ] {
+            state.upsertChat(chat, forAccountId: accountId)
+        }
+        state.selectChat(try #require(state.chatItem(accountId: accountId, chatId: "project")))
+        let source = SupportChatSource.workspace(state)
+        let model = SupportChatViewModel(pubkey: Self.supportKey, runtime: runtime)
+
+        await model.resolveContact()
+        let chatId = try #require(model.supportChatId(from: source))
+        #expect(chatId == "support-dm")
+        #expect(model.shouldOpenAutomatically(chatId))
+        model.open(chatId, from: source)
+
+        #expect(state.selection == .chat("support-dm"))
+        #expect(!model.shouldOpenAutomatically(chatId))
+        #expect(runtime.startDirectConversationPeers.isEmpty)
+
+        model.leave(from: source)
+        #expect(state.selection == .chat("project"))
+    }
+
+    /// Start Chat is the consent to create it, through the app's ordinary direct-chat start. The
+    /// new chat's row names no peer yet, and the page must still treat it as the support chat.
+    @Test func startChatCreatesTheSupportChatThroughTheDirectChatStart() async throws {
+        let (state, runtime, _) = try await Self.workspace()
+        let source = SupportChatSource.workspace(state)
+        let model = SupportChatViewModel(pubkey: Self.supportKey, runtime: runtime)
+        await model.resolveContact()
+
+        await model.start(from: source)
+
+        #expect(runtime.startDirectConversationPeers == [Self.supportKey])
+        #expect(state.selection == .chat("created-group"))
+        #expect(model.supportChatId(from: source) == "created-group")
+        #expect(!model.showsFailure)
+    }
+
+    /// A build without a support account shows the links alone instead of a chat that cannot start.
+    @Test func aBuildWithoutASupportKeyHasNoSupportChat() async throws {
+        #expect(SupportContactBuildConfig.current(infoDictionary: [:]) == nil)
+        #expect(
+            SupportContactBuildConfig.current(
+                infoDictionary: [SupportContactBuildConfig.infoDictionaryKey: "$(WN_SUPPORT_PUBKEY)"]) == nil)
+
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
+        let model = SupportChatViewModel(pubkey: nil, runtime: runtime)
+        await model.resolveContact()
+
+        #expect(model.isUnavailable)
+        #expect(model.contact == nil)
+    }
+}

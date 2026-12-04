@@ -28,4 +28,9 @@ WN_MODERATION_REPORT_PUBKEY_Debug = npub1vnlg8lzm48f3awy0lqqhff66rzaxxyqf85twvyr
 WN_MODERATION_REPORT_PUBKEY_Release = npub1cwlgauttl8fr3va4gy0sawq62sjt8hrz4wc200pvkrz6fjdj7tlseeq8rl
 WN_MODERATION_REPORT_PUBKEY = $(WN_MODERATION_REPORT_PUBKEY_$(CONFIGURATION))
 
+// The White Noise Support account (an npub, public by design) that Settings → Support chats with.
+// Every flavor uses the same account, as White Noise for iOS does. Leave it empty to show only the
+// Website and Email links.
+WN_SUPPORT_PUBKEY = npub1zymqqmvktw8lkr5dp6zzw5xk3fkdqcynj4l3f080k3amy28ses6setzznv
+
 #include? "AppSecrets.xcconfig"

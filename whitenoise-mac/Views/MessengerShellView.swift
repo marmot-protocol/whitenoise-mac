@@ -258,18 +258,7 @@ private struct DetailPaneView: View {
                             if let model = scope.selectedConversationModel,
                                 model.groupIdHex == chat.id
                             {
-                                ConversationView(
-                                    chat: chat,
-                                    model: model,
-                                    chatListModel: scope.chatListModel,
-                                    attachmentModel: scope.attachmentModel(groupIdHex: chat.id),
-                                    safetyModel: scope.safetyModel(groupIdHex: chat.id),
-                                    disbandModel: scope.disbandModel(groupIdHex: chat.id),
-                                    accountDevicesModel: scope.accountDevicesModel(groupIdHex: chat.id),
-                                    deviceLinking: scope.deviceLinking,
-                                    blockedUsersModel: scope.blockedUsers,
-                                    avatarAssets: scope.avatarAssets
-                                )
+                                ConversationView(chat: chat, model: model, scope: scope)
                             } else {
                                 ConversationSwitchingPlaceholderView(
                                     chat: chat,
@@ -716,7 +705,26 @@ private struct PendingNavigationKey: Equatable {
     let hasPresentedWindow: Bool
 }
 
-private struct ConversationView: View {
+extension ConversationView {
+    /// The selected chat's conversation with the models its account scope owns for it: the
+    /// detail pane's, and the one Settings → Support embeds for the support chat.
+    init(chat: ChatItem, model: ConversationViewModel, scope: AccountScope) {
+        self.init(
+            chat: chat,
+            model: model,
+            chatListModel: scope.chatListModel,
+            attachmentModel: scope.attachmentModel(groupIdHex: chat.id),
+            safetyModel: scope.safetyModel(groupIdHex: chat.id),
+            disbandModel: scope.disbandModel(groupIdHex: chat.id),
+            accountDevicesModel: scope.accountDevicesModel(groupIdHex: chat.id),
+            deviceLinking: scope.deviceLinking,
+            blockedUsersModel: scope.blockedUsers,
+            avatarAssets: scope.avatarAssets
+        )
+    }
+}
+
+struct ConversationView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.locale) private var locale
     @Environment(\.timestampReferenceDate) private var timestampReferenceDate
