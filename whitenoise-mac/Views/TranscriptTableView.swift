@@ -362,6 +362,9 @@ where Row.ID == String {
     /// While a trailing pane slides, the column's width: the one the table will have once it ends.
     private var heldColumnWidth: CGFloat?
     private var heldColumnRelease: DispatchWorkItem?
+    /// A pane width change waiting for the slide's first step, so the rows re-wrap as the pane
+    /// starts to move, not while its content is still being built.
+    private var pendingPaneChange: CGFloat?
     private var observers: [NSObjectProtocol] = []
 
     private struct CachedHeight {
@@ -736,6 +739,12 @@ where Row.ID == String {
 
     private func containerResized() {
         guard let tableView else { return }
+        if let change = pendingPaneChange, let clip = scrollView?.contentView.bounds.width,
+            abs(clip - measuredWidth) >= 0.5
+        {
+            pendingPaneChange = nil
+            holdColumn(changingBy: change)
+        }
         if let held = heldColumnWidth, let clip = scrollView?.contentView.bounds.width, abs(clip - held) < 0.5 {
             // The slide has arrived: the column follows the table again, outside this notification.
             DispatchQueue.main.async { [weak self] in self?.releaseHeldColumn() }
@@ -780,7 +789,24 @@ where Row.ID == String {
         guard newWidth != paneWidth else { return }
         let change = newWidth - paneWidth
         paneWidth = newWidth
-        guard let tableView, let column = tableView.tableColumns.first, measuredWidth > 0 else { return }
+        guard measuredWidth > 0 else { return }
+        // A change before the last one's slide began cancels or adds to it.
+        let pending = (pendingPaneChange ?? 0) + change
+        pendingPaneChange = pending == 0 ? nil : pending
+        // If the width never moves (no slide), nothing is held.
+        heldColumnRelease?.cancel()
+        let release = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated {
+                self?.pendingPaneChange = nil
+                self?.releaseHeldColumn()
+            }
+        }
+        heldColumnRelease = release
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: release)
+    }
+
+    private func holdColumn(changingBy change: CGFloat) {
+        guard let tableView, let column = tableView.tableColumns.first else { return }
         let target = max(1, (heldColumnWidth ?? measuredWidth) - change)
         heldColumnWidth = target
         widthSettle?.cancel()
