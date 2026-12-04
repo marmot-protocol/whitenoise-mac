@@ -11,18 +11,13 @@ import MarmotKit
 import SwiftUI
 
 /// The unread signal: a prominent `WNBadge` with the count, capped at "99+", or a bare dot when
-/// the chat was marked unread by hand and there is nothing to count (M-24).
+/// the chat was marked unread by hand and there is nothing to count (M-24). A muted chat's count
+/// is the same badge; the bell-slash beside the title says it is muted (M-120).
 struct UnreadCountBadge: View {
     let count: Int
-    /// A muted chat's count is quiet: the same circle in the neutral fill, so muting quiets
-    /// the list as it quiets notifications. A mention mark beside it stays prominent (M-24).
-    var isMuted = false
 
     var body: some View {
-        if count > 0, isMuted {
-            // Through WNBadge itself, so the quiet count keeps the scaled circle, in gray.
-            WNBadge(count: count, emphasis: .quiet)
-        } else if count > 0 {
+        if count > 0 {
             WNBadge(count: count)
         } else {
             WNBadge(content: .dot)
@@ -960,13 +955,12 @@ struct ChatRowContent: View {
                     if rowStatus == .pendingInvite {
                         PendingInviteBadge()
                     } else if chat.hasUnread {
-                        // The unread signals are prominent `WNBadge`s (M-24); a muted chat's count is
-                        // the one quiet exception, while its mention mark stays prominent.
+                        // The unread signals are prominent `WNBadge`s, muted or not (M-24, M-120).
                         if chat.hasMention {
                             WNBadge(symbol: WNBadge.mentionSymbol)
                                 .help(L10n.string("You were mentioned"))
                         }
-                        UnreadCountBadge(count: chat.unreadCount, isMuted: chat.muted)
+                        UnreadCountBadge(count: chat.unreadCount)
                     }
                 }
             }
