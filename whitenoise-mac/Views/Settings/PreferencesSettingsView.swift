@@ -60,21 +60,24 @@ struct PreferencesSettingsView: View {
     }
 }
 
-/// The Launch at Login switch with what Login Items has to say back under its title: the error
-/// from the last attempt, or one of the two states where macOS has the final word, as the row's
-/// status line, with the approval button in the same row. One row, so no divider separates a
-/// warning from the switch it is about.
+/// The Launch at Login switch, with the one state where macOS has the final word — approval in
+/// Login Items — as the row's status line and its button in the same row.
+///
+/// A change Login Items refuses is not a standing condition of the page, so it is reported once,
+/// in an alert, when the switch is turned and fails; the switch then shows what Login Items
+/// actually reports, which leaves it off after a failed attempt to turn it on.
 ///
 /// The switch sits trailing at the title's height and the words stack leading, because a
 /// toggle's own label cannot hold a button that stays clickable apart from the switch.
 struct LaunchAtLoginRow: View {
     let controller: LaunchAtLoginController
+    @State private var failure: LaunchAtLoginFailure?
 
     var body: some View {
         let title = L10n.string("Launch White Noise at Login")
 
         HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 SettingsToggleLabel(
                     title: title,
                     subtitle: L10n.string(
@@ -89,27 +92,72 @@ struct LaunchAtLoginRow: View {
             WNToggle(
                 isOn: Binding(
                     get: { controller.isEnabled },
-                    set: { controller.setEnabled($0) }
+                    set: { setEnabled($0) }
                 )
             ) {
                 Text(title)
             }
             .labelsHidden()
         }
+        .alert(
+            failure?.title ?? "",
+            isPresented: Binding(
+                get: { failure != nil },
+                set: { if !$0 { failure = nil } }
+            ),
+            presenting: failure
+        ) { _ in
+            Button(L10n.string("OK")) {}
+        } message: { failure in
+            Text(failure.message)
+        }
+    }
+
+    private func setEnabled(_ enabled: Bool) {
+        controller.setEnabled(enabled)
+        failure = LaunchAtLoginFailure(
+            turningOn: enabled,
+            errorMessage: controller.errorMessage,
+            status: controller.status
+        )
     }
 }
 
-/// The Launch at Login row's status line, empty while Login Items has nothing to report.
+/// Why the last turn of the Launch at Login switch did not take, or `nil` from `init` when it did.
+struct LaunchAtLoginFailure: Equatable {
+    let title: String
+    let message: String
+
+    /// - Parameters:
+    ///   - turningOn: The value the switch was turned to.
+    ///   - errorMessage: What ServiceManagement threw, if it threw.
+    ///   - status: Login Items' status after the attempt.
+    init?(turningOn: Bool, errorMessage: String?, status: LaunchAtLoginStatus) {
+        if turningOn {
+            title = L10n.string("Couldn’t Turn On Launch at Login")
+            if let errorMessage {
+                message = errorMessage
+            } else if status == .notFound {
+                // Registration went through but macOS still has no login item for this copy.
+                message = L10n.string("macOS could not find White Noise's login item.")
+            } else {
+                // Enabled, or waiting for approval in Login Items, which the row itself explains.
+                return nil
+            }
+        } else {
+            guard let errorMessage else { return nil }
+            title = L10n.string("Couldn’t Turn Off Launch at Login")
+            message = errorMessage
+        }
+    }
+}
+
+/// The Launch at Login row's status line, empty unless Login Items is waiting for approval.
 struct LaunchAtLoginStatusLine: View {
     let controller: LaunchAtLoginController
 
     var body: some View {
-        if let error = controller.errorMessage {
-            SettingsErrorView(error: error)
-        }
-
-        switch controller.status {
-        case .requiresApproval:
+        if controller.status == .requiresApproval {
             SettingsStatusNote(
                 text: L10n.string("White Noise needs approval in Login Items before it can open at login."),
                 intention: .warning
@@ -119,15 +167,6 @@ struct LaunchAtLoginStatusLine: View {
                 controller.openSystemSettings()
             }
             .wnSecondaryButtonStyle()
-
-        case .notFound:
-            SettingsStatusNote(
-                text: L10n.string("macOS could not find White Noise's login item."),
-                intention: .warning
-            )
-
-        case .notRegistered, .enabled:
-            EmptyView()
         }
     }
 }
@@ -236,9 +275,9 @@ struct QuickReactionSlot: View {
     }
 }
 
-/// A slot drawn as a neutral circular control on the grouped card (C15), like the quick-reaction
-/// strip in chat: a hairline so it does not dissolve into the card's own gray, and the fill steps
-/// for hover and press that a plain button drops.
+/// A slot drawn as a bare emoji at rest (C15), with the circular fill steps for hover and press
+/// that a plain button drops. No outline: the emoji is the control, and the circle appears only
+/// while the pointer or a press is on it. The circle stays the hit target.
 private struct QuickReactionSlotButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         QuickReactionSlotChrome(configuration: configuration)
@@ -251,14 +290,13 @@ private struct QuickReactionSlotChrome: View {
 
     private var fill: Color {
         if configuration.isPressed { return WNColor.fillSecondaryActive }
-        return isHovered ? WNColor.fillSecondaryHover : WNColor.fillSecondary
+        return isHovered ? WNColor.fillSecondaryHover : .clear
     }
 
     var body: some View {
         let shape = Circle()
         configuration.label
             .background(fill, in: shape)
-            .overlay(shape.strokeBorder(WNColor.borderTertiary, lineWidth: 1))
             .contentShape(shape)
             .onHover { isHovered = $0 }
     }
