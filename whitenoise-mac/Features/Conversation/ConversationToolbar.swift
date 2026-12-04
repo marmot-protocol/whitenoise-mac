@@ -1,3 +1,4 @@
+import AppKit
 import MarmotKit
 import SwiftUI
 
@@ -77,6 +78,7 @@ struct ConversationToolbarModifier: ViewModifier {
             // At once, not sliding: the pane's content is gone on the first frame of a slide (M-148).
             var transaction = Transaction(animation: nil)
             transaction.disablesAnimations = true
+            InspectorCollapse.collapseNow(in: NSApp.keyWindow)
             withTransaction(transaction) { workspace.closeGroupDetails() }
         } else {
             Task {
