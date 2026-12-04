@@ -179,7 +179,7 @@ struct SidebarGlobalSearchRow: View {
                 }
             }
             .padding(.vertical, 8)
-            .chatRowSelectionChrome(isSelected ? .unemphasized : .unselected)
+            .chatRowSelectionChrome(isSelected ? .selected : .unselected)
             .accessibilityElement(children: .combine)
         }
         .buttonStyle(.plain)
