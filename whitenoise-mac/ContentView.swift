@@ -86,7 +86,8 @@ struct ContentView: View {
             // The one deliberate exception is the chat transcript, which re-disables it and
             // re-enables per bubble on hover; see ConversationView (whitenoise-mac#205).
             .textSelection(.enabled)
-            .frame(minWidth: 940, minHeight: 620)
+            // The chat list (300 pt), chat info (380 pt) and a 300 pt transcript between them (M-148).
+            .frame(minWidth: 980, minHeight: 620)
             .preferredColorScheme(workspace.preferredColorScheme)
             .environment(\.locale, workspace.preferredLocale)
             .environment(\.timestampReferenceDate, timestampReferenceDate)
