@@ -358,6 +358,9 @@ private struct SettingsSidebarRowLabel: View {
             Image(systemName: systemImage)
                 .font(SettingsSidebarRowMetrics.symbolFont)
                 .imageScale(.medium)
+                // Monochrome whatever a symbol prefers: multi-part symbols (Devices' Mac and
+                // phone) stay one ink like their neighbours.
+                .symbolRenderingMode(.monochrome)
                 .foregroundStyle(.primary)
                 .frame(width: iconColumnWidth, height: SettingsSidebarRowMetrics.iconColumnHeight)
                 .accessibilityHidden(true)
