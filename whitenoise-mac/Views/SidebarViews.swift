@@ -505,10 +505,12 @@ private struct SidebarAccountNoticeRows: View {
         Group {
             if let deviceLinking, AccountDeviceWarningsBanner.hasWarnings(deviceLinking) {
                 AccountDeviceWarningsBanner(model: deviceLinking, onOpenDevicesSettings: onOpenDevicesSettings)
+                    .padding(.bottom, bottomMargin(for: .deviceWarnings))
                     .modifier(SidebarNoticeRowHeightReader(row: .deviceWarnings, onChange: onRowHeightChange))
             }
             if let historyNotices, !historyNotices.accountNotices.isEmpty {
                 AccountHistoryNoticesView(model: historyNotices)
+                    .padding(.bottom, bottomMargin(for: .historyNotices))
                     .modifier(SidebarNoticeRowHeightReader(row: .historyNotices, onChange: onRowHeightChange))
             }
             if let recoveryStatus, recoveryStatus.isCatchingUp {
@@ -517,6 +519,7 @@ private struct SidebarAccountNoticeRows: View {
             }
             if showsPostLinkNotice, let deviceLinking, deviceLinking.showsPostLinkChatsNotice {
                 PostLinkChatsNoticeBanner(model: deviceLinking, onOpenDevicesSettings: onOpenDevicesSettings)
+                    .padding(.bottom, bottomMargin(for: .postLinkChats))
                     .modifier(SidebarNoticeRowHeightReader(row: .postLinkChats, onChange: onRowHeightChange))
             }
         }
@@ -527,6 +530,24 @@ private struct SidebarAccountNoticeRows: View {
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
         .selectionDisabled()
+    }
+
+    /// Below the last callout, on top of its own margin, so the first chat row sits as far under
+    /// the notices as the notices sit under the toolbar's glass (board round 2026-12-03d). The
+    /// "Catching up" row is a row rather than a callout and keeps the list's own spacing.
+    static let lastCalloutBottomMargin: CGFloat = 8
+
+    private var shownRows: [SidebarNoticeRow] {
+        var rows: [SidebarNoticeRow] = []
+        if let deviceLinking, AccountDeviceWarningsBanner.hasWarnings(deviceLinking) { rows.append(.deviceWarnings) }
+        if let historyNotices, !historyNotices.accountNotices.isEmpty { rows.append(.historyNotices) }
+        if let recoveryStatus, recoveryStatus.isCatchingUp { rows.append(.catchingUp) }
+        if showsPostLinkNotice, let deviceLinking, deviceLinking.showsPostLinkChatsNotice { rows.append(.postLinkChats) }
+        return rows
+    }
+
+    private func bottomMargin(for row: SidebarNoticeRow) -> CGFloat {
+        shownRows.last == row ? Self.lastCalloutBottomMargin : 0
     }
 }
 
