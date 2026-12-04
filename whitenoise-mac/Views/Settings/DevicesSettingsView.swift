@@ -951,9 +951,6 @@ private struct LinkedDeviceSheetForm: View {
                     .font(.body)
                     .fontWeight(.regular)
                     .frame(maxWidth: .infinity)
-                    // Out to the cards' edges below, so the field is as wide as they are while its
-                    // title keeps the header's inset, on one line with "Details" (owner, 2026-12-04).
-                    .padding(.horizontal, -Self.headerInset)
                     .disabled(busy)
                     .onSubmit {
                         guard !busy, !isTooLong else { return }
@@ -967,6 +964,9 @@ private struct LinkedDeviceSheetForm: View {
                             .foregroundStyle(WNColor.intentionErrorContent)
                     }
                 }
+                // Out to the cards' edges below: the field is as wide as they are, and its title and
+                // note sit on the field's leading edge, as Apple aligns a field's label (M-143).
+                .padding(.horizontal, -Self.headerInset)
                 .textCase(nil)
             }
 
