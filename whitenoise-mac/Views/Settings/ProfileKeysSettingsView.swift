@@ -3,7 +3,7 @@
 //  whitenoise-mac
 //
 //  The Profile Keys page: the public key you hand out, the private key you never do, and
-//  the two ways the private one leaves this Mac as a file.
+//  the backup that takes the private one off this Mac as a file.
 //
 //  Ported from `wn-ios-prototype`'s `ProfileKeysSettingsView` and the Profile Keys section
 //  of its `docs/screens/settings.md`. Three groups, each one key or one task, and each one
@@ -41,10 +41,9 @@ struct ProfileKeysSettingsView: View {
                         ProfileKeysBackupSection(
                             isExporting: workspace.isExportingPrivateKey,
                             exportWithoutPassword: {
-                                model.hidePrivateKey()
                                 await workspace.exportActiveAccountPrivateKey(.raw)
                             },
-                            willExportWithPassword: model.hidePrivateKey
+                            willBackUp: model.hidePrivateKey
                         )
                     }
                 }
@@ -81,10 +80,9 @@ struct ProfileKeysSettingsView: View {
 /// The key you hand to other people: the whole thing, on one line, with the copy and QR controls at
 /// the field's trailing edge.
 ///
-/// One line and middle-truncated rather than the three wrapped lines this used to draw. An npub is
-/// an opaque 63-character string — nobody reads the middle of one, they check the ends against
-/// another copy of itself. The full value is still selectable, and the copy button is what anyone
-/// actually uses.
+/// One line that never wraps (M-134): the whole npub is in the field, selectable, and scrolls
+/// sideways inside it, as a text field's overflow does. The copy button is what anyone actually
+/// uses.
 private struct ProfileKeysPublicKeySection: View {
     @Environment(WorkspaceState.self) private var workspace
     let account: AccountItem
@@ -98,13 +96,10 @@ private struct ProfileKeysPublicKeySection: View {
             SettingsPurposeTitleHeader(purpose: purpose, title: L10n.string("Public Key"))
         } field: {
             ProfileKeyField {
-                Text(verbatim: npub)
-                    .font(.body.monospaced())
-                    .foregroundStyle(WNColor.backgroundContentSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                ProfileKeyScrollingValue {
+                    Text(verbatim: npub)
+                        .textSelection(.enabled)
+                }
             } accessory: {
                 CopyToClipboardButton(
                     value: npub,
@@ -247,34 +242,49 @@ extension ProfileKeyFieldGroup where Status == EmptyView {
     }
 }
 
-/// The onboarding input's box around a value that is read, not typed: `WNInput`'s ground, outline,
-/// insets and 40pt height, with the key's controls in its trailing edge.
-///
-/// Cut with the radius a one-line field's capsule has, applied to a rounded rectangle, as `WNInput`
-/// does for its multi-line field: at one line it is the onboarding pill, and a revealed private key
-/// that wraps grows into a box with the pill's corners rather than a lozenge.
+/// The app's regular text field around a value that is read, not typed (M-134): rounded-rect
+/// corners on the text background with a hairline border, the chrome AI Agents' Public Key field
+/// has, never a pill, with the key's controls in its trailing edge. One line at the regular
+/// field height.
 private struct ProfileKeyField<Value: View, Accessory: View>: View {
     @ViewBuilder let value: Value
     @ViewBuilder let accessory: Accessory
 
-    private var shape: AnyShape {
-        AnyShape(RoundedRectangle(cornerRadius: WNInputMetrics.multilineCornerRadius, style: .continuous))
-    }
+    @Environment(\.controlSize) private var controlSize
 
     var body: some View {
-        HStack(spacing: WNInputMetrics.accessorySpacing) {
+        let shape = RoundedRectangle(cornerRadius: 6, style: .continuous)
+
+        HStack(spacing: 4) {
             value
             accessory
         }
-        .padding(.leading, WNInputMetrics.horizontalPadding)
-        .padding(.trailing, 8)
-        .padding(.vertical, WNInputMetrics.verticalPadding)
-        .frame(minHeight: WNInputMetrics.singleLineHeight)
+        .padding(.leading, 8)
+        .padding(.trailing, 4)
+        .frame(minHeight: WNPillFieldMetrics.height(for: controlSize))
         // Stated, because the field sits in a section header, whose emphasised style would
-        // otherwise reach the control glyphs.
+        // otherwise reach the value and the control glyphs.
         .font(.body)
-        .background { shape.fill(WNColor.fillSecondary) }
-        .wnInputOutline(shape, isFocused: false)
+        .fontWeight(.regular)
+        .background(WNColor.backgroundPrimary, in: shape)
+        .overlay(shape.strokeBorder(WNColor.borderTertiary, lineWidth: 1))
+    }
+}
+
+/// A key on one line that scrolls sideways inside its field rather than wrapping or truncating, as
+/// a text field's overflow does, with no scroll bar of its own.
+private struct ProfileKeyScrollingValue<Value: View>: View {
+    @ViewBuilder let value: Value
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            value
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .scrollIndicators(.never)
+        .foregroundStyle(WNColor.backgroundContentSecondary)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -326,20 +336,21 @@ private struct PrivateKeyValue: View {
     var body: some View {
         Group {
             if let revealedNsec {
-                // Wraps in full once revealed: someone checking a backup by eye has to be able to
-                // compare every character, which a middle-truncated line hides.
-                Text(revealedNsec)
-                    .fixedSize(horizontal: false, vertical: true)
-                    // Disabled outright, not merely left unset: ContentView turns selection on for
-                    // the whole window, and a selectable key could be copied without passing the
-                    // "Copy Private Key?" confirmation or getting the concealed pasteboard marker.
-                    .textSelection(.disabled)
+                // One line once revealed, scrolling sideways inside the field (M-134): every
+                // character can still be compared by eye, which a truncated line would hide.
+                ProfileKeyScrollingValue {
+                    Text(revealedNsec)
+                        // Disabled outright, not merely left unset: ContentView turns selection on
+                        // for the whole window, and a selectable key could be copied without
+                        // passing the "Copy Private Key?" confirmation or getting the concealed
+                        // pasteboard marker.
+                        .textSelection(.disabled)
+                }
             } else {
                 ConcealedKeyBullets()
+                    .foregroundStyle(WNColor.backgroundContentSecondary)
             }
         }
-        .font(.body.monospaced())
-        .foregroundStyle(WNColor.backgroundContentSecondary)
         .frame(maxWidth: .infinity, alignment: .leading)
         .clipped()
         .privacySensitive()
@@ -384,7 +395,7 @@ private struct ConcealedKeyBullets: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlay {
                 Canvas { context, size in
-                    let bullet = context.resolve(Text(verbatim: "•").font(.body.monospaced()))
+                    let bullet = context.resolve(Text(verbatim: "•").font(.body))
                     let bulletSize = bullet.measure(in: size)
                     guard bulletSize.width > 0 else { return }
 
@@ -400,29 +411,25 @@ private struct ConcealedKeyBullets: View {
     }
 }
 
-/// The two ways the private key becomes a file, under the iOS client's framing: a backup, with the
-/// password-protected one first and recommended.
+/// The backup, under the iOS client's framing: one button that opens the backup sheet, where
+/// "Protect with a password" is on by default (M-134).
 ///
-/// Ordered rather than presented as equals. The password-protected backup is a NIP-49
-/// `ncryptsec1` file that is useless to whoever finds it without the password; the other one is
-/// the account itself, in a file, and it goes behind a confirmation that says so.
+/// The password-protected backup is a NIP-49 `ncryptsec1` file that is useless to whoever finds it
+/// without the password; the other one is the account itself, in a file, so the sheet puts it
+/// behind a confirmation that says so.
 struct ProfileKeysBackupSection: View {
     @Environment(\.locale) private var locale
     let isExporting: Bool
     let exportWithoutPassword: @MainActor () async -> Void
-    /// Runs as the password sheet opens, so a revealed key is not left on the page behind it.
-    var willExportWithPassword: @MainActor () -> Void = {}
+    /// Runs as the backup sheet opens, so a revealed key is not left on the page behind it.
+    var willBackUp: @MainActor () -> Void = {}
 
-    @State private var isShowingEncryptedExport = false
-    @State private var isConfirmingRawExport = false
+    @State private var isShowingBackup = false
 
     var body: some View {
         // No rows: the group is a task, so its title and explanation sit on the page with the keys
-        // above (`ProfileKeyGroups`), and the backup is its actions trailing under the note, as a
-        // section footer draws them (M-33), with an ellipsis because a sheet or alert follows. Two
-        // plain buttons side by side: the recommended, password-protected backup is the primary
-        // one, at the trailing edge as a Mac dialog puts its default; the unprotected one is
-        // secondary, and still goes behind its own confirmation.
+        // above (`ProfileKeyGroups`), and the backup is one action trailing under the note, as a
+        // section footer draws them (M-33), with an ellipsis because a sheet follows.
         VStack(alignment: .leading, spacing: 8) {
             Text(L10n.string("Back Up Your Private Key"))
             SettingsFooterText(
@@ -430,47 +437,24 @@ struct ProfileKeysBackupSection: View {
                     "Keep your private key somewhere safe. If you lose it, White Noise can't recover it. We recommend protecting your backup with a password."
                 )
             )
-            HStack {
-                Button(L10n.string("Back Up Without a Password…")) {
-                    isConfirmingRawExport = true
-                }
-                .disabled(isExporting)
-
-                Button(L10n.string("Back Up With a Password…")) {
-                    willExportWithPassword()
-                    isShowingEncryptedExport = true
-                }
-                .wnPrimaryButtonStyle()
-                .disabled(isExporting)
+            Button(L10n.string("Back Up Private Key…")) {
+                willBackUp()
+                isShowingBackup = true
             }
-            // Stated, because the buttons sit in a section header, whose emphasised style would
-            // otherwise reach their labels.
+            .disabled(isExporting)
+            // Stated, because the button sits in a section header, whose emphasised style would
+            // otherwise reach its label.
             .font(.body)
             .fontWeight(.regular)
             .wnSecondaryButtonStyle()
             .wnSettingsRowButton()
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
-        .sheet(isPresented: $isShowingEncryptedExport) {
-            EncryptedPrivateKeyExportSheet()
+        .sheet(isPresented: $isShowingBackup) {
+            EncryptedPrivateKeyExportSheet(exportWithoutPassword: exportWithoutPassword)
                 .environment(\.locale, locale)
                 // The sheet inherits the settings scaffold's capsule; sheets keep their own shape.
                 .wnButtonShape(.rounded)
-        }
-        .confirmationDialog(
-            L10n.string("Export Without a Password?"),
-            isPresented: $isConfirmingRawExport,
-            titleVisibility: .visible
-        ) {
-            Button(L10n.string("Export Key"), role: .destructive) {
-                Task { await exportWithoutPassword() }
-            }
-            Button(L10n.string("Cancel"), role: .cancel) {}
-        } message: {
-            Text(
-                L10n.string(
-                    "We recommend exporting with a password to protect your private key. Without one, anyone with the exported key can use your profile. Keep it safe and don't share it."
-                ))
         }
     }
 }
@@ -506,11 +490,9 @@ struct ProfileKeysBackupSection: View {
                 Text(verbatim: "Public Key")
             } field: {
                 ProfileKeyField {
-                    Text(verbatim: "npub1qy88wumn8ghj7mn0wvhxcmmv9uq3zamnwvaz7tmwdaehgu3wd3skuep0")
-                        .font(.body.monospaced())
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    ProfileKeyScrollingValue {
+                        Text(verbatim: "npub1qy88wumn8ghj7mn0wvhxcmmv9uq3zamnwvaz7tmwdaehgu3wd3skuep0")
+                    }
                 } accessory: {
                     Image(systemName: "doc.on.doc").keyRowIconFrame()
                     Image(systemName: "qrcode").keyRowIconFrame()
