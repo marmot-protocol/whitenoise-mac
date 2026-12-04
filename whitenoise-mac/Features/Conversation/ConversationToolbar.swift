@@ -129,13 +129,11 @@ struct ConversationToolbarModifier: ViewModifier {
                 } else {
                     ToolbarItem(placement: .navigation) {
                         Button(action: toggleChatInfo) {
-                            // The header is Chat Info's one toolbar control: it opens and closes the
-                            // pane, and holds a soft fill while the pane is open (M-147).
+                            // The header opens Chat Info and, clicked again, closes it (M-147).
                             ConversationToolbarHeaderLabel(
                                 chat: chat,
                                 subtitle: toolbarSubtitle,
-                                disappearingSeconds: toolbarDisappearingSeconds,
-                                isHighlighted: isDetailsPanePresented
+                                disappearingSeconds: toolbarDisappearingSeconds
                             )
                         }
                         .buttonStyle(.plain)
@@ -151,13 +149,32 @@ struct ConversationToolbarModifier: ViewModifier {
                         ToolbarSpacer(.flexible, placement: .primaryAction)
                     }
 
+                    // While Chat Info is open, a clear ✕ over the pane's leading edge closes it,
+                    // the way the small cards close (M-136, M-147); the spacer after it keeps Find
+                    // and More at the trailing edge.
+                    if isDetailsPanePresented {
+                        ToolbarItem(placement: .primaryAction) {
+                            Button(action: toggleChatInfo) {
+                                Label(L10n.string("Hide Chat Info", locale: locale), systemImage: "xmark")
+                            }
+                            .help(L10n.string("Hide Chat Info", locale: locale))
+                            .accessibilityIdentifier("conversation.info.close")
+                        }
+
+                        if #available(macOS 26.0, *) {
+                            ToolbarSpacer(.flexible, placement: .primaryAction)
+                        }
+                    }
+
                     // Find and More: one trailing group of unframed template symbols (M-20). No
                     // Info button: the header opens Chat Info, and More and the Conversation menu
                     // name it (M-147).
                     ToolbarItemGroup(placement: .primaryAction) {
-                        // A plain button, no "on" state: the open Find bar already shows it is
-                        // open, and Done and Escape close it (M-147).
-                        Button(action: onSearch) {
+                        // No "on" state: the open Find bar already shows it is open. Clicked while
+                        // the bar is open, it closes it, as Done and Escape do (M-147).
+                        Button {
+                            if model.search.isActive { onCloseSearch() } else { onSearch() }
+                        } label: {
                             Label(L10n.string("Find", locale: locale), systemImage: "magnifyingglass")
                         }
                         .help(L10n.string("Find in Conversation…", locale: locale))
@@ -215,8 +232,6 @@ struct ConversationToolbarHeaderLabel: View {
     let subtitle: String
     /// The chat's disappearing-message timer, drawn after the subtitle in its compact form.
     var disappearingSeconds: UInt64? = nil
-    /// Chat Info is open: the header, which toggles it, holds a soft fill (M-147).
-    var isHighlighted = false
 
     var body: some View {
         HStack(spacing: Self.avatarSpacing) {
@@ -247,11 +262,6 @@ struct ConversationToolbarHeaderLabel: View {
             }
         }
         .padding(MessagesLayout.conversationHeaderInset)
-        .background {
-            if isHighlighted {
-                Capsule().fill(WNColor.fillSecondary)
-            }
-        }
         .frame(minWidth: 0, alignment: .leading)
         .layoutPriority(-1)
         .contentShape(Rectangle())
