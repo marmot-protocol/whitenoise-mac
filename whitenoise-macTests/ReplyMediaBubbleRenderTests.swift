@@ -27,10 +27,11 @@ import Testing
         )
         let fill = try #require(swatch.colorAt(x: 8, y: 8)?.usingColorSpace(.sRGB))
 
-        // The outgoing bubble's trailing edge sits at the row's trailing padding; this column is
-        // inside the bubble's inset strip, beside the media. Detached, the media card fills it with
-        // its own pixels and the bubble's fill covers only the short quote.
-        let column = Int((Self.rowWidth - Self.rowPadding - MessageReplyMediaLayout.outerInset / 2) * Self.scale)
+        // The outgoing bubble's trailing edge sits at the row's trailing padding, less the column
+        // kept free for the selection mark; this column is inside the bubble's inset strip, beside
+        // the media. Detached, the media card fills it with its own pixels and the bubble's fill
+        // covers only the short quote.
+        let column = Self.bubbleInsetColumn
         let run = Self.longestRun(of: fill, inColumn: column, of: rep)
         let gridHeight = MessageMediaGridPresentation.gridHeight(
             totalCount: 1, maxWidth: MessageVisualMediaGrid.width, spacing: 3)
@@ -45,7 +46,7 @@ import Testing
             in: .aqua
         )
         let fill = try #require(swatch.colorAt(x: 8, y: 8)?.usingColorSpace(.sRGB))
-        let column = Int((Self.rowWidth - Self.rowPadding - MessageReplyMediaLayout.outerInset / 2) * Self.scale)
+        let column = Self.bubbleInsetColumn
 
         // The negative control: without a reply there is no bubble around the media to find.
         #expect(Self.longestRun(of: fill, inColumn: column, of: rep) < Int(40 * Self.scale))
@@ -56,6 +57,10 @@ import Testing
     private static let scale: CGFloat = 2
     private static let rowWidth = TranscriptPerformanceRows.width
     private static let rowPadding = TranscriptPerformanceRows.horizontalPadding
+    /// A pixel column inside an outgoing bubble's inset strip, beside its media.
+    private static let bubbleInsetColumn = Int(
+        (rowWidth - rowPadding - MessageSelectionMark.contentClearance - MessageReplyMediaLayout.outerInset / 2)
+            * scale)
 
     private static func message(reply: Bool) -> MessageItem {
         MessageItem(

@@ -255,7 +255,7 @@ struct TimelineTests: WorkspaceTestSupport {
 
         let chips = try #require(bubbleSource.range(of: "MessageReactionChips("))
         let standaloneMetadata = try #require(
-            bubbleSource.range(of: "if !message.hasBubbleContent, showsBubbleMetadata {"))
+            bubbleSource.range(of: "if !message.hasBubbleContent, showsBubbleMetadata,"))
         #expect(chips.lowerBound < standaloneMetadata.lowerBound)
     }
 
