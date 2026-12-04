@@ -253,16 +253,42 @@ struct WebImageSearchViewModelTests {
         #expect(model.selection == nil)
     }
 
-    /// Re-searching to check one more idea must not throw away the answer already found.
-    @Test func searchingAgainKeepsTheSelection() async {
-        let held = Self.result("held")
-        let model = WebImageSearchViewModel(client: FakeGroupImageSearchClient(results: [Self.result("other")]))
+    /// Next crops the held result, so a new query whose results no longer show it drops it
+    /// rather than leaving Next armed with a picture the person cannot see.
+    @Test func aNewQueryDropsASelectionItsResultsDoNotShow() async {
+        let cat = Self.result("cat")
+        let dog = Self.result("dog")
+        let model = WebImageSearchViewModel(
+            client: FakeGroupImageSearchClient(resultsByQuery: ["cat": [cat], "dog": [dog]]))
 
-        model.select(held)
-        model.query = "marmot"
+        model.query = "cat"
+        await model.search()
+        model.select(cat)
+        #expect(model.selection == cat)
+
+        model.query = "dog"
         await model.search()
 
-        #expect(model.selection == held)
+        #expect(model.results == [dog])
+        #expect(model.selection == nil)
+    }
+
+    /// Re-searching to check one more idea keeps the held result when it is still on screen.
+    @Test func aNewQueryKeepsASelectionItsResultsStillShow() async {
+        let shared = Self.result("shared")
+        let model = WebImageSearchViewModel(
+            client: FakeGroupImageSearchClient(resultsByQuery: [
+                "marmot": [shared], "alpine marmot": [Self.result("other"), shared],
+            ]))
+
+        model.query = "marmot"
+        await model.search()
+        model.select(shared)
+
+        model.query = "alpine marmot"
+        await model.search()
+
+        #expect(model.selection == shared)
     }
 
     @Test func arrowKeysMoveTheSelectionByColumnAndRowAndStopAtTheEdges() async {
