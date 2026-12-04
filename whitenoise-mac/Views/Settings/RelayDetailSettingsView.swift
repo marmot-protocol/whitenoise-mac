@@ -53,7 +53,6 @@ struct RelayDetailSettingsView: View {
                 SettingsValueRow(
                     title: L10n.string("URL"),
                     value: relay.url,
-                    monospaced: true,
                     truncatesMiddle: true,
                     isSelectable: true
                 )

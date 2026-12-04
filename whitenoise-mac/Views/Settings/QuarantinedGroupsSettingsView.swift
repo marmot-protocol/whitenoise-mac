@@ -61,7 +61,6 @@ private struct QuarantinedGroupSettingsRow: View {
             SettingsValueRow(
                 title: L10n.string("Group ID"),
                 value: DisplayText.short(group.groupIdHex, head: 12, tail: 8),
-                monospaced: true,
                 isSelectable: true
             )
 
