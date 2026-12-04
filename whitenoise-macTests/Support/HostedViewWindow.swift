@@ -92,8 +92,26 @@ final class HostedViewWindow {
         // Flipped, so row 0 of the bitmap is the top of the view, as `colorAt` reads it.
         context.cgContext.translateBy(x: 0, y: CGFloat(rep.pixelsHigh))
         context.cgContext.scaleBy(x: Self.scale, y: -Self.scale)
+        // Liquid Glass draws through a backdrop layer and SDF layers, which `render(in:)` cannot
+        // draw: with a backdrop in the tree the whole capture comes out blank. Those layers are
+        // hidden for the capture, so everything around the glass (a list under a glass foot) is
+        // still read. A tree with no backdrop is captured untouched.
+        let glass = Self.containsBackdrop(layer) ? Self.glassLayers(in: layer).filter { !$0.isHidden } : []
+        glass.forEach { $0.isHidden = true }
         layer.render(in: context.cgContext)
+        glass.forEach { $0.isHidden = false }
         return rep
+    }
+
+    private static func glassLayers(in layer: CALayer) -> [CALayer] {
+        let name = NSStringFromClass(type(of: layer))
+        if name.contains("Backdrop") || name.contains("SDF") { return [layer] }
+        return (layer.sublayers ?? []).flatMap(glassLayers(in:))
+    }
+
+    private static func containsBackdrop(_ layer: CALayer) -> Bool {
+        NSStringFromClass(type(of: layer)).contains("Backdrop")
+            || (layer.sublayers ?? []).contains(where: containsBackdrop)
     }
 
     /// A left click at `point`, in points from the window's top-left corner.

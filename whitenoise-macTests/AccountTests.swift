@@ -3328,7 +3328,7 @@ struct AccountTests: WorkspaceTestSupport {
             .components(separatedBy: .whitespacesAndNewlines).joined()
         #expect(
             normalized.contains(
-                "if!workspace.showsMessengerChrome{OnboardingView(model:session.accountScope?.onboarding)}else{"
+                "}elseifworkspace.activeAccount?.signedOut!=false{OnboardingView(model:session.accountScope?.onboarding)}else{"
             )
         )
     }
