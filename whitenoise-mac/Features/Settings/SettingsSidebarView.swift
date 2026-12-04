@@ -464,6 +464,9 @@ private struct SettingsSidebarDestructiveSection: View {
 private struct SettingsSidebarVersionFoot: View {
     var body: some View {
         SettingsVersionFooter()
+            // The menu's rows are navigation, not text, but the version stays copyable for a bug
+            // report, as it was under the list before it moved into it (M-99).
+            .textSelection(.enabled)
             .padding(.bottom, 12)
             .frame(maxWidth: .infinity)
             .listRowInsets(EdgeInsets())
