@@ -51,8 +51,10 @@ final class WebImageSearchViewModel {
     private(set) var isLoadingMorePages = false
     /// Why the last attempt at the next page failed. The results already shown stay.
     private(set) var pagingError: String?
-    /// The result the person is holding. Kept across searches: re-searching to check one more
-    /// idea must not throw away an answer already found, because only **Next** commits.
+    /// The result the person is holding. A new query's first page drops it unless that first
+    /// page shows it again (a later page of the new query does not count, since it is not on
+    /// screen yet), and a failed or emptied search drops it too: **Next** must never crop a
+    /// picture the grid no longer shows.
     private(set) var selection: GroupImageSearchResult?
 
     @ObservationIgnored private let client: any GroupImageSearchClient
@@ -74,6 +76,13 @@ final class WebImageSearchViewModel {
 
     var isSearching: Bool {
         phase == .searching
+    }
+
+    /// The selection **Next** may act on: only while the grid that shows it is on screen. While a
+    /// new query's first page is on its way the selection is kept, so it survives when that page
+    /// shows it again, but nothing can be committed until the page has arrived.
+    var committableSelection: GroupImageSearchResult? {
+        phase == .loaded ? selection : nil
     }
 
     /// Whether the empty grid is answering the query in the field, rather than one typed over.
@@ -100,6 +109,7 @@ final class WebImageSearchViewModel {
             results = []
             answeredQuery = nil
             hasMorePages = false
+            selection = nil
             phase = .idle
             return
         }
@@ -115,12 +125,19 @@ final class WebImageSearchViewModel {
                 let page = try await client.searchImages(query: query, page: 1)
                 guard !Task.isCancelled, let self else { return }
                 self.results = Self.unique(page.results)
+                // Matched by id, like the rest of the model, and re-taken from the new page: the same
+                // picture can come back under another query with a different title or credit, and
+                // Next should use what the grid now draws.
+                if let selection = self.selection {
+                    self.selection = self.results.first { $0.id == selection.id }
+                }
                 self.answeredQuery = query
                 self.hasMorePages = page.hasMorePages
                 self.nextPage = page.page + 1
                 self.phase = .loaded
             } catch {
                 guard !Task.isCancelled, !(error is CancellationError), let self else { return }
+                self.selection = nil
                 self.phase = .failed(UserFacingError.message(for: error))
             }
         }

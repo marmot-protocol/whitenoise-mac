@@ -82,7 +82,7 @@ struct WebImageSearchSheet<Header: View, Sources: View>: View {
             Divider()
 
             WebImageSearchFooter(
-                selection: model.selection,
+                selection: model.committableSelection,
                 isCommitting: isCommitting,
                 onCancel: onCancel,
                 onNext: next
@@ -94,7 +94,7 @@ struct WebImageSearchSheet<Header: View, Sources: View>: View {
     }
 
     private func next() {
-        guard !isCommitting, let selection = model.selection else { return }
+        guard !isCommitting, let selection = model.committableSelection else { return }
         onNext(selection)
     }
 }
@@ -262,7 +262,7 @@ private struct WebImageSearchGrid: View {
                 }
             }
             .onKeyPress(.return) {
-                guard model.selection != nil, !isDisabled else { return .ignored }
+                guard model.committableSelection != nil, !isDisabled else { return .ignored }
                 onNext()
                 return .handled
             }

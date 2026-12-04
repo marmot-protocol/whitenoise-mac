@@ -253,16 +253,126 @@ struct WebImageSearchViewModelTests {
         #expect(model.selection == nil)
     }
 
-    /// Re-searching to check one more idea must not throw away the answer already found.
-    @Test func searchingAgainKeepsTheSelection() async {
-        let held = Self.result("held")
-        let model = WebImageSearchViewModel(client: FakeGroupImageSearchClient(results: [Self.result("other")]))
+    /// Next crops the held result, so a new query whose results no longer show it drops it
+    /// rather than leaving Next armed with a picture the person cannot see.
+    @Test func aNewQueryDropsASelectionItsResultsDoNotShow() async {
+        let cat = Self.result("cat")
+        let dog = Self.result("dog")
+        let model = WebImageSearchViewModel(
+            client: FakeGroupImageSearchClient(resultsByQuery: ["cat": [cat], "dog": [dog]]))
 
-        model.select(held)
-        model.query = "marmot"
+        model.query = "cat"
+        await model.search()
+        model.select(cat)
+        #expect(model.selection == cat)
+
+        model.query = "dog"
         await model.search()
 
-        #expect(model.selection == held)
+        #expect(model.results == [dog])
+        #expect(model.selection == nil)
+    }
+
+    /// Re-searching to check one more idea keeps the held result when it is still on screen.
+    @Test func aNewQueryKeepsASelectionItsResultsStillShow() async {
+        let shared = Self.result("shared")
+        let model = WebImageSearchViewModel(
+            client: FakeGroupImageSearchClient(resultsByQuery: [
+                "marmot": [shared], "alpine marmot": [Self.result("other"), shared],
+            ]))
+
+        model.query = "marmot"
+        await model.search()
+        model.select(shared)
+
+        model.query = "alpine marmot"
+        await model.search()
+
+        #expect(model.selection == shared)
+    }
+
+    /// The same picture can come back under another query with different metadata. It is still
+    /// on screen, so the selection stays, and it follows the instance the grid now draws.
+    @Test func aNewQueryKeepsTheSelectionByIdAndTakesTheNewMetadata() async {
+        let original = Self.result("shared")
+        let retitled = Self.result("shared", title: "Alpine marmot")
+        let model = WebImageSearchViewModel(
+            client: FakeGroupImageSearchClient(resultsByQuery: ["marmot": [original], "alpine": [retitled]]))
+
+        model.query = "marmot"
+        await model.search()
+        model.select(original)
+
+        model.query = "alpine"
+        await model.search()
+
+        #expect(model.selection == retitled)
+        #expect(model.selection?.title == "Alpine marmot")
+    }
+
+    /// A new query whose first page fails replaces the grid with the error, so the held result
+    /// is no longer on screen and Next must not crop it.
+    @Test func aFailedNewQueryDropsTheSelection() async {
+        let cat = Self.result("cat")
+        let model = WebImageSearchViewModel(
+            client: FakeGroupImageSearchClient(resultsByQuery: ["cat": [cat]], failingQueries: ["dog"]))
+
+        model.query = "cat"
+        await model.search()
+        model.select(cat)
+        #expect(model.committableSelection == cat)
+
+        model.query = "dog"
+        await model.search()
+
+        guard case .failed = model.phase else {
+            Issue.record("Expected the search to fail, got \(model.phase)")
+            return
+        }
+        #expect(model.selection == nil)
+        #expect(model.committableSelection == nil)
+    }
+
+    @Test func emptyingTheFieldAndSearchingDropsTheSelection() async {
+        let cat = Self.result("cat")
+        let model = WebImageSearchViewModel(client: FakeGroupImageSearchClient(resultsByQuery: ["cat": [cat]]))
+
+        model.query = "cat"
+        await model.search()
+        model.select(cat)
+
+        model.query = ""
+        await model.search()
+
+        #expect(model.selection == nil)
+    }
+
+    /// While a new query's first page is on its way a spinner replaces the grid: the selection
+    /// is kept for when that page shows it again, but Next has nothing to commit.
+    @Test func nothingIsCommittableWhileANewQueryIsPending() async {
+        let client = GatedImageSearchClient()
+        let model = WebImageSearchViewModel(client: client)
+        let shared = Self.result("shared")
+
+        model.query = "marmot"
+        let first = Task { await model.search() }
+        await client.waitForRequests(1)
+        await client.answer(query: "marmot", with: [shared])
+        await first.value
+        model.select(shared)
+        #expect(model.committableSelection == shared)
+
+        model.query = "alpine marmot"
+        let second = Task { await model.search() }
+        await client.waitForRequests(2)
+
+        #expect(model.isSearching)
+        #expect(model.committableSelection == nil)
+
+        await client.answer(query: "alpine marmot", with: [shared])
+        await second.value
+
+        #expect(model.committableSelection == shared)
     }
 
     @Test func arrowKeysMoveTheSelectionByColumnAndRowAndStopAtTheEdges() async {
@@ -303,10 +413,10 @@ struct WebImageSearchViewModelTests {
 
     // MARK: - Helpers
 
-    private static func result(_ id: String) -> GroupImageSearchResult {
+    private static func result(_ id: String, title: String? = nil) -> GroupImageSearchResult {
         GroupImageSearchResult(
             id: id,
-            title: "Image \(id)",
+            title: title ?? "Image \(id)",
             imageURL: "https://example.com/\(id).png",
             thumbnailURL: nil,
             creator: "A Photographer",

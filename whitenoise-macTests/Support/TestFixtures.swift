@@ -119,8 +119,9 @@ func pollUserDiscovery(
 
 /// A web image search that answers from a fixed list of pages, without the network.
 ///
-/// Every query gets the same pages; `failures` makes one page throw instead, once per entry, so a
-/// test can fail a page and then watch a retry succeed.
+/// Every query gets the same pages unless `resultsByQuery` answers it with its own single page;
+/// `failures` makes one page throw instead, once per entry, so a test can fail a page and then
+/// watch a retry succeed.
 actor FakeGroupImageSearchClient: GroupImageSearchClient {
     struct Request: Equatable {
         let query: String
@@ -131,7 +132,13 @@ actor FakeGroupImageSearchClient: GroupImageSearchClient {
         var errorDescription: String? { "The image search service is unreachable." }
     }
 
-    private let pages: [[GroupImageSearchResult]]
+    /// Where answers come from: one paged list whatever the query, or one page per query.
+    private enum Mode {
+        case pages([[GroupImageSearchResult]])
+        case byQuery([String: [GroupImageSearchResult]], failing: Set<String>)
+    }
+
+    private let mode: Mode
     private var failures: [Int: Int]
     private(set) var requests: [Request] = []
 
@@ -143,8 +150,15 @@ actor FakeGroupImageSearchClient: GroupImageSearchClient {
 
     /// `pages[0]` is page 1. A page past the end answers empty.
     init(pages: [[GroupImageSearchResult]], failingPages: [Int] = []) {
-        self.pages = pages
+        self.mode = .pages(pages)
         self.failures = failingPages.reduce(into: [:]) { $0[$1, default: 0] += 1 }
+    }
+
+    /// Each query gets its own single page; a query not listed answers empty, and a query in
+    /// `failingQueries` throws every time.
+    init(resultsByQuery: [String: [GroupImageSearchResult]], failingQueries: Set<String> = []) {
+        self.mode = .byQuery(resultsByQuery, failing: failingQueries)
+        self.failures = [:]
     }
 
     func searchImages(query: String, page: Int) async throws -> GroupImageSearchPage {
@@ -153,8 +167,15 @@ actor FakeGroupImageSearchClient: GroupImageSearchClient {
             failures[page] = remaining - 1
             throw Failure()
         }
-        let results = pages.indices.contains(page - 1) ? pages[page - 1] : []
-        return GroupImageSearchPage(results: results, page: page, hasMorePages: page < pages.count)
+        switch mode {
+        case .byQuery(let resultsByQuery, let failing):
+            if failing.contains(query) { throw Failure() }
+            let results = page == 1 ? resultsByQuery[query] ?? [] : []
+            return GroupImageSearchPage(results: results, page: page, hasMorePages: false)
+        case .pages(let pages):
+            let results = pages.indices.contains(page - 1) ? pages[page - 1] : []
+            return GroupImageSearchPage(results: results, page: page, hasMorePages: page < pages.count)
+        }
     }
 }
 
