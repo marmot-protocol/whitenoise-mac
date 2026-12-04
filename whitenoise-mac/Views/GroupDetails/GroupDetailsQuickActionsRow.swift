@@ -114,11 +114,8 @@ struct GroupDetailsQuickActionsRow: View {
 
     private var muteItems: [ChatInfoMenuItem] {
         ChatMuteDuration.allCases.map { duration in
-            ChatInfoMenuItem(
-                id: "\(duration)",
-                title: L10n.string(duration.titleKey, locale: locale),
-                systemImage: duration.systemImage
-            ) {
+            // Text only, as the chat rows' Mute menu: the durations need no symbols.
+            ChatInfoMenuItem(id: "\(duration)", title: L10n.string(duration.titleKey, locale: locale)) {
                 Task { await workspace.setChatMuted(chat, duration: duration.interval) }
             }
         }
