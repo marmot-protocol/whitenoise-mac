@@ -167,7 +167,8 @@ struct ProfileKeysSourceContractTests {
     @Test func theProfileKeysPageCarriesNoSubtitleAccountRowOrRemovalGroup() throws {
         let page = SourceContract.strippingCommentLines(try SourceContract.source(of: .profileKeysSettings))
 
-        #expect(page.contains("SettingsScaffold(title: L10n.string(\"Profile Keys\"))"))
+        // The page's only header is its title; a purpose paragraph may follow it, a subtitle not.
+        #expect(page.contains("SettingsScaffold(\n            title: L10n.string(\"Profile Keys\")"))
         // A subtitle is passed as an argument, so its absence is the absence of the argument.
         #expect(!page.contains("subtitle:"))
         #expect(!page.contains("Identity & Keys"))
