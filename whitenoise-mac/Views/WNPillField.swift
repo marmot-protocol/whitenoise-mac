@@ -105,7 +105,6 @@ private struct WNPillFocusHalo: View {
 /// their own help and accessibility labels.
 struct WNPillValueRow<Actions: View>: View {
     let value: String
-    var monospaced = true
     @ViewBuilder let actions: Actions
 
     @Environment(\.controlSize) private var controlSize
@@ -113,7 +112,7 @@ struct WNPillValueRow<Actions: View>: View {
     var body: some View {
         HStack(spacing: 8) {
             Text(verbatim: value)
-                .font(monospaced ? .body.monospaced() : .body)
+                .font(.body)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .truncationMode(.middle)
