@@ -1030,8 +1030,8 @@ struct MessageBubbleShape: Shape {
     }
 }
 
-/// The pin marker on a pinned chat's avatar: the outline pin on the muted count's mid-gray disc,
-/// with no ring, the unread badge's size, centred on the avatar's edge at its bottom-trailing point
+/// The pin marker on a pinned chat's avatar: the outline pin in the primary content colour
+/// (near-black in Light, white in Dark) on the muted count's mid-gray disc, with no ring, the unread badge's size, centred on the avatar's edge at its bottom-trailing point
 /// so it never covers the initials (M-120).
 ///
 /// It sits on the avatar rather than beside the title — the prototype's placement — for two
@@ -1049,7 +1049,9 @@ struct ChatAvatarPinBadge: View {
         // Fitted by its drawn shape, then nudged down half a point: the pin's head carries its
         // weight, so a box-centred pin reads high in the circle (board round 2026-12-03d).
         WNCenteredSymbol(name: "pin", size: WNBadge.Metrics.symbolSize, opticalOffset: 0.5)
-            .foregroundStyle(WNColor.backgroundPrimary)
+            // Near-black in Light, white in Dark: a white pin on the mid gray was only about 2.5:1
+            // in Light (board round 2026-12-04b).
+            .foregroundStyle(WNColor.backgroundContentPrimary)
             .frame(
                 width: MessagesLayout.chatAvatarPinBadgeSize,
                 height: MessagesLayout.chatAvatarPinBadgeSize
