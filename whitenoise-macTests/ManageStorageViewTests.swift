@@ -52,7 +52,7 @@ struct ManageStorageViewTests {
         let model = Self.model(runtime)
         await model.load()
 
-        let window = Self.host(ManageStorageChatView(model: model, nicknames: .none, groupIdHex: "a1") {})
+        let window = Self.host(ManageStorageChatView(model: model, nicknames: .none, groupIdHex: "a1"))
         defer { window.close() }
 
         #expect(await Self.settle(window) { !model.attachmentPages(.chat("a1")).hasMore })
@@ -65,7 +65,7 @@ struct ManageStorageViewTests {
         let model = Self.model(runtime)
         await model.load()
 
-        let window = Self.host(ManageStorageLargestAttachmentsView(model: model, nicknames: .none) {})
+        let window = Self.host(ManageStorageLargestAttachmentsView(model: model, nicknames: .none))
         defer { window.close() }
 
         #expect(await Self.settle(window) { !model.attachmentPages(.account).hasMore })
@@ -79,7 +79,7 @@ struct ManageStorageViewTests {
         let model = Self.model(runtime)
         await model.load()
 
-        let window = Self.host(ManageStorageChatView(model: model, nicknames: .none, groupIdHex: "gone") {})
+        let window = Self.host(ManageStorageChatView(model: model, nicknames: .none, groupIdHex: "gone"))
         defer { window.close() }
 
         #expect(await Self.settle(window) { !model.attachmentPages(.chat("gone")).hasMore })

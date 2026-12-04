@@ -164,8 +164,14 @@ private struct DeviceWarningRow: View {
 
 /// The device list, with the two ways to grow it trailing under it (M-33).
 private struct LinkedDevicesSection: View {
+    @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
     let model: DeviceLinkingViewModel
     let onSelect: (String) -> Void
+
+    /// A link sheet already open on the chat window comes forward rather than being replaced.
+    private var revealsSheetElsewhere: Bool {
+        settings?.revealDeviceLinkSheetElsewhere(sheetIsPresented: model.presentedSheet != nil) == true
+    }
 
     var body: some View {
         let linking = model.snapshot.newDevice.map(DeviceLinkPresentation.isActive) == true
@@ -186,11 +192,11 @@ private struct LinkedDevicesSection: View {
             // for a new device to ask, Link This Mac asks a device already signed in. Short labels,
             // and the same words the footer and the other device use.
             Button(L10n.string("Add Device…")) {
-                model.showAddNewDevice()
+                if !revealsSheetElsewhere { model.showAddNewDevice() }
             }
             .disabled(linking)
             Button {
-                Task { await model.startLink() }
+                if !revealsSheetElsewhere { Task { await model.startLink() } }
             } label: {
                 DeviceActionBusyLabel(
                     title: L10n.string("Link This Mac…"),
@@ -522,7 +528,13 @@ private struct DeviceActionBusyLabel: View {
 /// A link under way: the new device's own link, requests to approve, and the note about moving
 /// this Mac while one is still joining. Shown only while there is one of them.
 private struct DeviceLinkSection: View {
+    @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
     let model: DeviceLinkingViewModel
+
+    /// A link sheet already open on the chat window comes forward rather than being replaced.
+    private var revealsSheetElsewhere: Bool {
+        settings?.revealDeviceLinkSheetElsewhere(sheetIsPresented: model.presentedSheet != nil) == true
+    }
 
     var body: some View {
         let newDevice = model.snapshot.newDevice
@@ -533,14 +545,14 @@ private struct DeviceLinkSection: View {
                     DeviceLinkStatusRow(
                         title: DeviceLinkPresentation.title(for: newDevice),
                         actionTitle: L10n.string("Show"),
-                        action: { model.showNewDeviceLink() }
+                        action: { if !revealsSheetElsewhere { model.showNewDeviceLink() } }
                     )
                 }
                 ForEach(model.openPrompts, id: \.promptId) { prompt in
                     DeviceLinkStatusRow(
                         title: DeviceLinkPresentation.message(for: prompt.state),
                         actionTitle: L10n.string("Review"),
-                        action: { model.showPrompt(prompt.promptId) }
+                        action: { if !revealsSheetElsewhere { model.showPrompt(prompt.promptId) } }
                     )
                 }
                 // A note only: moving is still allowed, but can fail a link this Mac approved.
@@ -663,9 +675,15 @@ private struct SignInsSection: View {
 }
 
 private struct SignInRow: View {
+    @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
     let model: DeviceLinkingViewModel
     let signIn: UnrecognizedSignInFfi
     @State private var confirmingReject = false
+
+    /// A link sheet already open on the chat window comes forward rather than being replaced.
+    private var revealsSheetElsewhere: Bool {
+        settings?.revealDeviceLinkSheetElsewhere(sheetIsPresented: model.presentedSheet != nil) == true
+    }
 
     var body: some View {
         let busy = model.isBusy(.signIn(slotIdHex: signIn.slotIdHex))
@@ -695,7 +713,9 @@ private struct SignInRow: View {
                         .disabled(busy)
                     }
                     // Linking starts on that device; this explains how and waits for its request.
-                    Button(L10n.string("Link This Device…")) { model.showAddNewDevice() }
+                    Button(L10n.string("Link This Device…")) {
+                        if !revealsSheetElsewhere { model.showAddNewDevice() }
+                    }
                         .wnSecondaryButtonStyle()
                         .disabled(busy)
                     // Neutral: red belongs to the confirmation's own button (M-22).
