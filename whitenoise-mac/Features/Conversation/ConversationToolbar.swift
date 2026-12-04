@@ -149,6 +149,26 @@ struct ConversationToolbarModifier: ViewModifier {
                         ToolbarSpacer(.flexible, placement: .primaryAction)
                     }
 
+                    // While Chat Info is open, its ✕ leads the trailing cluster, which the toolbar
+                    // sets over the pane: the ✕ at the pane's leading edge, Find and More at its
+                    // trailing edge, on one line (M-147). The toolbar draws it, so it takes clicks
+                    // in the toolbar band, which a view inside the pane cannot.
+                    if isDetailsPanePresented {
+                        ToolbarItem(placement: .primaryAction) {
+                            Button(action: toggleChatInfo) {
+                                Label(L10n.string("Hide Chat Info", locale: locale), systemImage: "xmark")
+                            }
+                            .help(L10n.string("Hide Chat Info", locale: locale))
+                            .accessibilityIdentifier("conversation.info.close")
+                        }
+                        ToolbarItem(placement: .primaryAction) {
+                            Color.clear
+                                .frame(width: ChatInfoToolbarMetrics.closeToPillGap, height: 1)
+                                .accessibilityHidden(true)
+                        }
+                        .sharedBackgroundVisibilityIfAvailable(.hidden)
+                    }
+
                     // Find and More: one trailing group of unframed template symbols (M-20). No
                     // Info button: the header opens and closes Chat Info, the pane has its own ✕,
                     // and More and the Conversation menu name it (M-147).
@@ -203,6 +223,19 @@ struct ConversationToolbarModifier: ViewModifier {
 /// conversation toolbar and the 1-frame switching placeholder so chat switches never flash.
 /// The avatar is the iOS header size, with room on every side, so the header reads as the chat's
 /// identity rather than a cramped toolbar glyph.
+/// Where Chat Info's ✕ sits in the toolbar (M-147).
+enum ChatInfoToolbarMetrics {
+    /// Chat info's fixed width: `MessagesLayout.chatInfoColumnWidth`, which lives on the chat info
+    /// branch this one does not build on. Converge on that one when both land.
+    static let chatInfoColumnWidth: CGFloat = 300
+    /// What the ✕, the Find and More pill, the toolbar's inset at each edge and its item spacing
+    /// take of the pane's width, measured on macOS 26.
+    static let occupiedWidth: CGFloat = 136
+    /// The clear room between the ✕ and the pill, so the ✕ sits as far in from the pane's leading
+    /// edge as the pill from its trailing edge.
+    static let closeToPillGap: CGFloat = chatInfoColumnWidth - occupiedWidth
+}
+
 struct ConversationToolbarHeaderLabel: View {
     /// Between the avatar and the title.
     static let avatarSpacing: CGFloat = 12
