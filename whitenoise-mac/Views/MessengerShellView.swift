@@ -1247,7 +1247,6 @@ private struct ConversationView: View {
                         disbandModel: disbandModel,
                         accountDevicesModel: accountDevicesModel,
                         blockedUsersModel: blockedUsersModel,
-                        onSearchInChat: openSearch,
                         onOpenSharedMediaLibrary: { isSharedMediaLibraryPresented = true },
                         isSharedMediaLibraryPresented: isSharedMediaLibraryPresented,
                         onOpenSharedMediaViewer: { sharedMediaViewer = $0 }
@@ -2058,7 +2057,6 @@ private struct GroupDetailsPane: View {
     let disbandModel: GroupDisbandViewModel
     let accountDevicesModel: GroupAccountDevicesViewModel
     let blockedUsersModel: BlockedUsersViewModel
-    let onSearchInChat: () -> Void
     let onOpenSharedMediaLibrary: () -> Void
     let isSharedMediaLibraryPresented: Bool
     let onOpenSharedMediaViewer: (SharedMediaViewerPresentation) -> Void
@@ -2072,7 +2070,6 @@ private struct GroupDetailsPane: View {
             disbandModel: disbandModel,
             accountDevicesModel: accountDevicesModel,
             blockedUsersModel: blockedUsersModel,
-            onSearchInChat: onSearchInChat,
             onOpenSharedMediaLibrary: onOpenSharedMediaLibrary,
             isSharedMediaLibraryPresented: isSharedMediaLibraryPresented,
             onOpenSharedMediaViewer: onOpenSharedMediaViewer

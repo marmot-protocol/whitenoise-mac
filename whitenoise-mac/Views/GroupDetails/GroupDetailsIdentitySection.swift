@@ -22,7 +22,7 @@ struct GroupDetailsIdentitySection: View {
     let snapshot: GroupDetailsSnapshot
     let permissions: GroupDetailsPermissions
     let onEditProfile: () -> Void
-    var onSearchInChat: (() -> Void)? = nil
+    let morphHost: ChatInfoActionMorphHost
 
     private var isGroupCommitInFlight: Bool {
         GroupCommitGuard.isInFlight(
@@ -52,8 +52,12 @@ struct GroupDetailsIdentitySection: View {
 
                 GroupDetailsQuickActionsRow(
                     chat: chat,
-                    onEditProfile: permissions.canEditProfile ? onEditProfile : nil,
-                    onSearchInChat: onSearchInChat
+                    groupIdHex: snapshot.groupIdHex,
+                    isArchived: snapshot.archived,
+                    disappearingMessageSecs: snapshot.disappearingMessageSecs,
+                    canEditGroup: permissions.canEditGroup,
+                    morphHost: morphHost,
+                    onEditProfile: permissions.canEditProfile ? onEditProfile : nil
                 )
             }
             .frame(maxWidth: .infinity)

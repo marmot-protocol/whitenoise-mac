@@ -2,45 +2,23 @@
 //  GroupDetailsAdvancedSection.swift
 //  whitenoise-mac
 //
-//  Group info's Advanced: the relays the group publishes to, and its id.
+//  Group info's Advanced: the relays the group publishes to, folded away until asked for.
 //
 
 import SwiftUI
 
-/// The two pieces of technical detail iOS keeps on its details page — the group's relays and
-/// its id — without the developer section's full diagnostic dump.
+/// The relays, the one piece of technical detail iOS keeps on its details page, without the
+/// developer section's diagnostic dump. The group's id is with the developer details.
 struct GroupDetailsAdvancedSection: View {
     let relays: [String]
-    let groupIdHex: String
     @State private var showsRelays = false
 
     var body: some View {
-        // One row style: body-weight titles from the same text edge, with Relays' disclosure on
-        // the trailing edge like the section's other openable rows rather than a leading triangle.
         Section(L10n.string("Advanced")) {
-            Button {
-                withAnimation(.smooth(duration: 0.2)) { showsRelays.toggle() }
-            } label: {
-                LabeledContent {
-                    HStack(spacing: 6) {
-                        Text(relays.count, format: .number)
-                            .foregroundStyle(.secondary)
-                        Image(systemName: "chevron.right")
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.tertiary)
-                            .rotationEffect(.degrees(showsRelays ? 90 : 0))
-                    }
-                } label: {
-                    Text(L10n.string("Relays"))
-                }
-                .contentShape(.rect)
+            DetailsExpandableRow(title: L10n.string("Relays"), isExpanded: $showsRelays) {
+                Text(relays.count, format: .number)
             }
-            .buttonStyle(.plain)
             .disabled(relays.isEmpty)
-            // The rotating chevron says whether the list is open; VoiceOver hears it with the count.
-            .accessibilityValue(
-                "\(relays.count.formatted()), \(showsRelays ? L10n.string("Expanded") : L10n.string("Collapsed"))"
-            )
 
             if showsRelays {
                 ForEach(relays, id: \.self) { relay in
@@ -52,18 +30,51 @@ struct GroupDetailsAdvancedSection: View {
                         .textSelection(.enabled)
                 }
             }
-
-            GroupDiagnosticsValueRow(title: L10n.string("Group ID"), value: groupIdHex, titleFont: .body)
         }
+    }
+}
+
+/// A row that folds rows away under it: a body-weight title, an optional value, and a trailing
+/// chevron that turns down while open — the trailing disclosure the section's other openable rows
+/// use, rather than a leading triangle.
+struct DetailsExpandableRow<Value: View>: View {
+    let title: String
+    @Binding var isExpanded: Bool
+    @ViewBuilder var value: Value
+
+    var body: some View {
+        Button {
+            withAnimation(.smooth(duration: 0.2)) { isExpanded.toggle() }
+        } label: {
+            LabeledContent {
+                HStack(spacing: 6) {
+                    value
+                        .foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                }
+            } label: {
+                Text(title)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        // The rotating chevron says whether the rows are open; VoiceOver hears it as the value.
+        .accessibilityValue(isExpanded ? L10n.string("Expanded") : L10n.string("Collapsed"))
+    }
+}
+
+extension DetailsExpandableRow where Value == EmptyView {
+    init(title: String, isExpanded: Binding<Bool>) {
+        self.init(title: title, isExpanded: isExpanded) { EmptyView() }
     }
 }
 
 #Preview {
     Form {
-        GroupDetailsAdvancedSection(
-            relays: ["wss://relay.damus.io", "wss://nos.lol"],
-            groupIdHex: "8f3c1a0b9e2d4c6f8a1b3c5d7e9f0a2b4c6d8e0f1a3b5c7d9e1f3a5b7c9d1e3f"
-        )
+        GroupDetailsAdvancedSection(relays: ["wss://relay.damus.io", "wss://nos.lol"])
     }
     .formStyle(.grouped)
     .environment(WorkspaceState.preview())

@@ -22,6 +22,8 @@ struct GroupDetailsSheet: View {
     @State private var groupsInCommon = GroupsInCommonViewModel()
     /// Hosted by the profile editor sheet, which is on top while its save runs.
     @State private var profileAdvisory = GroupChangeAdvisoryPrompter()
+    /// The quick actions' open menu, drawn over the whole pane (`ChatInfoActionMorphOverlay`).
+    @State private var actionMorphHost = ChatInfoActionMorphHost()
     let chat: ChatItem
     let conversationModel: ConversationViewModel
     let attachmentModel: AttachmentViewModel
@@ -31,8 +33,6 @@ struct GroupDetailsSheet: View {
     /// The account's live block list: the add-members sheet's blocked marks, and a direct chat's
     /// Block User row.
     let blockedUsersModel: BlockedUsersViewModel
-    /// Opens in-conversation Find beside the inspector.
-    var onSearchInChat: (() -> Void)? = nil
     /// Opens the spacious Shared Media library in the conversation content area.
     let onOpenSharedMediaLibrary: () -> Void
     /// The library is already open in the content column, so the row that opens it is left out.
@@ -167,7 +167,7 @@ struct GroupDetailsSheet: View {
                         snapshot: snapshot,
                         permissions: permissions,
                         onEditProfile: { presentProfileEditor(snapshot) },
-                        onSearchInChat: onSearchInChat
+                        morphHost: actionMorphHost
                     )
 
                     // Actionable status stays near identity, never buried below members.
@@ -239,11 +239,7 @@ struct GroupDetailsSheet: View {
 
                     // 2. Routine settings before the navigation rows (M-27): Chat Actions on direct
                     // chats, Settings on groups.
-                    GroupDetailsSettingsSection(
-                        isDirect: chat.isDirect,
-                        snapshot: snapshot,
-                        permissions: permissions
-                    )
+                    GroupDetailsSettingsSection(snapshot: snapshot)
                     if let peerAccountIdHex = directPeerAccountIdHex(in: snapshot) {
                         GroupsInCommonSection(
                             groups: groupsInCommon.groups,
@@ -311,7 +307,7 @@ struct GroupDetailsSheet: View {
                         members: snapshot.members,
                         isDisabled: isGroupCommitInFlight
                     )
-                    GroupDetailsAdvancedSection(relays: snapshot.relays, groupIdHex: snapshot.groupIdHex)
+                    GroupDetailsAdvancedSection(relays: snapshot.relays)
                     if workspace.developerMode {
                         GroupDeveloperSection(
                             snapshot: snapshot, epoch: conversationModel.snapshot?.header.epoch)
@@ -398,7 +394,9 @@ struct GroupDetailsSheet: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay { ChatInfoActionMorphOverlay(host: actionMorphHost) }
         .onChange(of: chat.id) { _, _ in
+            actionMorphHost.reset()
             invalidateEditors()
         }
         .onChange(of: workspace.activeAccountId) { _, _ in
