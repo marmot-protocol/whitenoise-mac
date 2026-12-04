@@ -119,8 +119,9 @@ func pollUserDiscovery(
 
 /// A web image search that answers from a fixed list of pages, without the network.
 ///
-/// Every query gets the same pages; `failures` makes one page throw instead, once per entry, so a
-/// test can fail a page and then watch a retry succeed.
+/// Every query gets the same pages unless `resultsByQuery` answers it with its own single page;
+/// `failures` makes one page throw instead, once per entry, so a test can fail a page and then
+/// watch a retry succeed.
 actor FakeGroupImageSearchClient: GroupImageSearchClient {
     struct Request: Equatable {
         let query: String
@@ -132,6 +133,7 @@ actor FakeGroupImageSearchClient: GroupImageSearchClient {
     }
 
     private let pages: [[GroupImageSearchResult]]
+    private let resultsByQuery: [String: [GroupImageSearchResult]]
     private var failures: [Int: Int]
     private(set) var requests: [Request] = []
 
@@ -144,7 +146,15 @@ actor FakeGroupImageSearchClient: GroupImageSearchClient {
     /// `pages[0]` is page 1. A page past the end answers empty.
     init(pages: [[GroupImageSearchResult]], failingPages: [Int] = []) {
         self.pages = pages
+        self.resultsByQuery = [:]
         self.failures = failingPages.reduce(into: [:]) { $0[$1, default: 0] += 1 }
+    }
+
+    /// Each query gets its own single page; a query not listed answers empty.
+    init(resultsByQuery: [String: [GroupImageSearchResult]]) {
+        self.pages = []
+        self.resultsByQuery = resultsByQuery
+        self.failures = [:]
     }
 
     func searchImages(query: String, page: Int) async throws -> GroupImageSearchPage {
@@ -152,6 +162,10 @@ actor FakeGroupImageSearchClient: GroupImageSearchClient {
         if let remaining = failures[page], remaining > 0 {
             failures[page] = remaining - 1
             throw Failure()
+        }
+        if !resultsByQuery.isEmpty {
+            let results = page == 1 ? resultsByQuery[query] ?? [] : []
+            return GroupImageSearchPage(results: results, page: page, hasMorePages: false)
         }
         let results = pages.indices.contains(page - 1) ? pages[page - 1] : []
         return GroupImageSearchPage(results: results, page: page, hasMorePages: page < pages.count)

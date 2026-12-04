@@ -51,8 +51,8 @@ final class WebImageSearchViewModel {
     private(set) var isLoadingMorePages = false
     /// Why the last attempt at the next page failed. The results already shown stay.
     private(set) var pagingError: String?
-    /// The result the person is holding. Kept across searches: re-searching to check one more
-    /// idea must not throw away an answer already found, because only **Next** commits.
+    /// The result the person is holding. A new query's first page drops it unless that page
+    /// shows it again: **Next** must never crop a picture the grid no longer shows.
     private(set) var selection: GroupImageSearchResult?
 
     @ObservationIgnored private let client: any GroupImageSearchClient
@@ -115,6 +115,9 @@ final class WebImageSearchViewModel {
                 let page = try await client.searchImages(query: query, page: 1)
                 guard !Task.isCancelled, let self else { return }
                 self.results = Self.unique(page.results)
+                if let selection = self.selection, !self.results.contains(selection) {
+                    self.selection = nil
+                }
                 self.answeredQuery = query
                 self.hasMorePages = page.hasMorePages
                 self.nextPage = page.page + 1
