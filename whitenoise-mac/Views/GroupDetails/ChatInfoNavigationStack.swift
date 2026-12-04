@@ -28,6 +28,8 @@ struct ChatInfoNavigationStack<ChatInfo: View, Contact: View>: View {
     @ViewBuilder let chatInfo: () -> ChatInfo
     /// The profile view; the flag is true when it was pushed over chat info.
     @ViewBuilder let contactDetails: (NewChatRecipient, Bool) -> Contact
+    /// Closes the inspector: chat info's ✕ (M-147).
+    var onClose: () -> Void = {}
 
     /// The profile last shown on top, so it stays drawn while going back slides it away.
     @State private var lastPushedContact: NewChatRecipient?
@@ -41,6 +43,13 @@ struct ChatInfoNavigationStack<ChatInfo: View, Contact: View>: View {
                 // fill drawn behind the profile hides the rows underneath.
                 chatInfo()
                     .mask { InspectorTopFadeMask(ramp: 24) }
+                    // Chat info's own ✕, pinned at the pane's top leading corner, as the small
+                    // cards close (M-136, M-147). Under the toolbar band, where it gets clicks;
+                    // it goes with chat info when a profile is pushed, whose Back takes its place.
+                    .overlay(alignment: .topLeading) {
+                        ChatInfoCloseButton(action: onClose)
+                            .padding(12)
+                    }
                     .opacity(isPushed ? 0 : 1)
                     .allowsHitTesting(!isPushed)
                     .accessibilityHidden(isPushed)
@@ -69,6 +78,34 @@ struct ChatInfoNavigationStack<ChatInfo: View, Contact: View>: View {
         .animation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.3), value: isPushed)
         .onChange(of: currentContact, initial: true) { _, newContact in
             if let newContact { lastPushedContact = newContact }
+        }
+    }
+}
+
+/// A clear glass ✕ (bordered before macOS 26), drawn like the small Settings cards' close button
+/// (`ClearGlassCircleButton`, M-136), which lives on a branch this one does not build on.
+/// Converge on one when both land.
+private struct ChatInfoCloseButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        let title = L10n.string("Hide Chat Info")
+        let button = Button(action: action) {
+            Image(systemName: "xmark")
+                .font(.title3)
+                .foregroundStyle(WNColor.textPrimary)
+                .frame(width: 22, height: 22)
+        }
+        .buttonBorderShape(.circle)
+        .controlSize(.large)
+        .help(title)
+        .accessibilityLabel(title)
+        .accessibilityIdentifier("chat-info.close")
+
+        if #available(macOS 26.0, *) {
+            button.buttonStyle(.glass)
+        } else {
+            button.buttonStyle(.bordered)
         }
     }
 }

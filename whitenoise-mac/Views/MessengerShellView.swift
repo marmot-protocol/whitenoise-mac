@@ -1222,7 +1222,8 @@ private struct ConversationView: View {
                         blockedUsersModel: blockedUsersModel,
                         returnsToGroupInfo: isPushed
                     )
-                }
+                },
+                onClose: { workspace.closeGroupDetails() }
             )
             .inspectorColumnWidth(min: 280, ideal: 320, max: 420)
         }
