@@ -120,63 +120,71 @@ struct SidebarGlobalSearchRow: View {
 
     var body: some View {
         Button(action: onOpen) {
-            // The chat's avatar in the rows' avatar column, smaller than a chat row's, so a match is
-            // identifiable at a glance and both sections share one silhouette. Beside the chat's name
-            // rather than centred, since the bubble below makes the row taller than a chat row.
-            HStack(alignment: .top, spacing: MessagesLayout.chatRowAvatarTextSpacing) {
-                ProfileImageAvatarView(
-                    seed: chat?.avatarSeed ?? result.groupId,
-                    initials: chat?.title ?? result.chatTitle,
-                    sanitizedPictureURL: chat?.sanitizedPictureURL,
-                    localImagePayload: chat?.groupImagePayload,
-                    size: MessagesLayout.sidebarProfileAvatarSize,
-                    isSelected: false
-                )
-                .frame(width: MessagesLayout.chatRowAvatarSize)
-                .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(alignment: .firstTextBaseline) {
-                        // Regular name, as the Chats section's titles are while searching: one weight
-                        // rule across both sections, with only the match in bold (M-26).
-                        Text(result.chatTitle)
-                            .font(.body)
-                            .foregroundStyle(.primary)
-                            .lineLimit(1)
-                            // A truncated name stays readable in full on hover, as in Chats.
-                            .help(result.chatTitle)
-                        Spacer(minLength: 6)
-                        Text(
-                            DisplayText.relativeTimestamp(
-                                for: Date(timeIntervalSince1970: TimeInterval(result.timelineAt)),
-                                now: timestampReferenceDate,
-                                locale: locale
+            // A chat row's top, then the match: the avatar at a chat row's size, centred on the
+            // name and the "By:" line as a chat row's is on its name and preview, with the same
+            // spacing, fonts and colours (board round 2026-12-03d). The bubble sits under them,
+            // on the text's leading edge.
+            let isDirect = chat?.isDirect ?? (result.senderName == result.chatTitle)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .center, spacing: MessagesLayout.chatRowAvatarTextSpacing) {
+                    ProfileImageAvatarView(
+                        seed: chat?.avatarSeed ?? result.groupId,
+                        initials: chat?.title ?? result.chatTitle,
+                        sanitizedPictureURL: chat?.sanitizedPictureURL,
+                        localImagePayload: chat?.groupImagePayload,
+                        size: MessagesLayout.chatRowAvatarSize,
+                        isSelected: false
+                    )
+                    .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline) {
+                            // Regular name, as the Chats section's titles are while searching: one
+                            // weight rule across both sections, with only the match in bold (M-26).
+                            Text(result.chatTitle)
+                                .font(.body)
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                                // A truncated name stays readable in full on hover, as in Chats.
+                                .help(result.chatTitle)
+                            Spacer(minLength: 6)
+                            Text(
+                                DisplayText.relativeTimestamp(
+                                    for: Date(timeIntervalSince1970: TimeInterval(result.timelineAt)),
+                                    now: timestampReferenceDate,
+                                    locale: locale
+                                )
                             )
-                        )
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                    }
-
-                    // A direct chat's name already says who wrote it, and the bubble's fill says
-                    // whether it was you, so only a group names the sender. Your own matches read
-                    // "You", decided by account id. Without the chat, a sender named like the chat
-                    // is the proxy for a direct chat.
-                    let isDirect = chat?.isDirect ?? (result.senderName == result.chatTitle)
-                    if !isDirect {
-                        Text(isOwn ? L10n.string("You", locale: locale) : result.senderName)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
-                    }
+                        }
 
-                    SidebarSearchSnippetBubble(
-                        snippet: result.snippet.trimmedToWords(),
-                        polarity: MessageBubblePolarity(isOutgoing: isOwn),
-                        // A direct chat shows no sender line, so VoiceOver still hears "You:".
-                        spokenPrefix: isOwn && isDirect
-                            ? String(format: L10n.string("You: %@", locale: locale), "") : nil
-                    )
+                        // A direct chat's name already says who wrote it, and the bubble's fill says
+                        // whether it was you, so only a group names the sender, in a chat row's
+                        // preview style. Your own matches read "By: You", decided by account id.
+                        // Without the chat, a sender named like the chat is the proxy for a direct chat.
+                        if !isDirect {
+                            Text(
+                                String(
+                                    format: L10n.string("By: %@", locale: locale),
+                                    isOwn ? L10n.string("You", locale: locale) : result.senderName
+                                )
+                            )
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        }
+                    }
                 }
+
+                SidebarSearchSnippetBubble(
+                    snippet: result.snippet.trimmedToWords(),
+                    polarity: MessageBubblePolarity(isOutgoing: isOwn),
+                    // A direct chat shows no sender line, so VoiceOver still hears "You:".
+                    spokenPrefix: isOwn && isDirect
+                        ? String(format: L10n.string("You: %@", locale: locale), "") : nil
+                )
+                .padding(.leading, MessagesLayout.chatRowAvatarSize + MessagesLayout.chatRowAvatarTextSpacing)
             }
             .padding(.vertical, 8)
             .chatRowSelectionChrome(isSelected ? .selected : .unselected)
