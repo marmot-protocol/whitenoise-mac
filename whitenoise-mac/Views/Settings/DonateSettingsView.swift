@@ -107,9 +107,8 @@ private struct DonationAddressLine: View {
     var body: some View {
         HStack(spacing: 4) {
             Text(verbatim: method.displayAddress)
-                // Bitcoin and Monero addresses are read character by character; Lightning's
-                // address is a readable handle.
-                .font(method == .lightning ? .body : .body.monospaced())
+                // Every address in the regular font, the long ones too (M-133).
+                .font(.body)
                 .foregroundStyle(WNColor.backgroundContentSecondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
