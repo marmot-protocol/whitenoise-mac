@@ -32,7 +32,7 @@ struct GroupDiagnosticsValueRow: View {
                     .font(titleFont)
 
                 Text(displayValue)
-                    .font(.system(.caption, design: .monospaced))
+                    .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(lineLimit)
                     // Keys and ids are told apart by both ends, so an overlong one loses its middle.

@@ -83,7 +83,7 @@ struct WNCopyCard: View {
     private func pill(isConfirming: Bool) -> some View {
         HStack(spacing: 8) {
             Text(displayText)
-                .font(.system(.subheadline, design: .monospaced))
+                .font(.subheadline)
                 .foregroundStyle(WNColor.backgroundContentSecondary)
                 .lineLimit(1)
                 .truncationMode(.middle)

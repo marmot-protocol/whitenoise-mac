@@ -45,7 +45,7 @@ struct GroupDetailsAdvancedSection: View {
             if showsRelays {
                 ForEach(relays, id: \.self) { relay in
                     Text(relay)
-                        .font(.system(.callout, design: .monospaced))
+                        .font(.callout)
                         .foregroundStyle(WNColor.backgroundContentSecondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
