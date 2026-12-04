@@ -43,14 +43,12 @@ struct AvatarChromeModifier: ViewModifier {
 
     let isSelected: Bool
     var isEnabled = true
-    /// The unselected ring. Initials avatars pass their accent's border token, which is what makes
-    /// a pale fill read as an object against a light window; photo avatars keep `neutralRing`, the
-    /// same split the other clients draw between their image and initials avatars.
+    /// The selection ring's colour in Light (see `strokeColor`). Initials avatars pass their
+    /// accent's border token; photo avatars keep `neutralRing`. An unselected avatar draws no ring
+    /// at all (M-119).
     var ringColor: Color = neutralRing
 
-    /// Hairline for avatars that are showing a picture rather than initials. `borderTertiary`, the
-    /// palette's resting border, rather than the white wash this used to be: a wash lightens
-    /// whatever is behind it, so it only read as a hairline in one of the two appearances.
+    /// The selection ring for avatars that are showing a picture rather than initials.
     static let neutralRing = WNColor.borderTertiary
 
     /// How much the selected avatar grows. Size is the affordance that reads in both appearances,
@@ -74,14 +72,11 @@ struct AvatarChromeModifier: ViewModifier {
         if isEnabled {
             content
                 .overlay {
+                    // Only a selected avatar is outlined: at rest an avatar is its fill alone, with no
+                    // hairline and no shadow (M-36, M-119).
                     if isSelected {
                         Circle()
                             .strokeBorder(strokeColor, lineWidth: 3)
-                    } else {
-                        // The resting hairline, so a pale initials disc reads as an object on the
-                        // light sidebar rather than dissolving into it. No shadow (M-36).
-                        Circle()
-                            .strokeBorder(ringColor, lineWidth: 1)
                     }
                 }
                 .scaleEffect(isSelected ? Self.selectedScale : 1)
@@ -130,13 +125,16 @@ nonisolated enum AvatarPalette {
     /// the only such seed in this app is the still-unnamed group in the compose flow, which is
     /// keyed on its typed title because it has no group id yet.
     ///
-    /// Neutral is the one set drawn from the semantic fills rather than an accent, which is what
-    /// `WnAvatar` does with `AvatarColor.neutral`.
+    /// Group chats never land here: their seed is the hex group id. Only previews without an id do
+    /// (a group being named in the compose flow, the web image search's placeholder).
+    ///
+    /// With no ring to outline it (M-119), the disc has to stand off the sidebar's gray glass on
+    /// its own: white in Light, and in Dark two steps up from the sidebar's neutral 800, the
+    /// lightness of the accents' deep fills.
     static let neutral = AvatarColorSet(
-        fill: WNColor.fillSecondary,
-        // A pale ring in Light, the resting hairline's value. Dark steps one shade up from it:
-        // the fill and `borderTertiary` are both neutral 800 there, the sidebar's own shade, so
-        // that ring would leave the initials with no circle at all.
+        fill: Color(nsColor: .wnDynamic(
+            "wn.avatarNeutralFill", light: WNColorRamp.white, dark: WNColorRamp.neutral650)),
+        // The selection ring in Light.
         border: Color(nsColor: .wnDynamic(
             "wn.avatarNeutralBorder", light: WNColorRamp.neutral200, dark: WNColorRamp.neutral700)),
         content: WNColor.fillContentSecondary)
@@ -409,9 +407,12 @@ enum MessagesLayout {
     static let chatAvatarPinBadgeSize: CGFloat = WNBadge.Metrics.circleDiameter
     /// How far the pin disc moves out from the avatar's bottom-trailing corner box so its centre
     /// lands on the avatar's edge, at the 45° point of the circle, rather than past it.
+    /// Rounded to the half point, so the disc and its glyph land on whole pixels on a Retina
+    /// display: at the exact 2.43 pt the glyph snapped half a pixel off the anti-aliased circle.
     static var chatAvatarPinBadgeOffset: CGFloat {
         let radius = chatRowAvatarSize / 2
-        return radius + radius * cos(.pi / 4) - (chatRowAvatarSize - chatAvatarPinBadgeSize / 2)
+        let exact = radius + radius * cos(.pi / 4) - (chatRowAvatarSize - chatAvatarPinBadgeSize / 2)
+        return (exact * 2).rounded() / 2
     }
     /// The active profile's avatar in Settings' sidebar.
     ///
@@ -767,9 +768,9 @@ struct MessageBubbleShape: Shape {
     }
 }
 
-/// The pin marker on a pinned chat's avatar: the outline pin on a `backgroundPrimary` disc inside a
-/// `borderTertiary` hairline, the unread badge's size, centred on the avatar's edge at its
-/// bottom-trailing point so it never covers the initials.
+/// The pin marker on a pinned chat's avatar: the outline pin on the muted count's mid-gray disc,
+/// with no ring, the unread badge's size, centred on the avatar's edge at its bottom-trailing point
+/// so it never covers the initials (M-120).
 ///
 /// It sits on the avatar rather than beside the title — the prototype's placement — for two
 /// reasons. The title line is where a chat's *name* competes with its timestamp and its status
@@ -777,27 +778,21 @@ struct MessageBubbleShape: Shape {
 /// last message; and the avatar corner is a slot the collapsed row already uses, so the same mark
 /// survives the drawer narrowing to avatars.
 ///
-/// The disc is opaque `backgroundPrimary` rather than a wash because it is drawn over an avatar
-/// whose fill is an accent ramp step — a translucent mark would take that accent's hue and stop
-/// reading as chrome.
+/// The disc is the opaque mid gray of a muted chat's count rather than a wash because it is drawn
+/// over an avatar whose fill is an accent ramp step — a translucent mark would take that accent's
+/// hue and stop reading as chrome. Mid gray reads without a ring on the light and dark sidebar,
+/// on the selection fill and on any avatar, and stays quieter than the ink unread badges.
 struct ChatAvatarPinBadge: View {
     var body: some View {
         // Fitted by its drawn shape, then nudged down half a point: the pin's head carries its
         // weight, so a box-centred pin reads high in the circle (board round 2026-12-03d).
         WNCenteredSymbol(name: "pin", size: WNBadge.Metrics.symbolSize, opticalOffset: 0.5)
-            .foregroundStyle(WNColor.backgroundContentPrimary)
+            .foregroundStyle(WNColor.backgroundPrimary)
             .frame(
                 width: MessagesLayout.chatAvatarPinBadgeSize,
                 height: MessagesLayout.chatAvatarPinBadgeSize
             )
-            .background {
-                Circle()
-                    .fill(WNColor.backgroundPrimary)
-                    .overlay {
-                        Circle()
-                            .strokeBorder(WNColor.borderTertiary, lineWidth: 1)
-                    }
-            }
+            .background(WNColor.backgroundContentTertiary, in: Circle())
             .offset(x: MessagesLayout.chatAvatarPinBadgeOffset, y: MessagesLayout.chatAvatarPinBadgeOffset)
             .accessibilityLabel(L10n.string("Pinned"))
     }
