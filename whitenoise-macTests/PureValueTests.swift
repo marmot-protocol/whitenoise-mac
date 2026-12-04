@@ -2091,6 +2091,52 @@ struct PureValueTests {
         #expect(unstructured.preview == "Admin added")
     }
 
+    /// A nickname change rewords a group-system preview in place, for the actor and the subject
+    /// alike, the way it renames a sender prefix: the rows `WorkspaceState` keeps (which the
+    /// direct-chat chooser draws) must not keep the old name until the row's next delta.
+    @Test func chatRowSystemEventPreviewRelabelsItsActorAndSubject() async throws {
+        let selfIdHex = String(repeating: "5", count: 64)
+        let bobIdHex = hex("b0b")
+        var row = chatRow(groupName: "Planning", sender: aliceIdHex, senderDisplayName: "Alice", plaintext: "x")
+        row.lastMessage?.kind = 1210
+        var event = groupSystemEvent(
+            systemType: "admin_added",
+            text: "Admin added",
+            actorAccountIdHex: aliceIdHex,
+            subjectAccountIdHex: bobIdHex
+        )
+        event.actorDisplayName = "Alice"
+        event.subjectDisplayName = "Bob"
+        row.lastMessage?.groupSystem = event
+        let chat = ChatItem(row: row, activeAccountIdHex: selfIdHex)
+        let template = L10n.string("%@ made %@ an admin")
+        #expect(chat.preview == String(format: template, bidiIsolated("Alice"), bidiIsolated("Bob")))
+
+        let subjectRenamed = chat.relabelingPreviewSender(accountIdHex: bobIdHex, nickname: "Bobby")
+        #expect(subjectRenamed.preview == String(format: template, bidiIsolated("Alice"), bidiIsolated("Bobby")))
+        #expect(subjectRenamed.title == chat.title)
+
+        // The other person keeps the label already applied.
+        let bothRenamed = subjectRenamed.relabelingPreviewSender(accountIdHex: aliceIdHex, nickname: "Mum")
+        #expect(bothRenamed.preview == String(format: template, bidiIsolated("Mum"), bidiIsolated("Bobby")))
+
+        // Clearing hands each name back to the published one.
+        let cleared =
+            bothRenamed
+            .relabelingPreviewSender(accountIdHex: aliceIdHex, nickname: nil)
+            .relabelingPreviewSender(accountIdHex: bobIdHex, nickname: nil)
+        #expect(cleared == chat)
+
+        // Someone the event does not name leaves the row untouched.
+        #expect(chat.relabelingPreviewSender(accountIdHex: hex("c4a1"), nickname: "Carol") == chat)
+        // So does your own account, which reads as "you" whatever is on file for it.
+        var ownEvent = event
+        ownEvent.subjectAccountIdHex = selfIdHex
+        row.lastMessage?.groupSystem = ownEvent
+        let madeYouAdmin = ChatItem(row: row, activeAccountIdHex: selfIdHex)
+        #expect(madeYouAdmin.relabelingPreviewSender(accountIdHex: selfIdHex, nickname: "Me") == madeYouAdmin)
+    }
+
     /// Relabeling recomposes the line from the parts it was built from, so a rename lands without
     /// re-running chat-list enrichment — and touches nothing else on the row.
     @Test func chatRowPreviewRelabelsOnlyItsOwnLastSender() async throws {
