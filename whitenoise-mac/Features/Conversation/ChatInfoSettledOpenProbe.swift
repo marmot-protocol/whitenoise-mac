@@ -69,15 +69,25 @@ struct ChatInfoSettledOpenProbe: NSViewRepresentable {
             evaluate()
         }
 
-        /// Reports once the whole content is on screen: inside the pane and the window. Once it is
+        /// Reports once the whole content is on screen: inside the pane and the window, and drawn
+        /// there, since the pane's layer lags its frame by a frame while it slides. Once it is
         /// partly hidden again (the pane closing while still mounted), the next reveal reports anew.
         func evaluate() {
             guard let window, let pane, let contentView = window.contentView, bounds.width > 0 else { return }
+            // Before its first layout the pane sits at the split's leading edge; Chat Info trails.
+            guard pane.frame.minX > 0 else { return }
             let shown = convert(bounds, to: nil)
                 .intersection(pane.convert(pane.bounds, to: nil))
                 .intersection(contentView.convert(contentView.bounds, to: nil))
             guard shown.width >= bounds.width - 1 else {
                 didReport = false
+                return
+            }
+            if let layer = pane.layer, let drawn = layer.presentation()?.frame.width,
+                drawn < bounds.width - 1, drawn != layer.frame.width
+            {
+                // The last frame change has landed but not yet been drawn: look again next frame.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 60) { [weak self] in self?.evaluate() }
                 return
             }
             guard !didReport else { return }
