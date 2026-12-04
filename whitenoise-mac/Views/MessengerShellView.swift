@@ -805,7 +805,11 @@ private struct ConversationView: View {
                     guard !workspace.isGroupDetailsPresented, workspace.contactDetailsTarget == nil else { return }
                     Task { await workspace.showGroupDetails(for: chat) }
                 } else if workspace.isGroupDetailsPresented || workspace.contactDetailsTarget != nil {
-                    workspace.closeGroupDetails()
+                    // At once, not sliding: the pane's content is gone on the first frame of a
+                    // slide, which would only widen the chat over an empty strip (M-148).
+                    var transaction = Transaction(animation: nil)
+                    transaction.disablesAnimations = true
+                    withTransaction(transaction) { workspace.closeGroupDetails() }
                 }
             }
         )
@@ -1229,14 +1233,6 @@ private struct ConversationView: View {
                 }
             }
             .inspectorColumnWidth(MessagesLayout.chatInfoColumnWidth)
-        }
-        // Chat Info's content leaves on the first frame of closing, so a slide would only widen the
-        // chat over an empty strip, cutting the bubbles at its moving edge: it closes at once, and
-        // the bubbles re-wrap a single time. Opening slides (M-148).
-        .transaction(value: inspectorPresented.wrappedValue) { transaction in
-            guard !inspectorPresented.wrappedValue else { return }
-            transaction.animation = nil
-            transaction.disablesAnimations = true
         }
         .onReceive(NotificationCenter.default.publisher(for: NSTextView.didChangeSelectionNotification)) { _ in
             findSelectionRevision &+= 1
