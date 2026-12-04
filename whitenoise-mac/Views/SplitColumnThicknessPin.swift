@@ -44,6 +44,9 @@ struct SplitColumnThicknessPin: NSViewRepresentable {
                                 split.setPosition(self.width, ofDividerAt: 0)
                             }
                         }
+                        // Chat info's inspector is a split view of its own, inside the detail
+                        // column: lock every one in the window.
+                        if let root = self.window?.contentView { SplitDividerLock.lockAll(in: root) }
                         return
                     }
                     ancestor = current.superview
@@ -74,6 +77,15 @@ enum SplitDividerLock {
         guard let locked = lockedClass(for: base, named: prefix + baseName) else { return }
         object_setClass(controller, locked)
         splitView.window?.invalidateCursorRects(for: splitView)
+    }
+
+    /// Locks every split view controller in `root`'s tree.
+    @MainActor
+    static func lockAll(in root: NSView) {
+        if let split = root as? NSSplitView, let controller = split.delegate as? NSSplitViewController {
+            lock(controller, splitView: split)
+        }
+        for subview in root.subviews { lockAll(in: subview) }
     }
 
     private static func lockedClass(for base: AnyClass, named name: String) -> AnyClass? {
