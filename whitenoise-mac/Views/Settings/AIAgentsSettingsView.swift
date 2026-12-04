@@ -115,8 +115,8 @@ private struct AIAgentConnectorSettingsRow: View {
     }
 }
 
-/// A System Settings-style info sheet: the connector's name, its full installation prompt in a gray
-/// box (the text Copy Prompt puts on the pasteboard) with its links live, then Copy Prompt and Done.
+/// A System Settings-style info sheet: the connector's name, its full installation prompt (the text
+/// Copy Prompt puts on the pasteboard) with its links live, then Copy Prompt and Done.
 /// Return and Escape both close it.
 private struct AIAgentPromptSheet: View {
     @Environment(\.dismiss) private var dismiss
@@ -128,21 +128,18 @@ private struct AIAgentPromptSheet: View {
             Text(title)
                 .font(.headline)
 
-            GroupBox {
-                ScrollView {
-                    // Prose, so body text rather than a code face; selectable so a part can be
-                    // taken, and its URLs open in the browser.
-                    Text(PromptLinks.attributed(prompt))
-                        .font(.body)
-                        .foregroundStyle(WNColor.backgroundContentPrimary)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(4)
-                }
-                .frame(maxHeight: 360)
-                .fixedSize(horizontal: false, vertical: true)
+            ScrollView {
+                // Prose, so body text rather than a code face; selectable so a part can be taken,
+                // and its URLs open in the browser. On the sheet itself, no box (owner, 2026-12-04).
+                Text(PromptLinks.attributed(prompt))
+                    .font(.body)
+                    .foregroundStyle(WNColor.backgroundContentPrimary)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .frame(maxHeight: 360)
+            .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
