@@ -363,7 +363,9 @@ private struct ManageStorageChatActionsHeader: View {
             )
             .font(.caption)
             .foregroundStyle(WNColor.backgroundContentSecondary)
-            .fixedSize(horizontal: false, vertical: true)
+            // No `fixedSize`: a fixed-height text reports its height at a zero-width proposal (one
+            // glyph a line) as this page's minimum, which grew the Settings split view past the
+            // window and pushed this header and the list's rows out of sight.
         }
         .padding(.horizontal, 28)
         .padding(.vertical, 14)
@@ -476,31 +478,32 @@ private struct ManageStorageAccountAttachmentsTable: View {
 
     var body: some View {
         Table(rows, selection: $selection) {
+            // The names give way, so the date and the size always fit the Settings pane: the
+            // sizes are what this page is for (#1110).
             TableColumn(L10n.string("File")) { row in
                 ManageStorageAttachmentNameCell(row: row)
             }
-            .width(min: 180, ideal: 260)
+            .width(min: 110, ideal: 130)
 
             TableColumn(L10n.string("Chats")) { row in
                 Text(row.chatTitle ?? L10n.string("Conversation unavailable"))
                     .font(.subheadline)
                     .foregroundStyle(WNColor.backgroundContentSecondary)
                     .lineLimit(1)
+                    .truncationMode(.tail)
             }
-            .width(min: 110, ideal: 150)
+            .width(min: 72, ideal: 92)
 
             TableColumn(L10n.string("Received")) { row in
-                Text(row.receivedText)
-                    .font(.caption)
-                    .foregroundStyle(WNColor.backgroundContentSecondary)
-                    .lineLimit(1)
+                ManageStorageReceivedCell(text: row.receivedText)
             }
-            .width(min: 84, ideal: 100)
+            .width(ManageStorageTableLayout.receivedWidth)
 
             TableColumn(L10n.string("Storage Used")) { row in
                 ManageStorageAttachmentSizeCell(row: row, onRemove: { onRemove(row.attachment) })
             }
-            .width(min: 108, ideal: 120)
+            .width(ManageStorageTableLayout.sizeWidth)
+            .alignment(.trailing)
         }
         .contextMenu(forSelectionType: String.self) { selectedIDs in
             if let id = selectedIDs.first, let row = rows.first(where: { $0.id == id }) {
@@ -522,20 +525,18 @@ private struct ManageStorageChatAttachmentsTable: View {
             TableColumn(L10n.string("File")) { row in
                 ManageStorageAttachmentNameCell(row: row)
             }
-            .width(min: 220, ideal: 340)
+            .width(min: 150, ideal: 230)
 
             TableColumn(L10n.string("Received")) { row in
-                Text(row.receivedText)
-                    .font(.caption)
-                    .foregroundStyle(WNColor.backgroundContentSecondary)
-                    .lineLimit(1)
+                ManageStorageReceivedCell(text: row.receivedText)
             }
-            .width(min: 92, ideal: 112)
+            .width(ManageStorageTableLayout.receivedWidth)
 
             TableColumn(L10n.string("Storage Used")) { row in
                 ManageStorageAttachmentSizeCell(row: row, onRemove: { onRemove(row.attachment) })
             }
-            .width(min: 108, ideal: 120)
+            .width(ManageStorageTableLayout.sizeWidth)
+            .alignment(.trailing)
         }
         .contextMenu(forSelectionType: String.self) { selectedIDs in
             if let id = selectedIDs.first, let row = rows.first(where: { $0.id == id }) {
@@ -544,6 +545,24 @@ private struct ManageStorageChatAttachmentsTable: View {
                 }
             }
         }
+    }
+}
+
+/// The date and size columns keep one width, so only the name columns give way in the
+/// Settings pane (about 480 points beside the sidebar).
+private enum ManageStorageTableLayout {
+    static let receivedWidth: CGFloat = 78
+    static let sizeWidth: CGFloat = 96
+}
+
+private struct ManageStorageReceivedCell: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(WNColor.backgroundContentSecondary)
+            .lineLimit(1)
     }
 }
 
