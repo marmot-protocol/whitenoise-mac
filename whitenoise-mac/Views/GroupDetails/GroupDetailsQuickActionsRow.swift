@@ -2,9 +2,10 @@
 //  GroupDetailsQuickActionsRow.swift
 //  whitenoise-mac
 //
-//  The quick actions under Chat Info's identity header, as clear glass icon circles: Mute and
-//  Disappearing messages open their menus out of their own glass (`ChatInfoActionMorph`), Archive
-//  asks first, Edit opens the profile editor. No Search: the conversation toolbar has it.
+//  The quick actions under Chat Info's identity header, as clear glass icon circles: Mute opens a
+//  native menu, Disappearing messages opens its menu out of its own glass (`ChatInfoActionMorph`),
+//  Archive asks first, Edit opens the profile editor, and a direct chat's Follow follows the
+//  person. No Search: the conversation toolbar has it.
 //
 
 import SwiftUI
@@ -23,8 +24,11 @@ struct GroupDetailsQuickActionsRow: View {
     let canEditGroup: Bool
     let morphHost: ChatInfoActionMorphHost
     var onEditProfile: (() -> Void)? = nil
+    /// A direct chat's peer, once their follow state can be shown; nil draws no Follow circle.
+    var followAccountIdHex: String? = nil
 
     @State private var isCustomDurationPresented = false
+    @State private var isMuteUntilPresented = false
     @State private var showArchiveConfirmation = false
 
     private var isGroupCommitInFlight: Bool {
@@ -34,24 +38,36 @@ struct GroupDetailsQuickActionsRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            // Muted: one click unmutes, as the labelled button did. Not muted: the durations' menu.
+            // Muted: one click unmutes, as the labelled button did. Not muted: the durations' menu,
+            // a native one, so it draws as the system's own glass menu.
             Group {
                 if chat.muted {
                     ChatInfoGlassIconButton(symbol: "bell.slash", help: L10n.string("Unmute", locale: locale)) {
                         Task { await workspace.clearChatMuted(chat) }
                     }
                 } else {
-                    ChatInfoGlassMenuButton(
-                        id: "mute",
-                        symbol: "bell",
-                        help: L10n.string("Mute", locale: locale),
-                        host: morphHost,
-                        sections: [muteItems]
-                    )
+                    ChatInfoGlassMenu(symbol: "bell", help: L10n.string("Mute", locale: locale)) {
+                        ChatMuteMenuItems(
+                            onMute: { interval in Task { await workspace.setChatMuted(chat, duration: interval) } },
+                            onMuteUntil: { isMuteUntilPresented = true }
+                        )
+                    }
                 }
             }
             .disabled(workspace.isMutatingChatPreferences(chat))
             .accessibilityIdentifier("inspector.action.mute")
+            .sheet(isPresented: $isMuteUntilPresented) {
+                ChatMuteUntilSheet { deadline in
+                    isMuteUntilPresented = false
+                    // The same mute as the fixed lengths: MDK stores now plus the interval, which is
+                    // the chosen moment. One that passed while the sheet stood open mutes nothing.
+                    let interval = deadline.timeIntervalSinceNow
+                    guard interval > 0 else { return }
+                    Task { await workspace.setChatMuted(chat, duration: interval) }
+                }
+                // A sheet is hosted outside this hierarchy; hand the app-language locale over again.
+                .environment(\.locale, locale)
+            }
 
             ChatInfoGlassMenuButton(
                 id: "disappearing",
@@ -89,7 +105,13 @@ struct GroupDetailsQuickActionsRow: View {
                 )
                 .accessibilityIdentifier("details.topbar.edit")
             }
+
+            if let followAccountIdHex {
+                ChatInfoFollowButton(accountIdHex: followAccountIdHex)
+                    .accessibilityIdentifier("inspector.action.follow")
+            }
         }
+        .onChange(of: chat.id) { _, _ in isMuteUntilPresented = false }
         .confirmationDialog(archiveQuestion, isPresented: $showArchiveConfirmation, titleVisibility: .visible) {
             // No destructive role: archiving is reversible and notifies no one (M-31).
             Button(archiveActionTitle) {
@@ -106,17 +128,6 @@ struct GroupDetailsQuickActionsRow: View {
                             : "Archived groups are hidden from the active chat list."
                     )
                 )
-            }
-        }
-    }
-
-    // MARK: Mute
-
-    private var muteItems: [ChatInfoMenuItem] {
-        ChatMuteDuration.allCases.map { duration in
-            // Text only, as the chat rows' Mute menu: the durations need no symbols.
-            ChatInfoMenuItem(id: "\(duration)", title: L10n.string(duration.titleKey, locale: locale)) {
-                Task { await workspace.setChatMuted(chat, duration: duration.interval) }
             }
         }
     }

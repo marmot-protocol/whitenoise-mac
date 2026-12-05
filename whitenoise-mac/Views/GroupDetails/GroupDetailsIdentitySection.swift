@@ -2,7 +2,7 @@
 //  GroupDetailsIdentitySection.swift
 //  whitenoise-mac
 //
-//  The top of group info: the hero and the quick-action row beneath it.
+//  The top of group info: the hero, a direct chat's public key, and the quick-action row beneath.
 //
 
 import SwiftUI
@@ -23,6 +23,18 @@ struct GroupDetailsIdentitySection: View {
     let permissions: GroupDetailsPermissions
     let onEditProfile: () -> Void
     let morphHost: ChatInfoActionMorphHost
+    /// A direct chat's peer: their public key for the copyable pill under the name, their published
+    /// name while a nickname hides it, and whether Follow can be offered yet.
+    var directPeer: DirectPeerIdentity? = nil
+
+    struct DirectPeerIdentity {
+        /// The npub; empty draws no pill.
+        let publicKey: String
+        /// Set only while a nickname stands in for the name they published.
+        let publishedNameUnderNickname: String?
+        /// The peer's account id once their follow state can be shown; nil draws no Follow circle.
+        let followAccountIdHex: String?
+    }
 
     private var isGroupCommitInFlight: Bool {
         GroupCommitGuard.isInFlight(
@@ -50,6 +62,16 @@ struct GroupDetailsIdentitySection: View {
                 }
                 .disabled(isGroupCommitInFlight)
 
+                // The person's key as the profile shows it: a copyable pill under the name.
+                if let publicKey = directPeer?.publicKey, !publicKey.isEmpty {
+                    WNCopyCard(
+                        displayText: DisplayText.short(publicKey, head: 14, tail: 4),
+                        value: publicKey,
+                        actionDescription: L10n.string("Copy npub"),
+                        style: .pill
+                    )
+                }
+
                 GroupDetailsQuickActionsRow(
                     chat: chat,
                     groupIdHex: snapshot.groupIdHex,
@@ -57,7 +79,8 @@ struct GroupDetailsIdentitySection: View {
                     disappearingMessageSecs: snapshot.disappearingMessageSecs,
                     canEditGroup: permissions.canEditGroup,
                     morphHost: morphHost,
-                    onEditProfile: permissions.canEditProfile ? onEditProfile : nil
+                    onEditProfile: permissions.canEditProfile ? onEditProfile : nil,
+                    followAccountIdHex: directPeer?.followAccountIdHex
                 )
             }
             .frame(maxWidth: .infinity)
@@ -67,10 +90,15 @@ struct GroupDetailsIdentitySection: View {
         }
     }
 
-    private var subtitle: String {
-        chat.isDirect
-            ? L10n.string("Direct message")
-            : L10n.plural("Group · %lld members", Int64(snapshot.members.count))
+    /// A group's kind and size. A direct chat says nothing more about itself; only while a nickname
+    /// hides the name the person published does it keep that name readable, as their profile does.
+    private var subtitle: String? {
+        guard chat.isDirect else {
+            return L10n.plural("Group · %lld members", Int64(snapshot.members.count))
+        }
+        return directPeer?.publishedNameUnderNickname.map {
+            String(format: L10n.string("Name from profile: %@"), PeerDisplayText.templateFragment($0))
+        }
     }
 
     private func presentGroupImagePicker() {

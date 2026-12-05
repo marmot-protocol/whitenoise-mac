@@ -527,7 +527,6 @@ struct GroupDisbandTests {
         #expect(!permissions.canEditGroup)
         #expect(!permissions.canEditProfile)
         #expect(!permissions.canInvite)
-        #expect(!permissions.showsAdminOnlyNote)
     }
 
     // MARK: - An acceptance the read-back has not caught up with

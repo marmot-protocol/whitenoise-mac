@@ -94,29 +94,21 @@ struct GroupDetailsSheet: View {
         workspace.accounts.contains { $0.accountIdHex.lowercased() == accountIdHex.lowercased() }
     }
 
-    /// Opens the person's profile over chat info, the way a roster row does.
-    private func showPeerProfile(peer: GroupMemberItem?, accountIdHex: String) async {
-        if let peer {
-            await workspace.showContactDetails(for: peer)
-        } else {
-            await workspace.showContactDetails(
-                accountIdHex: accountIdHex,
-                displayName: peerPublishedName(accountIdHex: accountIdHex),
-                pictureURL: chat.pictureURL,
-                excludingGroupIdHex: chat.id
-            )
-        }
-    }
-
-    /// The name the peer goes by, never a private nickname: with a nickname the chat keeps the
-    /// overridden published name in `publishedTitle`; without one the title is the remembered peer
-    /// name, unless it is only the raw conversation id.
-    private func peerPublishedName(accountIdHex: String) -> String? {
-        if workspace.activeContactNicknames.nickname(forContactAccountIdHex: accountIdHex) != nil {
-            return chat.publishedTitle
-        }
-        guard chat.title != chat.id else { return nil }
-        return PeerDisplayText.sanitize(chat.title)
+    /// A direct chat's peer for the identity header. Follow waits until the follow read covers
+    /// this peer: it runs for the chat's resolved peer, so a roster-only peer would stay on
+    /// "Checking…".
+    private func directPeerIdentity(in snapshot: GroupDetailsSnapshot) -> GroupDetailsIdentitySection.DirectPeerIdentity? {
+        guard let peerHex = directPeerAccountIdHex(in: snapshot) else { return nil }
+        let followIsReadable =
+            chat.directPeerAccountIdHex?.lowercased() == peerHex.lowercased()
+            || workspace.contactFollowStatus(accountIdHex: peerHex) != .loading
+        // With a nickname the chat keeps the published name it overrides in `publishedTitle`.
+        let hasNickname = workspace.activeContactNicknames.nickname(forContactAccountIdHex: peerHex) != nil
+        return GroupDetailsIdentitySection.DirectPeerIdentity(
+            publicKey: directPeerMember(in: snapshot)?.npub ?? "",
+            publishedNameUnderNickname: hasNickname ? chat.publishedTitle : nil,
+            followAccountIdHex: followIsReadable ? peerHex : nil
+        )
     }
 
     private func presentProfileEditor(_ snapshot: GroupDetailsSnapshot) {
@@ -167,7 +159,8 @@ struct GroupDetailsSheet: View {
                         snapshot: snapshot,
                         permissions: permissions,
                         onEditProfile: { presentProfileEditor(snapshot) },
-                        morphHost: actionMorphHost
+                        morphHost: actionMorphHost,
+                        directPeer: directPeerIdentity(in: snapshot)
                     )
 
                     // Actionable status stays near identity, never buried below members.
@@ -184,57 +177,31 @@ struct GroupDetailsSheet: View {
                         }
                     )
 
-                    // Direct-chat person / About / contact actions — distinct from Chat Actions. Keyed
-                    // on the roster-resolved peer, since a DM hides its Members section.
+                    // Direct-chat person: About and the private nickname — distinct from Chat Actions.
+                    // Keyed on the roster-resolved peer, since a DM hides its Members section. The
+                    // key and Follow sit in the identity header above.
                     if let contactAccountIdHex = directPeerAccountIdHex(in: snapshot) {
-                        let peer = directPeerMember(in: snapshot)
                         let aboutText = workspace.peerProfileFFICache[contactAccountIdHex]?.resolved.profileAbout?
                             .trimmingCharacters(in: .whitespacesAndNewlines)
+                        let hasAbout = aboutText.map { !$0.isEmpty } ?? false
                         // One row style throughout: body-weight titles, values in secondary text,
-                        // and no leading symbols.
-                        Section(L10n.string("Contact")) {
-                            if let aboutText, !aboutText.isEmpty {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(L10n.string("About"))
-                                    Text(aboutText)
-                                        .foregroundStyle(.secondary)
-                                        .textSelection(.enabled)
-                                        .fixedSize(horizontal: false, vertical: true)
+                        // and no leading symbols. Another profile on this Mac has no nickname, so
+                        // without a bio there is nothing to head.
+                        if hasAbout || workspace.canSetContactNickname(forContactAccountIdHex: contactAccountIdHex) {
+                            Section(L10n.string("Contact")) {
+                                if let aboutText, !aboutText.isEmpty {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(L10n.string("About"))
+                                        Text(aboutText)
+                                            .foregroundStyle(.secondary)
+                                            .textSelection(.enabled)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
                                 }
-                            }
-                            if let peer, !peer.npub.isEmpty {
-                                GroupDiagnosticsValueRow(
-                                    title: L10n.string("Public Key"),
-                                    value: peer.npub,
-                                    lineLimit: 1,
-                                    titleFont: .body
-                                )
-                            }
-                            ContactNicknameRow(
-                                accountIdHex: contactAccountIdHex, publishedName: chat.publishedTitle)
-                            // Only once the follow read covers this peer: it runs for the chat's
-                            // resolved peer, so a roster-only peer would stay on "Checking…".
-                            if chat.directPeerAccountIdHex?.lowercased() == contactAccountIdHex.lowercased()
-                                || workspace.contactFollowStatus(accountIdHex: contactAccountIdHex) != .loading
-                            {
-                                ContactFollowControl(accountIdHex: contactAccountIdHex, drawsAsRow: true)
-                            }
-                            // The route to the person's profile that the hidden roster row used to give.
-                            DetailsDisclosureRow(
-                                title: L10n.string("View Profile"),
-                                systemImage: nil,
-                                value: ""
-                            ) {
-                                Task { await showPeerProfile(peer: peer, accountIdHex: contactAccountIdHex) }
+                                ContactNicknameRow(
+                                    accountIdHex: contactAccountIdHex, publishedName: chat.publishedTitle)
                             }
                         }
-                    }
-
-                    // A direct chat that may still add people offers it right under its person, as
-                    // one row in a section of its own, since it shows no roster.
-                    if chat.isDirect && permissions.canInvite {
-                        DirectChatAddMembersSection(onAddMembers: { isAddMembersPresented = true })
-                            .disabled(isGroupCommitInFlight)
                     }
 
                     // 2. Routine settings before the navigation rows (M-27): Chat Actions on direct
@@ -273,7 +240,7 @@ struct GroupDetailsSheet: View {
                             members: snapshot.members,
                             avatars: memberAvatars(for: snapshot.members),
                             canInvite: permissions.canInvite,
-                            showsAdminOnlyNote: permissions.showsAdminOnlyNote,
+                            blockedUsersModel: blockedUsersModel,
                             onAddMembers: { isAddMembersPresented = true }
                         )
                         .disabled(isGroupCommitInFlight)

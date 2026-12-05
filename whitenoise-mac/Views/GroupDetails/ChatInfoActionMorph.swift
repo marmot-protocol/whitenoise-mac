@@ -2,9 +2,10 @@
 //  ChatInfoActionMorph.swift
 //  whitenoise-mac
 //
-//  Chat Info's quick actions as glass icon circles, and the menus two of them open (Mute,
-//  Disappearing messages): on macOS 26 the circle's own glass grows into the menu and shrinks back
-//  into it, as the chat list's Filter control does (M-106); before that a native pull-down.
+//  Chat Info's quick actions as glass icon circles, and the menu Disappearing messages opens: on
+//  macOS 26 the circle's own glass grows into the menu and shrinks back into it, as the chat list's
+//  Filter control does (M-106); before that a native pull-down. Mute opens a native menu
+//  (`ChatInfoGlassMenu`).
 //
 //  The circles sit in a `Form` section header, which cannot draw past its row, so the open menu
 //  is drawn by an overlay over the whole pane (`ChatInfoActionMorphOverlay`). While a menu is open
@@ -83,7 +84,10 @@ enum ChatInfoActionMorphMetrics {
     static let symbolColumnWidth: CGFloat = 20
     /// The pane's side margin, which the open menu never crosses.
     static let paneMargin: CGFloat = 16
-    static let glyphSize: CGFloat = 22
+    /// The symbol's square inside a circle. With the large control's padding it makes the circle
+    /// as wide as the toolbar's glass ✕ over the pane (36 pt on macOS 26); at 22 pt the circles
+    /// measured 2 pt smaller than the ✕ beside them.
+    static let glyphSize: CGFloat = 24
 }
 
 /// A quick action: a clear glass circle (bordered before macOS 26) holding one symbol.
@@ -109,7 +113,7 @@ struct ChatInfoGlassIconButton: View {
     }
 }
 
-private struct ChatInfoGlassIconGlyph: View {
+struct ChatInfoGlassIconGlyph: View {
     let symbol: String
 
     var body: some View {
