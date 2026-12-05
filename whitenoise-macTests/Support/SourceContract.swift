@@ -76,7 +76,6 @@ enum SourceContract {
                     "GroupDetails/GroupDetailsIdentitySection.swift",
                     "GroupDetails/GroupDetailsLeaveSection.swift",
                     "GroupDetails/GroupDetailsQuickActionsRow.swift",
-                    "GroupDetails/GroupDetailsSettingsSection.swift",
                     "GroupDetails/GroupDetailsSheet.swift",
                     "GroupDetails/GroupDetailsTopBar.swift",
                     "GroupDetails/GroupDeveloperSection.swift",
