@@ -2,17 +2,17 @@
 //  DisappearingTimerPopover.swift
 //  whitenoise-mac
 //
-//  Choosing a group's disappearing-message timer: a pop-up of presets, and a custom count + unit.
-//  The macOS counterpart of the iOS client's `GroupRetentionEditorSheet`.
+//  Choosing a group's disappearing-message timer: a pop-up of presets, and a custom count and unit
+//  in a small sheet. The macOS counterpart of the iOS client's `GroupRetentionEditorSheet`.
 //
 
 import SwiftUI
 
 /// The disappearing-message timer as a settings row: the name leading and a native pop-up
 /// trailing (M-27), listing the presets with the current one checked, then "Custom…", which opens
-/// the count-and-unit editor in a popover anchored to the row.
+/// the count-and-unit sheet.
 ///
-/// Choosing a preset commits it at once; the editor commits on Set. Both go through `onSelect`.
+/// Choosing a preset commits it at once; the sheet commits on Set. Both go through `onSelect`.
 struct DisappearingTimerPicker: View {
     let currentSeconds: UInt64
     let onSelect: (UInt64) -> Void
@@ -37,7 +37,8 @@ struct DisappearingTimerPicker: View {
             )
         ) {
             ForEach(DisappearingMessageOption.options(for: currentSeconds)) { option in
-                Text(option.label).tag(UInt64?.some(option.seconds))
+                Text(DisappearingCustomDurationUnit.durationLabel(seconds: option.seconds))
+                    .tag(UInt64?.some(option.seconds))
             }
             Divider()
             Text(L10n.string("Custom…")).tag(UInt64?.none)
@@ -45,79 +46,69 @@ struct DisappearingTimerPicker: View {
             Label(L10n.string("Disappearing messages"), systemImage: "timer")
         }
         .pickerStyle(.menu)
-        .popover(isPresented: $isCustomPresented, arrowEdge: .bottom) {
-            DisappearingCustomDurationPopover(currentSeconds: currentSeconds) { seconds in
+        .sheet(isPresented: $isCustomPresented) {
+            DisappearingCustomDurationSheet(currentSeconds: currentSeconds) { seconds in
                 isCustomPresented = false
                 onSelect(seconds)
             }
-            // A popover is hosted outside this hierarchy; hand the app-language locale over again.
+            // A sheet is hosted outside this hierarchy; hand the app-language locale over again.
             .environment(\.locale, locale)
         }
     }
 }
 
-/// The custom count and unit, on their own in a compact popover.
-struct DisappearingCustomDurationPopover: View {
-    let currentSeconds: UInt64
+/// Custom duration: a count pop-up and a unit pop-up side by side, then Cancel and Set. Both lists
+/// are fixed, so whatever they show is a valid timer; changing the unit moves the count into the
+/// new unit's list. A compact sheet fitted to its content, as the app's other small choices.
+struct DisappearingCustomDurationSheet: View {
     let onSet: (UInt64) -> Void
 
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.locale) private var locale
     @State private var duration: DisappearingCustomDuration
 
     init(currentSeconds: UInt64, onSet: @escaping (UInt64) -> Void) {
-        self.currentSeconds = currentSeconds
         self.onSet = onSet
         _duration = State(initialValue: DisappearingCustomDuration(seconds: currentSeconds))
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(L10n.string("Custom duration"))
+        VStack(alignment: .leading, spacing: 16) {
+            Text(L10n.string("Custom duration", locale: locale))
                 .font(.headline)
-            DisappearingCustomDurationEditor(duration: $duration) {
-                if let seconds = duration.seconds { onSet(seconds) }
-            }
-        }
-        .padding(16)
-        .fixedSize()
-    }
-}
 
-/// A count and a unit, and the Set button that commits them.
-private struct DisappearingCustomDurationEditor: View {
-    @Binding var duration: DisappearingCustomDuration
-    let onSet: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 8) {
-                // Closure-based stepper: no range, so no stride arithmetic to trap on.
-                Stepper {
-                    TextField("", text: $duration.text)
-                        .wnRoundedField()
-                        .frame(width: 64)
-                        .accessibilityLabel(L10n.string("Duration value"))
-                } onIncrement: {
-                    duration.increment()
-                } onDecrement: {
-                    duration.decrement()
+                // Each keeps a real name for VoiceOver; the pop-ups show only their values.
+                Picker(L10n.string("Duration value", locale: locale), selection: $duration.count) {
+                    ForEach(duration.unit.counts, id: \.self) { count in
+                        Text(count, format: .number).tag(count)
+                    }
                 }
-                // Real label for VoiceOver, hidden from the visual layout.
-                Picker(L10n.string("Duration unit"), selection: $duration.unit) {
-                    ForEach(DisappearingMessageDurationUnit.allCases) { unit in
+                .labelsHidden()
+                .fixedSize()
+
+                Picker(L10n.string("Duration unit", locale: locale), selection: $duration.unit) {
+                    ForEach(DisappearingCustomDurationUnit.allCases) { unit in
                         Text(unit.label).tag(unit)
                     }
                 }
                 .labelsHidden()
-                .frame(width: 120)
+                .fixedSize()
             }
-            HStack {
+            .pickerStyle(.menu)
+
+            HStack(spacing: 8) {
                 Spacer()
-                Button(L10n.string("Set"), action: onSet)
-                    .keyboardShortcut(.defaultAction)
+                Button(L10n.string("Cancel", locale: locale), role: .cancel) { dismiss() }
+                    .wnSecondaryButtonStyle()
+                    .keyboardShortcut(.cancelAction)
+                Button(L10n.string("Set", locale: locale)) { onSet(duration.seconds) }
                     .wnPrimaryButtonStyle()
-                    .disabled(duration.seconds == nil)
+                    .keyboardShortcut(.defaultAction)
             }
         }
+        .padding(20)
+        .fixedSize()
     }
 }
 
@@ -125,7 +116,7 @@ private struct DisappearingCustomDurationEditor: View {
     Form {
         Section {
             DisappearingTimerPicker(currentSeconds: 86_400) { _ in }
-            DisappearingTimerPicker(currentSeconds: 4 * 604_800) { _ in }
+            DisappearingTimerPicker(currentSeconds: 2 * 2_592_000) { _ in }
         }
     }
     .formStyle(.grouped)
@@ -133,5 +124,5 @@ private struct DisappearingCustomDurationEditor: View {
 }
 
 #Preview("Custom duration") {
-    DisappearingCustomDurationPopover(currentSeconds: 4 * 604_800) { _ in }
+    DisappearingCustomDurationSheet(currentSeconds: 2 * 604_800) { _ in }
 }

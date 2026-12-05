@@ -96,7 +96,9 @@ struct WNCopyCard: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 6)
-        .background(isHovering ? WNColor.fillSecondaryHover : WNColor.fillSecondary, in: .capsule)
+        // A translucent wash of the label colour rather than a ramp grey, so the pill keeps its
+        // contrast on any surface: on Chat Info's grey pane a grey fill all but vanished.
+        .background(isHovering ? AnyShapeStyle(.fill.secondary) : AnyShapeStyle(.fill.tertiary), in: .capsule)
         .contentShape(.capsule)
     }
 
