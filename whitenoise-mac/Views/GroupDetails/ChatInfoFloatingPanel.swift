@@ -12,11 +12,13 @@ import SwiftUI
 /// Shows one panel at a time under an anchor view. `NSPopover` always draws an arrow and has no
 /// public way to hide it, so the panel is a borderless child window placed just below the anchor,
 /// drawing its own glass. It becomes key so its default and cancel buttons answer Return and
-/// Escape, and closes as soon as it stops being key (a click anywhere else), as a popover would.
+/// Escape, and closes on a click anywhere outside it or when its window stops being key, as a
+/// transient popover would. Not on the panel losing key: its own pop-up buttons' menus take it.
 @MainActor
 final class ChatInfoFloatingPanel {
     private var panel: NSPanel?
-    private var observer: NSObjectProtocol?
+    private var monitor: Any?
+    private var observers: [NSObjectProtocol] = []
 
     var isOpen: Bool { panel != nil }
 
@@ -50,16 +52,31 @@ final class ChatInfoFloatingPanel {
         parent.addChildWindow(panel, ordered: .above)
         panel.makeKey()
         self.panel = panel
-        observer = NotificationCenter.default.addObserver(
-            forName: NSWindow.didResignKeyNotification, object: panel, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.close() }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) {
+            [weak self] event in
+            MainActor.assumeIsolated {
+                guard let self, let panel = self.panel, event.window !== panel else { return }
+                self.close()
+            }
+            return event
+        }
+        for name in [NSWindow.didResignKeyNotification, NSWindow.willCloseNotification] {
+            observers.append(
+                NotificationCenter.default.addObserver(forName: name, object: parent, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        // The panel taking key from its window is not a reason to close.
+                        guard let self, NSApp.keyWindow !== self.panel else { return }
+                        self.close()
+                    }
+                })
         }
     }
 
     func close() {
-        if let observer { NotificationCenter.default.removeObserver(observer) }
-        observer = nil
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+        observers = []
         guard let panel else { return }
         self.panel = nil
         panel.parent?.removeChildWindow(panel)
