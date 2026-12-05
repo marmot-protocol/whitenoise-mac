@@ -1807,7 +1807,13 @@ private struct ConversationView: View {
                         }
                         .padding(.leading, ComposerFieldLayout.textColumn)
                         .padding(.trailing, ComposerFieldLayout.edgeInset)
-                        .padding(.vertical, 4)
+                        // Under the edit line the line's own top inset takes this 4 pt (M-195).
+                        .padding(
+                            .top,
+                            workspace.editingMessageContext != nil && !showsAttachmentStrip
+                                ? 0 : ComposerFieldLayout.textLineInset
+                        )
+                        .padding(.bottom, ComposerFieldLayout.textLineInset)
                         .frame(minHeight: MessagesLayout.composerControlSize)
                         // A draft taller than the field: a thin knob on the field's far edge, 4 pt
                         // in from the top and the edge, ending 4 pt above Send (M-195).

@@ -346,6 +346,10 @@ enum ComposerFieldLayout {
     static let innerInset: CGFloat = 4
     /// Corners of the blocks inside the field: concentric with the field's.
     static let innerCornerRadius: CGFloat = MessagesLayout.composerFieldCornerRadius - innerInset
+    /// Above and below the text line inside the field.
+    static let textLineInset: CGFloat = 4
+    /// From the field's top to the edit line: the text's own distance from the field's bottom.
+    static let editLineTopInset: CGFloat = textLineInset + textVerticalInset
     /// From the composer's leading edge to the field's, while the `+` circle is beside it.
     static let fieldLeadingWithAttachmentButton: CGFloat = MessagesLayout.composerControlSize + attachmentButtonSpacing
 }
@@ -713,6 +717,11 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         textView.font = Self.typingFont
         textView.textColor = WNNSColor.textPrimary
         textView.insertionPointColor = WNNSColor.textPrimary
+        // Selection in ink: black under white text in Light, white under black in Dark (M-195).
+        textView.selectedTextAttributes = [
+            .backgroundColor: NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .white : .black },
+            .foregroundColor: NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .black : .white },
+        ]
         // Plain text is the baseline; only a mention marker adds attributes on top of it.
         textView.typingAttributes = Self.plainTypingAttributes
         textView.textContainerInset = NSSize(width: 0, height: 1)
@@ -2289,7 +2298,10 @@ struct EditComposerContextView: View {
         .foregroundStyle(.secondary)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.leading, isEmbedded ? ComposerFieldLayout.textColumn : 0)
-        .padding(.top, isEmbedded ? ComposerFieldLayout.textVerticalInset : 0)
+        // From the field's top as far as the text sits from its bottom (the text line's 4 pt plus
+        // its own inset); the text line drops its top 4 pt under it, so the field keeps its height
+        // and the line sits closer to the text it belongs to (M-195).
+        .padding(.top, isEmbedded ? ComposerFieldLayout.editLineTopInset : 0)
         .accessibilityElement(children: .combine)
     }
 }
