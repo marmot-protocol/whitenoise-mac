@@ -3,9 +3,8 @@
 //  whitenoise-mac
 //
 //  The quick actions under Chat Info's identity header, as clear glass icon circles with a caption
-//  under each, as iOS's (M-159): Mute opens a native menu, Disappearing messages opens its menu out
-//  of its own glass (`ChatInfoActionMorph`) and, while a timer is set, is a filled circle captioned
-//  with it, Archive asks first, Edit opens the profile editor, and
+//  under each, as iOS's (M-159): Mute and Disappearing messages open native menus, and while a
+//  timer is set the Disappearing circle is filled and captioned with it, Archive asks first, Edit opens the profile editor, and
 //  a direct chat's Follow follows the person. No Search: the conversation toolbar has it.
 //
 
@@ -23,12 +22,10 @@ struct GroupDetailsQuickActionsRow: View {
     let disappearingMessageSecs: UInt64
     /// May change the disappearing timer; everyone else sees it read-only.
     let canEditGroup: Bool
-    let morphHost: ChatInfoActionMorphHost
     var onEditProfile: (() -> Void)? = nil
     /// A direct chat's peer, once their follow state can be shown; nil draws no Follow circle.
     var followAccountIdHex: String? = nil
 
-    @State private var isCustomDurationPresented = false
     @State private var showArchiveConfirmation = false
 
     private var isGroupCommitInFlight: Bool {
@@ -59,32 +56,30 @@ struct GroupDetailsQuickActionsRow: View {
                 .accessibilityIdentifier("inspector.action.mute")
             }
 
-            // Off: the clear circle, captioned "Disappearing". On: a filled circle captioned with
-            // the timer, so the row says what is set without opening the menu.
+            // Off: the clear circle, captioned "Disappearing". On: a filled circle captioned with the
+            // timer in the conversation header's short form ("1d"), so the two read the same.
             let isDisappearingOn = disappearingMessageSecs > 0
-            let disappearingLabel = DisappearingCustomDurationUnit.durationLabel(seconds: disappearingMessageSecs)
             ChatInfoQuickAction(
-                caption: isDisappearingOn ? disappearingLabel : L10n.string("Disappearing", locale: locale)
+                caption: isDisappearingOn
+                    ? DisappearingMessageDuration.compactLabel(seconds: disappearingMessageSecs, locale: locale)
+                    : L10n.string("Disappearing", locale: locale)
             ) {
-                ChatInfoGlassMenuButton(
-                    id: "disappearing",
+                ChatInfoGlassMenu(
                     symbol: "timer",
                     help: isDisappearingOn
-                        ? String(format: L10n.string("Disappearing messages: %@", locale: locale), disappearingLabel)
+                        ? String(
+                            format: L10n.string("Disappearing messages: %@", locale: locale),
+                            DisappearingCustomDurationUnit.durationLabel(seconds: disappearingMessageSecs))
                         : L10n.string("Disappearing messages", locale: locale),
-                    isFilled: isDisappearingOn,
-                    host: morphHost,
-                    sections: disappearingSections
-                )
-                .disabled(isGroupCommitInFlight)
-                .sheet(isPresented: $isCustomDurationPresented) {
-                    DisappearingCustomDurationSheet(currentSeconds: disappearingMessageSecs) { seconds in
-                        isCustomDurationPresented = false
-                        setDisappearing(seconds)
-                    }
-                    // A sheet is hosted outside this hierarchy; hand the app-language locale over again.
-                    .environment(\.locale, locale)
+                    isFilled: isDisappearingOn
+                ) {
+                    DisappearingMenuItems(
+                        currentSeconds: disappearingMessageSecs,
+                        canEdit: canEditGroup,
+                        onSelect: setDisappearing
+                    )
                 }
+                .disabled(isGroupCommitInFlight)
                 .accessibilityIdentifier("inspector.action.disappearing")
             }
 
@@ -115,8 +110,6 @@ struct GroupDetailsQuickActionsRow: View {
                 ChatInfoFollowButton(accountIdHex: followAccountIdHex)
             }
         }
-        // The custom-duration sheet belongs to the chat it opened over; another chat closes it.
-        .onChange(of: chat.id) { _, _ in isCustomDurationPresented = false }
         .confirmationDialog(archiveQuestion, isPresented: $showArchiveConfirmation, titleVisibility: .visible) {
             // No destructive role: archiving is reversible and notifies no one (M-31).
             Button(archiveActionTitle) {
@@ -138,35 +131,6 @@ struct GroupDetailsQuickActionsRow: View {
     }
 
     // MARK: Disappearing messages
-
-    /// The presets with the current one checked, then Custom…. Whoever may not change the timer
-    /// sees the same list read-only, so the circle still tells them what is set.
-    private var disappearingSections: [[ChatInfoMenuItem]] {
-        let current = disappearingMessageSecs
-        let canEdit = canEditGroup
-        let presets = DisappearingMessageOption.options(for: current).map { option in
-            ChatInfoMenuItem(
-                id: "\(option.seconds)",
-                // The same words as the circle's caption, so a 60-day timer reads "2 months" in both.
-                title: DisappearingCustomDurationUnit.durationLabel(seconds: option.seconds),
-                isChecked: option.seconds == current,
-                isEnabled: canEdit
-            ) {
-                // Choosing the duration already in force changes nothing.
-                if option.seconds != current { setDisappearing(option.seconds) }
-            }
-        }
-        guard canEdit else { return [presets] }
-        return [
-            presets,
-            // A checkmarked choice list: only Custom…, the one command, carries a symbol.
-            [
-                ChatInfoMenuItem(id: "custom", title: L10n.string("Custom…"), systemImage: "slider.horizontal.3") {
-                    isCustomDurationPresented = true
-                }
-            ],
-        ]
-    }
 
     private func setDisappearing(_ seconds: UInt64) {
         Task {
@@ -219,7 +183,6 @@ struct GroupDetailsQuickActionsRow: View {
         isArchived: false,
         disappearingMessageSecs: 86_400,
         canEditGroup: true,
-        morphHost: ChatInfoActionMorphHost(),
         onEditProfile: {}
     )
     .environment(WorkspaceState.preview())

@@ -317,45 +317,6 @@ struct GroupDetailsPermissionsTests {
     }
 }
 
-struct DisappearingCustomDurationTests {
-    @Test func opensOnTheLargestUnitThatHoldsTheCurrentTimer() {
-        let fourWeeks = DisappearingCustomDuration(seconds: 4 * 604_800)
-        #expect(fourWeeks.count == 4)
-        #expect(fourWeeks.unit == .weeks)
-
-        // Sixty days is two of the 30-day months, not "60 days".
-        let twoMonths = DisappearingCustomDuration(seconds: 2 * 2_592_000)
-        #expect(twoMonths.count == 2)
-        #expect(twoMonths.unit == .months)
-        #expect(twoMonths.seconds == 5_184_000)
-    }
-
-    /// Off, and a timer the lists cannot show (90 seconds, set on another device), open on one day
-    /// rather than on a value the pop-ups would not contain.
-    @Test func opensOnOneDayWhenTheListsCannotShowTheTimer() {
-        for seconds: UInt64 in [0, 90, 10 * 86_400] {
-            let duration = DisappearingCustomDuration(seconds: seconds)
-            #expect(duration.count == 1, "\(seconds)")
-            #expect(duration.unit == .days, "\(seconds)")
-        }
-    }
-
-    /// The count pop-up only lists the unit's own counts, so a unit change must not leave a count
-    /// the new list lacks (20 hours → 20 days would set an unlisted, unintended timer).
-    @Test func changingTheUnitKeepsTheCountInsideTheNewList() {
-        var duration = DisappearingCustomDuration(seconds: 20 * 3_600)
-        #expect(duration.count == 20)
-        #expect(duration.unit == .hours)
-
-        duration.unit = .days
-        #expect(duration.count == 6)
-        #expect(duration.seconds == 6 * 86_400)
-
-        duration.unit = .months
-        #expect(duration.count == 6)
-    }
-}
-
 /// What a member's profile, opened from group info, offers under "Group Actions".
 @MainActor
 struct ContactGroupActionTests {

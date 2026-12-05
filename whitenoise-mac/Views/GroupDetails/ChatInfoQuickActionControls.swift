@@ -75,10 +75,25 @@ struct ChatInfoQuickActionsLayout: Layout {
 struct ChatInfoGlassMenu<Content: View>: View {
     let symbol: String
     let help: String
+    /// Drawn as the filled disc while what it controls is on (a disappearing timer, M-165).
+    var isFilled = false
     @ViewBuilder let content: Content
 
     var body: some View {
-        if #available(macOS 26.0, *) {
+        if isFilled {
+            Menu {
+                content
+            } label: {
+                ChatInfoGlassIconGlyph(symbol: symbol, isFilled: true)
+                    .chatInfoFilledCircle()
+            }
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .buttonStyle(.plain)
+            .fixedSize()
+            .help(help)
+            .accessibilityLabel(help)
+        } else if #available(macOS 26.0, *) {
             // A menu's button ignores `.buttonStyle(.glass)` and draws a flat grey disc, so the
             // label carries the same clear glass circle as the quick actions beside it.
             Menu {
