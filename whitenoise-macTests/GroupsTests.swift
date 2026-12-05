@@ -1443,7 +1443,7 @@ struct GroupsTests: WorkspaceTestSupport {
         // These are private SwiftUI views, so this source-shape regression guards the
         // user-facing wiring directly. Follow used to sit inside the same form row as "Copy
         // Public Key", which is why it could not be found; it now leads the profile's action
-        // row above the form, and chat info carries the same control for a direct chat.
+        // row above the form, and chat info carries the same toggle for a direct chat.
         let source = try SourceContract.source(of: .group)
 
         // The action row sits in the identity header, which opens the form ahead of every
@@ -1474,8 +1474,8 @@ struct GroupsTests: WorkspaceTestSupport {
         )
         #expect(followIndex < messageIndex)
 
-        // Chat info for a direct chat offers the same control, next to the nickname row.
-        #expect(source.contains("ContactFollowControl(accountIdHex: contactAccountIdHex"))
+        // Chat info for a direct chat offers the same follow toggle as a quick-action circle.
+        #expect(source.contains("ChatInfoFollowButton(accountIdHex: followAccountIdHex)"))
     }
 
     @Test func invitationsAnswerOnlyInTheTranscriptThroughTheSharedActionButtons() throws {

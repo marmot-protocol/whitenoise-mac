@@ -57,21 +57,24 @@ struct GroupDiagnosticsValueRow: View {
     }
 }
 
+/// One person in Chat Info's roster. Clicking another member's row opens their commands — the
+/// same menu a right-click gives — so every action on them is one click away without a profile
+/// page in between. Your own row is only a label: there is nothing to do to yourself here.
 struct GroupMemberRow: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.endingGroupIds) private var endingGroupIds
     @Environment(\.isBulkLeavingChats) private var isBulkLeavingChats
     @Environment(SessionState.self) private var session
     @State private var showRemoveConfirmation = false
+    /// The Block / Unblock question waiting for an answer, as `ContactBlockingSection` holds it.
+    @State private var pendingBlockIntent: Bool?
     let member: GroupMemberItem
     var avatar = GroupMemberAvatar()
+    /// The account's live block list, for Block User / Unblock User. Nil leaves them out.
+    var blockedUsersModel: BlockedUsersViewModel? = nil
 
     private var isMutating: Bool {
         workspace.mutatingGroupMemberId == member.id
-    }
-
-    private var hasActions: Bool {
-        member.canPromote || member.offersRemoveAdmin || member.canRemove
     }
 
     private var isGroupCommitInFlight: Bool {
@@ -79,10 +82,23 @@ struct GroupMemberRow: View {
             workspace: workspace, endingGroupIds: endingGroupIds, isBulkLeavingChats: isBulkLeavingChats)
     }
 
-    /// The row's trailing menu and its context menu offer exactly the same commands.
-    private var memberActionItems: GroupMemberActionItems {
+    /// Another profile on this Mac, or yourself: no Message, Follow or Block, as on a profile.
+    private var isLocalProfile: Bool {
+        member.isSelf || workspace.isLocalAccount(accountIdHex: member.id)
+    }
+
+    private var isBlocked: Bool {
+        blockedUsersModel?.isBlocked(accountID: member.id) == true
+    }
+
+    /// The row's menu and its context menu offer exactly the same commands.
+    private var actionItems: GroupMemberActionItems {
         GroupMemberActionItems(
             member: member,
+            onMessage: isLocalProfile || isBlocked ? nil : { Task { await workspace.messageContact(recipient) } },
+            isMessageEnabled: !workspace.isCreatingChat,
+            follow: followItem,
+            block: blockItem,
             onPromote: {
                 Task {
                     await workspace.promoteGroupMember(member, advisory: session.accountScope?.groupChangeAdvisory)
@@ -97,79 +113,67 @@ struct GroupMemberRow: View {
         )
     }
 
-    var body: some View {
-        HStack(spacing: 10) {
-            Button {
-                Task { await workspace.showContactDetails(for: member) }
-            } label: {
-                HStack(spacing: 10) {
-                    // The display name, not precomputed initials: the avatar derives its own, so the
-                    // roster draws the same two letters as the member picker.
-                    ProfileImageAvatarView(
-                        seed: member.id,
-                        initials: member.displayName,
-                        sanitizedPictureURL: avatar.sanitizedPictureURL,
-                        localImagePayload: avatar.imagePayload,
-                        size: 36,
-                        isSelected: false
-                    )
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            Text(member.displayName)
-                                .font(.body.weight(.medium))
-                                .lineLimit(1)
-
-                            if member.isSelf {
-                                GroupMemberBadge(kind: .you)
-                            }
-
-                            if member.isAdmin {
-                                GroupMemberBadge(kind: .admin)
-                            }
-                        }
-
-                        // Your own row already says "You" in its badge, so it shows the key the
-                        // others see instead of saying it twice.
-                        Text(member.isSelf ? DisplayText.short(member.npub, head: 12, tail: 8) : member.detailLabel)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-
-                    Spacer()
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(
-                String(format: L10n.string("View contact %@"), member.displayName)
-            )
-
-            if isMutating {
-                ProgressView()
-                    .controlSize(.small)
-            }
-
-            if hasActions {
-                Menu {
-                    memberActionItems
-                } label: {
-                    Image(systemName: "ellipsis")
-                        .frame(width: 28, height: 28)
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help(L10n.string("More"))
-                .accessibilityLabel(L10n.string("More"))
-                .disabled(isGroupCommitInFlight)
-            }
+    /// Follow or Unfollow once the relationship is known; nothing while it is not, since the
+    /// toggle needs to know which way it goes.
+    private var followItem: GroupMemberActionItems.Follow? {
+        guard !isLocalProfile, !isBlocked, workspace.canOfferFollow(accountIdHex: member.id),
+            case .known(let isFollowing) = workspace.contactFollowStatus(accountIdHex: member.id)
+        else { return nil }
+        return GroupMemberActionItems.Follow(
+            isFollowing: isFollowing,
+            isEnabled: !workspace.isTogglingFollow
+        ) { [workspace, member] in
+            Task { await workspace.toggleFollow(accountIdHex: member.id) }
         }
-        // The same commands on a right-click anywhere on the row (M-30).
-        .contextMenu {
-            if hasActions && !isGroupCommitInFlight {
-                memberActionItems
+    }
+
+    private var blockItem: GroupMemberActionItems.Block? {
+        guard !isLocalProfile, let blockedUsersModel else { return nil }
+        return GroupMemberActionItems.Block(
+            isBlocked: isBlocked,
+            isEnabled: blockedUsersModel.canMutate(accountID: member.id)
+        ) { [isBlocked] in
+            pendingBlockIntent = !isBlocked
+        }
+    }
+
+    /// The member as the direct-chat flow takes them: the same nickname-first label the profile
+    /// used to hand Message before its own read resolved.
+    private var recipient: NewChatRecipient {
+        let nickname = workspace.activeContactNicknames.nickname(forContactAccountIdHex: member.id)
+        return NewChatRecipient(
+            sourceQuery: member.id,
+            memberRef: member.npub.isEmpty ? member.id : member.npub,
+            accountIdHex: member.id,
+            npub: member.npub,
+            displayName: nickname ?? member.profileName,
+            publishedDisplayName: WorkspaceState.publishedContactName(member.profileName, overriddenBy: nickname),
+            displayNameIsPrivate: WorkspaceState.nicknameIsPrivate(nickname, over: member.profileName),
+            pictureURL: nil
+        )
+    }
+
+    var body: some View {
+        let items = actionItems
+        Group {
+            if member.isSelf || !items.hasItems {
+                // Nothing to open: a plain label, with no pointer or hover affordance.
+                GroupMemberRowLabel(member: member, avatar: avatar, isMutating: isMutating, showsMoreGlyph: false)
+            } else {
+                Menu {
+                    items
+                } label: {
+                    GroupMemberRowLabel(member: member, avatar: avatar, isMutating: isMutating, showsMoreGlyph: true)
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .help(L10n.string("More"))
+                .accessibilityLabel(member.displayName)
+                .accessibilityHint(L10n.string("More"))
+                // The same commands on a right-click anywhere on the row (M-30).
+                .contextMenu { items }
             }
         }
         .confirmationDialog(
@@ -190,19 +194,124 @@ struct GroupMemberRow: View {
                     format: L10n.string("This removes %@ from the group."),
                     PeerDisplayText.templateFragment(member.displayName)))
         }
+        .contactBlockConfirmation(
+            intent: $pendingBlockIntent,
+            model: blockedUsersModel,
+            accountID: member.id,
+            reporter: session.accountScope?.moderationReporter
+        )
     }
 }
 
-/// A member's commands, shared by the row's trailing menu and its context menu so the two can
-/// never differ: text only, the role changes first, then removal on its own after a divider.
-/// Removal asks first, so its title carries an ellipsis and `onRemove` only opens the question.
-struct GroupMemberActionItems: View {
+/// A roster row's face: the avatar, the name with its badges, the key or account under it, and —
+/// on a row that opens a menu — the ⋯ that says so.
+private struct GroupMemberRowLabel: View {
     let member: GroupMemberItem
+    let avatar: GroupMemberAvatar
+    let isMutating: Bool
+    let showsMoreGlyph: Bool
+
+    var body: some View {
+        HStack(spacing: 10) {
+            // The display name, not precomputed initials: the avatar derives its own, so the
+            // roster draws the same two letters as the member picker.
+            ProfileImageAvatarView(
+                seed: member.id,
+                initials: member.displayName,
+                sanitizedPictureURL: avatar.sanitizedPictureURL,
+                localImagePayload: avatar.imagePayload,
+                size: 36,
+                isSelected: false
+            )
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(member.displayName)
+                        .font(.body.weight(.medium))
+                        .lineLimit(1)
+
+                    if member.isSelf {
+                        GroupMemberBadge(kind: .you)
+                    }
+
+                    if member.isAdmin {
+                        GroupMemberBadge(kind: .admin)
+                    }
+                }
+
+                // Your own row already says "You" in its badge, so it shows the key the
+                // others see instead of saying it twice.
+                Text(member.isSelf ? DisplayText.short(member.npub, head: 12, tail: 8) : member.detailLabel)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 0)
+
+            if isMutating {
+                ProgressView()
+                    .controlSize(.small)
+            } else if showsMoreGlyph {
+                Image(systemName: "ellipsis")
+                    .foregroundStyle(.secondary)
+                    .frame(width: 28, height: 28)
+                    .accessibilityHidden(true)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+/// A member's commands, shared by the row's menu and its context menu so the two can never
+/// differ: text only — Message and Follow first, then the role changes, then Remove from Group
+/// and Block User together after a divider. Removal and blocking ask first, so their titles
+/// carry an ellipsis and their actions only open the question.
+struct GroupMemberActionItems: View {
+    struct Follow {
+        let isFollowing: Bool
+        let isEnabled: Bool
+        let action: () -> Void
+    }
+
+    struct Block {
+        let isBlocked: Bool
+        let isEnabled: Bool
+        let action: () -> Void
+    }
+
+    let member: GroupMemberItem
+    /// Nil for no Message: one of this Mac's own profiles, or someone blocked.
+    var onMessage: (() -> Void)? = nil
+    var isMessageEnabled = true
+    var follow: Follow? = nil
+    var block: Block? = nil
     let onPromote: () -> Void
     let onDemote: () -> Void
     let onRemove: () -> Void
 
+    private var hasContactItems: Bool { onMessage != nil || follow != nil }
+    private var hasRoleItems: Bool { member.canPromote || member.offersRemoveAdmin }
+    private var hasFinalItems: Bool { member.canRemove || block != nil }
+
+    /// Whether the menu would list anything at all.
+    var hasItems: Bool { hasContactItems || hasRoleItems || hasFinalItems }
+
     var body: some View {
+        if let onMessage {
+            Button(L10n.string("Message"), action: onMessage)
+                .disabled(!isMessageEnabled)
+        }
+
+        if let follow {
+            Button(follow.isFollowing ? L10n.string("Unfollow") : L10n.string("Follow"), action: follow.action)
+                .disabled(!follow.isEnabled)
+        }
+
+        if hasContactItems && hasRoleItems {
+            Divider()
+        }
+
         if member.canPromote {
             Button(L10n.string("Make Admin"), action: onPromote)
         }
@@ -211,11 +320,22 @@ struct GroupMemberActionItems: View {
             Button(L10n.string("Remove Admin"), action: onDemote)
         }
 
+        if hasFinalItems && (hasContactItems || hasRoleItems) {
+            Divider()
+        }
+
         if member.canRemove {
-            if member.canPromote || member.offersRemoveAdmin {
-                Divider()
-            }
             Button(L10n.string("Remove from Group…"), role: .destructive, action: onRemove)
+        }
+
+        if let block {
+            // Unblocking is not destructive, as on the block row.
+            Button(
+                block.isBlocked ? L10n.string("Unblock User…") : L10n.string("Block User…"),
+                role: block.isBlocked ? nil : .destructive,
+                action: block.action
+            )
+            .disabled(!block.isEnabled)
         }
     }
 }
@@ -259,27 +379,16 @@ extension GroupMemberItem {
 /// problem to retry rather than as a feature that isn't there.
 ///
 /// Every state fills the width it is given, so it reads as a primary action in the profile's
-/// action row and as a full-width row in chat info, rather than as a chip trailing a label.
+/// action row rather than as a chip trailing a label. Chat Info draws its own glass circle
+/// (`ChatInfoFollowButton`) over the same follow state.
 struct ContactFollowControl: View {
     @Environment(WorkspaceState.self) private var workspace
     let accountIdHex: String
-    /// Draws the control as a settings row instead: "Follow" on the leading edge and a switch,
-    /// progress or Retry trailing. Chat info's Contact section uses it; the profile keeps the button.
-    var drawsAsRow = false
 
     var body: some View {
         // Never offer to follow another identity on this device, not just the active one.
         if !workspace.canOfferFollow(accountIdHex: accountIdHex) {
             EmptyView()
-        } else if drawsAsRow {
-            ContactFollowRow(
-                status: workspace.contactFollowStatus(accountIdHex: accountIdHex),
-                isToggling: workspace.isTogglingFollow,
-                onToggle: { [workspace, accountIdHex] in await workspace.toggleFollow(accountIdHex: accountIdHex) },
-                onRetry: { [workspace, accountIdHex] in
-                    Task { await workspace.refreshFollowStatus(forContactIdHex: accountIdHex) }
-                }
-            )
         } else {
             switch workspace.contactFollowStatus(accountIdHex: accountIdHex) {
             case .loading:
@@ -326,72 +435,6 @@ struct ContactFollowControl: View {
             }
         }
     }
-}
-
-/// Follow as a grouped-form row: a switch while the relationship is known, progress while it is
-/// read, and a Retry when it could not be. The switch runs the same toggle as the profile's
-/// button and is disabled while that toggle is in flight; it holds the value it was flipped to
-/// until the toggle settles, so it does not spring back for the length of the round trip.
-private struct ContactFollowRow: View {
-    let status: ContactFollowStatus
-    /// A follow change is in flight, for this contact or another.
-    let isToggling: Bool
-    let onToggle: () async -> Void
-    let onRetry: () -> Void
-    @State private var pendingValue: Bool?
-
-    var body: some View {
-        switch status {
-        case .loading:
-            LabeledContent(L10n.string("Follow")) {
-                ProgressView()
-                    .controlSize(.small)
-                    .accessibilityLabel(L10n.string("Checking…"))
-            }
-            .accessibilityIdentifier("contact.details.follow.loading")
-
-        case .known(let isFollowing):
-            WNToggle(
-                isOn: Binding(
-                    get: { pendingValue ?? isFollowing },
-                    set: { newValue in
-                        guard newValue != isFollowing, !isToggling else { return }
-                        pendingValue = newValue
-                        Task {
-                            await onToggle()
-                            pendingValue = nil
-                        }
-                    }
-                )
-            ) {
-                Text(L10n.string("Follow"))
-            }
-            .disabled(isToggling)
-            .accessibilityIdentifier("contact.details.follow")
-
-        case .unavailable:
-            LabeledContent(L10n.string("Follow")) {
-                Button(L10n.string("Retry"), action: onRetry)
-                    .wnSecondaryButtonStyle()
-                    .wnButtonShape(.capsule)
-                    .buttonBorderShape(.capsule)
-                    .controlSize(.regular)
-                    .help(L10n.string("Couldn't check whether you follow this person."))
-                    .accessibilityIdentifier("contact.details.follow.retry")
-            }
-        }
-    }
-}
-
-#Preview("Follow row") {
-    Form {
-        Section {
-            ContactFollowControl(accountIdHex: "peer", drawsAsRow: true)
-        }
-    }
-    .formStyle(.grouped)
-    .environment(WorkspaceState.preview())
-    .frame(width: 320, height: 120)
 }
 
 /// `WebImageSearchSheet` for the selected group's picture, from chat info or the conversation

@@ -172,20 +172,6 @@ struct ContactNicknameEditorProfileNameTests {
         #expect(withNickname.width > withoutNickname.width)
     }
 
-    /// While a nickname is in force the row keeps the published name visible under it.
-    @Test func theRowShowsThePublishedNameOnlyWhileANicknameHidesIt() {
-        let state = makeWorkspace()
-        let withoutNickname = Self.size(
-            ContactNicknameRow(accountIdHex: Self.contact, publishedName: "Alice").frame(width: 360), in: state)
-
-        state.setContactNickname("Mum", forContactAccountIdHex: Self.contact)
-        let withNickname = Self.size(
-            ContactNicknameRow(accountIdHex: Self.contact, publishedName: "Alice").frame(width: 360), in: state)
-
-        #expect(withoutNickname.height > 0)
-        #expect(withNickname.height > withoutNickname.height)
-    }
-
     /// One of this device's own accounts keeps its local label, so neither control is offered.
     @Test func ownAccountsGetNoNicknameControls() {
         let state = makeWorkspace()

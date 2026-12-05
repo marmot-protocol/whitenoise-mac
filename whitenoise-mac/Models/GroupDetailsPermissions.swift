@@ -2,7 +2,7 @@
 //  GroupDetailsPermissions.swift
 //  whitenoise-mac
 //
-//  What group info offers the reader: which edits, whether to invite, and what to say when not.
+//  What group info offers the reader: which edits, and whether to invite.
 //
 
 import MarmotKit
@@ -19,11 +19,6 @@ struct GroupDetailsPermissions: Equatable {
     /// what makes a conversation a group, so renaming a DM would quietly turn it into one.
     let canEditProfile: Bool
     let canInvite: Bool
-    /// Whether the roster should say why it has no Add row. Only a member who can't invite is
-    /// owed that; a former member lacks the row for another reason. A direct chat is included:
-    /// both people in it are meant to be admins, so the peer of a DM founded before that is
-    /// missing the row for exactly this reason.
-    let showsAdminOnlyNote: Bool
 
     init(snapshot: GroupDetailsSnapshot, capabilities: ConversationCapabilitiesFfi?, isDirect: Bool) {
         // A group that is ending or has ended takes no more changes from anyone. MDK already
@@ -34,8 +29,5 @@ struct GroupDetailsPermissions: Equatable {
         canEditGroup = canChange && (capabilities?.canEditGroup ?? snapshot.isSelfAdmin)
         canEditProfile = !isDirect && canEditGroup
         canInvite = canChange && snapshot.canInvite
-        // Nobody can add anyone to an ending group, admins included, so "only admins can add"
-        // would be the wrong reason.
-        showsAdminOnlyNote = canChange && !snapshot.canInvite
     }
 }

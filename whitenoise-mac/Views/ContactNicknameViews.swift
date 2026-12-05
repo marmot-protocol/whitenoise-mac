@@ -2,78 +2,36 @@
 //  ContactNicknameViews.swift
 //  whitenoise-mac
 //
-//  Set / Edit / Remove a private nickname for one contact: a form row for the direct-message
-//  details pane, header controls for a contact's profile, and the one sheet both open
+//  Set / Edit / Remove a private nickname for one contact: a disclosure row for a direct chat's
+//  Chat Info, header controls for a contact's profile, and the one sheet both open
 //  (`ContactNicknameEditorSheet`).
 //
 
 import SwiftUI
 
+/// A direct chat's Nickname row, as iOS draws it: the name, the nickname in force (or None) and a
+/// chevron, the whole row opening the editor. Removing it and the promise about who sees it live
+/// in the editor, so the row stays one line.
 struct ContactNicknameRow: View {
     @Environment(WorkspaceState.self) private var workspace
 
     let accountIdHex: String
-    /// The contact's published name: shown under the nickname while one is set, and offered as the
-    /// editor's placeholder while none is. Nil only when no published name has resolved yet.
+    /// The contact's published name, offered as the editor's placeholder while no nickname is set
+    /// and restated there while one is. Nil only when no published name has resolved yet.
     let publishedName: String?
 
     @State private var isEditingNickname = false
-
-    private var nickname: String? {
-        workspace.contactNickname(forContactAccountIdHex: accountIdHex)
-    }
 
     var body: some View {
         // Absent for one of this device's own accounts: a local account's own label wins, so
         // there is no override to offer rather than a dead control.
         if workspace.canSetContactNickname(forContactAccountIdHex: accountIdHex) {
-            VStack(alignment: .leading, spacing: 4) {
-                // A settings row: the label, then the value and its buttons trailing (M-33).
-                LabeledContent(L10n.string("Nickname")) {
-                    HStack(spacing: 8) {
-                        Text(nickname ?? L10n.string("None"))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-
-                        Button(nickname == nil ? L10n.string("Set…") : L10n.string("Edit…")) {
-                            isEditingNickname = true
-                        }
-                        .wnSecondaryButtonStyle()
-                        .wnButtonShape(.capsule)
-                        .buttonBorderShape(.capsule)
-                        .controlSize(.regular)
-
-                        if nickname != nil {
-                            Button(L10n.string("Remove"), role: .destructive) {
-                                workspace.setContactNickname(nil, forContactAccountIdHex: accountIdHex)
-                            }
-                            .wnSecondaryButtonStyle()
-                            .wnButtonShape(.capsule)
-                            .buttonBorderShape(.capsule)
-                            .controlSize(.regular)
-                        }
-                    }
-                }
-
-                // Never let a private label be silently mistaken for what the contact calls
-                // themselves: while a nickname is in force, the published name stays visible.
-                if nickname != nil, let publishedName {
-                    Text(
-                        String(
-                            format: L10n.string("Name from profile: %@"),
-                            PeerDisplayText.templateFragment(publishedName)
-                        )
-                    )
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                }
-
-                Text(L10n.string("Only you see this on this device. It is never published."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+            DetailsDisclosureRow(
+                title: L10n.string("Nickname"),
+                systemImage: nil,
+                value: workspace.contactNickname(forContactAccountIdHex: accountIdHex) ?? L10n.string("None")
+            ) {
+                isEditingNickname = true
             }
             .contactNicknameEditor(
                 isPresented: $isEditingNickname, accountIdHex: accountIdHex, publishedName: publishedName
@@ -179,6 +137,17 @@ private struct ContactNicknameEditor: ViewModifier {
             .environment(\.locale, workspace.preferredLocale)
         }
     }
+}
+
+#Preview("Nickname row") {
+    Form {
+        Section {
+            ContactNicknameRow(accountIdHex: "peer", publishedName: "Ivo Linden")
+        }
+    }
+    .formStyle(.grouped)
+    .environment(WorkspaceState.preview())
+    .frame(width: 320, height: 120)
 }
 
 #Preview("Nickname header action") {

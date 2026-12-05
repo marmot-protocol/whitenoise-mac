@@ -47,37 +47,8 @@ struct ContactBlockingSection: View {
                 }
             }
         }
-        .confirmationDialog(
-            pendingIntent == true
-                ? L10n.string("Block this user?")
-                : L10n.string("Unblock this user?"),
-            isPresented: Binding(
-                get: { pendingIntent != nil },
-                set: { isPresented in
-                    if !isPresented { pendingIntent = nil }
-                }
-            ),
-            titleVisibility: .visible
-        ) {
-            if pendingIntent == true, let reporter = availableReporter, let reportedAccountId {
-                Button(L10n.string("Block and Report"), role: .destructive) {
-                    reporter.startBlocking(accountIdHex: reportedAccountId, reporting: true)
-                }
-            }
-            if let intent = pendingIntent {
-                Button(
-                    intent ? L10n.string("Block User") : L10n.string("Unblock User"),
-                    role: intent ? .destructive : nil
-                ) {
-                    Task { await model?.setBlocked(intent, accountID: accountID) }
-                }
-            }
-            Button(L10n.string("Cancel"), role: .cancel) {}
-        } message: {
-            if pendingIntent == true {
-                BlockUserConfirmationMessage(reportsToTeam: availableReporter != nil)
-            }
-        }
+        .contactBlockConfirmation(
+            intent: $pendingIntent, model: model, accountID: accountID, reporter: reporter)
     }
 
     /// The rows inside this view's own section.
@@ -92,17 +63,6 @@ struct ContactBlockingSection: View {
         )
     }
 
-    /// The reporter, when this build can reach the White Noise team about this contact's key.
-    private var availableReporter: ModerationReporter? {
-        guard let reporter, reporter.isAvailable, reportedAccountId != nil else { return nil }
-        return reporter
-    }
-
-    /// Only a well-formed key can be reported, matching the message path.
-    private var reportedAccountId: String? {
-        MessageModerationEligibility.normalizedAccountId(accountID)
-    }
-
     private func retry() {
         if let uncertainIntent = model?.uncertainIntent,
             uncertainIntent.accountID == accountID.lowercased()
@@ -113,6 +73,74 @@ struct ContactBlockingSection: View {
         } else {
             model?.start()
         }
+    }
+}
+
+extension View {
+    /// The Block / Unblock question for one account: Block and Report when this build can reach the
+    /// White Noise team, then Block User or Unblock User, and Cancel. `intent` is the pending
+    /// answer — `true` to block, `false` to unblock, `nil` while nothing is asked. Shared by the
+    /// block rows and a group member's menu, so both ask the same question.
+    func contactBlockConfirmation(
+        intent: Binding<Bool?>,
+        model: BlockedUsersViewModel?,
+        accountID: String,
+        reporter: ModerationReporter?
+    ) -> some View {
+        modifier(
+            ContactBlockConfirmation(intent: intent, model: model, accountID: accountID, reporter: reporter))
+    }
+}
+
+private struct ContactBlockConfirmation: ViewModifier {
+    @Binding var intent: Bool?
+    let model: BlockedUsersViewModel?
+    let accountID: String
+    let reporter: ModerationReporter?
+
+    func body(content: Content) -> some View {
+        content.confirmationDialog(
+            intent == true
+                ? L10n.string("Block this user?")
+                : L10n.string("Unblock this user?"),
+            isPresented: Binding(
+                get: { intent != nil },
+                set: { isPresented in
+                    if !isPresented { intent = nil }
+                }
+            ),
+            titleVisibility: .visible
+        ) {
+            if intent == true, let reporter = availableReporter, let reportedAccountId {
+                Button(L10n.string("Block and Report"), role: .destructive) {
+                    reporter.startBlocking(accountIdHex: reportedAccountId, reporting: true)
+                }
+            }
+            if let intent {
+                Button(
+                    intent ? L10n.string("Block User") : L10n.string("Unblock User"),
+                    role: intent ? .destructive : nil
+                ) {
+                    Task { await model?.setBlocked(intent, accountID: accountID) }
+                }
+            }
+            Button(L10n.string("Cancel"), role: .cancel) {}
+        } message: {
+            if intent == true {
+                BlockUserConfirmationMessage(reportsToTeam: availableReporter != nil)
+            }
+        }
+    }
+
+    /// The reporter, when this build can reach the White Noise team about this contact's key.
+    private var availableReporter: ModerationReporter? {
+        guard let reporter, reporter.isAvailable, reportedAccountId != nil else { return nil }
+        return reporter
+    }
+
+    /// Only a well-formed key can be reported, matching the message path.
+    private var reportedAccountId: String? {
+        MessageModerationEligibility.normalizedAccountId(accountID)
     }
 }
 

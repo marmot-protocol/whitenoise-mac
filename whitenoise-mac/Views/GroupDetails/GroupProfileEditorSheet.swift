@@ -25,43 +25,39 @@ struct GroupProfileEditorSheet: View {
     let onSave: () async -> Bool
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 16) {
             Text(L10n.string("Edit Group Info"))
                 .font(.headline)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 20)
-                .padding(.top, 16)
 
-            Form {
-                SettingsSection(
-                    footer: L10n.string(
+            // The fields stand on the sheet itself, full width, rather than in a grouped box inside
+            // the sheet. Each sits under its own label, its text leading, so the description reads
+            // as something to write in rather than a value pinned to the trailing edge.
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L10n.string("Group name"))
+                    TextField(L10n.string("Group name"), text: $name)
+                        .labelsHidden()
+                        .wnRoundedField()
+                }
+                // The label stays "Description"; the prompt only fills an empty field (M-12). Three
+                // lines high whatever it holds, so there is room to write before it scrolls.
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L10n.string("Description"))
+                    TextField(
+                        L10n.string("Description"), text: $description,
+                        prompt: Text(L10n.string("Add a description")), axis: .vertical
+                    )
+                    .labelsHidden()
+                    .lineLimit(3, reservesSpace: true)
+                    .wnRoundedField()
+                }
+                SettingsFooterText(
+                    L10n.string(
                         "Everyone in the group will see this name and description. Leave the description blank to remove it."
                     )
-                ) {
-                    // Each field under its own label, its text leading, so the description reads as
-                    // something to write in rather than a value pinned to the trailing edge.
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(L10n.string("Group name"))
-                        TextField(L10n.string("Group name"), text: $name)
-                            .labelsHidden()
-                            .wnRoundedField()
-                    }
-                    // The label stays "Description"; the prompt only fills an empty field (M-12).
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(L10n.string("Description"))
-                        TextField(
-                            L10n.string("Description"), text: $description,
-                            prompt: Text(L10n.string("Add a description")), axis: .vertical
-                        )
-                        .labelsHidden()
-                        .lineLimit(2...4)
-                        .wnRoundedField()
-                    }
-                    SettingsErrorView(error: error)
-                }
+                )
+                SettingsErrorView(error: error)
             }
-            .formStyle(.grouped)
-            .scrollDisabled(true)
             .disabled(isSaving)
 
             HStack(spacing: 10) {
@@ -91,9 +87,9 @@ struct GroupProfileEditorSheet: View {
                 .keyboardShortcut(.defaultAction)
                 .disabled(!canSave || isSaving)
             }
-            .padding(.horizontal, 20)
-            .padding(.bottom, 16)
         }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 16)
         .frame(width: 440)
         // Nothing is focused or selected on open (M-31): the first keystroke never replaces the
         // name. Tab still reaches Group name first.
