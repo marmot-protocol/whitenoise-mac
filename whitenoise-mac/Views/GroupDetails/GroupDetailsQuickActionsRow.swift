@@ -2,9 +2,9 @@
 //  GroupDetailsQuickActionsRow.swift
 //  whitenoise-mac
 //
-//  The quick actions under Chat Info's identity header, as clear glass icon circles with a caption
-//  under each, as iOS's (M-159): Mute and Disappearing messages open native menus, and a muted chat's
-//  Unmute and a set timer's Disappearing are filled circles, Archive asks first, Edit opens the profile editor, and
+//  The quick actions under Chat Info's identity header, as clear glass icon pills with a caption
+//  under each (M-159, M-174): Mute and Disappearing messages open native menus, and a muted chat's
+//  Unmute and a set timer's Disappearing are filled pills, Archive asks first, Edit opens the profile editor, and
 //  a direct chat's Follow follows the person. No Search: the conversation toolbar has it.
 //
 
@@ -23,7 +23,7 @@ struct GroupDetailsQuickActionsRow: View {
     /// May change the disappearing timer; everyone else sees it read-only.
     let canEditGroup: Bool
     var onEditProfile: (() -> Void)? = nil
-    /// A direct chat's peer, once their follow state can be shown; nil draws no Follow circle.
+    /// A direct chat's peer, once their follow state can be shown; nil draws no Follow pill.
     var followAccountIdHex: String? = nil
 
     @State private var showArchiveConfirmation = false
@@ -36,9 +36,9 @@ struct GroupDetailsQuickActionsRow: View {
     }
 
     var body: some View {
-        // Equal columns, so the circles stay evenly spaced whatever their captions measure.
+        // Equal columns, each filled by its pill, so the pills share one width and one gap (M-174).
         ChatInfoQuickActionsLayout {
-            // One native menu either way: the durations, and while muted the circle is filled and the
+            // One native menu either way: the durations, and while muted the pill is filled and the
             // menu leads with Off, which unmutes (M-172).
             ChatInfoQuickAction(caption: L10n.string(chat.muted ? "Unmute" : "Mute", locale: locale)) {
                 ChatInfoGlassMenu(
@@ -57,7 +57,7 @@ struct GroupDetailsQuickActionsRow: View {
                 .accessibilityIdentifier("inspector.action.mute")
             }
 
-            // Always captioned "Disappearing"; a set timer fills the circle, and the header and the
+            // Always captioned "Disappearing"; a set timer fills the pill, and the header and the
             // menu's checkmark say which (M-165).
             let isDisappearingOn = disappearingMessageSecs > 0
             ChatInfoQuickAction(caption: L10n.string("Disappearing", locale: locale)) {
@@ -177,7 +177,7 @@ struct GroupDetailsQuickActionsRow: View {
         }
     }
 
-    /// The circle opens a confirmation, so its name carries an ellipsis; the confirming button's
+    /// The pill opens a confirmation, so its name carries an ellipsis; the confirming button's
     /// does not.
     private var archiveTitle: String {
         if workspace.isArchivingGroup {

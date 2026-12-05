@@ -2,23 +2,25 @@
 //  ChatInfoActionMorph.swift
 //  whitenoise-mac
 //
-//  Chat Info's quick actions as glass icon circles: clear for an action, filled for a setting
+//  Chat Info's quick actions as glass icon pills: clear for an action, filled for a setting
 //  that is on. Mute and Disappearing messages open native menus from theirs (`ChatInfoGlassMenu`).
 //
 
 import SwiftUI
 
 enum ChatInfoActionMorphMetrics {
-    /// The symbol's square inside a circle. With the large control's padding it makes the circle
-    /// as wide as the toolbar's glass ✕ over the pane (36 pt on macOS 26); at 22 pt the circles
-    /// measured 2 pt smaller than the ✕ beside them.
+    /// The symbol's square inside a pill. With the large control's padding it makes the pill as
+    /// tall as the toolbar's glass ✕ over the pane (36 pt on macOS 26); at 22 pt the circles they
+    /// replaced measured 2 pt smaller than the ✕ beside them.
     static let glyphSize: CGFloat = 24
-    /// The whole circle: what the large glass button draws around `glyphSize`, for the one circle
-    /// that has to draw its own glass (a menu's label, which `.buttonStyle(.glass)` leaves flat).
-    static let circleDiameter: CGFloat = 36
-    /// Between neighbouring quick actions' columns.
-    static let actionSpacing: CGFloat = 12
-    /// Between a circle and its caption (M-159).
+    /// A pill's height: what the large glass button draws around `glyphSize`, for the pills that
+    /// draw their own glass (a menu's label, which `.buttonStyle(.glass)` leaves flat).
+    static let pillHeight: CGFloat = 36
+    /// A pill is never narrower than twice its height; it fills its column beyond that (M-174).
+    static let pillMinimumWidth: CGFloat = 72
+    /// Between neighbouring quick actions' pills (M-174).
+    static let actionSpacing: CGFloat = 8
+    /// Between a pill and its caption (M-159).
     static let captionSpacing: CGFloat = 4
     /// How far a caption shrinks before it truncates, as iOS's quick actions.
     static let captionMinimumScaleFactor: CGFloat = 0.8
@@ -28,10 +30,11 @@ enum ChatInfoActionMorphMetrics {
     static let panelCornerRadius: CGFloat = 16
 }
 
-/// A quick action: a clear glass circle (bordered before macOS 26) holding one symbol. Filled, it is
-/// a solid disc in the text colour with the symbol cut out in the window's background colour, for an
-/// action whose setting is on (Unmute while muted, Disappearing messages with a timer set); it inverts with the
-/// appearance and keeps the clear circle's size.
+/// A quick action: a clear glass pill (bordered before macOS 26) holding one symbol in its centre,
+/// as wide as its column (M-174). Filled, it is a solid pill in the text colour with the symbol cut
+/// out in the window's background colour, for an action whose setting is on (Unmute while muted,
+/// Disappearing messages with a timer set); it inverts with the appearance and keeps the clear
+/// pill's size.
 struct ChatInfoGlassIconButton: View {
     let symbol: String
     let help: String
@@ -42,16 +45,17 @@ struct ChatInfoGlassIconButton: View {
         if isFilled {
             Button(action: action) {
                 ChatInfoGlassIconGlyph(symbol: symbol, isFilled: true)
-                    .chatInfoFilledCircle()
+                    .chatInfoFilledPill()
             }
-            .buttonStyle(ChatInfoFilledCircleButtonStyle())
+            .buttonStyle(ChatInfoFilledPillButtonStyle())
             .help(help)
             .accessibilityLabel(help)
         } else {
             let button = Button(action: action) {
                 ChatInfoGlassIconGlyph(symbol: symbol)
+                    .chatInfoPillWidth()
             }
-            .buttonBorderShape(.circle)
+            .buttonBorderShape(.capsule)
             .controlSize(.large)
             .help(help)
             .accessibilityLabel(help)
@@ -79,16 +83,28 @@ struct ChatInfoGlassIconGlyph: View {
 }
 
 extension View {
-    /// The filled quick-action circle: a solid disc in the text colour, as large as the clear ones.
-    func chatInfoFilledCircle() -> some View {
-        frame(width: ChatInfoActionMorphMetrics.circleDiameter, height: ChatInfoActionMorphMetrics.circleDiameter)
-            .background(Circle().fill(WNColor.fillPrimary))
-            .contentShape(Circle())
+    /// A pill's width: twice its height at least, otherwise all its column offers, with the symbol
+    /// in the centre (M-174).
+    func chatInfoPillWidth() -> some View {
+        frame(minWidth: ChatInfoActionMorphMetrics.pillMinimumWidth, maxWidth: .infinity)
+    }
+
+    /// A pill that draws its own shape: as tall as the glass buttons' and as wide as its column.
+    func chatInfoPillFrame() -> some View {
+        chatInfoPillWidth()
+            .frame(height: ChatInfoActionMorphMetrics.pillHeight)
+            .contentShape(Capsule())
+    }
+
+    /// The filled quick-action pill: solid in the text colour, as large as the clear ones.
+    func chatInfoFilledPill() -> some View {
+        chatInfoPillFrame()
+            .background(Capsule().fill(WNColor.fillPrimary))
     }
 }
 
-/// The filled circle's press and disabled states, which a plain button leaves out.
-private struct ChatInfoFilledCircleButtonStyle: ButtonStyle {
+/// The filled pill's press and disabled states, which a plain button leaves out.
+private struct ChatInfoFilledPillButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
@@ -99,7 +115,7 @@ private struct ChatInfoFilledCircleButtonStyle: ButtonStyle {
 
 
 #Preview("Glass icon button") {
-    HStack(spacing: 12) {
+    HStack(spacing: ChatInfoActionMorphMetrics.actionSpacing) {
         ChatInfoGlassIconButton(symbol: "archivebox", help: "Archive Chat…", action: {})
         ChatInfoGlassIconButton(symbol: "timer", help: "Disappearing messages: 1 week", isFilled: true, action: {})
     }

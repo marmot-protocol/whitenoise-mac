@@ -2,16 +2,16 @@
 //  ChatInfoQuickActionControls.swift
 //  whitenoise-mac
 //
-//  Chat Info quick actions that are not plain buttons: the caption under every circle and the row
-//  that spaces them (M-159), a glass circle that opens a native menu (Mute, Disappearing), the Mute menu's items,
-//  and a direct chat's Follow circle.
+//  Chat Info quick actions that are not plain buttons: the caption under every pill and the row
+//  that spaces them (M-159, M-174), a glass pill that opens a native menu (Mute, Disappearing), the
+//  Mute menu's items, and a direct chat's Follow pill.
 //
 
 import SwiftUI
 
-/// One quick action: its circle, and under it a footnote caption, as iOS's `DetailsQuickAction`
+/// One quick action: its pill, and under it a footnote caption, as iOS's `DetailsQuickAction`
 /// (M-159). The caption is one line that shrinks a little before it truncates; it is hidden from
-/// accessibility because the circle already carries the action's name.
+/// accessibility because the pill already carries the action's name.
 struct ChatInfoQuickAction<Control: View>: View {
     let caption: String
     @ViewBuilder let control: Control
@@ -29,9 +29,9 @@ struct ChatInfoQuickAction<Control: View>: View {
     }
 }
 
-/// The quick actions' row: one column per action, every column as wide as the widest caption needs
-/// (never narrower than a circle, and narrowed to fit the pane), so the circles stay evenly spaced
-/// and the row stays centred whatever the captions measure.
+/// The quick actions' row: one column per action, every column as wide as the widest caption or the
+/// narrowest pill needs (narrowed to fit the pane). Each pill fills its column, so the pills share one
+/// width and one gap, and the row stays centred whatever the captions measure (M-174).
 struct ChatInfoQuickActionsLayout: Layout {
     var spacing: CGFloat = ChatInfoActionMorphMetrics.actionSpacing
 
@@ -61,7 +61,7 @@ struct ChatInfoQuickActionsLayout: Layout {
         guard let available = proposal.width, available.isFinite else { return widest }
         let count = CGFloat(subviews.count)
         let fitting = (available - spacing * (count - 1)) / count
-        return max(ChatInfoActionMorphMetrics.circleDiameter, min(widest, fitting))
+        return max(ChatInfoActionMorphMetrics.pillHeight, min(widest, fitting))
     }
 
     private func rowWidth(column: CGFloat, count: Int) -> CGFloat {
@@ -69,13 +69,13 @@ struct ChatInfoQuickActionsLayout: Layout {
     }
 }
 
-/// A quick action that opens a native menu: the same clear glass circle as
+/// A quick action that opens a native menu: the same clear glass pill as
 /// `ChatInfoGlassIconButton` (bordered before macOS 26), with the system's own menu under it, which
 /// is glass on macOS 26.
 struct ChatInfoGlassMenu<Content: View>: View {
     let symbol: String
     let help: String
-    /// Drawn as the filled disc while what it controls is on (a disappearing timer, M-165).
+    /// Drawn as the filled pill while what it controls is on (a disappearing timer, M-165).
     var isFilled = false
     @ViewBuilder let content: Content
 
@@ -85,32 +85,28 @@ struct ChatInfoGlassMenu<Content: View>: View {
                 content
             } label: {
                 ChatInfoGlassIconGlyph(symbol: symbol, isFilled: true)
-                    .chatInfoFilledCircle()
+                    .chatInfoFilledPill()
             }
             .menuStyle(.button)
             .menuIndicator(.hidden)
             .buttonStyle(.plain)
-            .fixedSize()
+            .fixedSize(horizontal: false, vertical: true)
             .help(help)
             .accessibilityLabel(help)
         } else if #available(macOS 26.0, *) {
             // A menu's button ignores `.buttonStyle(.glass)` and draws a flat grey disc, so the
-            // label carries the same clear glass circle as the quick actions beside it.
+            // label carries the same clear glass pill as the quick actions beside it.
             Menu {
                 content
             } label: {
                 ChatInfoGlassIconGlyph(symbol: symbol)
-                    .frame(
-                        width: ChatInfoActionMorphMetrics.circleDiameter,
-                        height: ChatInfoActionMorphMetrics.circleDiameter
-                    )
-                    .contentShape(Circle())
-                    .glassEffect(.regular.interactive(), in: Circle())
+                    .chatInfoPillFrame()
+                    .glassEffect(.regular.interactive(), in: Capsule())
             }
             .menuStyle(.button)
             .menuIndicator(.hidden)
             .buttonStyle(.plain)
-            .fixedSize()
+            .fixedSize(horizontal: false, vertical: true)
             .help(help)
             .accessibilityLabel(help)
         } else {
@@ -118,13 +114,14 @@ struct ChatInfoGlassMenu<Content: View>: View {
                 content
             } label: {
                 ChatInfoGlassIconGlyph(symbol: symbol)
+                    .chatInfoPillWidth()
             }
             .menuStyle(.button)
             .menuIndicator(.hidden)
-            .buttonBorderShape(.circle)
+            .buttonBorderShape(.capsule)
             .controlSize(.large)
             .buttonStyle(.bordered)
-            .fixedSize()
+            .fixedSize(horizontal: false, vertical: true)
             .help(help)
             .accessibilityLabel(help)
         }
@@ -170,7 +167,7 @@ struct ChatMuteMenuItems: View {
     }
 }
 
-/// A direct chat's Follow as a quick action: the person's follow state in the circle, the same
+/// A direct chat's Follow as a quick action: the person's follow state in the pill, the same
 /// toggle as the profile's Follow button. Following draws a checked person, and a click unfollows,
 /// as a muted bell unmutes.
 struct ChatInfoFollowButton: View {
