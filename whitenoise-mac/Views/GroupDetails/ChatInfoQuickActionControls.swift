@@ -147,6 +147,59 @@ struct ChatMuteMenuItems: View {
 /// Mute Until…: a Date field and a Time field, from a minute from now, and Mute (M-160). Each field
 /// is the compact date picker, which opens the system's calendar popover from the date, instead of
 /// the full graphical calendar and clock.
+/// The Mute Until sheet's quick picks (M-160). Each is a fixed clock time, so it reads the same
+/// whenever the sheet opens; one that would already be past, or is the day itself, is left out.
+enum MuteUntilPreset: CaseIterable, Hashable {
+    case tonight
+    case tomorrow
+    case thisWeekend
+    case nextWeek
+
+    var title: String {
+        switch self {
+        case .tonight: L10n.string("Tonight")
+        case .tomorrow: L10n.string("Tomorrow")
+        case .thisWeekend: L10n.string("This Weekend")
+        case .nextWeek: L10n.string("Next Week")
+        }
+    }
+
+    /// When notifications come back for this pick, or nil when it does not apply right now.
+    func date(after now: Date, calendar: Calendar) -> Date? {
+        let today = calendar.startOfDay(for: now)
+        func at(_ hour: Int, daysFromToday days: Int) -> Date? {
+            calendar.date(byAdding: .day, value: days, to: today)
+                .flatMap { calendar.date(bySettingHour: hour, minute: 0, second: 0, of: $0) }
+        }
+        switch self {
+        case .tonight:
+            // Only while there is still an evening ahead to mute through.
+            guard calendar.component(.hour, from: now) < 19 else { return nil }
+            return at(20, daysFromToday: 0)
+        case .tomorrow:
+            return at(8, daysFromToday: 1)
+        case .thisWeekend:
+            // On a Saturday or Sunday it is already the weekend.
+            guard !calendar.isDateInWeekend(now) else { return nil }
+            return nextDay(.saturday, after: today, calendar: calendar).flatMap { at(8, daysFromToday: $0) }
+        case .nextWeek:
+            return nextDay(.monday, after: today, calendar: calendar).flatMap { at(8, daysFromToday: $0) }
+        }
+    }
+
+    private enum Weekday: Int {
+        case monday = 2
+        case saturday = 7
+    }
+
+    /// Days from `today` to the next given weekday, never today itself.
+    private func nextDay(_ weekday: Weekday, after today: Date, calendar: Calendar) -> Int? {
+        let current = calendar.component(.weekday, from: today)
+        let days = (weekday.rawValue - current + 7) % 7
+        return days == 0 ? 7 : days
+    }
+}
+
 struct ChatMuteUntilSheet: View {
     @Environment(\.dismiss) private var dismiss
     /// The moment notifications come back on.
@@ -155,6 +208,8 @@ struct ChatMuteUntilSheet: View {
     /// Fixed when the sheet opens, so the earliest choice does not move under the pointer.
     @State private var earliest: Date
     @State private var deadline: Date
+    /// The quick picks that are still ahead of the moment the sheet opened.
+    private let presets: [(preset: MuteUntilPreset, date: Date)]
 
     init(onMute: @escaping (Date) -> Void) {
         self.onMute = onMute
@@ -163,12 +218,33 @@ struct ChatMuteUntilSheet: View {
         let earliest = calendar.date(byAdding: .minute, value: 1, to: now) ?? now
         _earliest = State(initialValue: earliest)
         _deadline = State(initialValue: calendar.date(byAdding: .hour, value: 1, to: now) ?? earliest)
+        presets = MuteUntilPreset.allCases.compactMap { preset in
+            preset.date(after: now, calendar: calendar).map { (preset, $0) }
+        }
+    }
+
+    /// The pick the fields currently show, or none once they are edited by hand.
+    private var selectedPreset: Binding<MuteUntilPreset?> {
+        Binding(
+            get: { presets.first { $0.date == deadline }?.preset },
+            set: { choice in
+                if let date = presets.first(where: { $0.preset == choice })?.date { deadline = date }
+            }
+        )
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text(L10n.string("Mute Until"))
                 .font(.headline)
+
+            Picker(L10n.string("Mute Until"), selection: selectedPreset) {
+                ForEach(presets, id: \.preset) { item in
+                    Text(item.preset.title).tag(Optional(item.preset))
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
 
             // Both fields edit the one moment; the range keeps either from choosing the past.
             Form {
