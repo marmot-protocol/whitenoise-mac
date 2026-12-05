@@ -1008,7 +1008,7 @@ private struct ConversationView: View {
                             // The transcript under the toolbar would take clicks on its empty
                             // space; the band gives them back to the window, to drag it.
                             .overlay {
-                                if nativeScrollEdges { WindowDragBand() }
+                                if nativeScrollEdges { WindowDragBand().ignoresSafeArea() }
                             }
                         }
                     } else {
