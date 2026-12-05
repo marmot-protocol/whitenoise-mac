@@ -60,6 +60,7 @@ final class AccountScope {
     init(
         account: AccountItem,
         runtime: any MarmotRuntime,
+        linkedDevicesNotices: LinkedDevicesNoticeFileStore? = nil,
         relayListsDidChange: @escaping @MainActor () -> Void = {},
         attachmentsDidChange: @escaping @MainActor () async -> Void = {},
         removeAccount: DeleteProfileViewModel.RemoveAccount? = nil,
@@ -133,7 +134,8 @@ final class AccountScope {
             accountIdHex: account.accountIdHex,
             runtime: runtime
         )
-        let linkedDevicesNotices = LinkedDevicesNoticeFileStore(storageRootPath: runtime.storageRootPath)
+        let linkedDevicesNotices =
+            linkedDevicesNotices ?? LinkedDevicesNoticeFileStore(storageRootPath: runtime.storageRootPath)
         self.linkedDevicesNotices = linkedDevicesNotices
         self.deviceLinking = DeviceLinkingViewModel(
             accountRef: account.accountRef,

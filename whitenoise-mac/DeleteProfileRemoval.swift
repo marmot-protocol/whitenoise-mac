@@ -22,17 +22,17 @@ enum DeleteProfileRemoval {
             // Keep errors off both `workspace.lastError` and Settings' shared error channel:
             // Delete Profile displays its own failure inline, and a racing switch to another
             // profile must never let this removal read or clear the new profile's Settings error.
-            let storageRootPath = workspace.client?.storageRootPath
+            let noticeStore = workspace.client.map { runtime in
+                session?.linkedDevicesNoticeStore(for: runtime)
+                    ?? LinkedDevicesNoticeFileStore(storageRootPath: runtime.storageRootPath)
+            }
             let result = await workspace.removeAccountResult(account, errorTarget: .none)
             session?.reportWipe(result.outcome)
             // Once the account is gone the removal succeeded, and anything on Settings' error
             // channel came from what ran after it — the next account's settings load — so it stays
             // for that account's page instead of being reported here as a failed deletion.
             guard workspace.accounts.contains(where: { $0.id == account.id }) else {
-                if let storageRootPath {
-                    LinkedDevicesNoticeFileStore(storageRootPath: storageRootPath)
-                        .clear(accountIdHex: account.accountIdHex)
-                }
+                noticeStore?.clear(accountIdHex: account.accountIdHex)
                 return nil
             }
             // `removeAccountResult` returns without an error when another account change holds the

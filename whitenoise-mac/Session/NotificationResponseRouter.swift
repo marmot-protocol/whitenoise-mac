@@ -99,7 +99,10 @@ final class NotificationResponseRouter {
     private func routeDuringOnboarding(_ userInfo: [String: String]) {
         // Only a signed-in identity has chats to show. A banner for one that is gone, or a click
         // with nothing signed in, leaves the user where they are.
-        guard let account = workspace.notificationAccount(from: userInfo), !account.signedOut else {
+        guard let account = workspace.notificationAccount(from: userInfo),
+            !account.signedOut,
+            !account.unlinked
+        else {
             pendingResponse = nil
             return
         }

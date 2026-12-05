@@ -240,4 +240,91 @@ struct NotificationResponseRouterTests {
                 == L10n.string("This notification is for an account or chat that is no longer available.")
         )
     }
+
+    @Test func securityNotificationDuringBootstrapDeferredUntilReadyAndOpensDevices() async throws {
+        try await withPrimaryActive {
+            let runtime = Self.runtime()
+            let state = WorkspaceState(clientFactory: { runtime })
+            let settings = SettingsWindowCoordinator(workspace: state)
+            var showedSettings = 0
+            settings.installPresentationActions(showSettings: { showedSettings += 1 }, showMain: {})
+            #expect(state.phase == .bootstrapping)
+
+            let click = [
+                "accountIdHex": Self.invited.accountIdHex,
+                "settingsPage": "devices",
+            ]
+            let router = NotificationResponseRouter(
+                workspace: state,
+                onOpenSettingsPage: { settings.open(at: $0) },
+                onboarding: { nil }
+            )
+            router.route(click)
+            #expect(router.pendingResponse == click)
+            #expect(showedSettings == 0)
+
+            await state.bootstrap()
+            #expect(state.phase == .ready)
+            router.phaseDidChange()
+            // Simulate `.onChange(of: workspace.activeAccountId)` running after the switch.
+            settings.synchronize()
+
+            #expect(router.pendingResponse == nil)
+            #expect(state.activeAccountId == Self.invited.label)
+            #expect(settings.page == .devices)
+            #expect(settings.accountID == Self.invited.label)
+            #expect(showedSettings == 1)
+        }
+    }
+
+    @Test func securityNotificationDuringOnboardingExitsAddProfileOrWaitsForUnfinishedSetup() async throws {
+        try await withPrimaryActive {
+            let runtime = Self.runtime()
+            let state = WorkspaceState(clientFactory: { runtime })
+            await state.bootstrap()
+
+            let click = [
+                "accountIdHex": Self.invited.accountIdHex,
+                "settingsPage": "devices",
+            ]
+
+            // Add Profile: leaves onboarding immediately, switches to target account, opens Devices.
+            state.showAccountOnboarding()
+            state.showSignUp()
+            var openedPages: [SettingsPage] = []
+            let addProfileRouter = NotificationResponseRouter(
+                workspace: state,
+                onOpenSettingsPage: { openedPages.append($0) },
+                onboarding: { nil }
+            )
+            addProfileRouter.route(click)
+            #expect(state.phase == .ready)
+            #expect(state.activeAccountId == Self.invited.label)
+            #expect(openedPages == [.devices])
+
+            // Unfinished setup: waits in pendingResponse, then opens Devices once phase reaches `.ready`.
+            state.switchActiveAccount(
+                try #require(state.accounts.first { $0.id == Self.primary.label }), finalSelection: nil)
+            state.phase = .onboarding
+            let setup = await OnboardingFixtures.coordinator(
+                OnboardingFixtures.snapshot(steps: [OnboardingFixtures.step(.relays, .checking)])
+            )
+            openedPages.removeAll()
+            let setupRouter = NotificationResponseRouter(
+                workspace: state,
+                onOpenSettingsPage: { openedPages.append($0) },
+                onboarding: { setup }
+            )
+            setupRouter.route(click)
+            #expect(state.phase == .onboarding)
+            #expect(setupRouter.pendingResponse == click)
+            #expect(openedPages.isEmpty)
+
+            state.phase = .ready
+            setupRouter.phaseDidChange()
+            #expect(setupRouter.pendingResponse == nil)
+            #expect(state.activeAccountId == Self.invited.label)
+            #expect(openedPages == [.devices])
+        }
+    }
 }

@@ -2563,6 +2563,7 @@ struct ProfileLinkRequestsMonitorTests: WorkspaceTestSupport {
             await monitor.observe(
                 runtime,
                 accounts: { [Self.active, Self.other] },
+                activeAccountIdHex: { Self.active.accountIdHex },
                 noticeStore: noticeStore,
                 onSecurityNotification: { account, request in
                     posted.append((account.accountIdHex, request))
@@ -2588,10 +2589,246 @@ struct ProfileLinkRequestsMonitorTests: WorkspaceTestSupport {
                 previouslyLinkedHere: false
             )
         ]
+        // Active account events are owned by `DeviceLinkingViewModel` and skipped by the inactive monitor.
+        runtime.eventHub.emit(
+            .unrecognizedSignInsChanged(accountIdHex: Self.active.accountIdHex, accountLabel: "Active"))
         runtime.eventHub.emit(.unrecognizedSignInsChanged(accountIdHex: Self.other.accountIdHex, accountLabel: "Other"))
 
         await Self.waitUntil { !posted.isEmpty }
-        #expect(posted.first?.0 == Self.other.accountIdHex)
+        #expect(posted.map(\.0) == [Self.other.accountIdHex])
         #expect(posted.first?.1.userInfo["settingsPage"] == "devices")
+    }
+}
+
+@MainActor
+@Suite(.serialized)
+struct DeviceSecurityNotificationDeliveryTests: WorkspaceTestSupport {
+    private static let accountA = AccountSummaryFfi(
+        label: "Account A",
+        accountIdHex: String(repeating: "a", count: 64),
+        localSigning: true,
+        externalSigning: false,
+        signedOut: false,
+        running: true,
+        unlinked: false
+    )
+    private static let accountB = AccountSummaryFfi(
+        label: "Account B",
+        accountIdHex: String(repeating: "b", count: 64),
+        localSigning: true,
+        externalSigning: false,
+        signedOut: false,
+        running: true,
+        unlinked: false
+    )
+
+    private func makeWorkspace(
+        accounts: [AccountSummaryFfi] = [accountA, accountB],
+        status: LocalNotificationAuthorizationStatus = .authorized
+    ) async -> (FakeMarmotRuntime, WorkspaceState, FakeLocalNotificationCenter) {
+        let runtime = FakeMarmotRuntime(accounts: accounts)
+        runtime.deviceGroupsEnabled = true
+        let notifications = FakeLocalNotificationCenter(status: status)
+        let workspace = WorkspaceState(
+            localNotificationCenter: notifications,
+            appActivityProvider: { false },
+            clientFactory: { runtime }
+        )
+        await workspace.bootstrap()
+        return (runtime, workspace, notifications)
+    }
+
+    private func signInRequest(for account: AccountItem, slot: String = "slot-1") -> LocalNotificationRequest {
+        DeviceSecurityAlertNotifications.signInRequest(
+            accountIdHex: account.accountIdHex,
+            signIns: [
+                UnrecognizedSignInFfi(
+                    slotIdHex: slot,
+                    client: "other-app",
+                    appearedAt: 1_700_000_000,
+                    lastSeenAt: 1_700_000_000,
+                    beforeThisDevice: false,
+                    signedIn: true,
+                    state: .prompt,
+                    linkedBySlotIdHex: nil,
+                    previouslyLinkedHere: false
+                )
+            ]
+        )
+    }
+
+    /// Regression for PR #1204 Codex P1: during an A -> B switch, `workspace.notificationSettings`
+    /// still holds A's snapshot until async reload finishes. Security notifications must always read
+    /// the originating account's authoritative FFI settings instead of `workspace.notificationSettings`.
+    @Test func usesAuthoritativePerAccountNotificationSettingsDuringAccountSwitch() async throws {
+        let previousActive = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
+        defer { restoreDefault(previousActive, forKey: WorkspaceState.activeAccountKey) }
+        UserDefaults.standard.set(Self.accountA.label, forKey: WorkspaceState.activeAccountKey)
+
+        let (runtime, workspace, notifications) = await makeWorkspace()
+        runtime.installNotificationSettings(
+            accountRef: Self.accountA.label,
+            settings: notificationSettings(for: Self.accountA, localEnabled: true)
+        )
+        runtime.installNotificationSettings(
+            accountRef: Self.accountB.label,
+            settings: notificationSettings(for: Self.accountB, localEnabled: false)
+        )
+        await workspace.loadSettingsData()
+        #expect(workspace.notificationSettings.localNotificationsEnabled)
+
+        let accountB = try #require(workspace.accounts.first { $0.id == Self.accountB.label })
+        workspace.switchActiveAccount(accountB, finalSelection: nil)
+        // `workspace.notificationSettings` still holds A's enabled snapshot before B's settings load.
+        #expect(workspace.activeAccountId == accountB.id)
+        #expect(workspace.notificationSettings.localNotificationsEnabled)
+
+        let delivery = DeviceSecurityNotificationDelivery()
+        let postedWhileBDisabled = await delivery.post(
+            signInRequest(for: accountB, slot: "slot-opt-out"),
+            for: accountB,
+            in: workspace,
+            client: runtime
+        )
+        #expect(!postedWhileBDisabled)
+        #expect(notifications.postedRequests.isEmpty)
+
+        // Now flip: stale `workspace.notificationSettings` is false, while B's authoritative FFI setting is true.
+        workspace.notificationSettings = NotificationSettingsSnapshot(
+            settings: notificationSettings(for: Self.accountA, localEnabled: false)
+        )
+        runtime.installNotificationSettings(
+            accountRef: Self.accountB.label,
+            settings: notificationSettings(for: Self.accountB, localEnabled: true)
+        )
+        let postedWhileBEnabled = await delivery.post(
+            signInRequest(for: accountB, slot: "slot-opt-in"),
+            for: accountB,
+            in: workspace,
+            client: runtime
+        )
+        #expect(postedWhileBEnabled)
+        #expect(notifications.postedRequests.count == 1)
+    }
+
+    @Test func suppressesOrWithdrawsSecurityNotificationOnUnlinkSignOutAndRemovalMidFlight() async throws {
+        let previousActive = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
+        defer { restoreDefault(previousActive, forKey: WorkspaceState.activeAccountKey) }
+        UserDefaults.standard.set(Self.accountA.label, forKey: WorkspaceState.activeAccountKey)
+
+        // 1. Account unlinked while reading notificationSettings -> never posted.
+        do {
+            let (runtime, workspace, notifications) = await makeWorkspace()
+            runtime.installNotificationSettings(
+                accountRef: Self.accountA.label,
+                settings: notificationSettings(for: Self.accountA, localEnabled: true)
+            )
+            let accountA = try #require(workspace.accounts.first { $0.id == Self.accountA.label })
+            let delivery = DeviceSecurityNotificationDelivery()
+            runtime.notificationSettingsGateEnabled = true
+            let request = signInRequest(for: accountA, slot: "slot-unlink-pref")
+            let posting = Task {
+                await delivery.post(request, for: accountA, in: workspace, client: runtime)
+            }
+            await Self.waitUntil { runtime.didReachNotificationSettingsGate }
+
+            runtime.unlinkFromAnotherDevice(accountRef: Self.accountA.label)
+            await AccountExit.leaveSignedOutAccount(accountIdHex: Self.accountA.accountIdHex, in: workspace)
+            runtime.releaseNotificationSettingsGate()
+
+            #expect(await posting.value == false)
+            #expect(notifications.postedRequests.isEmpty)
+        }
+
+        // 2. Account signed out while `localNotificationCenter.post` is in flight -> withdrawn by identifier.
+        do {
+            let (runtime, workspace, notifications) = await makeWorkspace()
+            runtime.installNotificationSettings(
+                accountRef: Self.accountA.label,
+                settings: notificationSettings(for: Self.accountA, localEnabled: true)
+            )
+            let accountA = try #require(workspace.accounts.first { $0.id == Self.accountA.label })
+            let delivery = DeviceSecurityNotificationDelivery()
+            notifications.postGateEnabled = true
+            let request = signInRequest(for: accountA, slot: "slot-signout-post")
+            let posting = Task {
+                await delivery.post(request, for: accountA, in: workspace, client: runtime)
+            }
+            await Self.waitUntil { notifications.didReachPostGate }
+
+            await workspace.signOutAccount(accountA)
+            notifications.releasePostGate()
+
+            #expect(await posting.value == false)
+            #expect(notifications.deliveredRequests.isEmpty)
+            #expect(notifications.removedExplicitIdentifiers == [request.identifier])
+        }
+
+        // 3. Account deleted while `localNotificationCenter.post` is in flight -> withdrawn by identifier.
+        do {
+            let (runtime, workspace, notifications) = await makeWorkspace()
+            runtime.installNotificationSettings(
+                accountRef: Self.accountA.label,
+                settings: notificationSettings(for: Self.accountA, localEnabled: true)
+            )
+            let accountA = try #require(workspace.accounts.first { $0.id == Self.accountA.label })
+            let delivery = DeviceSecurityNotificationDelivery()
+            notifications.postGateEnabled = true
+            let request = signInRequest(for: accountA, slot: "slot-delete-post")
+            let posting = Task {
+                await delivery.post(request, for: accountA, in: workspace, client: runtime)
+            }
+            await Self.waitUntil { notifications.didReachPostGate }
+
+            _ = await workspace.removeAccount(accountA, errorTarget: .none, postSettingsHandoff: false)
+            notifications.releasePostGate()
+
+            #expect(await posting.value == false)
+            #expect(notifications.deliveredRequests.isEmpty)
+            #expect(notifications.removedExplicitIdentifiers == [request.identifier])
+        }
+    }
+
+    @Test func deduplicatesConcurrentInFlightDeliveryAndSharesNoticeStoreAcrossSession() async throws {
+        let previousActive = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
+        defer { restoreDefault(previousActive, forKey: WorkspaceState.activeAccountKey) }
+        UserDefaults.standard.set(Self.accountA.label, forKey: WorkspaceState.activeAccountKey)
+
+        let (runtime, workspace, notifications) = await makeWorkspace()
+        runtime.installNotificationSettings(
+            accountRef: Self.accountA.label,
+            settings: notificationSettings(for: Self.accountA, localEnabled: true)
+        )
+        let accountA = try #require(workspace.accounts.first { $0.id == Self.accountA.label })
+        let session = SessionState()
+
+        // Concurrent calls with the same identifier post only once.
+        notifications.postGateEnabled = true
+        let request = signInRequest(for: accountA, slot: "slot-dup")
+        let first = Task {
+            await session.securityNotifications.post(request, for: accountA, in: workspace, client: runtime)
+        }
+        await Self.waitUntil { notifications.didReachPostGate }
+        let second = await session.securityNotifications.post(request, for: accountA, in: workspace, client: runtime)
+        #expect(!second)
+        notifications.releasePostGate()
+        #expect(await first.value)
+        #expect(notifications.postedRequests.count == 1)
+
+        // `SessionState.linkedDevicesNoticeStore(for:)` returns the exact same instance across callers,
+        // so ignoring a sign-in in one caller and marking notified in another never overwrite each other.
+        let store1 = session.linkedDevicesNoticeStore(for: runtime)
+        let store2 = session.linkedDevicesNoticeStore(for: runtime)
+        #expect(store1 === store2)
+        store1.setSignInIgnored(true, accountIdHex: accountA.accountIdHex, slotIdHex: "slot-ignored")
+        store2.markSignInSlotsNotified(["slot-dup"], accountIdHex: accountA.accountIdHex)
+        #expect(store1.isSignInIgnored(accountIdHex: accountA.accountIdHex, slotIdHex: "slot-ignored"))
+        #expect(store1.notifiedSignInSlotIds(accountIdHex: accountA.accountIdHex) == ["slot-dup"])
+
+        // Deleting the profile clears the shared store's in-memory cache and on-disk record.
+        let failure = await DeleteProfileRemoval.remover(for: workspace, session: session)(accountA)
+        #expect(failure == nil)
+        #expect(!store1.isSignInIgnored(accountIdHex: accountA.accountIdHex, slotIdHex: "slot-ignored"))
+        #expect(store1.notifiedSignInSlotIds(accountIdHex: accountA.accountIdHex).isEmpty)
     }
 }
