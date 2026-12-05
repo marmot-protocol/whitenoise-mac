@@ -770,6 +770,8 @@ private struct ConversationView: View {
     @State private var imageGallery: MessageImageGalleryPresentation?
     /// The Shared Media library is pushed over Chat Info in the inspector.
     @State private var isSharedMediaLibraryPresented = false
+    /// Chat Info has finished sliding in; the toolbar's ✕ waits for it (M-148).
+    @State private var isChatInfoSettledOpen = false
     @State private var sharedMediaCategory: SharedMediaLibraryCategory = .media
     @State private var findSelectionRevision = 0
     /// Hover-scoped text-selection gate for chat bubbles. Not read by `body` — bubbles
@@ -865,6 +867,7 @@ private struct ConversationView: View {
         let paging = workspace.selectedTimelinePaging
         let isLoadingInitialPage = workspace.selectedTimelineIsLoadingInitialPage
         let pendingOutgoingRows = workspace.selectedPendingOutgoingMessageRows
+        let hasTranscriptMessages = !messageIDs.isEmpty || !pendingOutgoingRows.isEmpty
         let rowContext = TranscriptRowContext(
             canVoteInPolls: canUseComposer,
             showsDebugMetadata: workspace.streamingDebugEnabled,
@@ -1112,7 +1115,15 @@ private struct ConversationView: View {
                     }
                     workspace.completePendingMessageNavigation(target)
                 }
-                .focusedSceneValue(\.conversationSearch, searchCommand)
+                // Find and message selection never stack: each has its own Done and Escape. Find is
+                // off while selecting, and entering selection puts an open Find bar away.
+                .focusedSceneValue(
+                    \.conversationSearch,
+                    searchCommand(hasMessages: hasTranscriptMessages && !workspace.isTimelineSelectionMode)
+                )
+                .onChange(of: workspace.isTimelineSelectionMode) { _, isSelecting in
+                    if isSelecting, model.search.isActive { endSearch() }
+                }
                 .onChange(of: model.search.navigation) { _, navigation in
                     guard let navigation else { return }
                     revealSearchMatch(navigation)
@@ -1203,9 +1214,12 @@ private struct ConversationView: View {
             isCatchingUp: session.accountScope?.recoveryStatus.isCatchingUp(groupIdHex: chat.id) == true,
             isGroupDetailsPresented: workspace.isGroupDetailsPresented,
             isDetailsPanePresented: workspace.isGroupDetailsPresented || workspace.contactDetailsTarget != nil,
+            showsChatInfoClose: inspectorPresented.wrappedValue && isChatInfoSettledOpen,
             blockedUsersModel: blockedUsersModel,
             isGroupImagePickerPresented: $workspace.isGroupImagePickerPresented,
-            onSearch: searchCommand.open,
+            onSearch: openSearch,
+            onCloseSearch: closeSearch,
+            canSearch: hasTranscriptMessages,
             escapeEndsMessageSelection: session.accountScope?.chatListSelection.isActive != true
         )
         // Native trailing inspector beside the selected conversation (N06, #1042). Attached after
@@ -1252,6 +1266,11 @@ private struct ConversationView: View {
                 }
             )
             .inspectorColumnWidth(MessagesLayout.chatInfoColumnWidth)
+            .background { ChatInfoSettledOpenProbe { isChatInfoSettledOpen = true } }
+        }
+        // The ✕ leaves with the first frame of closing, not the last.
+        .onChange(of: inspectorPresented.wrappedValue) { _, isPresented in
+            if !isPresented { isChatInfoSettledOpen = false }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSTextView.didChangeSelectionNotification)) { _ in
             findSelectionRevision &+= 1
@@ -1770,12 +1789,14 @@ private struct ConversationView: View {
     /// Search within this chat, offered by the header button and Edit ▸ Find in Conversation.
     /// Offered for an invite not yet accepted too: its transcript is on screen and global search
     /// already finds its messages, so in-chat search must not be the one place they are hidden.
-    private var searchCommand: ConversationSearchCommand {
+    /// `hasMessages` follows the header button's rule, so the command is disabled where it is.
+    private func searchCommand(hasMessages: Bool) -> ConversationSearchCommand {
         ConversationSearchCommand(
             accountID: model.account.id,
             chatID: chat.id,
             model: model.search,
             open: openSearch,
+            hasMessages: hasMessages,
             selectionRevision: findSelectionRevision,
             selectedTextForFind: {
                 ConversationFindSelection.selectedQuery(from: NSApp.keyWindow?.firstResponder)
@@ -1787,23 +1808,30 @@ private struct ConversationView: View {
     }
 
     private func openSearch() {
+        guard !workspace.isTimelineSelectionMode else { return }
         model.search.exclusions = searchExclusions
         model.search.activate()
         openedSearch = model.search
     }
 
     private func openSearch(withQuery query: String, anchorMessageId: String? = nil) {
+        guard !workspace.isTimelineSelectionMode else { return }
         model.search.exclusions = searchExclusions
         model.search.activate(withQuery: query, anchorMessageId: anchorMessageId)
         openedSearch = model.search
     }
 
     private func closeSearch() {
+        endSearch()
+        composerFocusRequester.request()
+    }
+
+    /// Puts Find away without returning focus to the composer, which selection mode hides.
+    private func endSearch() {
         searchRevealTask?.cancel()
         searchRevealTask = nil
         model.search.end()
         openedSearch = nil
-        composerFocusRequester.request()
     }
 
     private func revealSearchMatch(_ navigation: ConversationSearchNavigation) {
