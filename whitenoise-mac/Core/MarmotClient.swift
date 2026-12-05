@@ -112,6 +112,10 @@ nonisolated protocol MarmotRuntime: Sendable {
     func requestAvatarAssets(accountRef: String, targets: [String]) async throws -> [AvatarAssetFfi]
     func readAvatarAssets(accountRef: String, references: [String], maxBytes: UInt64) async throws -> [AvatarBytesFfi]
     func clearAvatarCache(accountRef: String) async throws
+    /// Fetches one untrusted kind:0 `picture` URL under MDK's dial-safe HTTPS policy, address
+    /// pinning and bounded streaming. The app's only way to fetch a profile picture
+    /// (`ProfileImageLoader`); it decodes the bytes itself.
+    func downloadProfileImage(url: String, maxBytes: UInt64) async throws -> Data
     /// Manage Storage: one profile's retained-attachment figures, largest-first listings and bulk
     /// removals. MDK owns the bytes; these only read and ask it to remove.
     func attachmentStorageUsage(accountRef: String) async throws -> AttachmentStorageUsageFfi
@@ -636,6 +640,12 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
             // With `clientName`, fills this Mac's entry on the account's Devices list.
             devicePlatform: "macOS",
             attachmentAcquisitionMode: .hostManaged,
+            // Kept on, as on iOS: MDK's background acquisition of public avatar URLs is what
+            // fills the retained assets chat rows, the conversation header and identity sidecars
+            // draw (`AvatarAssetStore`). Turning it off would leave those empty and push every
+            // avatar onto on-demand `downloadProfileImage`. The app has no "load remote images"
+            // preference for it to follow; if one returns, it maps here.
+            disablePublicAvatarAcquisition: false,
             // White Noise's deployment keeps the keychain service existing installs
             // already use (`com.marmot.whitenoise`); never substitute the neutral one.
             // A staging build keeps the same deployment under its own keychain service.
@@ -957,6 +967,10 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
 
     func clearAvatarCache(accountRef: String) async throws {
         try await marmot.clearAvatarCache(accountRef: accountRef)
+    }
+
+    func downloadProfileImage(url: String, maxBytes: UInt64) async throws -> Data {
+        try await marmot.downloadProfileImage(url: url, maxBytes: maxBytes)
     }
 
     func attachmentStorageUsage(accountRef: String) async throws -> AttachmentStorageUsageFfi {

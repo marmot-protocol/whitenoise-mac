@@ -1213,7 +1213,7 @@ private struct ConversationView: View {
                 selectedConversation: { model },
                 isMessengerWindowTarget: { true }
             ),
-            chat: chat,
+            chat: chatWithHeaderAvatar,
             model: model,
             metadata: workspace.conversationMetadataByChat[chat.id],
             isCatchingUp: session.accountScope?.recoveryStatus.isCatchingUp(groupIdHex: chat.id) == true,
@@ -1341,6 +1341,17 @@ private struct ConversationView: View {
         if workspace.isGroupDetailsPresented {
             workspace.closeGroupDetails()
         }
+    }
+
+    /// `chat`, drawing the conversation header's retained MDK avatar when its chat-list row
+    /// carried no local picture (a chat opened from search, or one outside the list window), so
+    /// the toolbar does not fall back to fetching a URL MDK already holds bytes for.
+    private var chatWithHeaderAvatar: ChatItem {
+        guard chat.groupImagePayload == nil,
+            let reference = model.snapshot?.header.avatarAsset?.reference,
+            let payload = AvatarAssetReads.drawablePayload(avatarAssets.bytesByReference[reference])
+        else { return chat }
+        return chat.replacingGroupImagePayload(payload)
     }
 
     private func mentionCandidates(for context: ComposerMentionContext) -> [ComposerMentionCandidate] {
