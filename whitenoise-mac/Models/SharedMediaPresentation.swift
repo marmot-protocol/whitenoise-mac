@@ -72,7 +72,7 @@ enum SharedMediaMonthGrouping {
     }
 }
 
-/// What the full-pane media viewer pages through: every loaded photo and video it can actually
+/// What the window-wide media viewer pages through: every loaded photo and video it can actually
 /// show, opened at the one that was clicked.
 struct SharedMediaViewerPresentation: Identifiable, Equatable {
     let id: String

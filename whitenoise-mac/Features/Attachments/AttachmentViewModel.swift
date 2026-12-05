@@ -13,6 +13,8 @@ nonisolated struct RetainedAttachmentItem: Identifiable, Hashable, Sendable {
     let id: String
     let messageIdHex: String
     let sourceMessageIdHex: String
+    /// The account that sent the owning message, as hex.
+    let sender: String
     /// When the owning message landed in the timeline, in seconds; zero when the core has none.
     let timelineAt: UInt64
     let category: AttachmentCategoryFfi
@@ -23,6 +25,7 @@ nonisolated struct RetainedAttachmentItem: Identifiable, Hashable, Sendable {
     init(entry: AttachmentEntryFfi) {
         messageIdHex = entry.messageIdHex
         sourceMessageIdHex = entry.sourceMessageIdHex
+        sender = entry.sender
         timelineAt = entry.timelineAt
         category = entry.category
         switch entry.attachment {

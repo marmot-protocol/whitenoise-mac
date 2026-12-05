@@ -2,7 +2,7 @@
 //  SharedMediaLibraryView.swift
 //  whitenoise-mac
 //
-//  Every attachment the group has shared, one step in from group info. Laid out after the iOS
+//  Every attachment the group has shared, a page pushed inside Chat Info. Laid out after the iOS
 //  client's `SharedMediaLibraryView`: a Media/Files switch, photos and videos as a square grid
 //  grouped by month, and paging into older history at the bottom.
 //
@@ -23,14 +23,12 @@ enum SharedMediaLibraryCategory: String, CaseIterable, Identifiable {
     }
 }
 
-/// The library page. It shares group info's `AttachmentViewModel`, so pages already loaded for the
-/// preview row are not fetched again, and paging here extends the same history.
+/// The library page, pushed over Chat Info in the inspector. It shares Chat Info's
+/// `AttachmentViewModel`, so pages already loaded for the preview row are not fetched again, and
+/// paging here extends the same history.
 struct SharedMediaLibraryView: View {
     let model: AttachmentViewModel
     @Binding var category: SharedMediaLibraryCategory
-    /// The media viewer opens over the library as a sibling, so the library gives up Escape while
-    /// it shows: the first Escape closes the viewer, the next one leaves the library.
-    let isCoveredByViewer: Bool
     let onBack: () -> Void
     let onOpenMedia: (SharedMediaViewerPresentation) -> Void
     @Environment(\.locale) private var locale
@@ -44,15 +42,15 @@ struct SharedMediaLibraryView: View {
                 RetainedSharedMediaErrorRow(error: error) {
                     Task { await model.refreshHistory() }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, SharedMediaGridLayout.horizontalInset)
                 .frame(maxHeight: .infinity, alignment: .top)
             } else {
                 if let error = model.error {
                     RetainedSharedMediaErrorRow(error: error) {
                         Task { await model.refreshHistory() }
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 6)
+                    .padding(.horizontal, SharedMediaGridLayout.horizontalInset)
+                    .padding(.bottom, 8)
                 }
 
                 switch category {
@@ -90,19 +88,17 @@ struct SharedMediaLibraryView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        // One strip under the conversation toolbar, as in Notes' attachments browser: no second
-        // title bar and no rule between it and the grid. It sits in the content's safe area, so
-        // tiles and rows scroll under it and soften out at its edge instead.
-        .safeAreaInset(edge: .top, spacing: 0) {
+        // The inspector's pushed-page bar, as a member's profile has: tiles and rows scroll on
+        // beneath it and fade out under the soft edge.
+        .inspectorTopBar {
             SharedMediaLibraryHeader(
                 category: $category,
                 isLoading: model.isLoading && !model.items.isEmpty,
-                handlesEscape: !isCoveredByViewer,
                 onBack: onBack
             )
-            .sharedMediaHeaderFallbackBackground()
         }
-        .sharedMediaTopScrollEdgeEffect()
+        // Escape steps back to Chat Info while focus is in the page, as on a pushed profile.
+        .onExitCommand(perform: onBack)
         .task(id: model.groupIdHex) {
             // Group info has normally loaded the first page already; picking it up again only
             // restarts the transfer subscription that group info's disappearance stopped.
@@ -116,74 +112,24 @@ struct SharedMediaLibraryView: View {
     }
 }
 
-/// Back and the page's name on the leading edge, the Media/Files switch centred in the pane. The
-/// two sides take equal flexible widths so the switch stays centred; a narrow pane truncates the
-/// title rather than pushing the switch off centre.
+/// Back, the page's name centred, and the Media/Files switch under them.
 private struct SharedMediaLibraryHeader: View {
     @Binding var category: SharedMediaLibraryCategory
     let isLoading: Bool
-    /// Escape steps back to the conversation, as Back does, wherever keyboard focus is.
-    let handlesEscape: Bool
     let onBack: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
-            HStack(spacing: 8) {
-                Button(action: onBack) {
-                    Label(L10n.string("Back"), systemImage: "chevron.backward")
-                        .labelStyle(.iconOnly)
-                        .font(.body.weight(.medium))
-                        .frame(width: 24, height: 24)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.borderless)
-                .keyboardShortcut(handlesEscape ? .cancelAction : nil)
-                .help(L10n.string("Back"))
-                .accessibilityLabel(L10n.string("Back"))
-                .accessibilityIdentifier("details.topbar.back")
-
-                Text(L10n.string("Shared Media"))
-                    .font(.headline)
-                    .lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
-                if isLoading {
-                    ProgressView()
-                        .controlSize(.small)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-
+        VStack(spacing: 0) {
+            GroupDetailsTopBar(
+                title: L10n.string("Shared Media"),
+                isLoading: isLoading,
+                backHelp: "Back",
+                onBack: onBack,
+                onEdit: nil
+            )
             SharedMediaCategoryPicker(category: $category)
                 .fixedSize()
-
-            Color.clear
-                .frame(maxWidth: .infinity, maxHeight: 1)
-                .accessibilityHidden(true)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 10)
-    }
-}
-
-extension View {
-    /// A soft top scroll edge effect on macOS 26 and later; nothing earlier.
-    @ViewBuilder
-    fileprivate func sharedMediaTopScrollEdgeEffect() -> some View {
-        if #available(macOS 26.0, *) {
-            scrollEdgeEffectStyle(.soft, for: .top)
-        } else {
-            self
-        }
-    }
-
-    /// Earlier systems draw no scroll edge effect, so the header takes the pane's background to
-    /// keep scrolled tiles from showing through it.
-    @ViewBuilder
-    fileprivate func sharedMediaHeaderFallbackBackground() -> some View {
-        if #available(macOS 26.0, *) {
-            self
-        } else {
-            background(Color(nsColor: .windowBackgroundColor))
+                .padding(.bottom, 8)
         }
     }
 }
@@ -217,26 +163,23 @@ private struct SharedMediaLibraryGrid: View {
                 SharedMediaLoadMoreButton(model: model)
             }
         } else {
-            GeometryReader { viewport in
-                let columns = SharedMediaGridLayout.columns(for: viewport.size.width)
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 18) {
-                        ForEach(sections) { section in
-                            VStack(alignment: .leading, spacing: 8) {
-                                SharedMediaMonthHeader(title: section.title)
-                                LazyVGrid(columns: columns, spacing: SharedMediaGridLayout.gap) {
-                                    ForEach(section.items) { item in
-                                        RetainedMediaTile(item: item, model: model, onOpen: onOpen)
-                                    }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 16) {
+                    ForEach(sections) { section in
+                        VStack(alignment: .leading, spacing: 8) {
+                            SharedMediaMonthHeader(title: section.title)
+                            LazyVGrid(columns: SharedMediaGridLayout.columns, spacing: SharedMediaGridLayout.gap) {
+                                ForEach(section.items) { item in
+                                    RetainedMediaTile(item: item, model: model, onOpen: onOpen)
                                 }
                             }
                         }
-                        SharedMediaLoadMoreButton(model: model)
-                            .frame(maxWidth: .infinity)
                     }
-                    .padding(.horizontal, SharedMediaGridLayout.horizontalInset)
-                    .padding(.vertical, 16)
+                    SharedMediaLoadMoreButton(model: model)
+                        .frame(maxWidth: .infinity)
                 }
+                .padding(.horizontal, SharedMediaGridLayout.horizontalInset)
+                .padding(.vertical, 16)
             }
         }
     }
@@ -258,34 +201,13 @@ private struct SharedMediaLibraryEmptyState<Footer: View>: View {
     }
 }
 
-/// Column count for the gallery, worked out from the gallery's own width (not the window's), so the
-/// chat list and the inspector beside it are already accounted for. Columns are added as the pane
-/// widens to keep tiles near `maximumTileWidth`: about five or six across a 2,560-pt window, never
-/// more than six, so tiles may grow past that width once six columns are reached. Three columns,
-/// as on iOS, is the floor with the default pane widths; a pane too narrow to fit three
-/// `minimumTileWidth` tiles (a minimum-size window with a widened inspector) drops to two, then one.
+/// The gallery inside the inspector column: three square columns across, as on iOS, with thin
+/// gutters so the photos read as one sheet rather than separate cards.
 private enum SharedMediaGridLayout {
-    /// The page's leading and trailing inset.
+    /// The page's leading and trailing inset, the inspector form's own.
     static let horizontalInset: CGFloat = 20
-    /// The thin gutter between thumbnails, the same as the iOS library grid, so the photos read as
-    /// one sheet rather than separate cards.
-    static let gap: CGFloat = 3
-    static let minimumTileWidth: CGFloat = 72
-    static let maximumTileWidth: CGFloat = 340
-    static let minimumColumnCount = 3
-    static let maximumColumnCount = 6
-
-    static func columnCount(for width: CGFloat) -> Int {
-        let contentWidth = max(0, width - 2 * horizontalInset)
-        let fittingAtMinimum = max(1, Int((contentWidth + gap) / (minimumTileWidth + gap)))
-        let neededForMaximum = Int(ceil((contentWidth + gap) / (maximumTileWidth + gap)))
-        let preferred = min(maximumColumnCount, max(minimumColumnCount, neededForMaximum))
-        return min(preferred, fittingAtMinimum)
-    }
-
-    static func columns(for width: CGFloat) -> [GridItem] {
-        Array(repeating: GridItem(.flexible(minimum: 0), spacing: gap), count: columnCount(for: width))
-    }
+    static let gap: CGFloat = 4
+    static let columns = Array(repeating: GridItem(.flexible(minimum: 0), spacing: gap), count: 3)
 }
 
 private struct SharedMediaMonthHeader: View {
@@ -323,10 +245,10 @@ private struct SharedMediaLoadMoreButton: View {
 #Preview("Chrome") {
     @Previewable @State var category = SharedMediaLibraryCategory.media
     VStack(alignment: .leading, spacing: 0) {
-        SharedMediaLibraryHeader(category: $category, isLoading: false, handlesEscape: true, onBack: {})
+        SharedMediaLibraryHeader(category: $category, isLoading: false, onBack: {})
         VStack(alignment: .leading, spacing: 8) {
             SharedMediaMonthHeader(title: "September 2026")
-            LazyVGrid(columns: SharedMediaGridLayout.columns(for: 520), spacing: SharedMediaGridLayout.gap) {
+            LazyVGrid(columns: SharedMediaGridLayout.columns, spacing: SharedMediaGridLayout.gap) {
                 ForEach(0..<7, id: \.self) { _ in
                     WNColor.backgroundTertiary
                         .aspectRatio(1, contentMode: .fit)
@@ -337,12 +259,12 @@ private struct SharedMediaLoadMoreButton: View {
         .padding(.horizontal, SharedMediaGridLayout.horizontalInset)
         Spacer()
     }
-    .frame(width: 520, height: 420)
+    .frame(width: 380, height: 420)
 }
 
 #Preview("Empty") {
     SharedMediaLibraryEmptyState(title: "No files", systemImage: "doc") {
         EmptyView()
     }
-    .frame(width: 520, height: 420)
+    .frame(width: 380, height: 420)
 }

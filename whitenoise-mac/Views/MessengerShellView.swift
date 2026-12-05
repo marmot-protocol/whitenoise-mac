@@ -12,6 +12,8 @@ struct MessengerShellView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(SessionState.self) private var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The shared-media viewer, drawn over the whole window rather than the pane that opened it.
+    @State private var mediaViewer = SharedMediaViewerHost()
 
     let settings: SettingsWindowCoordinator
 
@@ -106,7 +108,7 @@ struct MessengerShellView: View {
                             .id(scope.account.id)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                         } else {
-                            DetailPaneView(settings: settings)
+                            DetailPaneView(settings: settings, mediaViewer: mediaViewer)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     }
@@ -118,7 +120,7 @@ struct MessengerShellView: View {
                     }
                 }
             } else {
-                DetailPaneView(settings: settings)
+                DetailPaneView(settings: settings, mediaViewer: mediaViewer)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .safeAreaInset(edge: .top, spacing: 0) {
                         if workspace.isOffline {
@@ -131,6 +133,9 @@ struct MessengerShellView: View {
                     }
             }
         }
+        // Over the split view — chat list, conversation and inspector alike — and under the
+        // banners and toasts below, so a save started from the viewer confirms itself over it.
+        .overlay { SharedMediaViewerLayer(host: mediaViewer) }
         // A dismissible, transient failure keeps floating over the content instead of
         // shifting the transcript down and back up for a few seconds.
         .overlay(alignment: .top) {
@@ -205,6 +210,7 @@ private struct DetailPaneView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(SessionState.self) private var session
     let settings: SettingsWindowCoordinator
+    let mediaViewer: SharedMediaViewerHost
 
     var body: some View {
         Group {
@@ -268,7 +274,8 @@ private struct DetailPaneView: View {
                                     accountDevicesModel: scope.accountDevicesModel(groupIdHex: chat.id),
                                     deviceLinking: scope.deviceLinking,
                                     blockedUsersModel: scope.blockedUsers,
-                                    avatarAssets: scope.avatarAssets
+                                    avatarAssets: scope.avatarAssets,
+                                    mediaViewer: mediaViewer
                                 )
                             } else {
                                 ConversationSwitchingPlaceholderView(
@@ -758,9 +765,9 @@ private struct ConversationView: View {
     @State private var mentionHighlightIndex = 0
     @State private var composerMentionInsertion: ComposerMentionInsertion?
     @State private var imageGallery: MessageImageGalleryPresentation?
+    /// The Shared Media library is pushed over Chat Info in the inspector.
     @State private var isSharedMediaLibraryPresented = false
     @State private var sharedMediaCategory: SharedMediaLibraryCategory = .media
-    @State private var sharedMediaViewer: SharedMediaViewerPresentation?
     @State private var findSelectionRevision = 0
     /// Hover-scoped text-selection gate for chat bubbles. Not read by `body` — bubbles
     /// register local `isSelectable` state so hover only updates the previous and active row
@@ -798,6 +805,7 @@ private struct ConversationView: View {
     /// Avatar bytes for the snapshot's identities, so the mention picker draws the same pictures
     /// the transcript does.
     let avatarAssets: AvatarAssetStore
+    let mediaViewer: SharedMediaViewerHost
 
     /// Chat Info is asked for: the window's minimum makes room for it from this moment.
     private var wantsInspector: Bool {
@@ -1172,32 +1180,7 @@ private struct ConversationView: View {
                         .allowsHitTesting(false)
                 }
             }
-
-            // Large shared-media library renders in the spacious conversation content area while
-            // keeping the transcript mounted underneath (preserving scroll position and draft) and
-            // keeping the trailing inspector intact (D04, #1044).
-            if isSharedMediaLibraryPresented {
-                SharedMediaLibraryView(
-                    model: attachmentModel,
-                    category: $sharedMediaCategory,
-                    isCoveredByViewer: sharedMediaViewer != nil,
-                    onBack: { isSharedMediaLibraryPresented = false },
-                    onOpenMedia: { sharedMediaViewer = $0 }
-                )
-                .background { MessagesTranscriptBackground() }
-                .zIndex(3)
-            }
-
-            if let sharedMediaViewer {
-                SharedMediaViewerOverlay(presentation: sharedMediaViewer, model: attachmentModel) {
-                    self.sharedMediaViewer = nil
-                }
-                .id(sharedMediaViewer.id)
-                .transition(.opacity)
-                .zIndex(4)
-            }
         }
-        .animation(.smooth(duration: 0.18), value: sharedMediaViewer?.id)
         .conversationToolbar(
             messenger: MessengerCommandContext(
                 workspace: workspace,
@@ -1248,9 +1231,9 @@ private struct ConversationView: View {
                         disbandModel: disbandModel,
                         accountDevicesModel: accountDevicesModel,
                         blockedUsersModel: blockedUsersModel,
-                        onOpenSharedMediaLibrary: { isSharedMediaLibraryPresented = true },
-                        isSharedMediaLibraryPresented: isSharedMediaLibraryPresented,
-                        onOpenSharedMediaViewer: { sharedMediaViewer = $0 }
+                        isSharedMediaLibraryPresented: $isSharedMediaLibraryPresented,
+                        sharedMediaCategory: $sharedMediaCategory,
+                        onOpenSharedMediaViewer: openSharedMediaViewer
                     )
                 }
             }
@@ -1271,6 +1254,11 @@ private struct ConversationView: View {
         .task(id: chat.id) {
             await workspace.refreshConversationMetadata(for: chat)
         }
+        // Chat Info opens again at its root, and the window's viewer never outlives this chat.
+        .onChange(of: workspace.isGroupDetailsPresented) { _, isPresented in
+            if !isPresented { isSharedMediaLibraryPresented = false }
+        }
+        .onDisappear { mediaViewer.dismiss() }
         .sheet(
             item: Binding(
                 get: { workspace.messageInfoTarget },
@@ -1328,12 +1316,29 @@ private struct ConversationView: View {
         }
     }
 
+    /// Opens the viewer over the whole window, naming each item's sender from Chat Info's roster.
+    private func openSharedMediaViewer(_ presentation: SharedMediaViewerPresentation) {
+        var senders: [String: SharedMediaViewerSender] = [:]
+        if let snapshot = workspace.groupDetailsSnapshot, snapshot.groupIdHex == chat.id {
+            for member in snapshot.members {
+                let pictureURL =
+                    member.isSelf
+                    ? workspace.activeAccount?.sanitizedPictureURL
+                    : RemoteImageURLPolicy.sanitizedURL(
+                        from: workspace.peerProfileFFICache[member.id]?.resolved.profilePicture)
+                senders[member.id.lowercased()] = SharedMediaViewerSender(
+                    accountIdHex: member.id, displayName: member.displayName, pictureURL: pictureURL)
+            }
+        }
+        mediaViewer.present(presentation, model: attachmentModel, senders: senders)
+    }
+
     private func invalidateConversationPresentation() {
         isPollComposerPresented = false
         imageGallery = nil
         isSharedMediaLibraryPresented = false
         sharedMediaCategory = .media
-        sharedMediaViewer = nil
+        mediaViewer.dismiss()
         findSelectionRevision &+= 1
         composerMentionContext = nil
         composerMentionInsertion = nil
@@ -1768,14 +1773,12 @@ private struct ConversationView: View {
     }
 
     private func openSearch() {
-        isSharedMediaLibraryPresented = false
         model.search.exclusions = searchExclusions
         model.search.activate()
         openedSearch = model.search
     }
 
     private func openSearch(withQuery query: String, anchorMessageId: String? = nil) {
-        isSharedMediaLibraryPresented = false
         model.search.exclusions = searchExclusions
         model.search.activate(withQuery: query, anchorMessageId: anchorMessageId)
         openedSearch = model.search
@@ -2058,24 +2061,48 @@ private struct GroupDetailsPane: View {
     let disbandModel: GroupDisbandViewModel
     let accountDevicesModel: GroupAccountDevicesViewModel
     let blockedUsersModel: BlockedUsersViewModel
-    let onOpenSharedMediaLibrary: () -> Void
-    let isSharedMediaLibraryPresented: Bool
+    /// Shared Media is pushed over Chat Info inside the inspector; its Back returns here.
+    @Binding var isSharedMediaLibraryPresented: Bool
+    @Binding var sharedMediaCategory: SharedMediaLibraryCategory
     let onOpenSharedMediaViewer: (SharedMediaViewerPresentation) -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        GroupDetailsSheet(
-            chat: chat,
-            conversationModel: conversationModel,
-            attachmentModel: attachmentModel,
-            safetyModel: safetyModel,
-            disbandModel: disbandModel,
-            accountDevicesModel: accountDevicesModel,
-            blockedUsersModel: blockedUsersModel,
-            onOpenSharedMediaLibrary: onOpenSharedMediaLibrary,
-            isSharedMediaLibraryPresented: isSharedMediaLibraryPresented,
-            onOpenSharedMediaViewer: onOpenSharedMediaViewer
-        )
+        let isPushed = isSharedMediaLibraryPresented
+        ZStack {
+            // Kept mounted under the page so its scroll position survives the round trip; out of
+            // sight, hit testing and the key loop meanwhile.
+            GroupDetailsSheet(
+                chat: chat,
+                conversationModel: conversationModel,
+                attachmentModel: attachmentModel,
+                safetyModel: safetyModel,
+                disbandModel: disbandModel,
+                accountDevicesModel: accountDevicesModel,
+                blockedUsersModel: blockedUsersModel,
+                onOpenSharedMediaLibrary: { isSharedMediaLibraryPresented = true },
+                onOpenSharedMediaViewer: onOpenSharedMediaViewer
+            )
+            .opacity(isPushed ? 0 : 1)
+            .allowsHitTesting(!isPushed)
+            .accessibilityHidden(isPushed)
+            .disabled(isPushed)
+
+            if isPushed {
+                SharedMediaLibraryView(
+                    model: attachmentModel,
+                    category: $sharedMediaCategory,
+                    onBack: { isSharedMediaLibraryPresented = false },
+                    onOpenMedia: onOpenSharedMediaViewer
+                )
+                .transition(reduceMotion ? .opacity : .move(edge: .trailing))
+                .zIndex(1)
+            }
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Clips the sliding page to the column's sides, not the band under the toolbar.
+        .mask { Rectangle().ignoresSafeArea() }
+        .animation(reduceMotion ? .easeInOut(duration: 0.2) : .smooth(duration: 0.3), value: isPushed)
         .accessibilityIdentifier("group.details.pane")
     }
 }

@@ -2,9 +2,9 @@
 //  SharedMediaViewer.swift
 //  whitenoise-mac
 //
-//  The full-pane viewer a shared-media tile opens: the photo or video at full size over a dark
-//  backdrop, paging through the rest of what group info has loaded. It is the message gallery's
-//  presentation — same backdrop, chrome, and keys — fed from retained attachments instead.
+//  The viewer a shared-media tile opens, over the whole window: the photo or video fitted on a
+//  dark see-through backdrop, its sender and date above it, paging through the rest of what Chat
+//  Info has loaded. Same chrome and keys as the message gallery, fed from retained attachments.
 //
 
 import AVKit
@@ -14,15 +14,22 @@ import SwiftUI
 struct SharedMediaViewerOverlay: View {
     let presentation: SharedMediaViewerPresentation
     let model: AttachmentViewModel
+    let senders: [String: SharedMediaViewerSender]
     let onClose: () -> Void
     @State private var selectedIndex: Int
     @State private var zoom = ImageZoomState()
     @State private var isSaving = false
     @State private var saveError: String?
 
-    init(presentation: SharedMediaViewerPresentation, model: AttachmentViewModel, onClose: @escaping () -> Void) {
+    init(
+        presentation: SharedMediaViewerPresentation,
+        model: AttachmentViewModel,
+        senders: [String: SharedMediaViewerSender],
+        onClose: @escaping () -> Void
+    ) {
         self.presentation = presentation
         self.model = model
+        self.senders = senders
         self.onClose = onClose
         _selectedIndex = State(initialValue: presentation.initialIndex)
     }
@@ -38,10 +45,13 @@ struct SharedMediaViewerOverlay: View {
     var body: some View {
         GeometryReader { geometry in
             ZStack {
-                // Fully opaque: the library under the viewer has its own title, picker and
-                // thumbnails, and any of them showing through would compete with the photo.
-                WNColor.shadow
+                // The palette's black (black in both appearances) at 80%: the window stays faintly
+                // visible behind the photo, as in Signal's viewer. A click on it closes the viewer.
+                WNColor.shadow.opacity(0.8)
+                    .contentShape(Rectangle())
                     .onTapGesture(perform: onClose)
+                    // Under the title bar too; the chrome stays below the window's toolbar row.
+                    .ignoresSafeArea()
 
                 SharedMediaViewerPage(item: selectedItem, model: model, zoom: $zoom)
                     .id(selectedItem.id)
@@ -59,7 +69,10 @@ struct SharedMediaViewerOverlay: View {
 
                 VStack {
                     SharedMediaViewerTopBar(
-                        title: selectedItem.reference?.fileName ?? L10n.string("Attachment"),
+                        sender: senders[selectedItem.sender.lowercased()],
+                        fallbackTitle: selectedItem.reference?.fileName ?? L10n.string("Attachment"),
+                        sentAt: selectedItem.timelineAt > 0
+                            ? Date(timeIntervalSince1970: TimeInterval(selectedItem.timelineAt)) : nil,
                         position: canNavigate ? (selectedIndex + 1, presentation.items.count) : nil,
                         download: selectedItem.target == nil
                             ? nil : SharedMediaViewerDownload(isInFlight: isSaving, perform: save),
@@ -127,6 +140,40 @@ private enum SharedMediaViewerLayout {
     static let navigationGutterMargin: CGFloat = 2 * (edgeInset + buttonSide + arrowClearance)
 }
 
+/// The sender's avatar, then their name over the date, on the dark backdrop.
+private struct SharedMediaViewerCaption: View {
+    let sender: SharedMediaViewerSender?
+    let fallbackTitle: String
+    let sentAt: Date?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let sender {
+                ProfileImageAvatarView(
+                    seed: sender.accountIdHex,
+                    initials: sender.displayName,
+                    sanitizedPictureURL: sender.pictureURL,
+                    localImagePayload: nil,
+                    size: SharedMediaViewerLayout.buttonSide,
+                    isSelected: false
+                )
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                Text(sender?.displayName ?? fallbackTitle)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(WNColor.fillContentQuaternary)
+                if let sentAt {
+                    Text(sentAt, format: .dateTime.day().month().year().hour().minute())
+                        .font(.caption)
+                        .foregroundStyle(WNColor.fillContentQuaternary.opacity(0.72))
+                }
+            }
+            .lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// The top bar's Save As button: what it does, and whether a save is already running.
 private struct SharedMediaViewerDownload {
     let isInFlight: Bool
@@ -134,7 +181,11 @@ private struct SharedMediaViewerDownload {
 }
 
 private struct SharedMediaViewerTopBar: View {
-    let title: String
+    /// Who sent the item, when they are still known to Chat Info.
+    let sender: SharedMediaViewerSender?
+    /// Named instead of the sender when there is none.
+    let fallbackTitle: String
+    let sentAt: Date?
     /// One-based index and total; `nil` when there is only one item.
     let position: (Int, Int)?
     /// `nil` when the item on screen has nothing the core could fetch.
@@ -143,10 +194,7 @@ private struct SharedMediaViewerTopBar: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(WNColor.fillContentQuaternary)
-                .lineLimit(1)
+            SharedMediaViewerCaption(sender: sender, fallbackTitle: fallbackTitle, sentAt: sentAt)
 
             Spacer()
 
@@ -376,11 +424,13 @@ private struct SharedMediaViewerUnavailable: View {
 
 #Preview("Chrome") {
     ZStack {
-        WNColor.shadow
+        WNColor.shadow.opacity(0.8)
         SharedMediaViewerUnavailable(onRetry: {})
         VStack {
             SharedMediaViewerTopBar(
-                title: "IMG_2041.jpg",
+                sender: SharedMediaViewerSender(accountIdHex: "a1ce", displayName: "Alice", pictureURL: nil),
+                fallbackTitle: "IMG_2041.jpg",
+                sentAt: Date(timeIntervalSince1970: 1_796_000_000),
                 position: (3, 9),
                 download: SharedMediaViewerDownload(isInFlight: false, perform: {}),
                 onClose: {}

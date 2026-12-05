@@ -8,9 +8,6 @@ import SwiftUI
 /// is where older media, files, and paging live.
 struct RetainedSharedMediaSection: View {
     let model: AttachmentViewModel
-    /// False while the library is already open in the content column: the row that opens it is
-    /// left out, and so is the whole section when nothing else would be in it.
-    var showsLibraryRow = true
     let onOpenLibrary: () -> Void
     let onOpenMedia: (SharedMediaViewerPresentation) -> Void
 
@@ -22,38 +19,30 @@ struct RetainedSharedMediaSection: View {
         let isLoadingFirstPage = model.isLoading && model.items.isEmpty
         let firstPageError = model.items.isEmpty ? model.error : nil
 
-        Group {
-            // An empty section would leave a bare "Shared Media" heading behind.
-            if isLoadingFirstPage || firstPageError != nil || !visualItems.isEmpty || showsLibraryRow {
-                Section(L10n.string("Shared Media")) {
-                    if isLoadingFirstPage {
-                        RetainedSharedMediaLoadingRow()
-                    } else if let firstPageError {
-                        RetainedSharedMediaErrorRow(error: firstPageError) {
-                            Task { await model.refreshHistory() }
-                        }
-                    } else {
-                        if !visualItems.isEmpty {
-                            RetainedSharedMediaStrip(
-                                items: SharedMediaStripPreview.visible(visualItems),
-                                model: model,
-                                // The viewer pages through everything loaded, not only the strip.
-                                onOpen: { item in
-                                    SharedMediaViewerPresentation(items: visualItems, initial: item).map(onOpenMedia)
-                                }
-                            )
-                        }
-                        // Never offered while the library is open, whatever it holds.
-                        if showsLibraryRow {
-                            DetailsDisclosureRow(
-                                title: L10n.string("View Shared Media"),
-                                systemImage: "photo.on.rectangle",
-                                value: "",
-                                action: onOpenLibrary
-                            )
-                        }
-                    }
+        Section(L10n.string("Shared Media")) {
+            if isLoadingFirstPage {
+                RetainedSharedMediaLoadingRow()
+            } else if let firstPageError {
+                RetainedSharedMediaErrorRow(error: firstPageError) {
+                    Task { await model.refreshHistory() }
                 }
+            } else {
+                if !visualItems.isEmpty {
+                    RetainedSharedMediaStrip(
+                        items: SharedMediaStripPreview.visible(visualItems),
+                        model: model,
+                        // The viewer pages through everything loaded, not only the strip.
+                        onOpen: { item in
+                            SharedMediaViewerPresentation(items: visualItems, initial: item).map(onOpenMedia)
+                        }
+                    )
+                }
+                DetailsDisclosureRow(
+                    title: L10n.string("View Shared Media"),
+                    systemImage: "photo.on.rectangle",
+                    value: "",
+                    action: onOpenLibrary
+                )
             }
         }
         .task(id: model.groupIdHex) {

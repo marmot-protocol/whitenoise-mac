@@ -33,11 +33,9 @@ struct GroupDetailsSheet: View {
     /// The account's live block list: the add-members sheet's blocked marks, and a direct chat's
     /// Block User row.
     let blockedUsersModel: BlockedUsersViewModel
-    /// Opens the spacious Shared Media library in the conversation content area.
+    /// Pushes the Shared Media library over Chat Info, inside the inspector.
     let onOpenSharedMediaLibrary: () -> Void
-    /// The library is already open in the content column, so the row that opens it is left out.
-    var isSharedMediaLibraryPresented = false
-    /// Opens the full-size media viewer over the conversation content area.
+    /// Opens the media viewer over the whole window.
     let onOpenSharedMediaViewer: (SharedMediaViewerPresentation) -> Void
 
     private var canModerate: Bool {
@@ -260,7 +258,6 @@ struct GroupDetailsSheet: View {
                     if !snapshot.pendingConfirmation {
                         RetainedSharedMediaSection(
                             model: attachmentModel,
-                            showsLibraryRow: !isSharedMediaLibraryPresented,
                             onOpenLibrary: onOpenSharedMediaLibrary,
                             onOpenMedia: onOpenSharedMediaViewer
                         )
