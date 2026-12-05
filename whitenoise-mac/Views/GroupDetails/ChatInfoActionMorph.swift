@@ -150,7 +150,7 @@ struct ChatInfoGlassIconGlyph: View {
     var body: some View {
         Image(systemName: symbol)
             .font(.title3)
-            .foregroundStyle(isFilled ? Color(nsColor: .windowBackgroundColor) : WNColor.textPrimary)
+            .foregroundStyle(isFilled ? WNColor.fillContentPrimary : WNColor.textPrimary)
             .frame(width: ChatInfoActionMorphMetrics.glyphSize, height: ChatInfoActionMorphMetrics.glyphSize)
     }
 }
@@ -159,7 +159,7 @@ extension View {
     /// The filled quick-action circle: a solid disc in the text colour, as large as the clear ones.
     fileprivate func chatInfoFilledCircle() -> some View {
         frame(width: ChatInfoActionMorphMetrics.circleDiameter, height: ChatInfoActionMorphMetrics.circleDiameter)
-            .background(Circle().fill(.primary))
+            .background(Circle().fill(WNColor.fillPrimary))
             .contentShape(Circle())
     }
 }
@@ -297,7 +297,7 @@ struct ChatInfoActionMorphOverlay: View {
                         ChatInfoGlassIconGlyph(symbol: presentation.symbol, isFilled: presentation.isFilled)
                             .frame(width: local.width, height: local.height)
                             .background {
-                                if presentation.isFilled { Circle().fill(.primary) }
+                                if presentation.isFilled { Circle().fill(WNColor.fillPrimary) }
                             }
                             .glassEffect(.regular, in: Circle())
                             .glassEffectID("menu", in: namespace)
