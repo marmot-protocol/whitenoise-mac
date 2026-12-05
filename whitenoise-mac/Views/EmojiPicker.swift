@@ -221,6 +221,85 @@ private enum ChatEmojiRailSelection: Hashable {
 /// which one is at the top.
 private let chatEmojiGridCoordinateSpace = "chatEmojiGrid"
 
+/// Works out the rail's section from where every drawn section sits in the grid, on each scroll
+/// step (M-194): the section spanning a line just inside the grid's top edge, and at the end of the
+/// grid, where the last sections can never reach the top, the last one in view. A rail tap pins its
+/// section there until the grid scrolls away from the end. Earlier the sections reported only as
+/// they crossed the top line, so the rail stuck on a section a fast scroll skipped past, and at the
+/// end on whichever section last reached the top.
+///
+/// A reference the view never observes: it takes every frame of a scroll without redrawing the
+/// picker, and calls `onChange` only when the section actually changes. A section the lazy grid
+/// has stopped drawing keeps the frame it last had, already outside the view, so it never counts.
+@MainActor
+private final class ChatEmojiRailTracker {
+    private struct Entry {
+        let section: ChatEmojiRailSelection
+        let order: Int
+        let minY: CGFloat
+        let maxY: CGFloat
+    }
+
+    private static let topLine: CGFloat = 1
+
+    private var entries: [String: Entry] = [:]
+    private var viewportHeight: CGFloat = 0
+    private var isAtEnd = false
+    private var pinned: ChatEmojiRailSelection?
+    private(set) var current: ChatEmojiRailSelection?
+    var onChange: (ChatEmojiRailSelection?) -> Void = { _ in }
+
+    func sectionMoved(key: String, section: ChatEmojiRailSelection, order: Int, frame: CGRect) {
+        entries[key] = Entry(section: section, order: order, minY: frame.minY, maxY: frame.maxY)
+        resolve()
+    }
+
+    func scrolled(viewportHeight: CGFloat, isAtEnd: Bool) {
+        self.viewportHeight = viewportHeight
+        self.isAtEnd = isAtEnd
+        if !isAtEnd { pinned = nil }
+        resolve()
+    }
+
+    /// A rail tap: the section shows at once and holds at the end of the grid while it is in view.
+    func select(_ section: ChatEmojiRailSelection) {
+        pinned = section
+        set(section)
+    }
+
+    /// A new query rebuilds the sections; the rail starts again from the first one.
+    func reset() {
+        entries = [:]
+        pinned = nil
+        isAtEnd = false
+        set(nil)
+    }
+
+    private func resolve() {
+        let next: ChatEmojiRailSelection?
+        if isAtEnd {
+            let inView = entries.values
+                .filter { $0.maxY > Self.topLine && $0.minY < viewportHeight }
+                .sorted { $0.order < $1.order }
+            if let pinned, inView.contains(where: { $0.section == pinned }) {
+                next = pinned
+            } else {
+                next = inView.last?.section
+            }
+        } else {
+            // The gap between two sections changes nothing.
+            next = entries.values.first { $0.minY <= Self.topLine && $0.maxY > Self.topLine }?.section
+        }
+        if let next { set(next) }
+    }
+
+    private func set(_ section: ChatEmojiRailSelection?) {
+        guard section != current else { return }
+        current = section
+        onChange(section)
+    }
+}
+
 struct ChatEmojiPicker: View {
     let disabledEmoji: Set<String>
     /// Custom emoji and emoji sets, offered where a pick can send one: a conversation's composer and
@@ -238,9 +317,10 @@ struct ChatEmojiPicker: View {
 
     @StateObject private var model = ChatEmojiPickerModel()
     @State private var query = ""
-    /// The section at the top of the grid, reported by the sections as they scroll; nil until the
-    /// first report, when the rail highlights the first section shown.
+    /// The rail's section, from `railTracker`; nil until it has one, when the rail highlights the
+    /// first section shown.
     @State private var visibleSection: ChatEmojiRailSelection?
+    @State private var railTracker = ChatEmojiRailTracker()
     @State private var recentEmoji = ChatReactionDefaults.quick
     @State private var isBrowsingEmojiSets = false
     @Environment(\.dismiss) private var dismiss
@@ -294,7 +374,7 @@ struct ChatEmojiPicker: View {
                                 onPick(emoji)
                             },
                             onPickCustom: { onPick($0.token) },
-                            onVisibleSectionChange: { visibleSection = $0 }
+                            railTracker: railTracker
                         )
                         // Search results have none of the rail's sections, so the rail steps away
                         // while a query is shown rather than offering jumps to nothing.
@@ -303,7 +383,7 @@ struct ChatEmojiPicker: View {
                                 sections: railSections,
                                 selection: visibleSection ?? railSections.first,
                                 proxy: proxy,
-                                onSelect: { visibleSection = $0 },
+                                onSelect: { railTracker.select($0) },
                                 onManageSets: custom?.emojiSets == nil ? nil : { isBrowsingEmojiSets = true }
                             )
                         }
@@ -315,7 +395,7 @@ struct ChatEmojiPicker: View {
                         didScrollToStart = true
                         DispatchQueue.main.async {
                             proxy.scrollTo(ChatEmojiRailSelection.custom.scrollID, anchor: .top)
-                            visibleSection = .custom
+                            railTracker.select(.custom)
                         }
                     }
                 }
@@ -351,7 +431,10 @@ struct ChatEmojiPicker: View {
         }
         // A query replaces the sections and clearing it rebuilds them at the top, so the rail starts
         // again from the first section until the grid reports otherwise.
-        .onChange(of: query) { visibleSection = nil }
+        .onChange(of: query) { railTracker.reset() }
+        .onAppear {
+            railTracker.onChange = { visibleSection = $0 }
+        }
     }
 
     private var isShowingSections: Bool {
@@ -385,7 +468,7 @@ private struct ChatEmojiGridContent: View {
     let custom: CustomEmojiPickerContent?
     let onPickStandard: (String) -> Void
     let onPickCustom: (CustomEmojiSendable) -> Void
-    let onVisibleSectionChange: (ChatEmojiRailSelection) -> Void
+    fileprivate let railTracker: ChatEmojiRailTracker
 
     var body: some View {
         if model.catalog.entries.isEmpty, !model.didFail {
@@ -418,7 +501,7 @@ private struct ChatEmojiGridContent: View {
                                     onEdit: onEditQuickReactions,
                                     onPick: onPickStandard
                                 )
-                                .reportsTopSection(.quick, to: onVisibleSectionChange)
+                                .reportsFrame(.quick, key: "quick", order: 0, to: railTracker)
                                 .id("quick")
                             }
                             let recents = model.catalog.recents(from: recentEmoji)
@@ -429,19 +512,20 @@ private struct ChatEmojiGridContent: View {
                                     disabledEmoji: disabledEmoji,
                                     onPick: onPickStandard
                                 )
-                                .reportsTopSection(.recent, to: onVisibleSectionChange)
+                                .reportsFrame(.recent, key: "recent", order: 1, to: railTracker)
                                 .id("recent")
                             }
                         }
                         if let custom {
                             if trimmed.isEmpty {
                                 let groups = CustomEmojiSendCatalog.pickerGroups(custom.sendables)
-                                ForEach(groups) { group in
+                                ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
                                     CustomEmojiPickerSection(
                                         title: group.title, emoji: group.emoji, content: custom,
                                         disabledEmoji: disabledEmoji, onPick: onPickCustom
                                     )
-                                    .reportsTopSection(.custom, to: onVisibleSectionChange)
+                                    .reportsFrame(
+                                        .custom, key: "custom-\(group.id)", order: 100 + index, to: railTracker)
                                     // The rail's Custom Emoji control scrolls to the first group.
                                     .id(group.id == groups.first?.id ? "custom" : "custom-\(group.id)")
                                 }
@@ -452,14 +536,16 @@ private struct ChatEmojiGridContent: View {
                             }
                         }
                         if trimmed.isEmpty {
-                            ForEach(ChatEmojiCategory.all) { category in
+                            ForEach(Array(ChatEmojiCategory.all.enumerated()), id: \.element.id) { index, category in
                                 ChatEmojiSection(
                                     title: category.title,
                                     entries: model.catalog.entries(forGroup: category.id),
                                     disabledEmoji: disabledEmoji,
                                     onPick: onPickStandard
                                 )
-                                .reportsTopSection(.category(category.id), to: onVisibleSectionChange)
+                                .reportsFrame(
+                                    .category(category.id), key: "category-\(category.id)", order: 1000 + index,
+                                    to: railTracker)
                                 .id("category-\(category.id)")
                             }
                         } else if !standardMatches.isEmpty {
@@ -476,6 +562,15 @@ private struct ChatEmojiGridContent: View {
                 // Rows dissolve under the search field and above the rail rather than being cut.
                 .pickerScrollEdgeFade()
                 .coordinateSpace(.named(chatEmojiGridCoordinateSpace))
+                .onScrollGeometryChange(for: ChatEmojiGridScroll.self) { geometry in
+                    ChatEmojiGridScroll(
+                        viewportHeight: geometry.containerSize.height,
+                        isAtEnd: geometry.contentOffset.y + geometry.containerSize.height
+                            >= geometry.contentSize.height - 2
+                    )
+                } action: { _, scroll in
+                    railTracker.scrolled(viewportHeight: scroll.viewportHeight, isAtEnd: scroll.isAtEnd)
+                }
             }
         }
     }
@@ -691,19 +786,24 @@ extension ChatEmojiRailSelection {
     }
 }
 
+private struct ChatEmojiGridScroll: Equatable {
+    let viewportHeight: CGFloat
+    let isAtEnd: Bool
+}
+
 extension View {
-    /// Reports `section` once this section reaches the top of the picker grid, so the rail follows
-    /// scrolling rather than the last button pressed. A section counts while it spans a line just
-    /// inside the grid's top edge; the gap between two sections changes nothing.
-    fileprivate func reportsTopSection(
+    /// Hands this section's frame in the picker grid to the rail's tracker on every scroll step, so
+    /// the rail follows scrolling rather than the last button pressed.
+    fileprivate func reportsFrame(
         _ section: ChatEmojiRailSelection,
-        to report: @escaping (ChatEmojiRailSelection) -> Void
+        key: String,
+        order: Int,
+        to tracker: ChatEmojiRailTracker
     ) -> some View {
-        onGeometryChange(for: Bool.self) { proxy in
-            let frame = proxy.frame(in: .named(chatEmojiGridCoordinateSpace))
-            return frame.minY <= 1 && frame.maxY > 1
-        } action: { isAtTop in
-            if isAtTop { report(section) }
+        onGeometryChange(for: CGRect.self) { proxy in
+            proxy.frame(in: .named(chatEmojiGridCoordinateSpace))
+        } action: { frame in
+            tracker.sectionMoved(key: key, section: section, order: order, frame: frame)
         }
     }
 }

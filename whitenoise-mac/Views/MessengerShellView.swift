@@ -785,7 +785,6 @@ private struct ConversationView: View {
     @State private var composerEmojiPickerStartsAtCustom = false
     @State private var composerEmojiPickerClosedAt = Date.distantPast
     @State private var isComposerExpanded = false
-    @State private var isComposerOverflowing = false
     @State private var isHoveringComposerField = false
     /// The pointer over the draft's text, which SwiftUI's hover cannot see (an AppKit text view).
     @State private var isHoveringComposerText = false
@@ -1187,14 +1186,13 @@ private struct ConversationView: View {
                     }
                 }
                 .overlay(alignment: .bottom) {
-                    // A draft longer than the field shows offers a flat pill just above the field
-                    // while the pointer is over it (M-184, M-190): up gives it sixteen lines, down
-                    // folds it back. A shorter draft has nothing to expand, so it gets no pill.
+                    // A flat pill just above the field while the pointer is over it, whatever the
+                    // draft's length (M-184, M-190, M-194): up gives the field sixteen lines, down
+                    // folds it back. Sending folds it back too.
                     // Drawn here, over the conversation, because the footer clips what reaches past
                     // its top edge; centred on the field, which starts after the `+`. Its click area
                     // reaches down to the field, so the pointer never crosses a gap to reach it.
-                    if isComposerOverflowing,
-                        isHoveringComposerField || isHoveringComposerText || isHoveringExpandPill || isComposerExpanded,
+                    if isHoveringComposerField || isHoveringComposerText || isHoveringExpandPill || isComposerExpanded,
                         !workspace.isTimelineSelectionMode, !model.dictation.isActive,
                         !workspace.isRecordingVoiceMessage, workspace.stagedVoiceMessage == nil,
                         ConversationFooterLayout.showsComposer(for: chat, isBlockedDirectPeer: isBlockedDirectPeer)
@@ -1721,12 +1719,6 @@ private struct ConversationView: View {
                                 onFocusRequestConsumed: composerFocusRequester.consume,
                                 caret: composerCaret,
                                 isExpanded: isComposerExpanded,
-                                onOverflowChange: { overflows in
-                                    isComposerOverflowing = overflows
-                                    // Once the draft fits the collapsed field (sent, cleared,
-                                    // trimmed), the field folds away again.
-                                    if !overflows { isComposerExpanded = false }
-                                }
                             )
                             // AppKit's tracking, not `onHover`, which loses the pointer over the
                             // text view. Behind the text alone: over the trailing controls it
@@ -2018,6 +2010,7 @@ private struct ConversationView: View {
     private func sendComposer() {
         // Return follows Save: an edit whose text is unchanged has nothing to save.
         guard editHasChanges() else { return }
+        withAnimation(.snappy(duration: 0.22)) { isComposerExpanded = false }
         Task {
             switch await CustomEmojiComposerSend.send(workspace: workspace, conversation: model) {
             case .notCustom: await workspace.sendDraft()
