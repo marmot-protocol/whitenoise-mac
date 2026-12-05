@@ -2725,8 +2725,8 @@
             return GroupCreationResultFfi(groupIdHex: "created-group", memberOutcomes: outcomes)
         }
 
-        /// Mirrors MDK: the timer and picture are written into the founding state, so the created
-        /// group already carries them and no `updateMessageRetention` / `updateGroupImage` follows.
+        /// Mirrors MDK: the timer, picture and founding admins are written into the founding state,
+        /// so the created group already carries them and no follow-up commit follows.
         func createGroupWithOptions(
             accountRef: String,
             name: String,
