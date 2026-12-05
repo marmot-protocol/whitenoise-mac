@@ -3,7 +3,7 @@
 //  whitenoise-mac
 //
 //  Chat Info quick actions that are not plain buttons: the caption under every circle and the row
-//  that spaces them (M-159), a glass circle that opens a native menu (Mute), the Mute menu's items,
+//  that spaces them (M-159), a glass circle that opens a native menu (Mute, Disappearing), the Mute menu's items,
 //  and a direct chat's Follow circle.
 //
 
@@ -131,16 +131,24 @@ struct ChatInfoGlassMenu<Content: View>: View {
     }
 }
 
-/// The Mute menu: the fixed lengths, each with a clock, then the mute with no end, with the muted
-/// bell (Chat Info's menus carry a symbol on every item).
+/// The Mute menu: while muted, Off first (the bell, unmuting), then the fixed lengths, each with a
+/// clock, then the mute with no end, with the muted bell (Chat Info's menus carry a symbol on every
+/// item).
 struct ChatMuteMenuItems: View {
     @Environment(\.locale) private var locale
     /// Mutes for the interval, or until turned back on for `nil`.
     let onMute: (TimeInterval?) -> Void
+    /// Set while the chat is muted: draws Off, which unmutes (M-172).
+    var onUnmute: (() -> Void)? = nil
 
     var body: some View {
         // Menus draw their symbols only when asked to (K03, M-166).
         Group {
+            if let onUnmute {
+                Button(L10n.string("Off", locale: locale), systemImage: "bell", action: onUnmute)
+                Divider()
+            }
+
             let durations = ChatMuteDuration.allCases
             ForEach(durations.filter { $0.interval != nil }) { duration in
                 Button(L10n.string(duration.titleKey, locale: locale), systemImage: "clock") {
@@ -216,7 +224,7 @@ struct ChatInfoFollowButton: View {
 
 #Preview("Mute menu") {
     ChatInfoGlassMenu(symbol: "bell", help: "Mute") {
-        ChatMuteMenuItems(onMute: { _ in })
+        ChatMuteMenuItems(onMute: { _ in }, onUnmute: {})
     }
     .padding()
 }
