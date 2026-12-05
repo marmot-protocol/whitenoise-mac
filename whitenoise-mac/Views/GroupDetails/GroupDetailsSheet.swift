@@ -201,9 +201,6 @@ struct GroupDetailsSheet: View {
                         }
                     }
 
-                    // 2. Routine settings before the navigation rows (M-27): Chat Actions on direct
-                    // chats, Settings on groups.
-                    GroupDetailsSettingsSection(snapshot: snapshot)
                     if let peerAccountIdHex = directPeerAccountIdHex(in: snapshot) {
                         GroupsInCommonSection(
                             groups: groupsInCommon.groups,
