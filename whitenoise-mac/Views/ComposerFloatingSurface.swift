@@ -247,6 +247,12 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
             let hosting = NSHostingView(rootView: root)
             hosting.frame = NSRect(origin: .zero, size: hosting.fittingSize)
             hosting.autoresizingMask = [.width, .height]
+            // Clipped to the panel's shape: the hosting view fills its whole frame, which showed as
+            // a faint square behind the glass's rounded corners.
+            hosting.wantsLayer = true
+            hosting.layer?.cornerRadius = ComposerGlassPanel.cornerRadius
+            hosting.layer?.cornerCurve = .continuous
+            hosting.layer?.masksToBounds = true
 
             let panel = ComposerGlassPanelWindow(contentRect: hosting.frame)
             panel.appearance = parent.effectiveAppearance
