@@ -268,9 +268,9 @@ private struct DetailPaneView: View {
                                     accountDevicesModel: scope.accountDevicesModel(groupIdHex: chat.id),
                                     deviceLinking: scope.deviceLinking,
                                     blockedUsersModel: scope.blockedUsers,
-                                    avatarAssets: scope.avatarAssets,
-                                    onOpenPreferences: { settings.open(at: .preferences) }
+                                    avatarAssets: scope.avatarAssets
                                 )
+                                .onOpenPreferences { settings.open(at: .preferences) }
                             } else {
                                 ConversationSwitchingPlaceholderView(
                                     chat: chat,
@@ -809,7 +809,8 @@ private struct ConversationView: View {
     /// the transcript does.
     let avatarAssets: AvatarAssetStore
     /// Opens Settings → Preferences, where the Quick Reactions the emoji panel offers are edited.
-    var onOpenPreferences: () -> Void = {}
+    /// Set with `onOpenPreferences(_:)`, so it rides along whichever initializer builds the view.
+    private var openPreferences: () -> Void = {}
 
     private var inspectorPresented: Binding<Bool> {
         Binding(
@@ -1191,7 +1192,7 @@ private struct ConversationView: View {
                             quickReactions: workspace.quickReactions,
                             onEditQuickReactions: {
                                 closeComposerEmojiPicker()
-                                onOpenPreferences()
+                                openPreferences()
                             },
                             startsAtCustomEmoji: composerEmojiPickerStartsAtCustom,
                             onDismiss: closeComposerEmojiPicker
@@ -2399,4 +2400,13 @@ private struct EmptyDetailView: View {
     EmptyDetailView()
         .environment(WorkspaceState.preview())
         .frame(width: 480, height: 360)
+}
+
+extension ConversationView {
+    /// Where the emoji panel's Quick Reactions **Edit…** goes: Settings → Preferences.
+    func onOpenPreferences(_ action: @escaping () -> Void) -> ConversationView {
+        var view = self
+        view.openPreferences = action
+        return view
+    }
 }
