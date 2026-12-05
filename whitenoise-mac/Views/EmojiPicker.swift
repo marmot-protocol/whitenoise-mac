@@ -399,15 +399,10 @@ struct ChatEmojiPicker: View {
                         }
                     }
                 }
-                .pickerEscapeHandler {
-                    if !query.isEmpty {
-                        query = ""
-                    } else if let onDismiss {
-                        onDismiss()
-                    } else {
-                        dismiss()
-                    }
-                }
+                .pickerEscapeHandler(handleEscape)
+                // In the composer's glass window, Escape arrives as the window's cancel command,
+                // which the shortcut above never sees.
+                .onExitCommand(perform: handleEscape)
             }
         }
         .frame(width: ChatEmojiPickerMetrics.width, height: ChatEmojiPickerMetrics.height)
@@ -434,6 +429,17 @@ struct ChatEmojiPicker: View {
         .onChange(of: query) { railTracker.reset() }
         .onAppear {
             railTracker.onChange = { visibleSection = $0 }
+        }
+    }
+
+    /// Escape clears a query first, then closes the picker.
+    private func handleEscape() {
+        if !query.isEmpty {
+            query = ""
+        } else if let onDismiss {
+            onDismiss()
+        } else {
+            dismiss()
         }
     }
 

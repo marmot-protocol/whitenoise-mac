@@ -376,17 +376,6 @@ private final class ComposerGlassPanelWindow: NSPanel {
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
-
-    /// Escape reaches a borderless window as `cancelOperation`, which never gets to the surface's own
-    /// Escape shortcut (`.cancelAction`); hand it to the content as the key equivalent it is.
-    override func cancelOperation(_ sender: Any?) {
-        if let event = NSApp.currentEvent, event.type == .keyDown,
-            contentView?.performKeyEquivalent(with: event) == true
-        {
-            return
-        }
-        super.cancelOperation(sender)
-    }
 }
 
 /// Key codes the floating surfaces read.
