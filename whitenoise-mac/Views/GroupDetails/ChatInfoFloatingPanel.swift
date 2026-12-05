@@ -46,15 +46,22 @@ final class ChatInfoFloatingPanel {
         // The menu's own material, blended with whatever is behind the window, as the system's
         // menus are. SwiftUI's glass only refracts what is inside its own window, and this window
         // is otherwise empty, so it drew a flat sheet.
-        let surface = NSVisualEffectView(frame: NSRect(origin: .zero, size: frame.size))
-        surface.material = .menu
-        surface.blendingMode = .behindWindow
-        surface.state = .active
-        surface.maskImage = Self.roundedMask(radius: ChatInfoActionMorphMetrics.panelCornerRadius)
-        hosting.frame = surface.bounds
+        hosting.frame = NSRect(origin: .zero, size: frame.size)
         hosting.autoresizingMask = [.width, .height]
-        surface.addSubview(hosting)
-        panel.contentView = surface
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView(frame: hosting.frame)
+            glass.cornerRadius = ChatInfoActionMorphMetrics.panelCornerRadius
+            glass.contentView = hosting
+            panel.contentView = glass
+        } else {
+            let surface = NSVisualEffectView(frame: hosting.frame)
+            surface.material = .menu
+            surface.blendingMode = .behindWindow
+            surface.state = .active
+            surface.maskImage = Self.roundedMask(radius: ChatInfoActionMorphMetrics.panelCornerRadius)
+            surface.addSubview(hosting)
+            panel.contentView = surface
+        }
 
         parent.addChildWindow(panel, ordered: .above)
         panel.makeKey()
