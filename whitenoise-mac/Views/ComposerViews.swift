@@ -733,6 +733,9 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         textView.minSize = NSSize(width: 0, height: ComposerMessageInputMetrics.minHeight)
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         configureHandlers(for: textView, coordinator: context.coordinator)
+        // Selection stops at each line's last character, as in Signal, instead of running to the
+        // field's edge on every line but the last (M-195).
+        textView.textContainer?.replaceLayoutManager(ComposerTightSelectionLayoutManager())
 
         scrollView.documentView = textView
         DispatchQueue.main.async {
@@ -1250,6 +1253,39 @@ private extension NSAttributedString.Key {
 }
 
 @MainActor
+/// Draws a selection (and any background) only as far as the text on each line runs: a selected
+/// line break no longer fills the rest of its line. An empty line keeps a sliver so it still reads
+/// as selected.
+final class ComposerTightSelectionLayoutManager: NSLayoutManager {
+    private static let emptyLineWidth: CGFloat = 4
+
+    override func fillBackgroundRectArray(
+        _ rectArray: UnsafePointer<NSRect>, count rectCount: Int, forCharacterRange charRange: NSRange,
+        color: NSColor
+    ) {
+        guard let container = textContainers.first, numberOfGlyphs > 0 else {
+            super.fillBackgroundRectArray(rectArray, count: rectCount, forCharacterRange: charRange, color: color)
+            return
+        }
+        let origin = container.textView?.textContainerOrigin ?? .zero
+        var rects: [NSRect] = []
+        for index in 0..<rectCount {
+            var rect = rectArray[index]
+            let point = NSPoint(x: rect.minX - origin.x + 0.5, y: rect.midY - origin.y)
+            let glyph = glyphIndex(for: point, in: container)
+            let used = lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
+            let textEnd = used.maxX + origin.x
+            let width = textEnd - rect.minX
+            rect.size.width = min(rect.width, width > 0.5 ? width : Self.emptyLineWidth)
+            rects.append(rect)
+        }
+        rects.withUnsafeBufferPointer { buffer in
+            guard let base = buffer.baseAddress else { return }
+            super.fillBackgroundRectArray(base, count: buffer.count, forCharacterRange: charRange, color: color)
+        }
+    }
+}
+
 final class ComposerPasteInterceptingTextView: NSTextView {
     var mediaPasteHandler: (() -> Bool)?
     var returnKeySendHandler: (() -> Void)?

@@ -1816,7 +1816,8 @@ private struct ConversationView: View {
                         .padding(.bottom, ComposerFieldLayout.textLineInset)
                         .frame(minHeight: MessagesLayout.composerControlSize)
                         // A draft taller than the field: a thin knob on the field's far edge, 4 pt
-                        // in from the top and the edge, ending 4 pt above Send (M-195).
+                        // in from it, from where the field's top corner meets its straight edge
+                        // (or 4 pt below what stands above the text) to 4 pt above Send (M-195).
                         .overlay(alignment: .topTrailing) {
                             if composerTextScroll.overflows {
                                 ComposerScrollKnob(
@@ -1824,7 +1825,11 @@ private struct ConversationView: View {
                                     proportion: composerTextScroll.proportion,
                                     onScroll: composerTextScroll.scroll(to:)
                                 )
-                                .padding(.top, ComposerFieldLayout.innerInset)
+                                .padding(
+                                    .top,
+                                    showsDraftContext || showsAttachmentStrip
+                                        ? ComposerFieldLayout.innerInset : MessagesLayout.composerFieldCornerRadius
+                                )
                                 .padding(.trailing, ComposerFieldLayout.innerInset - 2)
                                 .padding(.bottom, 4 + MessagesLayout.composerInlineControlSize + ComposerFieldLayout.innerInset)
                             }

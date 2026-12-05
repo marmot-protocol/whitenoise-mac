@@ -648,8 +648,12 @@ private struct ChatEmojiEditQuickReactionsCell: View {
         Button(action: action) {
             // An outlined symbol with the composer controls' circular wash under the pointer, so it
             // reads as a control beside the emoji, like Emoji, Voice and Dictate (M-195).
+            // Drawn at the emoji's own size (24 pt) so it lines up with the row.
             Image(systemName: "ellipsis.circle")
-                .composerInlineControlLabel()
+                .font(.system(size: 22))
+                .foregroundStyle(.secondary)
+                .frame(width: 34, height: 34)
+                .contentShape(Circle())
                 .composerControlHighlight(isHovering: isHovering, isActive: false)
                 .frame(maxWidth: .infinity, minHeight: ChatEmojiPickerMetrics.cellHeight)
                 .contentShape(Rectangle())
