@@ -81,18 +81,18 @@ struct GroupDetailsQuickActionsRow: View {
                     )
                 }
                 .disabled(isGroupCommitInFlight)
-                // Custom… opens from the same circle, where the menu was (M-164).
-                .popover(isPresented: $isCustomDurationPresented, arrowEdge: .bottom) {
-                    DisappearingCustomDurationPopover(currentSeconds: disappearingMessageSecs) {
-                        isCustomDurationPresented = false
-                    } onSet: { seconds in
-                        isCustomDurationPresented = false
-                        if seconds != disappearingMessageSecs { setDisappearing(seconds) }
-                    }
-                    // A popover is hosted outside this hierarchy; hand the app-language locale over.
-                    .environment(\.locale, locale)
-                }
                 .accessibilityIdentifier("inspector.action.disappearing")
+            }
+            // Custom… opens under the circle and its caption, where the menu was (M-164).
+            .popover(isPresented: $isCustomDurationPresented, arrowEdge: .bottom) {
+                DisappearingCustomDurationPopover(currentSeconds: disappearingMessageSecs) {
+                    isCustomDurationPresented = false
+                } onSet: { seconds in
+                    isCustomDurationPresented = false
+                    if seconds != disappearingMessageSecs { setDisappearing(seconds) }
+                }
+                // A popover is hosted outside this hierarchy; hand the app-language locale over.
+                .environment(\.locale, locale)
             }
 
             // Reversible, and asked about first, as the row it replaces was (M-31).
