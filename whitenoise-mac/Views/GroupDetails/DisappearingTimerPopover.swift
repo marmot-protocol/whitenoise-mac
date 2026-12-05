@@ -3,14 +3,14 @@
 //  whitenoise-mac
 //
 //  Choosing a group's disappearing-message timer: the Disappearing circle's native menu of presets,
-//  and Custom…, a popover from the same circle with an amount and a time frame (M-164).
+//  and Custom…, a panel dropped from the same circle with a time frame and an amount (M-164).
 //  The macOS counterpart of the iOS client's `GroupRetentionEditorSheet`.
 //
 
 import SwiftUI
 
 /// The Disappearing menu's items. A preset commits at once through `onSelect`; Custom… asks for the
-/// popover through `onCustom`. Whoever may not change the timer sees the presets read-only (checked,
+/// panel through `onCustom`. Whoever may not change the timer sees the presets read-only (checked,
 /// disabled) and no Custom….
 struct DisappearingMenuItems: View {
     @Environment(\.locale) private var locale
@@ -35,7 +35,7 @@ struct DisappearingMenuItems: View {
 
             if canEdit {
                 Divider()
-                // An ellipsis: a popover follows (K03).
+                // An ellipsis: a panel follows (K03).
                 Button(L10n.string("Custom…", locale: locale), systemImage: "slider.horizontal.3", action: onCustom)
             }
         }
@@ -43,10 +43,10 @@ struct DisappearingMenuItems: View {
     }
 }
 
-/// Custom…: the amount over the time frame, each a native pop-up, then Cancel and Set. Both lists
-/// are fixed, so whatever they show is a valid timer; changing the time frame moves the amount into
-/// its list. Shown as a popover from the Disappearing circle, glass on macOS 26.
-struct DisappearingCustomDurationPopover: View {
+/// Custom…: the time frame, then the amount, side by side as native pop-ups of one width, then
+/// Cancel and Set. Both lists are fixed, so whatever they show is a valid timer; changing the time
+/// frame moves the amount into its list. Shown in a panel dropped from the Disappearing circle.
+struct DisappearingCustomDurationPanel: View {
     let onCancel: () -> Void
     let onSet: (UInt64) -> Void
 
@@ -61,20 +61,20 @@ struct DisappearingCustomDurationPopover: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            VStack(spacing: 8) {
-                // Each keeps a real name for VoiceOver; the pop-ups show only their values.
-                Picker(L10n.string("Duration value", locale: locale), selection: $duration.count) {
-                    ForEach(duration.unit.counts, id: \.self) { count in
-                        Text(count, format: .number).tag(count)
-                    }
-                }
-                .frame(maxWidth: .infinity)
+            // Time frame first, then the amount; both as wide as the wider needs (the time frame,
+            // whose longest name outmeasures any count), so the pair keeps its width as values change.
+            // Each keeps a real name for VoiceOver; the pop-ups show only their values.
+            EqualWidthRow(spacing: 8) {
                 Picker(L10n.string("Duration unit", locale: locale), selection: $duration.unit) {
                     ForEach(DisappearingCustomDurationUnit.allCases) { unit in
                         Text(unit.label).tag(unit)
                     }
                 }
-                .frame(maxWidth: .infinity)
+                Picker(L10n.string("Duration value", locale: locale), selection: $duration.count) {
+                    ForEach(duration.unit.counts, id: \.self) { count in
+                        Text(count, format: .number).tag(count)
+                    }
+                }
             }
             .pickerStyle(.menu)
             .labelsHidden()
@@ -89,8 +89,34 @@ struct DisappearingCustomDurationPopover: View {
             }
         }
         .padding(16)
-        // As wide as the widest control needs; the pop-ups and buttons share it.
-        .fixedSize()
+    }
+}
+
+/// Lays its views out in a row, every one as wide as the widest needs, so two pop-ups showing
+/// values of different lengths still read as a pair.
+struct EqualWidthRow: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let width = widest(subviews)
+        let height = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }.max() ?? 0
+        return CGSize(width: width * CGFloat(subviews.count) + spacing * CGFloat(subviews.count - 1), height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let width = widest(subviews)
+        var x = bounds.minX
+        for subview in subviews {
+            subview.place(
+                at: CGPoint(x: x, y: bounds.midY), anchor: .leading,
+                proposal: ProposedViewSize(width: width, height: nil))
+            x += width + spacing
+        }
+    }
+
+    private func widest(_ subviews: Subviews) -> CGFloat {
+        subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
     }
 }
 
@@ -102,5 +128,5 @@ struct DisappearingCustomDurationPopover: View {
 }
 
 #Preview("Custom…") {
-    DisappearingCustomDurationPopover(currentSeconds: 2 * 604_800, onCancel: {}, onSet: { _ in })
+    DisappearingCustomDurationPanel(currentSeconds: 2 * 604_800, onCancel: {}, onSet: { _ in })
 }

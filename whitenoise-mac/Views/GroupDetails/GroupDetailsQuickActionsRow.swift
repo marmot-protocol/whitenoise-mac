@@ -27,7 +27,8 @@ struct GroupDetailsQuickActionsRow: View {
     var followAccountIdHex: String? = nil
 
     @State private var showArchiveConfirmation = false
-    @State private var isCustomDurationPresented = false
+    @State private var customDurationPanel = ChatInfoFloatingPanel()
+    @State private var disappearingAnchor = ChatInfoPanelAnchorBox()
 
     private var isGroupCommitInFlight: Bool {
         GroupCommitGuard.isInFlight(
@@ -73,23 +74,14 @@ struct GroupDetailsQuickActionsRow: View {
                         currentSeconds: disappearingMessageSecs,
                         canEdit: canEditGroup,
                         onSelect: setDisappearing,
-                        onCustom: { isCustomDurationPresented = true }
+                        onCustom: presentCustomDuration
                     )
                 }
                 .disabled(isGroupCommitInFlight)
                 .accessibilityIdentifier("inspector.action.disappearing")
             }
-            // Custom… opens under the circle and its caption, where the menu was (M-164).
-            .popover(isPresented: $isCustomDurationPresented, arrowEdge: .bottom) {
-                DisappearingCustomDurationPopover(currentSeconds: disappearingMessageSecs) {
-                    isCustomDurationPresented = false
-                } onSet: { seconds in
-                    isCustomDurationPresented = false
-                    if seconds != disappearingMessageSecs { setDisappearing(seconds) }
-                }
-                // A popover is hosted outside this hierarchy; hand the app-language locale over.
-                .environment(\.locale, locale)
-            }
+            // Custom… drops a panel under the circle and its caption, where the menu was (M-164).
+            .background(ChatInfoPanelAnchor(box: disappearingAnchor))
 
             // Reversible, and asked about first, as the row it replaces was (M-31).
             ChatInfoQuickAction(caption: L10n.string(isArchived ? "Unarchive" : "Archive", locale: locale)) {
@@ -118,6 +110,8 @@ struct GroupDetailsQuickActionsRow: View {
                 ChatInfoFollowButton(accountIdHex: followAccountIdHex)
             }
         }
+        // Another chat, or Chat Info closing, takes the Custom… panel with it.
+        .onDisappear { customDurationPanel.close() }
         .confirmationDialog(archiveQuestion, isPresented: $showArchiveConfirmation, titleVisibility: .visible) {
             // No destructive role: archiving is reversible and notifies no one (M-31).
             Button(archiveActionTitle) {
@@ -139,6 +133,20 @@ struct GroupDetailsQuickActionsRow: View {
     }
 
     // MARK: Disappearing messages
+
+    private func presentCustomDuration() {
+        // After the menu has closed, so the panel takes key from the window, not from the menu.
+        DispatchQueue.main.async {
+            customDurationPanel.open(below: disappearingAnchor.view, locale: locale) {
+                DisappearingCustomDurationPanel(currentSeconds: disappearingMessageSecs) {
+                    customDurationPanel.close()
+                } onSet: { seconds in
+                    customDurationPanel.close()
+                    if seconds != disappearingMessageSecs { setDisappearing(seconds) }
+                }
+            }
+        }
+    }
 
     private func setDisappearing(_ seconds: UInt64) {
         Task {

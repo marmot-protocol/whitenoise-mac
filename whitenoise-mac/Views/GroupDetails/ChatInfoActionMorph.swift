@@ -22,6 +22,12 @@ enum ChatInfoActionMorphMetrics {
     static let captionSpacing: CGFloat = 4
     /// How far a caption shrinks before it truncates, as iOS's quick actions.
     static let captionMinimumScaleFactor: CGFloat = 0.8
+    /// Between a quick action's caption and the panel that drops from it (Custom…).
+    static let panelGap: CGFloat = 4
+    /// The dropped panel's corners, as the system's menus on macOS 26.
+    static let panelCornerRadius: CGFloat = 16
+    /// Room around the panel's surface for its shadow.
+    static let panelShadowMargin: CGFloat = 24
 }
 
 /// A quick action: a clear glass circle (bordered before macOS 26) holding one symbol. Filled, it is
