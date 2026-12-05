@@ -343,17 +343,22 @@ struct PollComposerSheet: View {
                 .padding(.top, 20)
                 .padding(.bottom, 8)
 
-            Form {
-                Section {
-                    TextField(L10n.string("Ask a question"), text: $draft.question, axis: .vertical)
-                        .labelsHidden()
-                        .lineLimit(1...4)
-                        .wnRoundedField()
-                        .focused($focusedField, equals: .question)
-                } header: {
-                    Text(L10n.string("Question"))
-                }
+            // The question stands on the sheet itself, not in a grouped card: its title and field
+            // run from the sheet's 20 pt margin to the other, on the cards' edges (M-195).
+            VStack(alignment: .leading, spacing: 8) {
+                Text(L10n.string("Question"))
+                    .font(.headline)
+                TextField(L10n.string("Ask a question"), text: $draft.question, axis: .vertical)
+                    .labelsHidden()
+                    .lineLimit(1...4)
+                    .wnRoundedField()
+                    .focused($focusedField, equals: .question)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.top, 8)
 
+            Form {
                 Section {
                     ForEach(draft.options.indices, id: \.self) { index in
                         HStack(spacing: 8) {
@@ -401,39 +406,26 @@ struct PollComposerSheet: View {
             }
             .formStyle(.grouped)
             .scrollContentBackground(.hidden)
-            .frame(minHeight: 320, idealHeight: 360, maxHeight: 520)
-
-            if let footerError = sendError ?? questionIssueMessage ?? optionsIssueMessage {
-                Text(footerError)
-                    .font(.subheadline)
-                    .foregroundStyle(WNColor.intentionErrorContent)
-                    .textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20)
-                    .padding(.bottom, 12)
-            }
-
-            Divider()
-
-            HStack {
-                Spacer()
-                if isSending {
-                    ProgressView()
-                        .controlSize(.small)
+            // The footer floats over the form's end, which fades under it in the system's soft
+            // scroll edge instead of stopping at a rule (M-195).
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                VStack(alignment: .leading, spacing: 0) {
+                    if let footerError = sendError ?? questionIssueMessage ?? optionsIssueMessage {
+                        Text(footerError)
+                            .font(.subheadline)
+                            .foregroundStyle(WNColor.intentionErrorContent)
+                            .textSelection(.enabled)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 20)
+                            .padding(.top, 12)
+                    }
+                    PollComposerFooterButtons(isSending: isSending, onCancel: onCancel, onSend: send)
                 }
-                Button(L10n.string("Cancel"), action: onCancel)
-                    .wnSecondaryButtonStyle()
-                    .disabled(isSending)
-                    .keyboardShortcut(.cancelAction)
-                Button(L10n.string("Send"), action: send)
-                    .wnPrimaryButtonStyle()
-                    .disabled(isSending)
-                    .keyboardShortcut(.defaultAction)
+                .pollComposerFooterBackground()
             }
-            .wnSheetFooterButtons()
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
+            .pollComposerSoftBottomEdge()
+            .frame(minHeight: 320, idealHeight: 360, maxHeight: 520)
         }
         .disabled(isSending)
         // A focused field swallows Return before the Send button's default-action shortcut sees
@@ -450,7 +442,6 @@ struct PollComposerSheet: View {
             operation = nil
         }
     }
-
     private func send() {
         guard !isSending else { return }
         switch draft.validated(now: .now) {
@@ -541,4 +532,61 @@ nonisolated enum PollComposerCopy {
 
 #Preview("Poll composer") {
     PollComposerSheet(onSend: { _ in }, onCancel: {})
+}
+
+/// Cancel and Send at the foot of the New Poll sheet.
+private struct PollComposerFooterButtons: View {
+    let isSending: Bool
+    let onCancel: () -> Void
+    let onSend: () -> Void
+
+    var body: some View {
+        HStack {
+            Spacer()
+            if isSending {
+                ProgressView()
+                    .controlSize(.small)
+            }
+            Button(L10n.string("Cancel"), action: onCancel)
+                .wnSecondaryButtonStyle()
+                .disabled(isSending)
+                .keyboardShortcut(.cancelAction)
+            Button(L10n.string("Send"), action: onSend)
+                .wnPrimaryButtonStyle()
+                .disabled(isSending)
+                .keyboardShortcut(.defaultAction)
+        }
+        .wnSheetFooterButtons()
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
+    }
+}
+
+#Preview("Poll composer footer") {
+    PollComposerFooterButtons(isSending: false, onCancel: {}, onSend: {})
+        .frame(width: 440)
+}
+
+extension View {
+    /// The system's soft scroll edge under the New Poll footer on macOS 26 and later.
+    @ViewBuilder
+    fileprivate func pollComposerSoftBottomEdge() -> some View {
+        if #available(macOS 26.0, *) {
+            scrollEdgeEffectStyle(.soft, for: .bottom)
+        } else {
+            self
+        }
+    }
+
+    /// Earlier systems draw no scroll edge effect, so the footer takes the sheet's background and
+    /// a rule to keep the form from showing through it.
+    @ViewBuilder
+    fileprivate func pollComposerFooterBackground() -> some View {
+        if #available(macOS 26.0, *) {
+            self
+        } else {
+            background(Color(nsColor: .windowBackgroundColor))
+                .overlay(alignment: .top) { Divider() }
+        }
+    }
 }
