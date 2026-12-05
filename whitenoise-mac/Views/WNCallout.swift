@@ -67,12 +67,13 @@ enum WNCalloutIntent {
     }
 }
 
-/// A titled notice with a line of detail under it.
+/// A notice: an optional title with a line of detail under it.
 ///
-/// The detail is always shown. There is no fold: a notice worth putting on the page is worth
+/// Untitled, it is a one-line note in the same card — a promise or an explanation that needs no
+/// heading, such as the nickname sheet's privacy line. The detail is always shown. There is no fold: a notice worth putting on the page is worth
 /// reading, and a disclosure arrow only teaches the reader to leave it closed.
 struct WNCallout: View {
-    let title: String
+    var title: String? = nil
     let message: String
     var intent: WNCalloutIntent = .primary
 
@@ -84,9 +85,11 @@ struct WNCallout: View {
                 .frame(width: 22, height: 22)
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(intent.accent)
+                if let title {
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(intent.accent)
+                }
 
                 // Avoid vertical `fixedSize`: `NavigationSplitView` probes column min-height at
                 // zero width, where vertical `fixedSize` wraps one character per line and expands
@@ -113,6 +116,7 @@ struct WNCallout: View {
         WNCallout(title: "Primary", message: "Neutral explanatory callout.", intent: .primary)
         WNCallout(title: "Warning", message: "History may be incomplete.", intent: .warning)
         WNCallout(title: "Error", message: "Someone else may have your private key.", intent: .error)
+        WNCallout(message: "Untitled note in the neutral card.")
     }
     .padding()
     .frame(width: 340)
