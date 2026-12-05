@@ -26,8 +26,6 @@ enum ChatInfoActionMorphMetrics {
     static let panelGap: CGFloat = 4
     /// The dropped panel's corners, as the system's menus on macOS 26.
     static let panelCornerRadius: CGFloat = 16
-    /// Room around the panel's surface for its shadow.
-    static let panelShadowMargin: CGFloat = 24
 }
 
 /// A quick action: a clear glass circle (bordered before macOS 26) holding one symbol. Filled, it is

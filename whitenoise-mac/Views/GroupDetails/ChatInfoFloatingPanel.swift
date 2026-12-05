@@ -2,7 +2,7 @@
 //  ChatInfoFloatingPanel.swift
 //  whitenoise-mac
 //
-//  A small glass panel that drops from a Chat Info quick action, as its menu does, with no popover
+//  A small panel, in the menu's material, that drops from a Chat Info quick action, as its menu does, with no popover
 //  tail (M-164). Used for Disappearing's Custom….
 //
 
@@ -11,7 +11,7 @@ import SwiftUI
 
 /// Shows one panel at a time under an anchor view. `NSPopover` always draws an arrow and has no
 /// public way to hide it, so the panel is a borderless child window placed just below the anchor,
-/// drawing its own glass. It becomes key so its default and cancel buttons answer Return and
+/// wearing the menu material. It becomes key so its default and cancel buttons answer Return and
 /// Escape, and closes on a click anywhere outside it or when its window stops being key, as a
 /// transient popover would. Not on the panel losing key: its own pop-up buttons' menus take it.
 @MainActor
@@ -29,28 +29,37 @@ final class ChatInfoFloatingPanel {
         let anchorFrame = parent.convertToScreen(anchor.convert(anchor.bounds, to: nil))
 
         let hosting = NSHostingView(
-            rootView: ChatInfoFloatingPanelSurface { content() }
+            rootView: content()
                 .environment(\.locale, locale)
                 .fixedSize()
         )
         let size = hosting.fittingSize
-        let margin = ChatInfoActionMorphMetrics.panelShadowMargin
         let frame = CGRect(
-            x: anchorFrame.midX - size.width / 2 - margin,
-            y: anchorFrame.minY - ChatInfoActionMorphMetrics.panelGap - size.height - margin,
-            width: size.width + margin * 2,
-            height: size.height + margin * 2
+            x: anchorFrame.midX - size.width / 2,
+            y: anchorFrame.minY - ChatInfoActionMorphMetrics.panelGap - size.height,
+            width: size.width,
+            height: size.height
         ).integral
 
         let panel = ChatInfoFloatingPanelWindow(contentRect: frame)
         panel.appearance = parent.effectiveAppearance
-        let container = NSView(frame: NSRect(origin: .zero, size: frame.size))
-        hosting.frame = NSRect(x: margin, y: margin, width: size.width, height: size.height)
-        container.addSubview(hosting)
-        panel.contentView = container
+        // The menu's own material, blended with whatever is behind the window, as the system's
+        // menus are. SwiftUI's glass only refracts what is inside its own window, and this window
+        // is otherwise empty, so it drew a flat sheet.
+        let surface = NSVisualEffectView(frame: NSRect(origin: .zero, size: frame.size))
+        surface.material = .menu
+        surface.blendingMode = .behindWindow
+        surface.state = .active
+        surface.maskImage = Self.roundedMask(radius: ChatInfoActionMorphMetrics.panelCornerRadius)
+        hosting.frame = surface.bounds
+        hosting.autoresizingMask = [.width, .height]
+        surface.addSubview(hosting)
+        panel.contentView = surface
 
         parent.addChildWindow(panel, ordered: .above)
         panel.makeKey()
+        // The window's shadow follows the mask's rounded corners once it is drawn.
+        panel.invalidateShadow()
         self.panel = panel
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) {
             [weak self] event in
@@ -82,6 +91,19 @@ final class ChatInfoFloatingPanel {
         panel.parent?.removeChildWindow(panel)
         panel.orderOut(nil)
     }
+
+    /// A stretchable rounded rectangle, the panel's shape.
+    private static func roundedMask(radius: CGFloat) -> NSImage {
+        let side = radius * 2 + 1
+        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+            NSColor.black.setFill()
+            NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+            return true
+        }
+        image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+        image.resizingMode = .stretch
+        return image
+    }
 }
 
 private final class ChatInfoFloatingPanelWindow: NSPanel {
@@ -89,8 +111,7 @@ private final class ChatInfoFloatingPanelWindow: NSPanel {
         super.init(contentRect: contentRect, styleMask: [.borderless], backing: .buffered, defer: false)
         isOpaque = false
         backgroundColor = .clear
-        // The surface draws its own shadow inside the margin.
-        hasShadow = false
+        hasShadow = true
         isReleasedWhenClosed = false
         hidesOnDeactivate = true
         collectionBehavior = [.fullScreenAuxiliary, .transient, .ignoresCycle]
@@ -98,24 +119,6 @@ private final class ChatInfoFloatingPanelWindow: NSPanel {
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
-}
-
-/// The panel's face: glass on macOS 26, as the system's menus are, a menu material before.
-struct ChatInfoFloatingPanelSurface<Content: View>: View {
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: ChatInfoActionMorphMetrics.panelCornerRadius)
-        if #available(macOS 26.0, *) {
-            content
-                .glassEffect(.regular.tint(Color(nsColor: .windowBackgroundColor).opacity(0.9)), in: shape)
-                .shadow(color: Color(nsColor: .shadowColor).opacity(0.18), radius: 16, y: 4)
-        } else {
-            content
-                .background(.regularMaterial, in: shape)
-                .shadow(color: Color(nsColor: .shadowColor).opacity(0.18), radius: 16, y: 4)
-        }
-    }
 }
 
 /// Hands the AppKit view behind a SwiftUI view to whoever needs its place on screen.
@@ -136,12 +139,4 @@ struct ChatInfoPanelAnchor: NSViewRepresentable {
 @MainActor
 final class ChatInfoPanelAnchorBox {
     weak var view: NSView?
-}
-
-#Preview("Panel surface") {
-    ChatInfoFloatingPanelSurface {
-        Text(verbatim: "Custom…")
-            .padding()
-    }
-    .padding(40)
 }
