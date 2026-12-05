@@ -170,7 +170,7 @@ struct ConversationToolbarModifier: ViewModifier {
                         .accessibilityLabel(chat.title)
                         .accessibilityHint(infoTitle)
                         .accessibilityIdentifier("conversation.info.open")
-                        .frame(maxWidth: headerMaxWidth, alignment: .leading)
+                        .modifier(ToolbarHuggingWidth(maxWidth: headerMaxWidth))
                     }
                     .sharedBackgroundVisibilityIfAvailable(.hidden)
 
@@ -636,5 +636,34 @@ private struct ConversationSelectionDoneButton: View {
 enum ConversationHeaderSubtitle {
     static func text(chat: ChatItem, metadata: ConversationMetadata?) -> String {
         chat.isDirect ? "" : (metadata?.subtitle ?? chat.subtitle)
+    }
+}
+
+/// Caps a toolbar item's width without making it stretchable. A plain `.frame(maxWidth:)` gives the
+/// item a range of widths, so the toolbar grows it to fill the row, and its empty part takes the
+/// clicks that should move the window. This reports one width, its content's, up to the cap, so the
+/// row past the content stays the toolbar's own space (M-177).
+struct ToolbarHuggingWidth: ViewModifier {
+    let maxWidth: CGFloat?
+
+    func body(content: Content) -> some View {
+        HuggingWidthLayout(maxWidth: maxWidth) { content }
+    }
+}
+
+private struct HuggingWidthLayout: Layout {
+    let maxWidth: CGFloat?
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let subview = subviews.first else { return .zero }
+        let ideal = subview.sizeThatFits(.unspecified)
+        let width = min(ideal.width, maxWidth ?? .infinity)
+        return CGSize(width: width, height: subview.sizeThatFits(ProposedViewSize(width: width, height: proposal.height)).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(
+            at: bounds.origin, anchor: .topLeading,
+            proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
     }
 }
