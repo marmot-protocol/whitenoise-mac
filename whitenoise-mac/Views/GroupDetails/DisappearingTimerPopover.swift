@@ -76,6 +76,8 @@ struct DisappearingCustomDurationSheet: View {
         VStack(alignment: .leading, spacing: 16) {
             Text(L10n.string("Custom duration", locale: locale))
                 .font(.headline)
+                // Presented from a captioned circle, whose secondary caption style would carry over.
+                .foregroundStyle(.primary)
 
             HStack(spacing: 8) {
                 // Each keeps a real name for VoiceOver; the pop-ups show only their values.
