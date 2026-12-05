@@ -2,16 +2,15 @@
 //  ContactNicknameViews.swift
 //  whitenoise-mac
 //
-//  Set / Edit / Remove a private nickname for one contact: a disclosure row for a direct chat's
-//  Chat Info, header controls for a contact's profile, and the one sheet both open
-//  (`ContactNicknameEditorSheet`).
+//  Set / Edit / Remove a private nickname for one contact: the Nickname row of a direct chat's
+//  Chat Info and of a person's profile page, and the sheet it opens (`ContactNicknameEditorSheet`).
 //
 
 import SwiftUI
 
-/// A direct chat's Nickname row, as iOS draws it: the name, the nickname in force (or None) and a
-/// chevron, the whole row opening the editor. Removing it and the promise about who sees it live
-/// in the editor, so the row stays one line.
+/// The Nickname row of a direct chat's Chat Info and of a profile page, as iOS draws it: the name,
+/// the nickname in force (or None) and a chevron, the whole row opening the editor. Removing it and
+/// the promise about who sees it live in the editor, so the row stays one line.
 struct ContactNicknameRow: View {
     @Environment(WorkspaceState.self) private var workspace
 
@@ -39,69 +38,6 @@ struct ContactNicknameRow: View {
             .onChange(of: accountIdHex) { _, _ in isEditingNickname = false }
             .onChange(of: workspace.activeAccountId) { _, _ in isEditingNickname = false }
         }
-    }
-}
-
-/// Set / Edit / Remove beside a contact's name, for the profile header: a pencil, and — while a
-/// nickname is in force — a way back to the name they published.
-///
-/// Icon-only because they sit beside a title and must not read as part of it; each still
-/// carries its title for VoiceOver and as a tooltip.
-struct ContactNicknameHeaderActions: View {
-    @Environment(WorkspaceState.self) private var workspace
-
-    let accountIdHex: String
-    /// The contact's published name, restated in the editor while a nickname hides it.
-    var publishedName: String?
-
-    @State private var isEditingNickname = false
-
-    private var nickname: String? {
-        workspace.contactNickname(forContactAccountIdHex: accountIdHex)
-    }
-
-    var body: some View {
-        if workspace.canSetContactNickname(forContactAccountIdHex: accountIdHex) {
-            let editTitle = L10n.string(nickname == nil ? "Set Nickname" : "Edit Nickname")
-            HStack(spacing: 2) {
-                Button {
-                    isEditingNickname = true
-                } label: {
-                    NicknameHeaderActionLabel(title: editTitle, systemImage: "pencil")
-                }
-                .help(editTitle)
-
-                if nickname != nil {
-                    Button {
-                        workspace.setContactNickname(nil, forContactAccountIdHex: accountIdHex)
-                    } label: {
-                        NicknameHeaderActionLabel(title: L10n.string("Remove Nickname"), systemImage: "xmark.circle")
-                    }
-                    .help(L10n.string("Remove Nickname"))
-                }
-            }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.borderless)
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .contactNicknameEditor(
-                isPresented: $isEditingNickname, accountIdHex: accountIdHex, publishedName: publishedName
-            )
-            .onChange(of: accountIdHex) { _, _ in isEditingNickname = false }
-            .onChange(of: workspace.activeAccountId) { _, _ in isEditingNickname = false }
-        }
-    }
-}
-
-/// One icon of the profile header's nickname actions, with a 24 pt square target.
-private struct NicknameHeaderActionLabel: View {
-    let title: String
-    let systemImage: String
-
-    var body: some View {
-        Label(title, systemImage: systemImage)
-            .frame(width: 24, height: 24)
-            .contentShape(Rectangle())
     }
 }
 
@@ -148,10 +84,4 @@ private struct ContactNicknameEditor: ViewModifier {
     .formStyle(.grouped)
     .environment(WorkspaceState.preview())
     .frame(width: 320, height: 120)
-}
-
-#Preview("Nickname header action") {
-    NicknameHeaderActionLabel(title: "Edit Nickname", systemImage: "pencil")
-        .labelStyle(.iconOnly)
-        .padding()
 }

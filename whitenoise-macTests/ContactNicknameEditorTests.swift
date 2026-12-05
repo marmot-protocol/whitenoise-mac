@@ -158,29 +158,13 @@ struct ContactNicknameEditorProfileNameTests {
         #expect(state.contactNickname(forContactAccountIdHex: Self.contact) == nil)
     }
 
-    /// While a nickname is in force the header gains a Remove button beside the pencil.
-    @Test func theHeaderOffersRemoveOnlyWhileANicknameIsSet() {
-        let state = makeWorkspace()
-        let withoutNickname = Self.size(
-            ContactNicknameHeaderActions(accountIdHex: Self.contact, publishedName: "Alice"), in: state)
-
-        state.setContactNickname("Mum", forContactAccountIdHex: Self.contact)
-        let withNickname = Self.size(
-            ContactNicknameHeaderActions(accountIdHex: Self.contact, publishedName: "Alice"), in: state)
-
-        #expect(withoutNickname.width > 0)
-        #expect(withNickname.width > withoutNickname.width)
-    }
-
-    /// One of this device's own accounts keeps its local label, so neither control is offered.
+    /// One of this device's own accounts keeps its local label, so no Nickname row is offered.
     @Test func ownAccountsGetNoNicknameControls() {
         let state = makeWorkspace()
         let own = desktopAccount().accountIdHex
 
-        let header = Self.size(ContactNicknameHeaderActions(accountIdHex: own), in: state)
         let row = Self.size(ContactNicknameRow(accountIdHex: own, publishedName: nil), in: state)
 
-        #expect(header == .zero)
         #expect(row == .zero)
     }
 

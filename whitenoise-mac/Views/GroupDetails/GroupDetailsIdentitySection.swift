@@ -7,13 +7,8 @@
 
 import SwiftUI
 
-/// The hero and the quick actions, on the pane's own background rather than in a card — the
-/// clear row iOS gives them.
-///
-/// A macOS grouped `Form` ignores `listRowBackground`, so a row always draws a card. They go in
-/// an empty section's *header* instead, which draws none. The empty footer is load-bearing: a
-/// section with no content and no footer lets the next section's header collapse into the small
-/// grey footer style, so "Settings" read as a caption under the quick actions.
+/// The hero and the quick actions, through the header a person's profile page shares
+/// (`ChatInfoIdentityHeader`), so a direct chat's person looks the same as their profile.
 struct GroupDetailsIdentitySection: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.endingGroupIds) private var endingGroupIds
@@ -42,51 +37,34 @@ struct GroupDetailsIdentitySection: View {
     }
 
     var body: some View {
-        Section {
-        } header: {
-            VStack(spacing: 12) {
-                GroupDetailsHero(
-                    title: snapshot.headerTitle(rememberedPeerName: chat.rememberedDirectPeerTitle),
-                    subtitle: subtitle,
-                    description: snapshot.description,
-                    onEditImage: permissions.canEditProfile ? { presentGroupImagePicker() } : nil
-                ) {
-                    ProfileImageAvatarView(
-                        seed: chat.avatarSeed,
-                        initials: chat.title,
-                        sanitizedPictureURL: GroupDetailsHeaderAvatar.sanitizedURL(snapshot: snapshot, fallback: chat),
-                        localImagePayload: chat.groupImagePayload,
-                        size: MessagesLayout.groupDetailsAvatarSize,
-                        isSelected: false
-                    )
-                }
-                .disabled(isGroupCommitInFlight)
-
-                // The person's key as the profile shows it: a copyable pill under the name.
-                if let publicKey = directPeer?.publicKey, !publicKey.isEmpty {
-                    WNCopyCard(
-                        displayText: DisplayText.short(publicKey, head: 14, tail: 4),
-                        value: publicKey,
-                        actionDescription: L10n.string("Copy npub"),
-                        style: .pill
-                    )
-                }
-
-                GroupDetailsQuickActionsRow(
-                    chat: chat,
-                    groupIdHex: snapshot.groupIdHex,
-                    isArchived: snapshot.archived,
-                    disappearingMessageSecs: snapshot.disappearingMessageSecs,
-                    canEditGroup: permissions.canEditGroup,
-                    morphHost: morphHost,
-                    onEditProfile: permissions.canEditProfile ? onEditProfile : nil,
-                    followAccountIdHex: directPeer?.followAccountIdHex
-                )
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.bottom, 4)
-        } footer: {
-            Color.clear.frame(height: 1)
+        ChatInfoIdentityHeader(
+            title: snapshot.headerTitle(rememberedPeerName: chat.rememberedDirectPeerTitle),
+            subtitle: subtitle,
+            description: snapshot.description,
+            onEditImage: permissions.canEditProfile ? { presentGroupImagePicker() } : nil,
+            // The person's key as the profile shows it: a copyable pill under the name.
+            publicKey: directPeer?.publicKey ?? "",
+            isHeroDisabled: isGroupCommitInFlight
+        ) {
+            ProfileImageAvatarView(
+                seed: chat.avatarSeed,
+                initials: chat.title,
+                sanitizedPictureURL: GroupDetailsHeaderAvatar.sanitizedURL(snapshot: snapshot, fallback: chat),
+                localImagePayload: chat.groupImagePayload,
+                size: MessagesLayout.groupDetailsAvatarSize,
+                isSelected: false
+            )
+        } actions: {
+            GroupDetailsQuickActionsRow(
+                chat: chat,
+                groupIdHex: snapshot.groupIdHex,
+                isArchived: snapshot.archived,
+                disappearingMessageSecs: snapshot.disappearingMessageSecs,
+                canEditGroup: permissions.canEditGroup,
+                morphHost: morphHost,
+                onEditProfile: permissions.canEditProfile ? onEditProfile : nil,
+                followAccountIdHex: directPeer?.followAccountIdHex
+            )
         }
     }
 

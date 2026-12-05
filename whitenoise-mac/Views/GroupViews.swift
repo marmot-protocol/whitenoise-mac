@@ -2,9 +2,8 @@
 //  GroupViews.swift
 //  whitenoise-mac
 //
-//  Group management UI: member rows, diagnostics rows, the follow control, and the
-//  group-image picker. Group info lives in `GroupDetails/`, a contact's profile in
-//  `ContactDetails/`.
+//  Group management UI: member rows, diagnostics rows, and the group-image picker. Group info
+//  lives in `GroupDetails/`, a person's profile page in `ContactDetails/`.
 //
 
 import MarmotKit
@@ -57,9 +56,10 @@ struct GroupDiagnosticsValueRow: View {
     }
 }
 
-/// One person in Chat Info's roster. Clicking another member's row opens their commands — the
-/// same menu a right-click gives — so every action on them is one click away without a profile
-/// page in between. Your own row is only a label: there is nothing to do to yourself here.
+/// One person in Chat Info's roster. Clicking another member's row pushes their profile page, the
+/// same page a transcript avatar or an invitation's inviter opens (M-158); the trailing ⋯ and a
+/// right-click keep their commands in one menu. Your own row is only a label: there is nothing to
+/// do to yourself here.
 struct GroupMemberRow: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.endingGroupIds) private var endingGroupIds
@@ -156,24 +156,29 @@ struct GroupMemberRow: View {
     var body: some View {
         let items = actionItems
         Group {
-            if member.isSelf || !items.hasItems {
+            if member.isSelf {
                 // Nothing to open: a plain label, with no pointer or hover affordance.
-                GroupMemberRowLabel(member: member, avatar: avatar, isMutating: isMutating, showsMoreGlyph: false)
+                GroupMemberRowLabel(member: member, avatar: avatar, isMutating: isMutating)
             } else {
-                Menu {
-                    items
-                } label: {
-                    GroupMemberRowLabel(member: member, avatar: avatar, isMutating: isMutating, showsMoreGlyph: true)
+                HStack(spacing: 4) {
+                    Button {
+                        Task { await workspace.showContactDetails(for: member) }
+                    } label: {
+                        GroupMemberRowLabel(member: member, avatar: avatar, isMutating: isMutating)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(member.displayName)
+                    .accessibilityHint(L10n.string("Shows this person’s profile"))
+                    .accessibilityIdentifier("group.member.row")
+
+                    if items.hasItems, !isMutating {
+                        GroupMemberMoreMenu(items: items)
+                    }
                 }
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .menuIndicator(.hidden)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .help(L10n.string("More"))
-                .accessibilityLabel(member.displayName)
-                .accessibilityHint(L10n.string("More"))
                 // The same commands on a right-click anywhere on the row (M-30).
-                .contextMenu { items }
+                .contextMenu {
+                    if items.hasItems { items }
+                }
             }
         }
         .confirmationDialog(
@@ -203,13 +208,12 @@ struct GroupMemberRow: View {
     }
 }
 
-/// A roster row's face: the avatar, the name with its badges, the key or account under it, and —
-/// on a row that opens a menu — the ⋯ that says so.
+/// A roster row's face: the avatar, the name with its badges, the key or account under it, and a
+/// spinner while a change to this member runs.
 private struct GroupMemberRowLabel: View {
     let member: GroupMemberItem
     let avatar: GroupMemberAvatar
     let isMutating: Bool
-    let showsMoreGlyph: Bool
 
     var body: some View {
         HStack(spacing: 10) {
@@ -252,14 +256,32 @@ private struct GroupMemberRowLabel: View {
             if isMutating {
                 ProgressView()
                     .controlSize(.small)
-            } else if showsMoreGlyph {
-                Image(systemName: "ellipsis")
-                    .foregroundStyle(.secondary)
-                    .frame(width: 28, height: 28)
-                    .accessibilityHidden(true)
             }
         }
         .contentShape(Rectangle())
+    }
+}
+
+/// The trailing ⋯ of another member's row: their commands as a menu, with no indicator (S06).
+private struct GroupMemberMoreMenu: View {
+    let items: GroupMemberActionItems
+
+    var body: some View {
+        Menu {
+            items
+        } label: {
+            Image(systemName: "ellipsis")
+                .foregroundStyle(.secondary)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(L10n.string("More"))
+        .accessibilityLabel(L10n.string("More"))
+        .accessibilityIdentifier("group.member.more")
     }
 }
 
@@ -372,69 +394,6 @@ extension GroupMemberItem {
     .environment(WorkspaceState.preview())
     .environment(SessionState())
     .frame(width: 320, height: 140)
-}
-
-/// Follow/unfollow for one contact. The control keeps its place in the row through all three
-/// states — reading, known, and failed — so a relationship that cannot be read reads as a
-/// problem to retry rather than as a feature that isn't there.
-///
-/// Every state fills the width it is given, so it reads as a primary action in the profile's
-/// action row rather than as a chip trailing a label. Chat Info draws its own glass circle
-/// (`ChatInfoFollowButton`) over the same follow state.
-struct ContactFollowControl: View {
-    @Environment(WorkspaceState.self) private var workspace
-    let accountIdHex: String
-
-    var body: some View {
-        // Never offer to follow another identity on this device, not just the active one.
-        if !workspace.canOfferFollow(accountIdHex: accountIdHex) {
-            EmptyView()
-        } else {
-            switch workspace.contactFollowStatus(accountIdHex: accountIdHex) {
-            case .loading:
-                HStack(spacing: 6) {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text(L10n.string("Checking…"))
-                        .foregroundStyle(WNColor.backgroundContentSecondary)
-                }
-                .frame(maxWidth: .infinity)
-                .accessibilityIdentifier("contact.details.follow.loading")
-
-            case .known(let isFollowing):
-                Button {
-                    Task { await workspace.toggleFollow(accountIdHex: accountIdHex) }
-                } label: {
-                    if workspace.isTogglingFollow {
-                        ProgressView()
-                            .controlSize(.small)
-                            .frame(maxWidth: .infinity)
-                    } else {
-                        Label(
-                            isFollowing ? L10n.string("Unfollow") : L10n.string("Follow"),
-                            systemImage: isFollowing ? "person.badge.minus" : "person.badge.plus"
-                        )
-                        .frame(maxWidth: .infinity)
-                    }
-                }
-                .wnSecondaryButtonStyle()
-                .disabled(workspace.isTogglingFollow)
-                .accessibilityLabel(isFollowing ? L10n.string("Unfollow") : L10n.string("Follow"))
-                .accessibilityIdentifier("contact.details.follow")
-
-            case .unavailable:
-                Button {
-                    Task { await workspace.refreshFollowStatus(forContactIdHex: accountIdHex) }
-                } label: {
-                    Label(L10n.string("Retry"), systemImage: "arrow.clockwise")
-                        .frame(maxWidth: .infinity)
-                }
-                .wnSecondaryButtonStyle()
-                .help(L10n.string("Couldn't check whether you follow this person."))
-                .accessibilityIdentifier("contact.details.follow.retry")
-            }
-        }
-    }
 }
 
 /// `WebImageSearchSheet` for the selected group's picture, from chat info or the conversation

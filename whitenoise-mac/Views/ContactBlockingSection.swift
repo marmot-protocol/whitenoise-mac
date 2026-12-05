@@ -240,30 +240,6 @@ private struct ContactBlockingRows: View {
     }
 }
 
-struct BlockedContactNotice: View {
-    var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "hand.raised.fill")
-                .foregroundStyle(WNColor.backgroundContentDestructive)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(L10n.string("You blocked this user"))
-                    .font(.subheadline.weight(.semibold))
-                Text(
-                    L10n.string(
-                        "Blocking hides this person’s messages and prevents sending to them in direct chats. Existing history is retained."
-                    )
-                )
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 20)
-        .padding(.vertical, 12)
-    }
-}
-
 struct BlockedConversationComposerNotice: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -313,11 +289,6 @@ struct BlockedConversationComposerNotice: View {
     }
     .formStyle(.grouped)
     .frame(width: 320, height: 200)
-}
-
-#Preview("Blocked contact notice") {
-    BlockedContactNotice()
-        .frame(width: 520)
 }
 
 #Preview("Blocked conversation composer") {

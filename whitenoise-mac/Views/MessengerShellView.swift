@@ -819,6 +819,22 @@ private struct ConversationView: View {
             && (workspace.isGroupDetailsPresented || workspace.contactDetailsTarget != nil)
     }
 
+    /// The page pushed inside Chat Info, which the toolbar's ✕ steps back from as a chevron
+    /// (M-161). A profile over chat info comes first: it is on top of everything, Shared Media
+    /// included. A profile opened while Chat Info was closed is the root, so the ✕ stays.
+    private var pushedChatInfoPage: ChatInfoPushedPage? {
+        guard workspace.isGroupDetailsPresented else { return nil }
+        if workspace.contactDetailsTarget != nil {
+            return ChatInfoPushedPage(title: nil) { workspace.closeContactDetails() }
+        }
+        if isSharedMediaLibraryPresented {
+            return ChatInfoPushedPage(title: L10n.string("Shared Media", locale: locale)) {
+                isSharedMediaLibraryPresented = false
+            }
+        }
+        return nil
+    }
+
     private var inspectorPresented: Binding<Bool> {
         Binding(
             get: { wantsInspector && isInspectorShown },
@@ -1214,6 +1230,7 @@ private struct ConversationView: View {
             isGroupDetailsPresented: workspace.isGroupDetailsPresented,
             isDetailsPanePresented: workspace.isGroupDetailsPresented || workspace.contactDetailsTarget != nil,
             showsChatInfoClose: inspectorPresented.wrappedValue && isChatInfoSettledOpen,
+            pushedChatInfoPage: pushedChatInfoPage,
             blockedUsersModel: blockedUsersModel,
             isGroupImagePickerPresented: $workspace.isGroupImagePickerPresented,
             onSearch: openSearch,
@@ -1242,6 +1259,7 @@ private struct ConversationView: View {
             ChatInfoNavigationStack(
                 contact: { workspace.contactDetailsTarget },
                 showsChatInfo: workspace.isGroupDetailsPresented,
+                chatInfoRestsAtTop: isSharedMediaLibraryPresented,
                 chatInfo: {
                     GroupDetailsPane(
                         chat: chat,
@@ -2102,7 +2120,8 @@ private struct GroupDetailsPane: View {
     let disbandModel: GroupDisbandViewModel
     let accountDevicesModel: GroupAccountDevicesViewModel
     let blockedUsersModel: BlockedUsersViewModel
-    /// Shared Media is pushed over Chat Info inside the inspector; its Back returns here.
+    /// Shared Media is pushed over Chat Info inside the inspector; the toolbar's back chevron and
+    /// the page's Escape return here.
     @Binding var isSharedMediaLibraryPresented: Bool
     @Binding var sharedMediaCategory: SharedMediaLibraryCategory
     let onOpenSharedMediaViewer: (SharedMediaViewerPresentation) -> Void

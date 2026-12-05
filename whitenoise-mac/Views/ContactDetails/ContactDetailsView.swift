@@ -2,9 +2,11 @@
 //  ContactDetailsView.swift
 //  whitenoise-mac
 //
-//  A contact's profile: the pane that slides in over a conversation or group info. Laid out after
-//  the iOS client's `ProfileContentView` — identity and actions, then shared groups, the open
-//  group's commands, and the destructive actions last.
+//  A person's profile page, pushed inside the inspector from every place that shows a person (a
+//  group member's row, a transcript avatar, an invitation's inviter) or its root when Chat Info is
+//  closed. Laid out as a direct chat's Chat Info (M-158): identity with Message and Follow, About
+//  and Nickname, groups in common, the open group's role actions for its admins, Block last. The
+//  toolbar carries its back chevron (M-161), so the page draws no bar of its own.
 //
 
 import SwiftUI
@@ -16,8 +18,8 @@ struct ContactDetailsView: View {
     @Environment(SessionState.self) private var session
     let contact: NewChatRecipient
     let blockedUsersModel: BlockedUsersViewModel
-    /// True when opened by drilling down from Group Info inside the inspector, so the leading
-    /// control explicitly returns to Group Info rather than closing the inspector.
+    /// True when pushed over Chat Info inside the inspector, so Escape steps back to it; the
+    /// toolbar's back chevron does the same.
     var returnsToGroupInfo = false
 
     private var isLocalProfile: Bool {
@@ -91,11 +93,12 @@ struct ContactDetailsView: View {
     }
 
     var body: some View {
+        let isBlocked = blockedUsersModel.isBlocked(accountID: contact.accountIdHex)
         Form {
             ContactIdentitySection(
                 contact: contact,
-                isLocalProfile: isLocalProfile,
-                isBlocked: blockedUsersModel.isBlocked(accountID: contact.accountIdHex)
+                onMessage: isLocalProfile || isBlocked ? nil : { Task { await workspace.messageContact(contact) } },
+                isMessageEnabled: !workspace.isCreatingChat
             )
 
             if workspace.lastError != nil {
@@ -103,6 +106,13 @@ struct ContactDetailsView: View {
                     SettingsErrorView(error: workspace.lastError)
                 }
             }
+
+            ContactAboutSection(
+                accountIdHex: contact.accountIdHex,
+                about: contact.about,
+                publishedName: contact.profileName,
+                canSetNickname: workspace.canSetContactNickname(forContactAccountIdHex: contact.accountIdHex)
+            )
 
             // Every group you are in is trivially "in common" with yourself, so your own
             // profile has no such section.
@@ -117,7 +127,6 @@ struct ContactDetailsView: View {
 
             // A blocked person's Unblock is not destructive, so it keeps a section of its own
             // above the group commands.
-            let isBlocked = blockedUsersModel.isBlocked(accountID: contact.accountIdHex)
             if showsBlocking, isBlocked {
                 ContactBlockingSection(
                     model: blockedUsersModel,
@@ -178,17 +187,9 @@ struct ContactDetailsView: View {
             }
         }
         .formStyle(.grouped)
-        // Rows scrolling up under the top bar fade out beneath it, as in chat info.
-        .inspectorTopBar {
-            GroupDetailsTopBar(
-                title: L10n.string("Profile"),
-                isLoading: workspace.isLoadingContactDetails,
-                backHelp: returnsToGroupInfo ? "Back" : "Close",
-                backSymbol: returnsToGroupInfo ? "chevron.backward" : "xmark",
-                onBack: { workspace.closeContactDetails() },
-                onEdit: nil
-            )
-        }
+        // Rows scrolling up under the conversation's toolbar controls fade out beneath them, as in
+        // chat info.
+        .inspectorTopScrollEdgeEffect()
         // Escape steps back to chat info while focus is in the profile. Not a window-wide
         // shortcut: the composer beside it keeps Escape for its own reply and edit states.
         .onExitCommand(perform: returnsToGroupInfo ? { workspace.closeContactDetails() } : nil)

@@ -411,23 +411,6 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(!state.isGroupDetailsPresented)
     }
 
-    @Test func detailsPaneHeadersPlaceBackButtonAtLeadingEdge() throws {
-        // The chat info and profile inspector headers draw their return/close action at the
-        // leading edge via `GroupDetailsTopBar`, before `Spacer(`.
-        let header = try SourceContract.viewBody("GroupDetailsTopBar")
-        let backIndex = try #require(header.range(of: "systemImage: backSymbol")?.lowerBound)
-        let spacerIndex = try #require(header.range(of: "Spacer(")?.lowerBound)
-        #expect(backIndex < spacerIndex, "the back button must sit before the spacer")
-
-        // The profile hands that bar to `.inspectorTopBar`, which pins it above the form's rows,
-        // and its back control closes the profile (back to chat info when it was pushed).
-        let contactBody = try SourceContract.viewBody("ContactDetailsView")
-        let insetIndex = try #require(contactBody.range(of: ".inspectorTopBar {")?.upperBound)
-        let topBarIndex = try #require(contactBody.range(of: "GroupDetailsTopBar(")?.lowerBound)
-        #expect(insetIndex <= topBarIndex, "the profile's header must be the inspector's top bar")
-        #expect(contactBody.contains("onBack: { workspace.closeContactDetails() }"))
-    }
-
     @MainActor
     @Test func directContactDetailsShowsAndNavigatesToGroupsInCommon() async throws {
         let account = desktopAccount()
@@ -1439,43 +1422,31 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(runtime.isFollowingCallCount == 0)
     }
 
-    @Test func contactProfileLeadsWithTheFollowAction() throws {
-        // These are private SwiftUI views, so this source-shape regression guards the
-        // user-facing wiring directly. Follow used to sit inside the same form row as "Copy
-        // Public Key", which is why it could not be found; it now leads the profile's action
-        // row above the form, and chat info carries the same toggle for a direct chat.
+    @Test func contactProfileSharesTheDirectChatsHeaderAndFollowCircle() throws {
+        // These are private SwiftUI views, so this source-shape regression guards the user-facing
+        // wiring directly. A person's profile page and a direct chat's Chat Info draw one header
+        // (M-158): Follow used to sit in a form row on one and a capsule on the other, and could
+        // not be found on either.
         let source = try SourceContract.source(of: .group)
 
-        // The action row sits in the identity header, which opens the form ahead of every
-        // detail row, and carries Follow before Message.
+        // The profile's identity is the shared header, with Message and the same Follow circle.
         let identityBody = try SourceContract.viewBody("ContactIdentitySection")
-        let copyCardIndex = try #require(identityBody.range(of: "WNCopyCard(")?.lowerBound)
-        let actionsRowIndex = try #require(
-            identityBody.range(of: "ContactProfileActionsRow(contact: contact)")?.lowerBound
-        )
-        #expect(copyCardIndex < actionsRowIndex)
+        #expect(identityBody.contains("ChatInfoIdentityHeader("))
+        #expect(identityBody.contains("ChatInfoMessageButton("))
+        #expect(identityBody.contains("ChatInfoFollowButton(accountIdHex: contact.accountIdHex)"))
 
-        // The nickname is managed beside the name, not from a row lower in the form.
-        // Checked separately so a re-wrap of the argument list cannot fail it.
-        #expect(identityBody.contains("ContactNicknameHeaderActions("))
-        #expect(identityBody.contains("publishedName: contact.profileName"))
-        let detailsBody = try SourceContract.viewBody("ContactDetailsView")
-        #expect(!detailsBody.contains("ContactNicknameRow("))
-        let identityIndex = try #require(detailsBody.range(of: "ContactIdentitySection(")?.lowerBound)
-        let groupsIndex = try #require(detailsBody.range(of: "GroupsInCommonSection(")?.lowerBound)
-        #expect(identityIndex < groupsIndex)
-
-        let rowBody = try SourceContract.declaration("ContactProfileActionsRow")
-        let followIndex = try #require(
-            rowBody.range(of: "ContactFollowControl(accountIdHex: contact.accountIdHex)")?.lowerBound
-        )
-        let messageIndex = try #require(
-            rowBody.range(of: "workspace.messageContact(contact)")?.lowerBound
-        )
-        #expect(followIndex < messageIndex)
-
-        // Chat info for a direct chat offers the same follow toggle as a quick-action circle.
+        // Chat info for a direct chat draws the same header and the same follow toggle.
+        let chatInfoIdentity = try SourceContract.viewBody("GroupDetailsIdentitySection")
+        #expect(chatInfoIdentity.contains("ChatInfoIdentityHeader("))
         #expect(source.contains("ChatInfoFollowButton(accountIdHex: followAccountIdHex)"))
+
+        // Identity, then About and Nickname, then groups in common.
+        let detailsBody = try SourceContract.viewBody("ContactDetailsView")
+        let identityIndex = try #require(detailsBody.range(of: "ContactIdentitySection(")?.lowerBound)
+        let aboutIndex = try #require(detailsBody.range(of: "ContactAboutSection(")?.lowerBound)
+        let groupsIndex = try #require(detailsBody.range(of: "GroupsInCommonSection(")?.lowerBound)
+        #expect(identityIndex < aboutIndex)
+        #expect(aboutIndex < groupsIndex)
     }
 
     @Test func invitationsAnswerOnlyInTheTranscriptThroughTheSharedActionButtons() throws {

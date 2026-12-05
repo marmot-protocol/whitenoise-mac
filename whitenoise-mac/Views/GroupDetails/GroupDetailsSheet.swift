@@ -177,29 +177,16 @@ struct GroupDetailsSheet: View {
 
                     // Direct-chat person: About and the private nickname — distinct from Chat Actions.
                     // Keyed on the roster-resolved peer, since a DM hides its Members section. The
-                    // key and Follow sit in the identity header above.
+                    // key and Follow sit in the identity header above. The same section as the
+                    // person's profile page (M-158).
                     if let contactAccountIdHex = directPeerAccountIdHex(in: snapshot) {
-                        let aboutText = workspace.peerProfileFFICache[contactAccountIdHex]?.resolved.profileAbout?
-                            .trimmingCharacters(in: .whitespacesAndNewlines)
-                        let hasAbout = aboutText.map { !$0.isEmpty } ?? false
-                        // One row style throughout: body-weight titles, values in secondary text,
-                        // and no leading symbols. Another profile on this Mac has no nickname, so
-                        // without a bio there is nothing to head.
-                        if hasAbout || workspace.canSetContactNickname(forContactAccountIdHex: contactAccountIdHex) {
-                            Section(L10n.string("Contact")) {
-                                if let aboutText, !aboutText.isEmpty {
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(L10n.string("About"))
-                                        Text(aboutText)
-                                            .foregroundStyle(.secondary)
-                                            .textSelection(.enabled)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                    }
-                                }
-                                ContactNicknameRow(
-                                    accountIdHex: contactAccountIdHex, publishedName: chat.publishedTitle)
-                            }
-                        }
+                        ContactAboutSection(
+                            accountIdHex: contactAccountIdHex,
+                            about: workspace.peerProfileFFICache[contactAccountIdHex]?.resolved.profileAbout,
+                            publishedName: chat.publishedTitle,
+                            canSetNickname: workspace.canSetContactNickname(
+                                forContactAccountIdHex: contactAccountIdHex)
+                        )
                     }
 
                     // 2. Routine settings before the navigation rows (M-27): Chat Actions on direct

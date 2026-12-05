@@ -8,21 +8,19 @@
 
 import SwiftUI
 
-/// The centred identity block at the top of group info, and of a contact's profile.
+/// The centred identity block at the top of group info, and of a person's profile.
 ///
 /// It draws no avatar of its own: the caller hands one in, so this view depends on nothing but
 /// the values it is given and the avatar keeps whatever image policy its own view enforces.
 /// An empty description draws nothing; whoever may edit it reaches it through the Edit quick
 /// action beneath.
-struct GroupDetailsHero<Avatar: View, TitleAccessory: View>: View {
+struct GroupDetailsHero<Avatar: View>: View {
     let title: String
     /// One line of context under the name; `nil` draws none.
     let subtitle: String?
     let description: String
     /// Set when the reader may change the group image; the avatar becomes its button.
     var onEditImage: (() -> Void)?
-    /// Controls drawn just past the name's trailing edge — a contact's nickname actions.
-    let titleAccessory: TitleAccessory
     let avatar: Avatar
 
     init(
@@ -30,14 +28,12 @@ struct GroupDetailsHero<Avatar: View, TitleAccessory: View>: View {
         subtitle: String?,
         description: String,
         onEditImage: (() -> Void)? = nil,
-        @ViewBuilder titleAccessory: () -> TitleAccessory,
         @ViewBuilder avatar: () -> Avatar
     ) {
         self.title = title
         self.subtitle = subtitle
         self.description = description
         self.onEditImage = onEditImage
-        self.titleAccessory = titleAccessory()
         self.avatar = avatar()
     }
 
@@ -55,23 +51,15 @@ struct GroupDetailsHero<Avatar: View, TitleAccessory: View>: View {
             }
 
             VStack(spacing: 4) {
-                // A hidden copy of the accessory balances the real one, so the name stays centred
-                // under the avatar without measuring anything.
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    titleAccessory
-                        .hidden()
-                        .accessibilityHidden(true)
-                    Text(title)
-                        .font(.title3.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .multilineTextAlignment(.center)
-                        // Long names wrap rather than cut off the part that tells groups apart;
-                        // the tooltip covers anything longer still.
-                        .lineLimit(4)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .help(title)
-                    titleAccessory
-                }
+                Text(title)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.primary)
+                    .multilineTextAlignment(.center)
+                    // Long names wrap rather than cut off the part that tells groups apart;
+                    // the tooltip covers anything longer still.
+                    .lineLimit(4)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .help(title)
 
                 if let subtitle {
                     Text(subtitle)
@@ -95,25 +83,6 @@ struct GroupDetailsHero<Avatar: View, TitleAccessory: View>: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
-    }
-}
-
-extension GroupDetailsHero where TitleAccessory == EmptyView {
-    init(
-        title: String,
-        subtitle: String?,
-        description: String,
-        onEditImage: (() -> Void)? = nil,
-        @ViewBuilder avatar: () -> Avatar
-    ) {
-        self.init(
-            title: title,
-            subtitle: subtitle,
-            description: description,
-            onEditImage: onEditImage,
-            titleAccessory: { EmptyView() },
-            avatar: avatar
-        )
     }
 }
 

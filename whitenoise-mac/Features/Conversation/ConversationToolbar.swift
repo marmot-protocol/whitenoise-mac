@@ -36,6 +36,9 @@ struct ConversationToolbarModifier: ViewModifier {
     /// Chat Info is open and has finished sliding in: only then does its ✕ show (M-148), so the
     /// ✕ and the gap that places it never crowd the toolbar before the pane is there to hold them.
     let showsChatInfoClose: Bool
+    /// A page pushed inside Chat Info (a person's profile, Shared Media): the ✕ becomes its back
+    /// chevron, with the page's title beside it (M-161).
+    let pushedChatInfoPage: ChatInfoPushedPage?
     let blockedUsersModel: BlockedUsersViewModel
     let isGroupImagePickerPresented: Binding<Bool>
     let onSearch: () -> Void
@@ -160,19 +163,27 @@ struct ConversationToolbarModifier: ViewModifier {
                     // While Chat Info is open, its ✕ leads the trailing cluster, which the toolbar
                     // sets over the pane: the ✕ at the pane's leading edge, Find and More at its
                     // trailing edge, on one line (M-147). The toolbar draws it, so it takes clicks
-                    // in the toolbar band, which a view inside the pane cannot.
+                    // in the toolbar band, which a view inside the pane cannot. While a page is
+                    // pushed inside Chat Info, the same circle is its back chevron, and the gap
+                    // after it carries the page's title (M-161).
                     if showsChatInfoClose {
                         ToolbarItem(placement: .primaryAction) {
-                            Button(action: toggleChatInfo) {
-                                Label(L10n.string("Hide Chat Info", locale: locale), systemImage: "xmark")
+                            if let pushedChatInfoPage {
+                                Button(action: pushedChatInfoPage.onBack) {
+                                    Label(L10n.string("Back", locale: locale), systemImage: "chevron.left")
+                                }
+                                .help(L10n.string("Back", locale: locale))
+                                .accessibilityIdentifier("conversation.info.back")
+                            } else {
+                                Button(action: toggleChatInfo) {
+                                    Label(L10n.string("Hide Chat Info", locale: locale), systemImage: "xmark")
+                                }
+                                .help(L10n.string("Hide Chat Info", locale: locale))
+                                .accessibilityIdentifier("conversation.info.close")
                             }
-                            .help(L10n.string("Hide Chat Info", locale: locale))
-                            .accessibilityIdentifier("conversation.info.close")
                         }
                         ToolbarItem(placement: .primaryAction) {
-                            Color.clear
-                                .frame(width: ChatInfoToolbarMetrics.closeToPillGap, height: 1)
-                                .accessibilityHidden(true)
+                            ChatInfoToolbarPageTitle(title: pushedChatInfoPage?.title)
                         }
                         .sharedBackgroundVisibilityIfAvailable(.hidden)
                     }
@@ -227,10 +238,38 @@ struct ConversationToolbarModifier: ViewModifier {
     }
 }
 
-/// Shared leading header content (chat avatar + title + subtitle) used by both the live
-/// conversation toolbar and the 1-frame switching placeholder so chat switches never flash.
-/// The avatar is the iOS header size, with room on every side, so the header reads as the chat's
-/// identity rather than a cramped toolbar glyph.
+/// A page pushed inside Chat Info, as the toolbar shows it: a back chevron in place of the ✕, and
+/// the page's title beside it (M-161).
+struct ChatInfoPushedPage {
+    /// The page's name; nil for a person's profile, whose hero already names them.
+    let title: String?
+    /// Pops the page, as its Escape does.
+    let onBack: () -> Void
+}
+
+/// The room between Chat Info's ✕ (or back chevron) and the Find and More pill, holding a pushed
+/// page's title on its leading edge (M-161).
+struct ChatInfoToolbarPageTitle: View {
+    let title: String?
+
+    var body: some View {
+        Group {
+            if let title {
+                Text(title)
+                    .font(.headline)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+            } else {
+                Color.clear
+                    .frame(height: 1)
+                    .accessibilityHidden(true)
+            }
+        }
+        .frame(width: ChatInfoToolbarMetrics.closeToPillGap, alignment: .leading)
+    }
+}
+
 /// Where Chat Info's ✕ sits in the toolbar (M-147).
 enum ChatInfoToolbarMetrics {
     /// Chat info's fixed width: `MessagesLayout.chatInfoColumnWidth`, which lives on the chat info
@@ -244,6 +283,10 @@ enum ChatInfoToolbarMetrics {
     static let closeToPillGap: CGFloat = chatInfoColumnWidth - occupiedWidth
 }
 
+/// Shared leading header content (chat avatar + title + subtitle) used by both the live
+/// conversation toolbar and the 1-frame switching placeholder so chat switches never flash.
+/// The avatar is the iOS header size, with room on every side, so the header reads as the chat's
+/// identity rather than a cramped toolbar glyph.
 struct ConversationToolbarHeaderLabel: View {
     /// Between the avatar and the title.
     static let avatarSpacing: CGFloat = 12
@@ -359,6 +402,7 @@ extension View {
         isGroupDetailsPresented: Bool,
         isDetailsPanePresented: Bool,
         showsChatInfoClose: Bool,
+        pushedChatInfoPage: ChatInfoPushedPage?,
         blockedUsersModel: BlockedUsersViewModel,
         isGroupImagePickerPresented: Binding<Bool>,
         onSearch: @escaping () -> Void,
@@ -376,6 +420,7 @@ extension View {
                 isGroupDetailsPresented: isGroupDetailsPresented,
                 isDetailsPanePresented: isDetailsPanePresented,
                 showsChatInfoClose: showsChatInfoClose,
+                pushedChatInfoPage: pushedChatInfoPage,
                 blockedUsersModel: blockedUsersModel,
                 isGroupImagePickerPresented: isGroupImagePickerPresented,
                 onSearch: onSearch,
@@ -541,6 +586,11 @@ private struct ConversationSelectionDoneButton: View {
 
 #Preview("Conversation header label — disappearing messages") {
     ConversationToolbarHeaderLabel(chat: ChatItem.samples[0], subtitle: "4 members", disappearingSeconds: 86_400)
+        .padding()
+}
+
+#Preview("Chat Info page title") {
+    ChatInfoToolbarPageTitle(title: "Shared Media")
         .padding()
 }
 

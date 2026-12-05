@@ -2,22 +2,23 @@
 //  ChatInfoNavigationStack.swift
 //  whitenoise-mac
 //
-//  The chat info inspector's hierarchy (N07): chat info at the root, and a member's profile
+//  The chat info inspector's hierarchy (N07): chat info at the root, and a person's profile page
 //  pushed on top of it, so going back lands on chat info where it was left. A profile opened
 //  without chat info (a message's sender, an invite's inviter) is the root itself and closes.
 //
 
 import SwiftUI
 
-/// Switches the inspector between chat info and a member's profile from the workspace's existing
+/// Switches the inspector between chat info and a person's profile from the workspace's existing
 /// inspector state, which stays the only source of truth: the profile is pushed exactly when chat
-/// info is open with a contact over it. The profile's own Back and Escape close the contact.
+/// info is open with a contact over it. The toolbar's back chevron (M-161) and the page's Escape
+/// close the contact.
 ///
 /// The push happens in place, inside the inspector column. A `NavigationStack` here would hand its
 /// destination to the window's split view, which then replaced the whole conversation with the
 /// profile. Chat info stays mounted underneath, so its scroll position survives the round trip,
 /// and the profile slides in over it from the trailing edge (a cross-fade with Reduce Motion). The
-/// profile's own header carries the back button.
+/// page draws no back button or title of its own: the toolbar row carries them.
 struct ChatInfoNavigationStack<ChatInfo: View, Contact: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The contact whose profile is open, if any. Read live, so the pushed page follows the
@@ -25,6 +26,9 @@ struct ChatInfoNavigationStack<ChatInfo: View, Contact: View>: View {
     let contact: () -> NewChatRecipient?
     /// Whether chat info itself is open, which makes it the root and the profile a push.
     let showsChatInfo: Bool
+    /// Chat info shows a page with controls resting at the top of its safe area (Shared Media's
+    /// picker), so its fade ends there instead of reaching into the page.
+    var chatInfoRestsAtTop = false
     @ViewBuilder let chatInfo: () -> ChatInfo
     /// The profile view; the flag is true when it was pushed over chat info.
     @ViewBuilder let contactDetails: (NewChatRecipient, Bool) -> Contact
@@ -40,7 +44,7 @@ struct ChatInfoNavigationStack<ChatInfo: View, Contact: View>: View {
                 // Faded out rather than covered: the inspector's backdrop is translucent, so no
                 // fill drawn behind the profile hides the rows underneath.
                 chatInfo()
-                    .mask { InspectorTopFadeMask(ramp: 24) }
+                    .mask { InspectorTopFadeMask(ramp: chatInfoRestsAtTop ? 0 : 24) }
                     .opacity(isPushed ? 0 : 1)
                     .allowsHitTesting(!isPushed)
                     .accessibilityHidden(isPushed)
@@ -49,15 +53,14 @@ struct ChatInfoNavigationStack<ChatInfo: View, Contact: View>: View {
                     // Still mounted, so its work that only makes sense on screen holds off.
                     .environment(\.isCoveredByPushedProfile, isPushed)
                 if isPushed {
-                    // The profile's own back bar rests at the top of the safe area, so its fade ends there.
                     ChatInfoPushedContact(contact: contact, popping: lastPushedContact, content: contactDetails)
-                        .mask { InspectorTopFadeMask(ramp: 0) }
+                        .mask { InspectorTopFadeMask(ramp: 24) }
                         .transition(reduceMotion ? .opacity : .move(edge: .trailing))
                         .zIndex(1)
                 }
             } else if let currentContact {
                 contactDetails(currentContact, false)
-                    .mask { InspectorTopFadeMask(ramp: 0) }
+                    .mask { InspectorTopFadeMask(ramp: 24) }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

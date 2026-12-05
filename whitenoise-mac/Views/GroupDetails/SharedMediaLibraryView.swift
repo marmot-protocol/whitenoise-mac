@@ -25,10 +25,12 @@ enum SharedMediaLibraryCategory: String, CaseIterable, Identifiable {
 
 /// The library page, pushed over Chat Info in the inspector. It shares Chat Info's
 /// `AttachmentViewModel`, so pages already loaded for the preview row are not fetched again, and
-/// paging here extends the same history.
+/// paging here extends the same history. Its back chevron and title are the toolbar's (M-161), so
+/// the page opens on its Media | Files picker.
 struct SharedMediaLibraryView: View {
     let model: AttachmentViewModel
     @Binding var category: SharedMediaLibraryCategory
+    /// Steps back to Chat Info, for Escape; the toolbar's back chevron does the same.
     let onBack: () -> Void
     let onOpenMedia: (SharedMediaViewerPresentation) -> Void
     @Environment(\.locale) private var locale
@@ -88,14 +90,10 @@ struct SharedMediaLibraryView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        // The inspector's pushed-page bar, as a member's profile has: tiles and rows scroll on
-        // beneath it and fade out under the soft edge.
+        // The picker rests at the top of the page: tiles and rows scroll on beneath it and fade
+        // out under the soft edge.
         .inspectorTopBar {
-            SharedMediaLibraryHeader(
-                category: $category,
-                isLoading: model.isLoading && !model.items.isEmpty,
-                onBack: onBack
-            )
+            SharedMediaLibraryHeader(category: $category, isLoading: model.isLoading && !model.items.isEmpty)
         }
         // Escape steps back to Chat Info while focus is in the page, as on a pushed profile.
         .onExitCommand(perform: onBack)
@@ -112,25 +110,23 @@ struct SharedMediaLibraryView: View {
     }
 }
 
-/// Back, the page's name centred, and the Media/Files switch under them.
+/// The Media/Files switch, centred, with a small spinner at the trailing inset while a page loads.
 private struct SharedMediaLibraryHeader: View {
     @Binding var category: SharedMediaLibraryCategory
     let isLoading: Bool
-    let onBack: () -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            GroupDetailsTopBar(
-                title: L10n.string("Shared Media"),
-                isLoading: isLoading,
-                backHelp: "Back",
-                onBack: onBack,
-                onEdit: nil
-            )
-            SharedMediaCategoryPicker(category: $category)
-                .fixedSize()
-                .padding(.bottom, 8)
-        }
+        SharedMediaCategoryPicker(category: $category)
+            .fixedSize()
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .trailing) {
+                if isLoading {
+                    ProgressView()
+                        .controlSize(.small)
+                        .padding(.trailing, SharedMediaGridLayout.horizontalInset)
+                }
+            }
+            .padding(.vertical, 8)
     }
 }
 
@@ -245,7 +241,7 @@ private struct SharedMediaLoadMoreButton: View {
 #Preview("Chrome") {
     @Previewable @State var category = SharedMediaLibraryCategory.media
     VStack(alignment: .leading, spacing: 0) {
-        SharedMediaLibraryHeader(category: $category, isLoading: false, onBack: {})
+        SharedMediaLibraryHeader(category: $category, isLoading: false)
         VStack(alignment: .leading, spacing: 8) {
             SharedMediaMonthHeader(title: "September 2026")
             LazyVGrid(columns: SharedMediaGridLayout.columns, spacing: SharedMediaGridLayout.gap) {
