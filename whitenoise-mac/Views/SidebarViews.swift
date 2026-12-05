@@ -10,18 +10,19 @@ import AppKit
 import MarmotKit
 import SwiftUI
 
-/// The unread count, and the shape every other unread signal in the app borrows.
-/// Digits are monospaced so a count ticking 9 → 10 does not shift the pill's width mid-scroll.
+/// The unread signal: a prominent `WNBadge` with the count, capped at "99+", or a bare dot when
+/// the chat was marked unread by hand and there is nothing to count (M-24). A muted chat's count
+/// is the same badge; the bell-slash beside the title says it is muted (M-120).
 struct UnreadCountBadge: View {
     let count: Int
 
     var body: some View {
-        Text(verbatim: count > 99 ? "99+" : "\(count)")
-            .font(.caption.weight(.bold).monospacedDigit())
-            .foregroundStyle(WNColor.fillContentPrimary)
-            .padding(.horizontal, 5)
-            .frame(minWidth: 19, minHeight: 19)
-            .background(Capsule().fill(WNColor.fillPrimary))
+        if count > 0 {
+            WNBadge(count: count)
+        } else {
+            WNBadge(content: .dot)
+                .accessibilityLabel(L10n.string("Marked unread"))
+        }
     }
 }
 
@@ -45,6 +46,9 @@ struct ChatListDrawerView: View {
     /// closes it) or back on its first pane, which is also where New Chat restarts a draft.
     @State private var groupDraftImage: GroupDraftImage?
     @State private var sidebarSearchFocusRequest: UUID?
+    /// The drawn height of each account notice row, so the list's empty state sits under the
+    /// notices instead of over them.
+    @State private var noticeRowHeights: [SidebarNoticeRow: CGFloat] = [:]
 
     init(
         model: ChatListViewModel? = nil,
@@ -143,28 +147,6 @@ struct ChatListDrawerView: View {
                     Divider()
                 }
 
-                if let deviceLinking {
-                    AccountDeviceWarningsBanner(
-                        model: deviceLinking,
-                        onOpenDevicesSettings: onOpenDevicesSettings
-                    )
-                }
-
-                if let historyNotices {
-                    AccountHistoryNoticesView(model: historyNotices)
-                }
-
-                if let recoveryStatus {
-                    AccountCatchingUpRow(model: recoveryStatus)
-                }
-
-                if let deviceLinking, !workspace.hasNoChats {
-                    PostLinkChatsNoticeBanner(
-                        model: deviceLinking,
-                        onOpenDevicesSettings: onOpenDevicesSettings
-                    )
-                }
-
                 if let activeSelection {
                     // Under the search field and beside the rows' checkmarks it acts on, rather
                     // than in place of the title row.
@@ -176,31 +158,37 @@ struct ChatListDrawerView: View {
                 }
 
                 List(selection: openChatSelection(in: visibleChats)) {
-                    ForEach(visibleChats) { chat in
-                        ChatSidebarRow(
-                            chat: chat,
-                            isArchived: listing.archivedIds.contains(chat.id),
-                            searchResult: workspace.sidebarMessageSearchResult(for: chat),
-                            selection: showsBulkControls ? selection : nil
-                        )
-                        .tag(chat.id)
-                        .listRowInsets(EdgeInsets(top: 3, leading: 0, bottom: 3, trailing: 0))
-                        .listRowSeparator(.hidden)
-                        .onAppear {
-                            if isSearching {
-                                search?.setVisibleAnchor(groupIdHex: chat.id)
-                                if chat.id == visibleChats.last?.id { search?.pageForward() }
-                                if chat.id == visibleChats.first?.id { search?.pageBackward() }
-                                return
-                            }
-                            guard filter == .active else { return }
-                            model?.setVisibleWindowAnchor(groupIdHex: chat.id)
-                            if chat.id == visibleChats.last?.id {
-                                Task { await model?.pageWindow(.forward) }
-                            }
-                            if chat.id == visibleChats.first?.id {
-                                Task { await model?.pageWindow(.backward) }
-                            }
+                    // Account notices are the list's first rows, so they scroll with it and can
+                    // never push the column past the window: stacked above the list, a tall
+                    // wrapped notice overflowed the column.
+                    SidebarAccountNoticeRows(
+                        deviceLinking: deviceLinking,
+                        historyNotices: historyNotices,
+                        recoveryStatus: recoveryStatus,
+                        // With no chats, the detail pane's empty state says the same thing.
+                        showsPostLinkNotice: !workspace.hasNoChats,
+                        onOpenDevicesSettings: onOpenDevicesSettings,
+                        onRowHeightChange: { row, height in noticeRowHeights[row] = height }
+                    )
+
+                    ChatListRows(
+                        chats: visibleChats,
+                        archivedIds: listing.archivedIds,
+                        rowSelection: showsBulkControls ? selection : nil
+                    ) { chat in
+                        if isSearching {
+                            search?.setVisibleAnchor(groupIdHex: chat.id)
+                            if chat.id == visibleChats.last?.id { search?.pageForward() }
+                            if chat.id == visibleChats.first?.id { search?.pageBackward() }
+                            return
+                        }
+                        guard filter == .active else { return }
+                        model?.setVisibleWindowAnchor(groupIdHex: chat.id)
+                        if chat.id == visibleChats.last?.id {
+                            Task { await model?.pageWindow(.forward) }
+                        }
+                        if chat.id == visibleChats.first?.id {
+                            Task { await model?.pageWindow(.backward) }
                         }
                     }
 
@@ -226,63 +214,75 @@ struct ChatListDrawerView: View {
                         .help(L10n.string("Search all messages", locale: locale))
                         .accessibilityIdentifier("chat.search.global")
                     }
-                    if !isShowingArchived {
-                        ToolbarItem(placement: .automatic) {
-                            Button {
-                                workspace.showNewChat()
-                            } label: {
-                                Label(L10n.string("New chat", locale: locale), systemImage: "square.and.pencil")
-                            }
-                            .help(L10n.string("New chat", locale: locale))
+                    // In every filter, Archived included (M-20).
+                    ToolbarItem(placement: .automatic) {
+                        Button {
+                            workspace.showNewChat()
+                        } label: {
+                            Label(L10n.string("New chat", locale: locale), systemImage: "square.and.pencil")
                         }
+                        .help(L10n.string("New chat", locale: locale))
                     }
                 }
                 .accessibilityIdentifier(isShowingArchived ? "chat.archived.list" : "chat.list")
                 .overlay {
                     if visibleChats.isEmpty {
-                        if isSearching, search?.phase != .ready, search?.phase != .failed {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else if isSearching, search?.phase == .failed {
-                            ChatListSearchFailedState {
-                                // The search key has not changed, so `.onChange` will not rerun it;
-                                // a failed search reruns the same text when asked again.
-                                search?.search(
-                                    workspace.searchText,
-                                    view: filter.chatListView,
-                                    condition: filter.chatListCondition
-                                )
-                            }
-                            .padding()
-                        } else if isSearching {
-                            WNEmptyStateView(
-                                title: L10n.string("No matching chats", locale: locale),
-                                systemImage: "magnifyingglass"
-                            )
-                            .padding()
-                        } else {
-                            switch filter {
-                            case .archived:
-                                ArchivedEmptyDrawerState()
-                            case .unread:
-                                UnreadEmptyDrawerState()
-                            case .invites:
-                                InvitesEmptyDrawerState()
-                            case .left:
-                                LeftEmptyDrawerState()
-                            case .active:
-                                // An account with no chats at all is told so by the detail
-                                // pane, which has room for the invitation to start one and
-                                // nothing else to say. Repeating it here left the window
-                                // holding two notices about the same nothing. When the
-                                // active drawer is empty only because everything is
-                                // archived, the detail pane is back to "Select a chat" and
-                                // this rail is the only place that fact can be stated.
-                                if !workspace.hasNoChats {
-                                    EmptyDrawerState()
+                        // The notices are the list's first rows, so the empty state is centered in
+                        // the space under them (on the whole list when there are none) and never
+                        // draws over them. Only the failed search's Try Again takes clicks; the
+                        // other states are informational and let clicks through to the notices.
+                        Group {
+                            if isSearching, search?.phase != .ready, search?.phase != .failed {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .allowsHitTesting(false)
+                            } else if isSearching, search?.phase == .failed {
+                                ChatListSearchFailedState {
+                                    // The search key has not changed, so `.onChange` will not rerun it;
+                                    // a failed search reruns the same text when asked again.
+                                    search?.search(
+                                        workspace.searchText,
+                                        view: filter.chatListView,
+                                        condition: filter.chatListCondition
+                                    )
                                 }
+                                .padding()
+                            } else if isSearching {
+                                WNEmptyStateView(
+                                    title: L10n.string("No matching chats", locale: locale),
+                                    systemImage: "magnifyingglass"
+                                )
+                                .padding()
+                                .allowsHitTesting(false)
+                            } else {
+                                Group {
+                                    switch filter {
+                                    case .archived:
+                                        ArchivedEmptyDrawerState()
+                                    case .unread:
+                                        UnreadEmptyDrawerState()
+                                    case .invites:
+                                        InvitesEmptyDrawerState()
+                                    case .left:
+                                        LeftEmptyDrawerState()
+                                    case .active:
+                                        // An account with no chats at all is told so by the detail
+                                        // pane, which has room for the invitation to start one and
+                                        // nothing else to say. Repeating it here left the window
+                                        // holding two notices about the same nothing. When the
+                                        // active drawer is empty only because everything is
+                                        // archived, the detail pane is back to "Select a chat" and
+                                        // this rail is the only place that fact can be stated.
+                                        if !workspace.hasNoChats {
+                                            EmptyDrawerState()
+                                        }
+                                    }
+                                }
+                                .allowsHitTesting(false)
                             }
                         }
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(.top, noticeRowHeights.values.reduce(0, +))
                     }
                 }
                 .onChange(of: workspace.searchText) { _, _ in
@@ -350,7 +350,7 @@ struct ChatListDrawerView: View {
         )
         .animation(reduceMotion ? .none : .smooth(duration: 0.18), value: selection?.isActive == true)
         .onChange(of: showsSelectableList) { _, shows in
-            // Selection belongs to the list on screen: settings, the composer or the collapsed rail
+            // Selection belongs to the list on screen: settings or the composer
             // replacing it ends selection mode rather than leaving it armed out of sight.
             if !shows { selection?.end() }
         }
@@ -481,6 +481,112 @@ extension ChatListDrawerView {
     }
 }
 
+/// The account's notices as the list's first rows: device warnings, history notices, the
+/// catching-up line and the post-link chats notice. Each view keeps its own inset; the rows add
+/// none and draw no fill or separator.
+private struct SidebarAccountNoticeRows: View {
+    let deviceLinking: DeviceLinkingViewModel?
+    let historyNotices: HistoryNoticesViewModel?
+    let recoveryStatus: AccountRecoveryStatusViewModel?
+    let showsPostLinkNotice: Bool
+    let onOpenDevicesSettings: () -> Void
+    /// Each row's drawn height, 0 once it is gone, so the drawer can keep its empty state under them.
+    var onRowHeightChange: (SidebarNoticeRow, CGFloat) -> Void = { _, _ in }
+
+    var body: some View {
+        // Each notice is a row only while it has something to say: a row whose notice draws
+        // nothing still takes the list's minimum row height, which left a blank band above the
+        // chats with no notices showing.
+        Group {
+            if let deviceLinking, AccountDeviceWarningsBanner.hasWarnings(deviceLinking) {
+                AccountDeviceWarningsBanner(model: deviceLinking, onOpenDevicesSettings: onOpenDevicesSettings)
+                    .padding(.bottom, bottomMargin(for: .deviceWarnings))
+                    .modifier(SidebarNoticeRowHeightReader(row: .deviceWarnings, onChange: onRowHeightChange))
+            }
+            if let historyNotices, !historyNotices.accountNotices.isEmpty {
+                AccountHistoryNoticesView(model: historyNotices)
+                    .padding(.bottom, bottomMargin(for: .historyNotices))
+                    .modifier(SidebarNoticeRowHeightReader(row: .historyNotices, onChange: onRowHeightChange))
+            }
+            if let recoveryStatus, recoveryStatus.isCatchingUp {
+                AccountCatchingUpRow(model: recoveryStatus)
+                    .modifier(SidebarNoticeRowHeightReader(row: .catchingUp, onChange: onRowHeightChange))
+            }
+            if showsPostLinkNotice, let deviceLinking, deviceLinking.showsPostLinkChatsNotice {
+                PostLinkChatsNoticeBanner(model: deviceLinking, onOpenDevicesSettings: onOpenDevicesSettings)
+                    .padding(.bottom, bottomMargin(for: .postLinkChats))
+                    .modifier(SidebarNoticeRowHeightReader(row: .postLinkChats, onChange: onRowHeightChange))
+            }
+        }
+        // The callouts are filled boxes inside the rows' margins and wrap in full; history notices
+        // dismiss from the × in their corner.
+        .environment(\.wnCalloutPlacement, .sidebarRow)
+        .listRowInsets(EdgeInsets())
+        .listRowSeparator(.hidden)
+        .listRowBackground(Color.clear)
+        .selectionDisabled()
+    }
+
+    /// Below the last callout, on top of its own margin, so the first chat row sits as far under
+    /// the notices as the notices sit under the toolbar's glass (board round 2026-12-03d). The
+    /// "Catching up" row is a row rather than a callout and keeps the list's own spacing.
+    static let lastCalloutBottomMargin: CGFloat = 8
+
+    private var shownRows: [SidebarNoticeRow] {
+        var rows: [SidebarNoticeRow] = []
+        if let deviceLinking, AccountDeviceWarningsBanner.hasWarnings(deviceLinking) { rows.append(.deviceWarnings) }
+        if let historyNotices, !historyNotices.accountNotices.isEmpty { rows.append(.historyNotices) }
+        if let recoveryStatus, recoveryStatus.isCatchingUp { rows.append(.catchingUp) }
+        if showsPostLinkNotice, let deviceLinking, deviceLinking.showsPostLinkChatsNotice { rows.append(.postLinkChats) }
+        return rows
+    }
+
+    private func bottomMargin(for row: SidebarNoticeRow) -> CGFloat {
+        shownRows.last == row ? Self.lastCalloutBottomMargin : 0
+    }
+}
+
+/// The sidebar's account notice rows, in list order.
+private enum SidebarNoticeRow: Hashable {
+    case deviceWarnings
+    case historyNotices
+    case catchingUp
+    case postLinkChats
+}
+
+/// Reports a notice row's height as it changes, and 0 when the row leaves the list (its model
+/// gone, or nothing left to show), so a stale height never holds the empty state down.
+private struct SidebarNoticeRowHeightReader: ViewModifier {
+    let row: SidebarNoticeRow
+    let onChange: (SidebarNoticeRow, CGFloat) -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGFloat.self) { proxy in
+                proxy.size.height
+            } action: { height in
+                onChange(row, height)
+            }
+            .onDisappear { onChange(row, 0) }
+    }
+}
+
+#Preview("SidebarAccountNoticeRows") {
+    List {
+        SidebarAccountNoticeRows(
+            deviceLinking: nil,
+            historyNotices: .preview(notices: [
+                HistoryNoticeFfi(noticeId: "a", cause: .deliveryLoss, groupIdHex: nil, parkedAtMs: nil)
+            ]),
+            recoveryStatus: .preview(inboxCatchingUp: true),
+            showsPostLinkNotice: false,
+            onOpenDevicesSettings: {}
+        )
+    }
+    .listStyle(.sidebar)
+    .frame(width: 300, height: 360)
+}
+
 /// Native menu Picker exposing the five real chat-list filters: Chats, Unread, Invites, Archived,
 /// and Left chats (N08, C07, #1037).
 private struct ChatListFilterMenu: View {
@@ -501,9 +607,9 @@ private struct ChatListFilterMenu: View {
         } label: {
             Label(
                 L10n.string("Filter chats", locale: locale),
-                systemImage: workspace.chatListFilter == .active
-                    ? "line.3.horizontal.decrease.circle"
-                    : "line.3.horizontal.decrease.circle.fill"
+                // Unframed template glyph (M-20). A filter in use is named by the row under the
+                // sidebar search, so the glyph no longer switches to a filled variant.
+                systemImage: "line.3.horizontal.decrease"
             )
         }
         .menuIndicator(.hidden)
@@ -557,14 +663,58 @@ private struct LeftEmptyDrawerState: View {
     }
 }
 
+/// The list's rows, given rows the drawer has already prepared. The open chat is read here rather
+/// than in the drawer, so moving the selection (an arrow key, a click) redraws only these rows'
+/// selection instead of rebuilding the drawer's filtered row list.
+private struct ChatListRows: View {
+    @Environment(WorkspaceState.self) private var workspace
+    /// The row whose context menu is showing, which wears the selection fill until it closes.
+    @State private var contextMenuChatId: String?
+    let chats: [ChatItem]
+    let archivedIds: Set<String>
+    /// What each row offers for batch selection; `nil` while global message search owns the list.
+    let rowSelection: ChatListSelectionViewModel?
+    let onRowAppear: (ChatItem) -> Void
+
+    var body: some View {
+        let openChatId: String? = if case .chat(let id) = workspace.selection { id } else { nil }
+        ForEach(chats) { chat in
+            ChatSidebarRow(
+                chat: chat,
+                isArchived: archivedIds.contains(chat.id),
+                searchResult: workspace.sidebarMessageSearchResult(for: chat),
+                selection: rowSelection,
+                selectionAppearance: .resolve(
+                    isOpen: chat.id == openChatId,
+                    isContextMenuTarget: chat.id == contextMenuChatId
+                ),
+                onContextMenuTargetChange: { isTarget in
+                    if isTarget {
+                        contextMenuChatId = chat.id
+                    } else if contextMenuChatId == chat.id {
+                        contextMenuChatId = nil
+                    }
+                }
+            )
+            .tag(chat.id)
+            // The row draws its own spacing and selection, edge to edge, with no separators.
+            .listRowInsets(EdgeInsets())
+            .listRowSeparator(.hidden)
+            .onAppear { onRowAppear(chat) }
+        }
+    }
+}
+
 private struct ChatSidebarRow: View {
     @Environment(WorkspaceState.self) private var workspace
     let chat: ChatItem
     let isArchived: Bool
     let searchResult: GlobalMessageSearchResult?
-    /// `nil` where selection is unavailable (the collapsed rail). The row reads only `isActive`;
+    /// `nil` where selection is unavailable (global message search). The row reads only `isActive`;
     /// the checkmark observes the selected set on its own.
     let selection: ChatListSelectionViewModel?
+    let selectionAppearance: ChatRowSelectionAppearance
+    let onContextMenuTargetChange: (Bool) -> Void
 
     var body: some View {
         let isSelecting = selection?.isActive == true
@@ -584,6 +734,7 @@ private struct ChatSidebarRow: View {
                     searchResult: searchResult
                 )
             }
+            .chatRowSelectionChrome(selectionAppearance, onContextMenuTargetChange: onContextMenuTargetChange)
             // A plain-style button exposes none of its label's text on its own, so without this the
             // row reached Accessibility as an unnamed "button": name, preview and time are read as one.
             .accessibilityElement(children: .combine)
@@ -753,7 +904,8 @@ struct ChatRowContent: View {
     private var rowStatus: ChatRowStatus? { ChatRowStatus.status(for: chat) }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 10) {
+        // The avatar is centered on the name and preview together (M-21).
+        HStack(alignment: .center, spacing: MessagesLayout.chatRowAvatarTextSpacing) {
             ProfileImageAvatarView(
                 seed: chat.avatarSeed,
                 initials: chat.title,
@@ -774,6 +926,8 @@ struct ChatRowContent: View {
                         .font(.body.weight(.semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
+                        // A truncated name stays readable in full on hover.
+                        .help(chat.title)
                     // Precedence lives in `ChatRowStatus` so the badge and the row's
                     // destructive menu item are decided by one rule.
                     switch rowStatus {
@@ -803,15 +957,16 @@ struct ChatRowContent: View {
                         locale: locale
                     )
                     .equatable()
-                    // Monospaced digits so the row's trailing edge stays steady as the clock ticks.
-                    .font(.subheadline.monospacedDigit())
+                    // Regular figures, as Messages and Mail print them (M-21).
+                    .font(.subheadline)
                     .foregroundStyle(.secondary)
                 }
                 HStack(alignment: .top, spacing: 4) {
                     previewText
                         .font(.callout)
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                        // Always two lines' room, so every row has the same height (M-21).
+                        .lineLimit(2, reservesSpace: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     // The marker describes the message on this line, so it only appears when the
                     // line is actually showing one — not beside a removal notice or a placeholder.
@@ -824,31 +979,20 @@ struct ChatRowContent: View {
                     if rowStatus == .pendingInvite {
                         PendingInviteBadge()
                     } else if chat.hasUnread {
-                        // The three unread signals share `fillPrimary` with `UnreadCountBadge`: a
-                        // row can show the mention pill next to the count, and one of them in a
-                        // different fill would read as a different kind of thing than the other.
+                        // The unread signals are prominent `WNBadge`s, muted or not (M-24, M-120).
                         if chat.hasMention {
-                            Image(systemName: "at")
-                                .font(.caption2.weight(.bold))
-                                .foregroundStyle(WNColor.fillContentPrimary)
-                                .frame(width: 19, height: 19)
-                                .background(Circle().fill(WNColor.fillPrimary))
+                            WNBadge(symbol: WNBadge.mentionSymbol)
                                 .help(L10n.string("You were mentioned"))
                         }
-                        if chat.unreadCount > 0 {
-                            UnreadCountBadge(count: chat.unreadCount)
-                        } else {
-                            Circle()
-                                .fill(WNColor.fillPrimary)
-                                .frame(width: 9, height: 9)
-                                .accessibilityLabel(L10n.string("Marked unread"))
-                        }
+                        UnreadCountBadge(count: chat.unreadCount)
                     }
                 }
             }
         }
-        .padding(.horizontal, 2)
-        .padding(.vertical, 4)
+        .padding(.vertical, 8)
+        // The sidebar's own emphasized-selection styling is kept out: the app draws the selection
+        // as a quiet fill, and the row keeps its usual colors on it (M-22).
+        .environment(\.backgroundProminence, .standard)
         .contentShape(Rectangle())
     }
 
@@ -865,8 +1009,11 @@ struct ChatRowContent: View {
             }
             return Self.attributedPreview(for: chat)
         }
-        return Text(verbatim: "\(searchResult.senderName): ").font(.callout.weight(.semibold))
-            + SearchMatchHighlightStyle.text(searchResult.snippet)
+        // A direct chat's title already names the sender.
+        let prefix: Text =
+            !chat.isDirect
+            ? Text(verbatim: "\(searchResult.senderName): ").font(.callout.weight(.semibold)) : Text(verbatim: "")
+        return prefix + SearchMatchHighlightStyle.text(searchResult.snippet)
     }
 
     /// Recovers the sender prefix from the composed preview line rather than rebuilding it from
@@ -881,6 +1028,10 @@ struct ChatRowContent: View {
         guard let parts = chat.previewAttributionParts else {
             return glyph + Text(chat.preview)
         }
+        // A direct chat's title already names the one person who can have written it.
+        if chat.isDirect {
+            return glyph + Text(parts.body)
+        }
         return Text(verbatim: parts.senderName).font(.callout.weight(.semibold))
             + Text(verbatim: ": ")
             + glyph
@@ -891,23 +1042,32 @@ struct ChatRowContent: View {
 private struct ChatDeliveryStateIcon: View {
     let state: ChatMessageDeliveryState
 
+    private var markStyle: AnyShapeStyle { AnyShapeStyle(WNColor.backgroundContentSecondary) }
+
     var body: some View {
-        switch state {
-        case .notApplicable:
-            EmptyView()
-        case .pending:
-            Image(systemName: "clock")
-                .foregroundStyle(WNColor.backgroundContentSecondary)
-                .help(L10n.string("Sending"))
-        case .delivered:
-            Image(systemName: "checkmark")
-                .foregroundStyle(WNColor.backgroundContentSecondary)
-                .help(L10n.string("Delivered"))
-        case .failed:
-            Image(systemName: "exclamationmark.circle.fill")
-                .foregroundStyle(WNColor.intentionErrorContent)
-                .help(L10n.string("Not delivered"))
+        // At the badges' scale, quieter than them: it describes the line, it asks for nothing.
+        Group {
+            switch state {
+            case .notApplicable:
+                EmptyView()
+            case .pending:
+                Image(systemName: "clock")
+                    .foregroundStyle(markStyle)
+                    .help(L10n.string("Sending"))
+            // A delivered message needs no mark in the list: only a send still going out or one
+            // that failed says anything here.
+            case .delivered:
+                EmptyView()
+            case .failed:
+                Image(systemName: "exclamationmark.circle.fill")
+                    .foregroundStyle(WNColor.intentionErrorContent)
+                    .help(L10n.string("Not delivered"))
+            }
         }
+        .font(.caption.weight(.medium))
+        // In a badge-high box, so the mark sits on the badges' centerline in the top-aligned
+        // preview row rather than riding above it.
+        .frame(minHeight: WNBadge.Metrics.circleDiameter)
     }
 }
 
@@ -935,7 +1095,7 @@ private struct ChatTimestampText: View, Equatable {
 }
 
 /// An invitation waiting on an answer, drawn in the row's unread slot as a `+` on the same
-/// `fillPrimary` disc the unread count and the mention pill use.
+/// prominent `WNBadge` the unread count and the mention mark use.
 ///
 /// This is the other clients' `ChatStatusType.request`, and sharing the unread badge's shape is
 /// the whole point of it: an invite and an unread message are the same kind of claim on the
@@ -953,26 +1113,17 @@ private struct ChatTimestampText: View, Equatable {
 /// "Invitar"), which is not what a status badge is saying.
 struct PendingInviteBadge: View {
     var body: some View {
-        Image(systemName: "plus")
-            .font(.caption2.weight(.bold))
-            .foregroundStyle(WNColor.fillContentPrimary)
-            .frame(width: 18, height: 18)
-            .background(Circle().fill(WNColor.fillPrimary))
+        WNBadge(symbol: "plus")
             .accessibilityLabel(L10n.string("Invite pending"))
             .help(L10n.string("Invite pending"))
     }
 }
 
+/// "Leaving" beside the title while a leave request is in flight: a neutral `WNBadge` status word
+/// (M-24).
 struct LeavingGroupBadge: View {
     var body: some View {
-        Label(L10n.string("Leaving"), systemImage: "hourglass")
-            .font(.caption2.weight(.semibold))
-            .labelStyle(.titleAndIcon)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .foregroundStyle(WNColor.fillContentTertiary)
-            .background(WNColor.fillSecondary, in: Capsule())
-            .overlay(Capsule().strokeBorder(WNColor.borderTertiary, lineWidth: 1))
+        WNBadge(text: L10n.string("Leaving"), emphasis: .neutral)
             .help(L10n.string("Leave request pending"))
     }
 }
@@ -1038,8 +1189,12 @@ private struct ChatListSearchTruncatedNote: View {
 }
 
 #Preview("ChatSidebarRowContent") {
-    ChatSidebarRowContent(chat: ChatItem.samples[0], isArchived: false, searchResult: nil)
-        .padding()
-        .frame(width: 320)
-        .environment(WorkspaceState.preview())
+    ChatSidebarRowContent(
+        chat: ChatItem.samples[0],
+        isArchived: false,
+        searchResult: nil
+    )
+    .padding()
+    .frame(width: 320)
+    .environment(WorkspaceState.preview())
 }

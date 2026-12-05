@@ -36,19 +36,28 @@ struct AccountDeviceWarningsBanner: View {
     let model: DeviceLinkingViewModel
     let onOpenDevicesSettings: () -> Void
 
-    var body: some View {
-        let summary = AccountDeviceWarningSummary.from(
+    /// Whether the banner has anything to show, so a list can leave its row out instead of holding
+    /// an empty one.
+    static func hasWarnings(_ model: DeviceLinkingViewModel) -> Bool {
+        summary(for: model).hasWarnings
+    }
+
+    private static func summary(for model: DeviceLinkingViewModel) -> AccountDeviceWarningSummary {
+        AccountDeviceWarningSummary.from(
             compromiseItems: model.compromiseItems,
             deviceGroupStalled: model.snapshot.deviceGroupStalled,
             keyPackageRefreshOverdue: model.keyPackageRefreshOverdue
         )
+    }
+
+    var body: some View {
+        let summary = Self.summary(for: model)
         if summary.hasWarnings {
             AccountDeviceWarningsBannerContent(
                 summary: summary,
                 onReview: onOpenDevicesSettings
             )
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            // A row of the chat list: the box's own margin is the row's only vertical padding.
         }
     }
 }
@@ -58,8 +67,14 @@ struct AccountDeviceWarningsBannerContent: View {
     let summary: AccountDeviceWarningSummary
     let onReview: () -> Void
 
+    /// Monochrome (M-22) except the one case that is a real security alarm: a key that may be in
+    /// someone else's hands keeps the error treatment.
     private var primaryIntent: WNCalloutIntent {
-        summary.compromiseMessages.isEmpty ? .warning : .error
+        summary.compromiseMessages.isEmpty ? .primary : .error
+    }
+
+    private var primaryGlyph: String? {
+        summary.compromiseMessages.isEmpty ? "exclamationmark.triangle" : nil
     }
 
     private var primaryTitle: String {
@@ -67,7 +82,8 @@ struct AccountDeviceWarningsBannerContent: View {
             return L10n.string("Someone Else May Have Your Private Key", locale: locale)
         }
         if summary.isDeviceGroupStalled {
-            return L10n.string("This Mac Can’t Catch Up With Your Other Devices", locale: locale)
+            // Short enough for one line in the 300 pt column; the body explains.
+            return L10n.string("Devices Out of Sync", locale: locale)
         }
         return L10n.string("Key Package Refresh Overdue", locale: locale)
     }
@@ -89,19 +105,21 @@ struct AccountDeviceWarningsBannerContent: View {
     }
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 6) {
-            WNCallout(
-                title: primaryTitle,
-                message: primaryMessage,
-                intent: primaryIntent
+        // The detail wraps in full: its last sentence ("Your chats and messages stay on this Mac")
+        // is the reassurance, and a line cap cut it off. The action sits inside the notice it acts on;
+        // there is no dismissal here, since presenting these never acknowledges them (Devices does).
+        WNCallout(
+            title: primaryTitle,
+            message: primaryMessage,
+            intent: primaryIntent,
+            systemImage: primaryGlyph,
+            action: WNCalloutAction(
+                // Names where it goes: the action opens Settings → Devices.
+                title: L10n.string("Open Devices", locale: locale),
+                accessibilityIdentifier: "sidebar.securityWarning.review",
+                perform: onReview
             )
-            .lineLimit(2)
-
-            Button(L10n.string("Review", locale: locale), action: onReview)
-                .wnSecondaryButtonStyle()
-                .controlSize(.small)
-                .accessibilityIdentifier("sidebar.securityWarning.review")
-        }
+        )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sidebar.securityWarning")
     }
@@ -126,6 +144,7 @@ struct AccountDeviceWarningsBannerContent: View {
             onReview: {}
         )
     }
-    .padding()
-    .frame(width: 320)
+    .padding(.horizontal, 10)
+    .environment(\.wnCalloutPlacement, .sidebarRow)
+    .frame(width: 300)
 }

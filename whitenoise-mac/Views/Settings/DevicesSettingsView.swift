@@ -371,12 +371,7 @@ private struct LinkedDeviceRow: View {
                             Text(DeviceLinkPresentation.name(of: device))
                                 .font(.body)
                             if device.isThisDevice {
-                                Text(L10n.string("This Mac"))
-                                    .font(.caption.weight(.medium))
-                                    .foregroundStyle(WNColor.backgroundContentSecondary)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(WNColor.fillSecondary, in: Capsule())
+                                WNBadge(text: L10n.string("This Mac"), emphasis: .neutral)
                             }
                         }
                         if let detail {
@@ -774,12 +769,7 @@ private struct LinkedDeviceSheetHeader: View {
                     .foregroundStyle(WNColor.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 if device.isThisDevice {
-                    Text(L10n.string("This Mac"))
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(WNColor.backgroundContentSecondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(WNColor.fillSecondary, in: Capsule())
+                    WNBadge(text: L10n.string("This Mac"), emphasis: .neutral)
                 }
             }
         }

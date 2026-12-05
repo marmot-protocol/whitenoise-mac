@@ -200,7 +200,7 @@ struct SettingsDevicesStorageRelaysViewTests {
         #expect(await host.settle { model.showsPostLinkChatsNotice })
         if let drawing = host.snapshot() {
             #expect(DrawnText.contains("Missing older chats?", in: drawing))
-            #expect(DrawnText.contains("Got It", in: drawing))
+            #expect(DrawnText.contains("Open Devices", in: drawing))
         } else {
             Issue.record("Expected snapshot of PostLinkChatsNoticeBanner")
         }
@@ -406,8 +406,8 @@ struct SettingsDevicesStorageRelaysViewTests {
             DrawnText.contains("Missing older chats?", in: $0)
         }) {
             #expect(DrawnText.contains("updates White Noise", in: sidebarDrawing))
-            #expect(DrawnText.contains("Got It", in: sidebarDrawing))
-            #expect(DrawnText.contains("Devices", in: sidebarDrawing))
+            // Dismissal is the × in the notice's corner, which draws no text.
+            #expect(DrawnText.contains("Open Devices", in: sidebarDrawing))
         } else {
             let text = sidebarHost.snapshot().map { DrawnText.recognized(in: $0) } ?? "<no snapshot>"
             Issue.record("Expected untruncated PostLinkChatsNoticeBanner in ChatListDrawerView; saw: \(text)")

@@ -4463,8 +4463,8 @@ nonisolated enum DisplayText {
     private static let timeOnlyStyle = Date.FormatStyle(date: .omitted, time: .shortened)
     private static let dateTimeStyle = Date.FormatStyle(date: .abbreviated, time: .shortened)
     private static let longDateTimeStyle = Date.FormatStyle(date: .long, time: .shortened)
-    private static let weekdayStyle = Date.FormatStyle.dateTime.weekday(.abbreviated)
-    private static let monthDayStyle = Date.FormatStyle.dateTime.month(.abbreviated).day()
+    private static let weekdayStyle = Date.FormatStyle.dateTime.weekday(.wide)
+    private static let numericDateStyle = Date.FormatStyle(date: .numeric, time: .omitted)
     private static let dayHeaderStyle = Date.FormatStyle(date: .abbreviated, time: .omitted)
 
     static func short(_ value: String, head: Int = 8, tail: Int = 6) -> String {
@@ -4499,16 +4499,48 @@ nonisolated enum DisplayText {
         return String(source.prefix(2)).uppercased()
     }
 
-    static func relativeTimestamp(for date: Date, now: Date = Date(), locale: Locale = AppLanguage.currentLocale)
-        -> String
-    {
+    /// A chat row's time (M-21): the time today, "Yesterday", the weekday's name for the five days
+    /// before that, and the locale's numeric date for anything older (or later than today).
+    static func relativeTimestamp(
+        for date: Date,
+        now: Date = Date(),
+        calendar: Calendar = .autoupdatingCurrent,
+        locale: Locale = AppLanguage.currentLocale
+    ) -> String {
+        // `calendar` only decides which day it is; the text keeps the format style's own calendar,
+        // as every other date in the app does, and takes just the deciding time zone.
+        func inDayTimeZone(_ style: Date.FormatStyle) -> Date.FormatStyle {
+            var style = style
+            style.timeZone = calendar.timeZone
+            return style
+        }
         if calendar.isDate(date, inSameDayAs: now) {
-            return date.formatted(timeOnlyStyle.locale(AppLanguage.twelveHourLocale(for: locale)))
+            return date.formatted(inDayTimeZone(timeOnlyStyle.locale(AppLanguage.deviceClockLocale(for: locale))))
         }
-        if calendar.isDate(date, equalTo: now, toGranularity: .weekOfYear) {
-            return date.formatted(weekdayStyle.locale(locale))
+        // Civil dates rather than a `.day` count between start-of-day instants: on a day that begins
+        // at 01:00 (a clock change at midnight) that count can read 0 for adjacent days. Not the
+        // day's ordinal in the era either: the era starts on the zone's historical local mean time,
+        // minutes off today's offset in many zones, which puts 23:50 and 00:10 on one "day".
+        func civilDayNumber(_ instant: Date) -> Int? {
+            let day = calendar.dateComponents([.era, .year, .month, .day], from: instant)
+            var fixed = Calendar(identifier: calendar.identifier)
+            fixed.timeZone = .gmt
+            guard
+                let noon = fixed.date(
+                    from: DateComponents(era: day.era, year: day.year, month: day.month, day: day.day, hour: 12))
+            else { return nil }
+            return Int((noon.timeIntervalSinceReferenceDate / 86_400).rounded(.down))
         }
-        return date.formatted(monthDayStyle.locale(locale))
+        let daysAgo = civilDayNumber(now).flatMap { nowDay in civilDayNumber(date).map { nowDay - $0 } }
+        switch daysAgo {
+        case 1:
+            return L10n.string("Yesterday", locale: locale)
+        // Stops short of seven days, where the weekday would name today's.
+        case .some(2...6):
+            return date.formatted(inDayTimeZone(weekdayStyle.locale(locale)))
+        default:
+            return date.formatted(inDayTimeZone(numericDateStyle.locale(locale)))
+        }
     }
 
     /// A message's time, on the Mac's own 12- or 24-hour clock (`AppLanguage.deviceClockLocale`).
