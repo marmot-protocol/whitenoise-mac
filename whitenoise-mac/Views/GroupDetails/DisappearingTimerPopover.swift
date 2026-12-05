@@ -68,25 +68,25 @@ struct DisappearingCustomDurationPopover: View {
                         Text(count, format: .number).tag(count)
                     }
                 }
+                .frame(maxWidth: .infinity)
                 Picker(L10n.string("Duration unit", locale: locale), selection: $duration.unit) {
                     ForEach(DisappearingCustomDurationUnit.allCases) { unit in
                         Text(unit.label).tag(unit)
                     }
                 }
+                .frame(maxWidth: .infinity)
             }
             .pickerStyle(.menu)
             .labelsHidden()
-            .frame(maxWidth: .infinity)
 
             HStack(spacing: 8) {
                 Button(L10n.string("Cancel", locale: locale), role: .cancel, action: onCancel)
+                    .wnSecondaryButtonStyle()
                     .keyboardShortcut(.cancelAction)
-                    .frame(maxWidth: .infinity)
                 Button(L10n.string("Set", locale: locale)) { onSet(duration.seconds) }
+                    .wnPrimaryButtonStyle()
                     .keyboardShortcut(.defaultAction)
-                    .frame(maxWidth: .infinity)
             }
-            .controlSize(.large)
         }
         .padding(16)
         // As wide as the widest control needs; the pop-ups and buttons share it.
