@@ -785,7 +785,7 @@ private struct ConversationView: View {
     @State private var composerEmojiPickerStartsAtCustom = false
     @State private var composerEmojiPickerClosedAt = Date.distantPast
     @State private var isComposerExpanded = false
-    @State private var isComposerMultiline = false
+    @State private var isComposerOverflowing = false
     @State private var isHoveringComposerField = false
     /// The pointer is on the expand pill, which stands over the field's top edge: it keeps the
     /// pill up while the pointer moves from the field onto it.
@@ -1185,11 +1185,11 @@ private struct ConversationView: View {
                     }
                 }
                 .overlay(alignment: .bottom) {
-                    // A draft past one line offers a glass pill just above the field while the
-                    // pointer is over the field (M-184): up gives it twelve lines, down folds it
-                    // back. Drawn here, over the conversation, because the footer clips what
+                    // A draft longer than the field shows offers a glass pill just above the field
+                    // while the pointer is over it (M-184): up gives it twelve lines, down folds it
+                    // back. A shorter draft has nothing to expand, so it gets no pill. Drawn here, over the conversation, because the footer clips what
                     // reaches past its top edge; centred on the field, which starts after the `+`.
-                    if isComposerMultiline, isHoveringComposerField || isHoveringExpandPill || isComposerExpanded,
+                    if isComposerOverflowing, isHoveringComposerField || isHoveringExpandPill || isComposerExpanded,
                         !workspace.isTimelineSelectionMode, !model.dictation.isActive,
                         !workspace.isRecordingVoiceMessage, workspace.stagedVoiceMessage == nil,
                         ConversationFooterLayout.showsComposer(for: chat, isBlockedDirectPeer: isBlockedDirectPeer)
@@ -1716,10 +1716,11 @@ private struct ConversationView: View {
                                 onFocusRequestConsumed: composerFocusRequester.consume,
                                 caret: composerCaret,
                                 isExpanded: isComposerExpanded,
-                                onMultilineChange: { isMultiline in
-                                    isComposerMultiline = isMultiline
-                                    // Back to one line (sent, cleared), the field folds away again.
-                                    if !isMultiline { isComposerExpanded = false }
+                                onOverflowChange: { overflows in
+                                    isComposerOverflowing = overflows
+                                    // Once the draft fits the collapsed field (sent, cleared,
+                                    // trimmed), the field folds away again.
+                                    if !overflows { isComposerExpanded = false }
                                 }
                             )
                             // Centred on the controls while it is one line; grows upward past them

@@ -158,8 +158,9 @@ struct ComposerMessageInputView: View {
     var caret: ComposerCaretTracker?
     /// Expanded with the field's pill, the draft grows to 12 lines before it scrolls (M-184).
     var isExpanded = false
-    /// Set while the draft runs past one line, which is when the field offers its expand pill.
-    var onMultilineChange: (Bool) -> Void = { _ in }
+    /// Set while the draft is taller than the collapsed field, so it scrolls there: the only case
+    /// where the expand pill has something to show.
+    var onOverflowChange: (Bool) -> Void = { _ in }
 
     @State private var measuredHeight = ComposerMessageInputMetrics.minHeight
 
@@ -184,7 +185,7 @@ struct ComposerMessageInputView: View {
                 caret: caret,
                 maxHeight: isExpanded
                     ? ComposerMessageInputMetrics.expandedMaxHeight : ComposerMessageInputMetrics.maxHeight,
-                onMultilineChange: onMultilineChange
+                onOverflowChange: onOverflowChange
             )
             .frame(height: measuredHeight)
 
@@ -540,7 +541,7 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
     var onFocusRequestConsumed: (UUID) -> Void = { _ in }
     var caret: ComposerCaretTracker?
     var maxHeight: CGFloat = ComposerMessageInputMetrics.maxHeight
-    var onMultilineChange: (Bool) -> Void = { _ in }
+    var onOverflowChange: (Bool) -> Void = { _ in }
 
     /// Native macOS semantic body font shared by displayed text, placeholder, and height
     /// measurement (F04, T08).
@@ -630,7 +631,7 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         context.coordinator.onEditCommand = onEditCommand
         context.coordinator.caret = caret
         context.coordinator.maxHeight = maxHeight
-        context.coordinator.onMultilineChange = onMultilineChange
+        context.coordinator.onOverflowChange = onOverflowChange
 
         guard let textView = scrollView.documentView as? ComposerPasteInterceptingTextView else { return }
         configureHandlers(for: textView, coordinator: context.coordinator)
@@ -680,8 +681,8 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         var onEditCommand: (ComposerEditCommand) -> Bool
         var caret: ComposerCaretTracker?
         var maxHeight: CGFloat = ComposerMessageInputMetrics.maxHeight
-        var onMultilineChange: (Bool) -> Void = { _ in }
-        private var lastReportedMultiline = false
+        var onOverflowChange: (Bool) -> Void = { _ in }
+        private var lastReportedOverflow = false
         private var lastEmojiInsertionID: UUID?
         /// Dedupes the focus attempt already queued for this update pass; cleared when it runs,
         /// so a request that could not be applied is retried on the next update.
@@ -953,10 +954,12 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
             if abs(measuredHeight.wrappedValue - height) > 0.5 {
                 measuredHeight.wrappedValue = height
             }
-            let isMultiline = contentHeight > ComposerMessageInputMetrics.minHeight + 0.5
-            if isMultiline != lastReportedMultiline {
-                lastReportedMultiline = isMultiline
-                onMultilineChange(isMultiline)
+            // Measured against the collapsed cap even while expanded, so the pill stays until the
+            // draft fits the collapsed field again.
+            let exceedsCollapsed = contentHeight > ComposerMessageInputMetrics.maxHeight + 0.5
+            if exceedsCollapsed != lastReportedOverflow {
+                lastReportedOverflow = exceedsCollapsed
+                onOverflowChange(exceedsCollapsed)
             }
             // Past the cap the draft scrolls inside the field; the system's autohiding scroller
             // says there is more above or below.
