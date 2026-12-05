@@ -1831,19 +1831,20 @@ struct PendingGroupInviteComposerNotice: View {
     }
 
     var body: some View {
-        // The text is one group and the answer row another, so the row stands a step further off.
-        VStack(spacing: 12) {
-            VStack(spacing: 8) {
-                PendingInviteInviterLine(
-                    message: inviteMessage,
-                    inviterName: inviterName,
-                    onOpenProfile: openInviterProfile
-                )
-
-                Text(L10n.string("If you decline, this chat will be removed from your chat list.", locale: locale))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+        // At the empty states' sizes (M-186): the envelope, the invitation and its consequence,
+        // then the answer row a step further off.
+        VStack(spacing: 20) {
+            ComposerReplacementHeader(
+                systemImage: "envelope",
+                title: {
+                    PendingInviteInviterLine(
+                        message: inviteMessage,
+                        inviterName: inviterName,
+                        onOpenProfile: openInviterProfile
+                    )
+                },
+                detail: L10n.string("If you decline, this chat will be removed from your chat list.", locale: locale)
+            )
 
             PendingInviteActionButtons(
                 accept: { await workspace.acceptGroupInvite(for: chat) },
@@ -1852,14 +1853,16 @@ struct PendingGroupInviteComposerNotice: View {
                         for: chat, confirmAdminStepDown: confirm, advisory: session.accountScope?.groupChangeAdvisory)
                 },
                 isAccepting: workspace.isAcceptingGroupInvite,
-                isDeclining: workspace.isDecliningGroupInvite
+                isDeclining: workspace.isDecliningGroupInvite,
+                usesGlass: true
             )
-            // M-4: large capsules here, where the row stands alone like a sheet footer.
-            .controlSize(.large)
+            // M-4: the largest capsules here, where the row stands alone like a sheet footer.
+            .controlSize(.extraLarge)
         }
         .multilineTextAlignment(.center)
         .fixedSize(horizontal: false, vertical: true)
-        .padding(.vertical, 8)
+        .padding(.top, 16)
+        .padding(.bottom, 12)
         .frame(maxWidth: .infinity)
         // The footer's background is drawn by the host, edge to edge (M-17).
         // `.contain` keeps the identifier on the prompt: applied to the bare stack it overrode every
@@ -1992,14 +1995,12 @@ private struct PendingInviteInviterLine: View {
     }
 }
 
-/// The envelope and the invite sentence, one label so the symbol stays beside the text it marks.
+/// The invite sentence, in the header's title type; the envelope stands above it (M-186).
 private struct PendingInviteMessageLabel: View {
     let message: String
 
     var body: some View {
-        Label(message, systemImage: "envelope")
-            .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.primary)
+        Text(message)
     }
 }
 
