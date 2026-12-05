@@ -1317,8 +1317,8 @@ private struct PendingMediaDraftRemoveButton: View {
 /// a larger click area, on the staged attachments and the reply card alike.
 struct ComposerDismissDisc: View {
     enum Style {
-        /// Translucent white: a light disc on a photo or a gray card in Light, a quiet lift on the
-        /// card in Dark.
+        /// Translucent white with a gray glyph in Light; in Dark a near-opaque gray with a light glyph,
+        /// since translucent white vanishes over a bright photo.
         case standard
         /// A refused file's red.
         case destructive
@@ -1335,18 +1335,25 @@ struct ComposerDismissDisc: View {
 
     @Environment(\.colorScheme) private var colorScheme
 
+    private var glyphStyle: Color {
+        switch style {
+        case .destructive: WNColor.fillContentQuaternary
+        case .standard: colorScheme == .dark ? Color.white.opacity(0.9) : Color.secondary
+        }
+    }
+
     var body: some View {
         Button(action: action) {
             Image(systemName: "xmark")
                 .font(.system(size: 8, weight: .bold))
-                .foregroundStyle(style == .destructive ? WNColor.fillContentQuaternary : Color.secondary)
+                .foregroundStyle(glyphStyle)
                 .frame(width: Self.discSize, height: Self.discSize)
                 .background {
                     switch style {
                     case .destructive:
                         Circle().fill(WNColor.fillDestructive)
                     case .standard:
-                        Circle().fill(Color.white.opacity(colorScheme == .dark ? 0.2 : 0.85))
+                        Circle().fill(colorScheme == .dark ? Color(white: 0.32, opacity: 0.9) : Color.white.opacity(0.85))
                     }
                 }
                 .frame(width: hitSize, height: hitSize)
