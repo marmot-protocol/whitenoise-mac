@@ -76,10 +76,13 @@ struct WNCallout: View {
     var title: String? = nil
     let message: String
     var intent: WNCalloutIntent = .primary
+    /// Replaces the intent's glyph when the note has a more exact one (the nickname's lock); the
+    /// intent still sets the colours.
+    var systemImage: String? = nil
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: intent.systemImage)
+            Image(systemName: systemImage ?? intent.systemImage)
                 .font(.body.weight(.semibold))
                 .foregroundStyle(intent.accent)
                 .frame(width: 22, height: 22)

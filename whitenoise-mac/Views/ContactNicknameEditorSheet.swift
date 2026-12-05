@@ -67,7 +67,8 @@ struct ContactNicknameEditorSheet: View {
 
                 // The privacy promise in the app's neutral notice card, as Settings shows its notes.
                 WNCallout(
-                    message: L10n.string("Only you see this on this device. Clearing it restores their profile name.")
+                    message: L10n.string("Only you see this on this device. Clearing it restores their profile name."),
+                    systemImage: "lock.fill"
                 )
             }
             .frame(maxWidth: .infinity, alignment: .leading)
