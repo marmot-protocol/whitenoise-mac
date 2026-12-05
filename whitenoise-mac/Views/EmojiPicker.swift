@@ -413,7 +413,7 @@ struct ChatEmojiPicker: View {
         .frame(width: ChatEmojiPickerMetrics.width, height: ChatEmojiPickerMetrics.height)
         // In a popover, an opaque page under the grid, drawn inside the popover's own outline, so the
         // transcript's dark bubbles never show through the emoji as bands and the popover keeps its
-        // rim. The composer's panel brings its own glass (`composerFloatingPanel`).
+        // rim. The composer's panel brings its own glass (`ComposerGlassWindow`).
         .background {
             if onDismiss == nil {
                 Color.clear.pickerContentBackground()
@@ -855,13 +855,3 @@ private struct ChatEmojiRailButton: View {
     )
 }
 
-extension View {
-    /// The composer's emoji panel chrome (M-178, M-192): the `+` menu's glass panel, standing over
-    /// the transcript with no tail, closed by a click outside it.
-    func composerFloatingPanel(onOutsideClick: @escaping () -> Void) -> some View {
-        background {
-            ComposerSurfaceEventMonitor(onOutsideClick: onOutsideClick)
-        }
-        .composerGlassPanel(pageOpacity: 0.9)
-    }
-}

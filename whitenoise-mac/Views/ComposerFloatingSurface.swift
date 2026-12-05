@@ -130,7 +130,7 @@ struct ComposerHoverTracker: NSViewRepresentable {
 /// M-192). Glass on macOS 26, which draws its own edge and shadow; material and a shadow before it.
 /// A dense surface (the emoji grid) lays a near-opaque page over the glass, so dark bubbles behind
 /// it never show through as bands between the rows, while the glass keeps its edge and shadow.
-private struct ComposerGlassPanel: ViewModifier {
+struct ComposerGlassPanel: ViewModifier {
     static let cornerRadius: CGFloat = 18
     let pageOpacity: Double
 
@@ -153,6 +153,206 @@ extension View {
     func composerGlassPanel(pageOpacity: Double = 0) -> some View {
         modifier(ComposerGlassPanel(pageOpacity: pageOpacity))
     }
+}
+
+/// A floating composer surface in a window of its own, over the conversation, in AppKit's glass:
+/// the material of the Chat Info Custom… panel and the system's menus (M-194). SwiftUI's glass,
+/// drawn inside the conversation, bends whatever lies right under its rim, so the transcript's dark
+/// bubbles showed as jagged dark lines along the panel's edge; a window's glass blends with what
+/// is behind the window instead. Before macOS 26, the menu material.
+///
+/// Put it where the surface's bottom trailing corner goes, at zero size. The window opens while
+/// `isPresented`, takes key so the surface's own field types, closes on a click outside it (the
+/// click still lands) or when the conversation's window stops being key, and hands key back to the
+/// conversation's window when it closes, so the composer types on.
+struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
+    let isPresented: Bool
+    let onOutsideClick: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> AnchorView {
+        let view = AnchorView()
+        view.coordinator = context.coordinator
+        return view
+    }
+
+    func updateNSView(_ view: AnchorView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.onOutsideClick = onOutsideClick
+        if isPresented {
+            coordinator.show(
+                AnyView(content().environment(\.self, context.environment)),
+                from: view
+            )
+        } else {
+            coordinator.close()
+        }
+    }
+
+    static func dismantleNSView(_ view: AnchorView, coordinator: Coordinator) {
+        coordinator.close()
+    }
+
+    final class AnchorView: NSView {
+        weak var coordinator: Coordinator?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil { coordinator?.close() }
+        }
+
+        override func layout() {
+            super.layout()
+            coordinator?.reposition()
+        }
+
+        // The field growing or shrinking moves the anchor up or down.
+        override func setFrameOrigin(_ newOrigin: NSPoint) {
+            super.setFrameOrigin(newOrigin)
+            coordinator?.reposition()
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    @MainActor
+    final class Coordinator {
+        var onOutsideClick: () -> Void = {}
+        private var panel: NSPanel?
+        private var hosting: NSHostingView<AnyView>?
+        private weak var anchor: NSView?
+        private var monitor: Any?
+        private var observers: [NSObjectProtocol] = []
+
+        func show(_ root: AnyView, from anchor: NSView) {
+            self.anchor = anchor
+            if let hosting {
+                hosting.rootView = root
+                reposition()
+                return
+            }
+            guard let parent = anchor.window else { return }
+            let hosting = NSHostingView(rootView: root)
+            hosting.frame = NSRect(origin: .zero, size: hosting.fittingSize)
+            hosting.autoresizingMask = [.width, .height]
+
+            let panel = ComposerGlassPanelWindow(contentRect: hosting.frame)
+            panel.appearance = parent.effectiveAppearance
+            if #available(macOS 26.0, *) {
+                let glass = NSGlassEffectView(frame: hosting.frame)
+                glass.cornerRadius = ComposerGlassPanel.cornerRadius
+                glass.contentView = hosting
+                panel.contentView = glass
+            } else {
+                let surface = NSVisualEffectView(frame: hosting.frame)
+                surface.material = .menu
+                surface.blendingMode = .behindWindow
+                surface.state = .active
+                surface.maskImage = Self.roundedMask(radius: ComposerGlassPanel.cornerRadius)
+                surface.addSubview(hosting)
+                panel.contentView = surface
+            }
+            self.hosting = hosting
+            self.panel = panel
+            reposition()
+
+            panel.alphaValue = 0
+            parent.addChildWindow(panel, ordered: .above)
+            panel.makeKey()
+            panel.invalidateShadow()
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.15
+                panel.animator().alphaValue = 1
+            }
+
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) {
+                [weak self] event in
+                MainActor.assumeIsolated {
+                    guard let self, let panel = self.panel, event.window !== panel else { return }
+                    // After the event, so a click on the control that opened the surface is not
+                    // read as a second open.
+                    DispatchQueue.main.async { self.onOutsideClick() }
+                }
+                return event
+            }
+            for name in [NSWindow.didResignKeyNotification, NSWindow.willCloseNotification] {
+                observers.append(
+                    NotificationCenter.default.addObserver(forName: name, object: parent, queue: .main) {
+                        [weak self] _ in
+                        MainActor.assumeIsolated {
+                            // The surface taking key from its window is not a reason to close.
+                            guard let self, NSApp.keyWindow !== self.panel else { return }
+                            self.onOutsideClick()
+                        }
+                    })
+            }
+            observers.append(
+                NotificationCenter.default.addObserver(
+                    forName: NSWindow.didResizeNotification, object: parent, queue: .main
+                ) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.reposition() }
+                })
+        }
+
+        /// Keeps the window's bottom trailing corner on the anchor.
+        func reposition() {
+            guard let panel, let hosting, let anchor, let parent = anchor.window else { return }
+            let size = hosting.fittingSize
+            let point = parent.convertPoint(toScreen: anchor.convert(NSPoint(x: anchor.bounds.maxX, y: anchor.bounds.maxY), to: nil))
+            let frame = NSRect(x: point.x - size.width, y: point.y, width: size.width, height: size.height).integral
+            if panel.frame != frame {
+                panel.setFrame(frame, display: true)
+                panel.invalidateShadow()
+            }
+        }
+
+        func close() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            for observer in observers { NotificationCenter.default.removeObserver(observer) }
+            observers = []
+            guard let panel else { return }
+            let parent = panel.parent
+            let wasKey = panel.isKeyWindow
+            self.panel = nil
+            hosting = nil
+            parent?.removeChildWindow(panel)
+            panel.orderOut(nil)
+            // The composer types on.
+            if wasKey { parent?.makeKey() }
+        }
+
+        /// A stretchable rounded rectangle, the window's shape before macOS 26.
+        private static func roundedMask(radius: CGFloat) -> NSImage {
+            let side = radius * 2 + 1
+            let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+                NSColor.black.setFill()
+                NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius).fill()
+                return true
+            }
+            image.capInsets = NSEdgeInsets(top: radius, left: radius, bottom: radius, right: radius)
+            image.resizingMode = .stretch
+            return image
+        }
+    }
+}
+
+/// A borderless window that can take key, for `ComposerGlassWindow`.
+private final class ComposerGlassPanelWindow: NSPanel {
+    init(contentRect: NSRect) {
+        super.init(contentRect: contentRect, styleMask: [.borderless], backing: .buffered, defer: false)
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        isReleasedWhenClosed = false
+        hidesOnDeactivate = true
+        collectionBehavior = [.fullScreenAuxiliary, .transient, .ignoresCycle]
+    }
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
 }
 
 /// Key codes the floating surfaces read.

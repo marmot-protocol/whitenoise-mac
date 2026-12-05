@@ -1233,14 +1233,17 @@ private struct ConversationView: View {
                 }
                 .overlay(alignment: .bottomTrailing) {
                     // The emoji panel stands over the transcript above the field's trailing end,
-                    // with no tail (M-178); like the mention picker it never changes the footer's
-                    // height. An edit is saved as plain text, so it offers only the standard emoji:
-                    // custom emoji go out with their images, which only a new message carries.
-                    if isComposerEmojiPickerPresented, !workspace.isTimelineSelectionMode,
-                        !model.dictation.isActive, !workspace.isRecordingVoiceMessage,
-                        workspace.stagedVoiceMessage == nil,
-                        ConversationFooterLayout.showsComposer(for: chat, isBlockedDirectPeer: isBlockedDirectPeer)
-                    {
+                    // with no tail (M-178), in a glass window of its own (M-194); like the mention
+                    // picker it never changes the footer's height. An edit is saved as plain text,
+                    // so it offers only the standard emoji: custom emoji go out with their images,
+                    // which only a new message carries.
+                    ComposerGlassWindow(
+                        isPresented: isComposerEmojiPickerPresented && !workspace.isTimelineSelectionMode
+                            && !model.dictation.isActive && !workspace.isRecordingVoiceMessage
+                            && workspace.stagedVoiceMessage == nil
+                            && ConversationFooterLayout.showsComposer(for: chat, isBlockedDirectPeer: isBlockedDirectPeer),
+                        onOutsideClick: closeComposerEmojiPicker
+                    ) {
                         ChatEmojiPicker(
                             custom: workspace.editingMessageContext == nil
                                 ? CustomEmojiPickerContent.conversation(model) : nil,
@@ -1255,11 +1258,10 @@ private struct ConversationView: View {
                             composerEmojiInsertion = ComposerEmojiInsertion(emoji: emoji)
                             isComposerEmojiPickerPresented = false
                         }
-                        .composerFloatingPanel(onOutsideClick: closeComposerEmojiPicker)
-                        .padding(.trailing, ConversationFooterLayout.horizontalInset)
-                        .padding(.bottom, floatingComposerHeight + 6)
-                        .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .bottomTrailing)))
                     }
+                    .frame(width: 0, height: 0)
+                    .padding(.trailing, ConversationFooterLayout.horizontalInset)
+                    .padding(.bottom, floatingComposerHeight + 6)
                 }
                 .animation(.snappy(duration: 0.2), value: isComposerEmojiPickerPresented)
                 // A chat switch takes the panel away with the composer it belonged to.
