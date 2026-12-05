@@ -26,6 +26,8 @@ struct ComposerTrailingControls: View {
     let onVoiceMessage: () -> Void
     let onDictate: () -> Void
     let onSend: () -> Void
+    /// Ends an edit from the field (M-189): the edit card has no ✕ of its own.
+    var onCancelEdit: (() -> Void)? = nil
 
     var body: some View {
         HStack(alignment: .bottom, spacing: ComposerFieldLayout.columnSpacing) {
@@ -56,7 +58,13 @@ struct ComposerTrailingControls: View {
                 ComposerDictationButton(isDisabled: !isDictationEnabled, action: onDictate)
             }
 
-            if showsSend {
+            if isEditing, let onCancelEdit {
+                // An unchanged edit has nothing to save, so its trailing control is the way out;
+                // once the text changes Save joins it and the ✕ stays, secondary (M-189).
+                ComposerCancelEditButton(isDisabled: isSending, action: onCancelEdit)
+            }
+
+            if showsSend, !isEditing || canSend || isSending {
                 ComposerInlineSendButton(
                     title: isEditing ? L10n.string("Save edit") : L10n.string("Send"),
                     systemImage: isEditing ? "checkmark" : "arrow.up",
@@ -69,7 +77,33 @@ struct ComposerTrailingControls: View {
             }
         }
         .animation(.snappy, value: showsSend)
+        .animation(.snappy, value: isEditing && canSend)
         .animation(.snappy, value: showsVoiceMessage)
+    }
+}
+
+/// The edit's way out in the field's trailing column (M-189): a flat gray disc, the secondary
+/// counterpart of Save's black one, never glass on the field's glass.
+private struct ComposerCancelEditButton: View {
+    let isDisabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        let title = L10n.string("Cancel edit")
+        Button(action: action) {
+            Label(title, systemImage: "xmark")
+                .labelStyle(.iconOnly)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: MessagesLayout.composerInlineControlSize, height: MessagesLayout.composerInlineControlSize)
+                .background(Color(nsColor: .secondarySystemFill), in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isDisabled)
+        .help(title)
+        .accessibilityLabel(title)
+        .accessibilityIdentifier("composer.cancelEdit")
     }
 }
 
@@ -115,7 +149,11 @@ struct ComposerInlineIconButton: View {
         ComposerTrailingControls(
             isSending: false, isEmojiPickerOpen: false, showsVoiceMessage: false, isVoiceMessageEnabled: true,
             showsDictation: true, isDictationEnabled: true, showsSend: true, isEditing: true, canSend: false,
-            onEmoji: {}, onVoiceMessage: {}, onDictate: {}, onSend: {})
+            onEmoji: {}, onVoiceMessage: {}, onDictate: {}, onSend: {}, onCancelEdit: {})
+        ComposerTrailingControls(
+            isSending: false, isEmojiPickerOpen: false, showsVoiceMessage: false, isVoiceMessageEnabled: true,
+            showsDictation: true, isDictationEnabled: true, showsSend: true, isEditing: true, canSend: true,
+            onEmoji: {}, onVoiceMessage: {}, onDictate: {}, onSend: {}, onCancelEdit: {})
     }
     .padding()
 }

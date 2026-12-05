@@ -55,11 +55,11 @@ struct RejectedAttachmentTile: View {
             .padding(.horizontal, 8)
             .frame(width: tileSize.width, height: tileSize.height)
             .background {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: ComposerFieldLayout.innerCornerRadius, style: .continuous)
                     .fill(WNColor.intentionErrorBackground)
             }
             .overlay {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: ComposerFieldLayout.innerCornerRadius, style: .continuous)
                     .strokeBorder(WNColor.borderDestructiveSecondary, lineWidth: 1)
             }
             // The one free corner: the strip's dismiss X takes the top trailing one, and a bottom

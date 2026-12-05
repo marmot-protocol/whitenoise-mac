@@ -1185,10 +1185,12 @@ private struct ConversationView: View {
                     }
                 }
                 .overlay(alignment: .bottom) {
-                    // A draft longer than the field shows offers a glass pill just above the field
-                    // while the pointer is over it (M-184): up gives it twelve lines, down folds it
-                    // back. A shorter draft has nothing to expand, so it gets no pill. Drawn here, over the conversation, because the footer clips what
-                    // reaches past its top edge; centred on the field, which starts after the `+`.
+                    // A draft longer than the field shows offers a flat pill just above the field
+                    // while the pointer is over it (M-184, M-190): up gives it sixteen lines, down
+                    // folds it back. A shorter draft has nothing to expand, so it gets no pill.
+                    // Drawn here, over the conversation, because the footer clips what reaches past
+                    // its top edge; centred on the field, which starts after the `+`. Its click area
+                    // reaches down to the field, so the pointer never crosses a gap to reach it.
                     if isComposerOverflowing, isHoveringComposerField || isHoveringExpandPill || isComposerExpanded,
                         !workspace.isTimelineSelectionMode, !model.dictation.isActive,
                         !workspace.isRecordingVoiceMessage, workspace.stagedVoiceMessage == nil,
@@ -1202,15 +1204,16 @@ private struct ConversationView: View {
                             x: workspace.editingMessageContext == nil
                                 ? ComposerFieldLayout.fieldLeadingWithAttachmentButton / 2 : 0
                         )
-                        .padding(.bottom, floatingComposerHeight - ComposerExpandPill.fieldOverlap)
+                        // Clear of the field: its drawn edge sits `fieldGap` above the field's top.
+                        .padding(.bottom, floatingComposerHeight + ComposerExpandPill.fieldGap - ComposerExpandPill.hitPadding)
                         .transition(.opacity)
                     }
                 }
                 .overlay(alignment: .bottomLeading) {
-                    // The `+` menu (M-179): its lower leading corner on the `+` circle's, at the
-                    // footer's inset, so it reads as the circle grown into a panel.
+                    // The `+` menu (M-179, M-191): a panel of its own above the `+` circle, its
+                    // leading edge on the circle's, clear of the circle by a small gap.
                     if let options = attachmentMenuOptions {
-                        ComposerAttachmentMorphMenu(
+                        ComposerAttachmentPanel(
                             options: options,
                             highlighted: $attachmentMenuHighlight,
                             onSelect: { option in
@@ -1220,7 +1223,11 @@ private struct ConversationView: View {
                             onClose: closeAttachmentMenu
                         )
                         .padding(.leading, ConversationFooterLayout.horizontalInset)
-                        .padding(.bottom, ConversationFooterLayout.bottomInset)
+                        .padding(
+                            .bottom,
+                            ConversationFooterLayout.bottomInset + MessagesLayout.composerControlSize
+                                + ComposerAttachmentPanelMetrics.circleGap
+                        )
                     }
                 }
                 .overlay(alignment: .bottomTrailing) {
@@ -1550,8 +1557,6 @@ private struct ConversationView: View {
             reply: workspace.replyDraftContext,
             isEmbedded: showsTextField,
             replyClaimsEscape: workspace.isRecordingVoiceMessage && !model.dictation.isActive && !model.search.isActive,
-            isCancelEditDisabled: workspace.isSending,
-            onCancelEdit: { workspace.cancelEditingMessage() },
             onCancelReply: { workspace.cancelReply() }
         )
 
@@ -1621,13 +1626,10 @@ private struct ConversationView: View {
                     draftContext
                     if showsAttachmentStrip {
                         attachmentStrip
-                            // The strip keeps a 2-pt inset of its own; together they meet the text
-                            // column and the trailing control column.
-                            .padding(.leading, showsTextField ? ComposerFieldLayout.textColumn - 2 : 0)
-                            .padding(.trailing, showsTextField ? ComposerFieldLayout.edgeInset - 2 : 0)
-                            // As the field's first row, as far from its top edge as from the text
-                            // below (the strip's own 4 pt plus these).
-                            .padding(.top, showsTextField && !showsDraftContext ? 4 : 0)
+                            // 4 pt from the field's top and sides, like the Send disc and the
+                            // reply card (M-188): the strip's own 2-pt side and 4-pt top inset
+                            // count toward it, and below a card its 4-pt top is the gap between them.
+                            .padding(.horizontal, showsTextField ? ComposerFieldLayout.innerInset - 2 : 0)
                     }
                     if showsTextField {
                         HStack(alignment: .bottom, spacing: ComposerFieldLayout.columnSpacing) {
@@ -1740,7 +1742,7 @@ private struct ConversationView: View {
                                     && !workspace.isPreparingVoiceRecording,
                                 // `canRecordVoiceMessage` is exactly "nothing to send and not editing",
                                 // the complement of the content `canSend` needs, so Send and Voice
-                                // trade places (M-180). Editing keeps its Save before a change.
+                                // trade places (M-180). An edit shows Save only once it changed.
                                 showsSend: !workspace.canRecordVoiceMessage || workspace.isSending,
                                 isEditing: workspace.editingMessageContext != nil,
                                 canSend: workspace.canSend && editHasChanges(),
@@ -1755,7 +1757,8 @@ private struct ConversationView: View {
                                     Task { model.showVoiceRecordingNotice(await workspace.toggleVoiceRecording()) }
                                 },
                                 onDictate: startDictation,
-                                onSend: sendComposer
+                                onSend: sendComposer,
+                                onCancelEdit: { workspace.cancelEditingMessage() }
                             )
                         }
                         .padding(.leading, ComposerFieldLayout.textColumn)

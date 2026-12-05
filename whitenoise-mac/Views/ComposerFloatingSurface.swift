@@ -2,7 +2,7 @@
 //  ComposerFloatingSurface.swift
 //  whitenoise-mac
 //
-//  The pieces the composer's floating surfaces share: the `+` menu grown out of its glass circle
+//  The pieces the composer's floating surfaces share: the `+` menu's panel above its circle
 //  and the emoji panel above the field. Both are drawn in the conversation's own view tree, over
 //  the transcript, instead of in a popover: a popover always draws a tail, and the owner wants
 //  none (M-178).
@@ -122,6 +122,30 @@ struct ComposerHoverTracker: NSViewRepresentable {
         }
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+}
+
+/// The glass every floating composer surface stands in: the `+` menu and the emoji panel (M-191,
+/// M-192). Glass on macOS 26, which draws its own edge and shadow; material and a shadow before it.
+private struct ComposerGlassPanel: ViewModifier {
+    static let cornerRadius: CGFloat = 18
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
+        if #available(macOS 26.0, *) {
+            content.glassEffect(.regular, in: shape)
+        } else {
+            content
+                .background(.regularMaterial, in: shape)
+                .clipShape(shape)
+                .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
+        }
+    }
+}
+
+extension View {
+    func composerGlassPanel() -> some View {
+        modifier(ComposerGlassPanel())
     }
 }
 

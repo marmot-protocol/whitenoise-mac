@@ -104,8 +104,9 @@ enum ChatEmojiPickerMetrics {
     /// Square with the column width (about 38 pt between the grid's 4 pt gaps), for standard and
     /// custom emoji alike.
     static let cellHeight: CGFloat = 38
-    /// The composer panel's own edge, standing over the transcript (M-178).
-    static let panelCornerRadius: CGFloat = 14
+    /// Around everything inside the picker, on every side: the search field, the grid and the
+    /// rail, highlights included (M-192).
+    static let inset: CGFloat = 10
 }
 
 private struct ChatEmojiCategory: Identifiable {
@@ -276,8 +277,8 @@ struct ChatEmojiPicker: View {
                             text: $query,
                             focusOnAppear: true
                         )
-                        .padding(.horizontal, 10)
-                        .padding(.top, 8)
+                        .padding(.horizontal, ChatEmojiPickerMetrics.inset)
+                        .padding(.top, ChatEmojiPickerMetrics.inset)
                         // The grid's own top margin and fade make up the rest of the gap.
                         .padding(.bottom, 2)
                         ChatEmojiGridContent(
@@ -330,9 +331,14 @@ struct ChatEmojiPicker: View {
             }
         }
         .frame(width: ChatEmojiPickerMetrics.width, height: ChatEmojiPickerMetrics.height)
-        // An opaque page under the grid, drawn inside the popover's own outline, so the transcript's
-        // dark bubbles never show through the emoji as bands and the popover keeps its rim.
-        .pickerContentBackground()
+        // In a popover, an opaque page under the grid, drawn inside the popover's own outline, so the
+        // transcript's dark bubbles never show through the emoji as bands and the popover keeps its
+        // rim. The composer's panel brings its own glass (`composerFloatingPanel`).
+        .background {
+            if onDismiss == nil {
+                Color.clear.pickerContentBackground()
+            }
+        }
         .task {
             recentEmoji = ChatEmojiRecents.values()
         }
@@ -465,7 +471,7 @@ private struct ChatEmojiGridContent: View {
                             )
                         }
                     }
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, ChatEmojiPickerMetrics.inset)
                 }
                 // Rows dissolve under the search field and above the rail rather than being cut.
                 .pickerScrollEdgeFade()
@@ -500,8 +506,9 @@ private struct ChatEmojiSection: View {
     }
 }
 
-/// The Quick Reactions (M-187): the six emoji the message actions offer, picked like any other, with
-/// Edit… opening Settings → Preferences, where they are chosen.
+/// The Quick Reactions (M-187): the six emoji the message actions offer, picked like any other, then
+/// a quiet "…" circle in the same row that opens Settings → Preferences, where they are chosen
+/// (M-192).
 private struct ChatEmojiQuickReactionsSection: View {
     let entries: [ChatEmojiCatalogEntry]
     let disabledEmoji: Set<String>
@@ -513,15 +520,7 @@ private struct ChatEmojiQuickReactionsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
-                EmojiPickerSectionHeader(title: L10n.string("Quick Reactions"))
-                Button(L10n.string("Edit…"), action: onEdit)
-                    .buttonStyle(.plain)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(WNColor.textPrimary)
-                    .help(L10n.string("Edit Quick Reactions in Settings"))
-                    .accessibilityIdentifier("emojiPicker.editQuickReactions")
-            }
+            EmojiPickerSectionHeader(title: L10n.string("Quick Reactions"))
             LazyVGrid(columns: columns, spacing: 4) {
                 ForEach(entries) { entry in
                     ChatEmojiGridCell(
@@ -530,8 +529,38 @@ private struct ChatEmojiQuickReactionsSection: View {
                         onPick: { onPick(entry.emoji) }
                     )
                 }
+                ChatEmojiEditQuickReactionsCell(action: onEdit)
             }
         }
+    }
+}
+
+/// The Quick Reactions row's last cell: a gray circle with an ellipsis, the size an emoji's hover
+/// wash takes, so it reads as part of the row rather than a header link.
+private struct ChatEmojiEditQuickReactionsCell: View {
+    let action: () -> Void
+
+    @State private var isHovering = false
+
+    var body: some View {
+        let title = L10n.string("Edit Quick Reactions in Settings")
+        Button(action: action) {
+            Image(systemName: "ellipsis")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 30, height: 30)
+                .background(
+                    isHovering ? WNColor.fillSecondaryHover : Color(nsColor: .secondarySystemFill),
+                    in: Circle()
+                )
+                .frame(maxWidth: .infinity, minHeight: ChatEmojiPickerMetrics.cellHeight)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
+        .help(title)
+        .accessibilityLabel(title)
+        .accessibilityIdentifier("emojiPicker.editQuickReactions")
     }
 }
 
@@ -593,7 +622,9 @@ private struct ChatEmojiCategoryRail: View {
     let onManageSets: (() -> Void)?
 
     var body: some View {
-        HStack(spacing: 1) {
+        // No spacing between the buttons: with every section and Emoji Sets the row is nearly the
+        // panel's width, and any more would push it past the insets (M-192).
+        HStack(spacing: 0) {
             ForEach(sections, id: \.self) { section in
                 ChatEmojiRailButton(
                     systemImage: section.systemImage,
@@ -622,10 +653,11 @@ private struct ChatEmojiCategoryRail: View {
                 .accessibilityIdentifier("emojiPicker.emojiSets")
             }
         }
-        // The search field's and section headers' 10 pt inset, so the rail lines up beneath them.
-        .padding(.horizontal, 10)
+        // The picker's inset on every side, so the first and last highlights line up with the
+        // search field's edges.
+        .padding(.horizontal, ChatEmojiPickerMetrics.inset)
         .padding(.top, 4)
-        .padding(.bottom, 8)
+        .padding(.bottom, ChatEmojiPickerMetrics.inset)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -682,7 +714,7 @@ private struct ChatEmojiRailButton: View {
     let selected: Bool
     let action: () -> Void
 
-    static let side: CGFloat = 25
+    static let side: CGFloat = 24
 
     @State private var isHovering = false
 
@@ -693,8 +725,8 @@ private struct ChatEmojiRailButton: View {
                 .foregroundStyle(
                     selected ? WNColor.textPrimary : Color(nsColor: .secondaryLabelColor)
                 )
-                // A round pill, the same width at every position: twelve of them (every section plus
-                // Emoji Sets) still fit the popover's width inside the 10 pt insets.
+                // A round pill, the same width at every position: thirteen of them (every section
+                // plus Emoji Sets) and the divider fit the picker's width inside its insets.
                 .frame(width: ChatEmojiRailButton.side, height: ChatEmojiRailButton.side)
                 .background(
                     Color.primary.opacity(selected ? 0.12 : isHovering ? 0.07 : 0),
@@ -724,21 +756,12 @@ private struct ChatEmojiRailButton: View {
 }
 
 extension View {
-    /// The composer's emoji panel chrome (M-178): the picker's opaque page in its own rounded edge
-    /// and shadow, standing over the transcript with no tail, closed by a click outside it.
+    /// The composer's emoji panel chrome (M-178, M-192): the `+` menu's glass panel, standing over
+    /// the transcript with no tail, closed by a click outside it.
     func composerFloatingPanel(onOutsideClick: @escaping () -> Void) -> some View {
         background {
-            RoundedRectangle(cornerRadius: ChatEmojiPickerMetrics.panelCornerRadius, style: .continuous)
-                .fill(Color(nsColor: .windowBackgroundColor))
-                .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
-                .overlay {
-                    RoundedRectangle(cornerRadius: ChatEmojiPickerMetrics.panelCornerRadius, style: .continuous)
-                        .strokeBorder(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 0.75)
-                }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: ChatEmojiPickerMetrics.panelCornerRadius, style: .continuous))
-        .background {
             ComposerSurfaceEventMonitor(onOutsideClick: onOutsideClick)
         }
+        .composerGlassPanel()
     }
 }

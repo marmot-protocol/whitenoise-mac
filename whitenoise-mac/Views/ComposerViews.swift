@@ -156,7 +156,8 @@ struct ComposerMessageInputView: View {
     var focusRequestID: UUID?
     var onFocusRequestConsumed: (UUID) -> Void = { _ in }
     var caret: ComposerCaretTracker?
-    /// Expanded with the field's pill, the draft grows to 12 lines before it scrolls (M-184).
+    /// Expanded with the field's pill, the draft grows to 16 lines before it scrolls, or half the
+    /// window in a short one (M-184, M-190).
     var isExpanded = false
     /// Set while the draft is taller than the collapsed field, so it scrolls there: the only case
     /// where the expand pill has something to show.
@@ -228,9 +229,9 @@ struct ComposerMessageInputView: View {
 private enum ComposerMessageInputMetrics {
     static let minHeight: CGFloat = 20
     static let maxHeight: CGFloat = 96
-    /// Twelve lines of the typing font, plus the text container's insets (M-184).
+    /// Sixteen lines of the typing font, plus the text container's insets (M-190).
     @MainActor static var expandedMaxHeight: CGFloat {
-        ceil(NSLayoutManager().defaultLineHeight(for: ComposerMessageTextViewRepresentable.typingFont) * 12) + 2
+        ceil(NSLayoutManager().defaultLineHeight(for: ComposerMessageTextViewRepresentable.typingFont) * 16) + 2
     }
 }
 
@@ -250,39 +251,43 @@ enum ComposerFieldLayout {
     static let textColumn: CGFloat = 14
     /// Between the `+` circle and the field.
     static let attachmentButtonSpacing: CGFloat = 8
+    /// From the field's edges to every block inside it (attachments, the reply and edit cards):
+    /// the Send disc's own clearance, so all of them sit alike (M-188).
+    static let innerInset: CGFloat = 4
+    /// Corners of the blocks inside the field: concentric with the field's.
+    static let innerCornerRadius: CGFloat = MessagesLayout.composerFieldCornerRadius - innerInset
     /// From the composer's leading edge to the field's, while the `+` circle is beside it.
     static let fieldLeadingWithAttachmentButton: CGFloat = MessagesLayout.composerControlSize + attachmentButtonSpacing
 }
 
-/// The tab on the composer field's top edge that gives a long draft twelve lines and folds it back
-/// (M-184), after Signal's: a small glass pill with a chevron, centred on the edge.
+/// The tab above the composer field that gives a long draft sixteen lines and folds it back
+/// (M-184, M-190), after Signal's: a small flat pill of translucent gray with a chevron, centred
+/// over the field and clear of it. Flat, because glass over the field's glass reads as mud.
 struct ComposerExpandPill: View {
-    /// How far the pill reaches down over the field's top edge.
-    static let fieldOverlap: CGFloat = 5
+    /// Between the pill and the field's top edge.
+    static let fieldGap: CGFloat = 4
+    /// The click area's margin around the drawn pill.
+    static let hitPadding: CGFloat = 4
 
     let isExpanded: Bool
     let action: () -> Void
 
     var body: some View {
         let title = isExpanded ? L10n.string("Collapse Message Field") : L10n.string("Expand Message Field")
-        let button = Button(action: action) {
+        Button(action: action) {
             Image(systemName: isExpanded ? "chevron.down" : "chevron.up")
-                .font(.caption.weight(.semibold))
+                .font(.system(size: 9, weight: .bold))
                 .foregroundStyle(.secondary)
-                .frame(width: 44, height: 18)
+                .frame(width: 28, height: 14)
+                .background(Color(nsColor: .secondarySystemFill), in: Capsule())
+                // A larger target than the drawn pill, as the composer's ✕ has.
+                .padding(Self.hitPadding)
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .help(title)
         .accessibilityLabel(title)
         .accessibilityIdentifier("composer.expand")
-
-        if #available(macOS 26.0, *) {
-            button.glassEffect(.regular.interactive(), in: Capsule())
-        } else {
-            button.background(.regularMaterial, in: Capsule())
-                .overlay { Capsule().strokeBorder(Color(nsColor: .separatorColor).opacity(0.5), lineWidth: 0.75) }
-        }
     }
 }
 
@@ -947,8 +952,14 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
             let usedHeight = layoutManager.usedRect(for: textContainer).height
             let insetHeight = textView.textContainerInset.height * 2
             let contentHeight = ceil(usedHeight + insetHeight)
+            // Expanded, the field never takes more than half the window, so a short window keeps
+            // the conversation in view (M-190).
+            var cap = maxHeight
+            if maxHeight > ComposerMessageInputMetrics.maxHeight, let window = textView.window {
+                cap = max(ComposerMessageInputMetrics.maxHeight, min(maxHeight, window.contentLayoutRect.height / 2))
+            }
             let height = min(
-                maxHeight,
+                cap,
                 max(ComposerMessageInputMetrics.minHeight, contentHeight)
             )
             if abs(measuredHeight.wrappedValue - height) > 0.5 {
@@ -963,7 +974,7 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
             }
             // Past the cap the draft scrolls inside the field; the system's autohiding scroller
             // says there is more above or below.
-            let overflows = contentHeight > maxHeight + 0.5
+            let overflows = contentHeight > cap + 0.5
             if let scrollView = textView.enclosingScrollView, scrollView.hasVerticalScroller != overflows {
                 scrollView.hasVerticalScroller = overflows
             }
@@ -1302,11 +1313,12 @@ private struct PendingMediaDraftRemoveButton: View {
     }
 }
 
-/// The composer's one ✕ (M-182): a 16 pt disc with a hairline, inside a larger click area, on the
-/// staged attachments and the reply and edit cards alike.
+/// The composer's one ✕ (M-182, M-188): a 16 pt disc of translucent white with no outline, inside
+/// a larger click area, on the staged attachments and the reply card alike.
 struct ComposerDismissDisc: View {
     enum Style {
-        /// Material with a hairline, so it holds its edge on a light image or a pale card.
+        /// Translucent white: a light disc on a photo or a gray card in Light, a quiet lift on the
+        /// card in Dark.
         case standard
         /// A refused file's red.
         case destructive
@@ -1321,6 +1333,8 @@ struct ComposerDismissDisc: View {
     var keyboardShortcut: KeyboardShortcut?
     let action: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
+
     var body: some View {
         Button(action: action) {
             Image(systemName: "xmark")
@@ -1332,11 +1346,7 @@ struct ComposerDismissDisc: View {
                     case .destructive:
                         Circle().fill(WNColor.fillDestructive)
                     case .standard:
-                        Circle()
-                            .fill(.regularMaterial)
-                            .overlay {
-                                Circle().strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.75)
-                            }
+                        Circle().fill(Color.white.opacity(colorScheme == .dark ? 0.2 : 0.85))
                     }
                 }
                 .frame(width: hitSize, height: hitSize)
@@ -1382,14 +1392,14 @@ struct PendingMediaDraftTile: View {
         // recording sits on it, and the same hairline outlines both. A system fill, not the
         // white media-chrome wash, so a tile reads as a tile on the field's glass.
         .background {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: ComposerFieldLayout.innerCornerRadius, style: .continuous)
                 .fill(Color(nsColor: .quaternarySystemFill))
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: ComposerFieldLayout.innerCornerRadius, style: .continuous)
                 .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5)
         }
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: ComposerFieldLayout.innerCornerRadius, style: .continuous))
         // Thumbnails can look alike and a long name is cut short on the tile.
         .help(attachment.fileName)
     }
@@ -1571,9 +1581,10 @@ nonisolated enum PendingMediaDraftThumbnailDecoder {
 }
 
 /// The composer while the mic is hot (M-185), laid out as Signal's: the field's capsule holds the
-/// softly blinking red microphone, the elapsed time and the take, which grows across the whole
-/// field; beside the capsule stand two text buttons, **Cancel** (throws the take away) and **Send**
-/// (sends it as it is). Escape stops the take into the voice-draft bar, where it can be played
+/// softly blinking red microphone, the elapsed time and the take, which grows across the field,
+/// then two text buttons inside the field's trailing end, 4 pt from its edge like the Send disc:
+/// **Cancel** (throws the take away), a flat gray capsule, and **Send** (sends it as it is), the
+/// black one (M-193). Escape stops the take into the voice-draft bar, where it can be played
 /// back before sending, unless a field still on screen binds Escape (see `DictationComposerView`)
 /// or a reply above the bar takes it first (the reply ends before the take, as in the field's
 /// Escape order).
@@ -1588,7 +1599,7 @@ struct VoiceRecordingComposerView: View {
     let onSend: () -> Void
 
     var body: some View {
-        HStack(spacing: ComposerFieldLayout.attachmentButtonSpacing) {
+        HStack(spacing: ComposerFieldLayout.columnSpacing) {
             HStack(spacing: VoiceComposerFieldMetrics.timerSpacing) {
                 VoiceRecordingMicIndicator()
                 VoiceComposerDurationLabel(seconds: durationSeconds)
@@ -1602,31 +1613,34 @@ struct VoiceRecordingComposerView: View {
                 .frame(maxWidth: .infinity)
                 .frame(height: VoiceComposerFieldMetrics.waveformHeight)
             }
-            .padding(.leading, ComposerFieldLayout.textColumn - 2)
-            .padding(.trailing, ComposerFieldLayout.textColumn)
-            .modifier(VoiceComposerFieldSurface())
+            .padding(.leading, ComposerFieldLayout.textColumn - ComposerFieldLayout.edgeInset)
+            .padding(.trailing, VoiceComposerFieldMetrics.timerSpacing)
 
-            Button(L10n.string("Cancel"), action: onCancel)
-                .buttonStyle(.plain)
-                .font(.body)
-                .foregroundStyle(WNColor.textPrimary)
-                .padding(.horizontal, 6)
-                .frame(height: MessagesLayout.composerControlSize)
-                .contentShape(Rectangle())
-                .accessibilityIdentifier("composer.voiceRecording.cancel")
+            Button(action: onCancel) {
+                Text(L10n.string("Cancel"))
+                    .font(.body)
+                    .foregroundStyle(WNColor.textPrimary)
+                    .padding(.horizontal, 12)
+                    .frame(height: MessagesLayout.composerInlineControlSize)
+                    .background(Color(nsColor: .secondarySystemFill), in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("composer.voiceRecording.cancel")
 
             Button(action: onSend) {
                 Text(L10n.string("Send"))
                     .font(.body.weight(.semibold))
                     .foregroundStyle(WNColor.fillContentPrimary)
-                    .padding(.horizontal, 16)
-                    .frame(height: MessagesLayout.composerControlSize)
+                    .padding(.horizontal, 12)
+                    .frame(height: MessagesLayout.composerInlineControlSize)
                     .background(WNColor.fillPrimary, in: Capsule())
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("composer.voiceRecording.send")
         }
+        .modifier(VoiceComposerFieldSurface())
         .background {
             if claimsEscape {
                 Button(action: onStop) { EmptyView() }
@@ -2137,18 +2151,17 @@ enum ComposerReplyTitle {
 }
 
 /// The edit being composed: the reply's card with the pencil and "Editing message" alone (M-182) —
-/// the message itself is already in the field below, so the card does not quote it again.
+/// the message itself is already in the field below, so the card does not quote it again. It has
+/// no ✕: the field's trailing ✕ cancels the edit, beside Save (M-189).
 struct EditComposerContextView: View {
     let context: MessageEditContext
     var isEmbedded = false
-    /// The one pointer route out of an edit; Escape in the field still cancels too.
-    var cancel: (() -> Void)? = nil
 
     var body: some View {
         ComposerContextCard(
             isEmbedded: isEmbedded,
             cancelTitle: L10n.string("Cancel edit"),
-            cancel: cancel
+            cancel: nil
         ) {
             Image(systemName: "pencil")
                 .font(.subheadline.weight(.semibold))
@@ -2172,17 +2185,14 @@ struct ComposerDraftContextView: View {
     /// Escape cancels the reply, for the recording bar, which has no text field to run the
     /// composer's Escape order: the reply ends first, then the next Escape finishes the take.
     var replyClaimsEscape = false
-    /// An edit can't be abandoned while its save is going out, as before.
-    var isCancelEditDisabled = false
-    let onCancelEdit: () -> Void
     let onCancelReply: () -> Void
 
     var body: some View {
         if let editing {
-            // Only the field's own edit card ends the edit. Stacked above a dictation or recording
-            // bar it stays read-only, as before: cancelling there would also discard the dictation.
-            EditComposerContextView(context: editing, isEmbedded: isEmbedded, cancel: isEmbedded ? onCancelEdit : nil)
-                .disabled(isCancelEditDisabled)
+            // The field's trailing ✕ ends the edit (M-189). Stacked above a dictation or recording
+            // bar the card stays read-only, as before: cancelling there would also discard the
+            // dictation.
+            EditComposerContextView(context: editing, isEmbedded: isEmbedded)
         } else if let reply {
             ReplyComposerContextView(
                 context: reply, isEmbedded: isEmbedded, claimsEscape: replyClaimsEscape, cancel: onCancelReply)
@@ -2191,8 +2201,9 @@ struct ComposerDraftContextView: View {
 }
 
 /// iOS's reply card (M-182): a filled rounded box holding a leading mark (the quote bar or the
-/// pencil), the text, and the composer's ✕ disc in the top trailing corner. Inside the field it is
-/// inset 8 pt from the field's edges, so it reads as its own surface on the glass.
+/// pencil), the text, and the composer's ✕ disc in the top trailing corner. Inside the field it sits
+/// 4 pt from the field's edges, as the Send disc does, with corners concentric to the field's, and
+/// its mark starts on the field's text column (M-188).
 private struct ComposerContextCard<Mark: View, Content: View>: View {
     let isEmbedded: Bool
     let cancelTitle: String
@@ -2204,16 +2215,19 @@ private struct ComposerContextCard<Mark: View, Content: View>: View {
     var body: some View {
         HStack(alignment: .center, spacing: 8) {
             mark
-                .frame(width: 14)
+                .frame(width: 14, alignment: .leading)
             content
             Spacer(minLength: 8)
         }
         .fixedSize(horizontal: false, vertical: true)
-        .padding(.leading, 10)
-        .padding(.trailing, ComposerContextCardMetrics.cancelHitSize)
+        .padding(.leading, ComposerFieldLayout.textColumn - ComposerFieldLayout.innerInset)
+        .padding(.trailing, cancel == nil ? 10 : ComposerContextCardMetrics.cancelHitSize)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .secondarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(
+            Color(nsColor: .secondarySystemFill),
+            in: RoundedRectangle(cornerRadius: ComposerFieldLayout.innerCornerRadius, style: .continuous)
+        )
         .overlay(alignment: .topTrailing) {
             if let cancel {
                 ComposerDismissDisc(
@@ -2225,9 +2239,8 @@ private struct ComposerContextCard<Mark: View, Content: View>: View {
                 .padding(2)
             }
         }
-        .padding(.horizontal, isEmbedded ? 8 : 0)
-        .padding(.top, isEmbedded ? 8 : 0)
-        .padding(.bottom, isEmbedded ? 2 : 0)
+        .padding(.horizontal, isEmbedded ? ComposerFieldLayout.innerInset : 0)
+        .padding(.top, isEmbedded ? ComposerFieldLayout.innerInset : 0)
     }
 }
 
@@ -2272,7 +2285,6 @@ private enum ComposerContextCardMetrics {
                     body: "See you at the station around six! Bring the tickets, I left mine at home."
                 ),
                 isEmbedded: true,
-                onCancelEdit: {},
                 onCancelReply: {}
             )
             Text("Message")
@@ -2295,7 +2307,6 @@ private enum ComposerContextCardMetrics {
                 ),
                 reply: nil,
                 isEmbedded: true,
-                onCancelEdit: {},
                 onCancelReply: {}
             )
             Text("Typo in the earlier note, fixed")

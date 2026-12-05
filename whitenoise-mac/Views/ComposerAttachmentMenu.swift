@@ -107,13 +107,16 @@ struct ComposerAttachmentMenu: View {
     var onCreatePoll: (() -> Void)? = nil
 
     /// Set while the macOS 26 menu is open: the entries the conversation draws it with
-    /// (`ComposerAttachmentMorphMenu`). Nil closes it.
+    /// (`ComposerAttachmentPanel`). Nil closes it.
     @Binding var menuRequest: [ComposerAttachmentOption]?
-    /// What was chosen in the conversation's menu; the `+` acts on it once the glass is back in
-    /// the circle, and clears it.
+    /// What was chosen in the conversation's menu; the `+` acts on it once the panel has gone,
+    /// and clears it.
     @Binding var chosenOption: ComposerAttachmentOption?
 
     @State private var popoverPage: ComposerAttachmentPopoverPage?
+    /// When the panel last closed. A click on the circle's ✕ closes the panel as an outside click
+    /// first; that same click must not open it again.
+    @State private var menuClosedAt = Date.distantPast
     @State private var anchor = ComposerAttachmentMenuAnchor()
 
     private var availableOptions: [ComposerAttachmentOption] {
@@ -127,7 +130,7 @@ struct ComposerAttachmentMenu: View {
 
     var body: some View {
         ComposerAttachmentCircle(
-            anchor: anchor, isDisabled: isDisabled, isMenuOpen: menuRequest != nil, open: open)
+            anchor: anchor, isDisabled: isDisabled, isMenuOpen: menuRequest != nil, open: toggle)
         .popover(
             isPresented: Binding(
                 get: { popoverPage != nil },
@@ -149,13 +152,24 @@ struct ComposerAttachmentMenu: View {
         .onChange(of: isDisabled) { _, disabled in
             if disabled { menuRequest = nil }
         }
+        .onChange(of: menuRequest == nil) { _, closed in
+            if closed { menuClosedAt = Date() }
+        }
         .onChange(of: chosenOption) { _, option in
             guard let option else { return }
             chosenOption = nil
-            // Once the glass is back in the circle, so a picker or panel never opens over the
-            // menu still shrinking.
+            // Once the panel has gone, so a picker or panel never opens over it still fading.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { select(option) }
         }
+    }
+
+    private func toggle() {
+        guard menuRequest == nil else {
+            withAnimation(.snappy(duration: 0.24)) { menuRequest = nil }
+            return
+        }
+        guard Date().timeIntervalSince(menuClosedAt) > 0.35 else { return }
+        open()
     }
 
     private func open() {
@@ -198,7 +212,7 @@ struct ComposerAttachmentMenu: View {
 }
 
 /// The `+`'s 36 pt glass circle, the size of the one-line field beside it. While the menu is
-/// open its `+` steps back under the menu's ✕.
+/// open the `+` turns into a ✕ in place, which closes it (M-191).
 private struct ComposerAttachmentCircle: View {
     let anchor: ComposerAttachmentMenuAnchor
     let isDisabled: Bool
@@ -206,24 +220,26 @@ private struct ComposerAttachmentCircle: View {
     let open: () -> Void
 
     var body: some View {
+        let title = isMenuOpen ? L10n.string("Close") : L10n.string("Add attachment")
         let button = Button(action: open) {
-            Label(L10n.string("Add attachment"), systemImage: "plus")
+            Label(title, systemImage: "plus")
                 .labelStyle(.iconOnly)
                 .font(.body.weight(.medium))
                 .foregroundStyle(WNColor.textPrimary)
+                .rotationEffect(.degrees(isMenuOpen ? 45 : 0))
+                .animation(.snappy(duration: 0.24), value: isMenuOpen)
                 .frame(width: MessagesLayout.composerControlSize, height: MessagesLayout.composerControlSize)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .background(ComposerAttachmentMenuAnchorView(anchor: anchor))
         .disabled(isDisabled)
-        .help(L10n.string("Add attachment"))
-        .accessibilityLabel(L10n.string("Add attachment"))
+        .help(title)
+        .accessibilityLabel(title)
         .accessibilityIdentifier("composer.attachments")
 
         if #available(macOS 26.0, *) {
             button
-                .opacity(isMenuOpen ? 0 : 1)
                 .glassEffect(.regular.interactive(), in: Circle())
         } else {
             button
@@ -236,17 +252,20 @@ private struct ComposerAttachmentCircle: View {
     }
 }
 
-enum ComposerAttachmentMorphMetrics {
-    static let cornerRadius: CGFloat = 18
+enum ComposerAttachmentPanelMetrics {
     static let rowHeight: CGFloat = 30
     static let width: CGFloat = 200
-    /// Inside the glass, around the rows: the circle's own inset, so the ✕ lands where the + was.
+    /// Inside the glass, around the rows.
     static let inset: CGFloat = 6
+    /// Between the `+` circle's top and the panel's bottom: apart enough that the two glass
+    /// shapes and their shadows read as two (M-191).
+    static let circleGap: CGFloat = 6
 }
 
-/// The menu the `+` circle grows into: the rows, then the ✕ in the circle's place. Drawn by the
-/// conversation over the circle, its lower leading corner on the circle's, in glass of its own.
-struct ComposerAttachmentMorphMenu: View {
+/// The `+` menu on macOS 26 (M-191): a glass panel of its own standing above the `+` circle, its
+/// leading edge on the circle's, while the circle shows the ✕ that closes it. Drawn by the
+/// conversation, over the transcript.
+struct ComposerAttachmentPanel: View {
     let options: [ComposerAttachmentOption]
     @Binding var highlighted: ComposerAttachmentOption?
     let onSelect: (ComposerAttachmentOption) -> Void
@@ -255,7 +274,7 @@ struct ComposerAttachmentMorphMenu: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(options, id: \.self) { option in
-                ComposerAttachmentMorphRow(
+                ComposerAttachmentPanelRow(
                     option: option,
                     isHighlighted: highlighted == option,
                     onHover: { hovering in
@@ -268,33 +287,18 @@ struct ComposerAttachmentMorphMenu: View {
                     action: { onSelect(option) }
                 )
             }
-            Button(action: onClose) {
-                Label(L10n.string("Close"), systemImage: "plus")
-                    .labelStyle(.iconOnly)
-                    .font(.body.weight(.medium))
-                    .foregroundStyle(WNColor.textPrimary)
-                    .rotationEffect(.degrees(45))
-                    .frame(
-                        width: MessagesLayout.composerControlSize - ComposerAttachmentMorphMetrics.inset * 2,
-                        height: MessagesLayout.composerControlSize - ComposerAttachmentMorphMetrics.inset * 2
-                    )
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .help(L10n.string("Close"))
-            .padding(.top, 2)
         }
-        .padding(ComposerAttachmentMorphMetrics.inset)
-        .frame(width: ComposerAttachmentMorphMetrics.width, alignment: .leading)
+        .padding(ComposerAttachmentPanelMetrics.inset)
+        .frame(width: ComposerAttachmentPanelMetrics.width, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .background {
             ComposerSurfaceEventMonitor(onOutsideClick: onClose, onKeyDown: handleKey)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.string("Add attachment"))
-        .modifier(ComposerAttachmentMorphGlass())
-        // Grows out of the circle's corner and shrinks back into it.
-        .transition(.scale(scale: 0.2, anchor: .bottomLeading).combined(with: .opacity))
+        .composerGlassPanel()
+        // Opens up from the circle below it and folds back toward it.
+        .transition(.scale(scale: 0.85, anchor: .bottomLeading).combined(with: .opacity))
     }
 
     private func handleKey(_ event: NSEvent) -> Bool {
@@ -326,22 +330,9 @@ struct ComposerAttachmentMorphMenu: View {
     }
 }
 
-/// The menu's own glass (macOS 26, the only system that shows this menu); material in previews
-/// on earlier systems.
-private struct ComposerAttachmentMorphGlass: ViewModifier {
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: ComposerAttachmentMorphMetrics.cornerRadius, style: .continuous)
-        if #available(macOS 26.0, *) {
-            content.glassEffect(.regular, in: shape)
-        } else {
-            content.background(.regularMaterial, in: shape)
-        }
-    }
-}
-
 /// One entry: its monochrome symbol and name, on the profile switcher rows' quiet wash while the
 /// pointer or the arrow keys are on it.
-private struct ComposerAttachmentMorphRow: View {
+private struct ComposerAttachmentPanelRow: View {
     let option: ComposerAttachmentOption
     let isHighlighted: Bool
     let onHover: (Bool) -> Void
@@ -359,7 +350,7 @@ private struct ComposerAttachmentMorphRow: View {
             }
             .font(.body)
             .padding(.horizontal, 8)
-            .frame(height: ComposerAttachmentMorphMetrics.rowHeight)
+            .frame(height: ComposerAttachmentPanelMetrics.rowHeight)
             .background(
                 Color.primary.opacity(isHighlighted ? 0.08 : 0),
                 in: RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -374,7 +365,7 @@ private struct ComposerAttachmentMorphRow: View {
 
 #Preview("Composer + menu rows") {
     @Previewable @State var highlighted: ComposerAttachmentOption? = .stickers
-    ComposerAttachmentMorphMenu(
+    ComposerAttachmentPanel(
         options: ComposerAttachmentOption.available(
             gifsAvailable: true, stickersAvailable: true, customEmojiAvailable: true, pollsAvailable: true),
         highlighted: $highlighted,
