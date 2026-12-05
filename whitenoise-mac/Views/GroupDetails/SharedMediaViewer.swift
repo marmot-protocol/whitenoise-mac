@@ -181,24 +181,40 @@ private enum SharedMediaViewerLayout {
     }
 }
 
-/// The sender's name over the date, in white on the black backdrop.
+/// The sender's avatar beside their name over the date, in white on the black backdrop. A sender
+/// the roster does not know (one who left) keeps the name line alone.
 private struct SharedMediaViewerCaption: View {
+    /// As tall as the name and date together, so the avatar does not push the media down.
+    private static let avatarSize: CGFloat = 32
+
     let sender: SharedMediaViewerSender?
     let fallbackTitle: String
     let sentAt: Date?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(sender?.displayName ?? fallbackTitle)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(WNColor.fillContentQuaternary)
-            if let sentAt {
-                Text(sentAt, format: .dateTime.day().month().year().hour().minute())
-                    .font(.caption)
-                    .foregroundStyle(WNColor.fillContentQuaternary.opacity(0.72))
+        HStack(spacing: 8) {
+            if let sender {
+                ProfileImageAvatarView(
+                    seed: sender.accountIdHex,
+                    initials: sender.displayName,
+                    sanitizedPictureURL: sender.pictureURL,
+                    size: Self.avatarSize,
+                    isSelected: false
+                )
+                .accessibilityHidden(true)
             }
+            VStack(alignment: .leading, spacing: 0) {
+                Text(sender?.displayName ?? fallbackTitle)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(WNColor.fillContentQuaternary)
+                if let sentAt {
+                    Text(sentAt, format: .dateTime.day().month().year().hour().minute())
+                        .font(.caption)
+                        .foregroundStyle(WNColor.fillContentQuaternary.opacity(0.72))
+                }
+            }
+            .lineLimit(1)
         }
-        .lineLimit(1)
         .accessibilityElement(children: .combine)
     }
 }
