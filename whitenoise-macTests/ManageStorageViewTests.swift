@@ -143,14 +143,22 @@ struct ManageStorageViewTests {
         await model.clearCache()
         #expect(!runtime.didClearAvatarCache)
 
+        var didTapBack = false
         let chatHost = HostedViewWindow(
-            ManageStorageChatView(model: model, nicknames: .none, groupIdHex: "a1") {}
-                .textSelection(.enabled),
+            ManageStorageChatView(model: model, nicknames: .none, groupIdHex: "a1") {
+                didTapBack = true
+            }
+            .textSelection(.enabled),
             size: CGSize(width: 760, height: 900)
         )
         defer { chatHost.close() }
         #expect(await Self.settle(chatHost.window) { !model.attachmentPages(.chat("a1")).hasMore })
         _ = await chatHost.steadyDrawing()
+
+        // `SettingsHeader`'s Back button sits at the top-left (20pt padding, small bordered button);
+        // clicking it while an operation is in flight must still navigate back.
+        chatHost.click(at: CGPoint(x: 32, y: 28))
+        #expect(didTapBack)
 
         let disabledChatFields = Self.selectableTextFields(in: chatHost.window.contentView!).filter {
             !$0.isEnabled
