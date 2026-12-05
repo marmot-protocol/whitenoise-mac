@@ -228,7 +228,7 @@ where Row.ID == String {
     /// Transparent room above the footer's content for the composer's glass shadow. AppKit clips
     /// an accessory to its bounds, so with the field's top on the accessory's top edge the shadow
     /// was cut flat there, and the glass showed the cut as a dark band inside the field's top edge.
-    static let footerShadowAllowance: CGFloat = 12
+    static var footerShadowAllowance: CGFloat { 12 }
 
     /// The footer hosted in its own `NSHostingView` sees none of the conversation's environment
     /// unless it is handed over: the workspace, session, locale and the rest come from here.
