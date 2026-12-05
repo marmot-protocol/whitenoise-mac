@@ -636,8 +636,8 @@ private struct ChatEmojiQuickReactionsSection: View {
     }
 }
 
-/// The Quick Reactions row's last cell: a gray circle with an ellipsis, the size an emoji's hover
-/// wash takes, so it reads as part of the row rather than a header link.
+/// The Quick Reactions row's last cell: an outlined ellipsis circle that opens the Quick Reactions
+/// settings, on the row rather than a header link.
 private struct ChatEmojiEditQuickReactionsCell: View {
     let action: () -> Void
 
@@ -646,14 +646,11 @@ private struct ChatEmojiEditQuickReactionsCell: View {
     var body: some View {
         let title = L10n.string("Edit Quick Reactions in Settings")
         Button(action: action) {
-            Image(systemName: "ellipsis")
-                .font(.body.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: 30, height: 30)
-                .background(
-                    isHovering ? WNColor.fillSecondaryHover : Color(nsColor: .secondarySystemFill),
-                    in: Circle()
-                )
+            // An outlined symbol with the composer controls' circular wash under the pointer, so it
+            // reads as a control beside the emoji, like Emoji, Voice and Dictate (M-195).
+            Image(systemName: "ellipsis.circle")
+                .composerInlineControlLabel()
+                .composerControlHighlight(isHovering: isHovering, isActive: false)
                 .frame(maxWidth: .infinity, minHeight: ChatEmojiPickerMetrics.cellHeight)
                 .contentShape(Rectangle())
         }
