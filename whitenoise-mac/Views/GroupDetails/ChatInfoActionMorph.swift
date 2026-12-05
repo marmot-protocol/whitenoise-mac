@@ -50,21 +50,27 @@ struct ChatInfoGlassIconButton: View {
             .buttonStyle(ChatInfoFilledPillButtonStyle())
             .help(help)
             .accessibilityLabel(help)
+        } else if #available(macOS 26.0, *) {
+            // The same self-drawn glass as the menu pills: `.buttonStyle(.glass)` pads outside the
+            // column, so its pills measured wider than the menus' beside them.
+            Button(action: action) {
+                ChatInfoGlassIconGlyph(symbol: symbol)
+                    .chatInfoPillFrame()
+                    .glassEffect(.regular.interactive(), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .help(help)
+            .accessibilityLabel(help)
         } else {
-            let button = Button(action: action) {
+            Button(action: action) {
                 ChatInfoGlassIconGlyph(symbol: symbol)
                     .chatInfoPillWidth()
             }
             .buttonBorderShape(.capsule)
             .controlSize(.large)
+            .buttonStyle(.bordered)
             .help(help)
             .accessibilityLabel(help)
-
-            if #available(macOS 26.0, *) {
-                button.buttonStyle(.glass)
-            } else {
-                button.buttonStyle(.bordered)
-            }
         }
     }
 }
