@@ -1490,6 +1490,38 @@ struct GroupsTests: WorkspaceTestSupport {
         let group = try SourceContract.source(of: .group)
         #expect(!group.contains("PendingInviteActionButtons("))
 
+        // A direct chat whose inviter was blocked: the footer's blocked branch still presents
+        // Decline for a pending invitation, offers no Accept, and declines this chat. The whole
+        // shell file, not one declaration: the footer may be drawn by the conversation itself or
+        // by a view it hands the decline to.
+        let conversation = SourceContract.strippingCommentLines(try SourceContract.source(of: .messengerShell))
+        let blockedBranch = try #require(
+            conversation.range(of: "BlockedConversationComposerNotice()")?.upperBound,
+            "the footer no longer has a blocked branch")
+        let nextBranch = try #require(
+            conversation.range(of: "} else if", range: blockedBranch..<conversation.endIndex)?.lowerBound)
+        let blocked = conversation[blockedBranch..<nextBranch]
+        #expect(blocked.contains("if chat.pendingConfirmation {"))
+        #expect(
+            blocked.contains("BlockedPendingInviteDecline(") && blocked.contains("decline: declineInvite"),
+            "a blocked inviter's chat must still be declinable")
+        let blockedDecline = try SourceContract.viewBody("BlockedPendingInviteDecline", in: .composer)
+        #expect(
+            blockedDecline.contains("PendingInviteActionButtons(")
+                && blockedDecline.contains("accept: nil, decline: decline"))
+        // Where the decline is built (a local `let`, or the argument handed to the footer), it
+        // answers the open chat's invitation.
+        var wiresDecline = false
+        var searchStart = conversation.startIndex
+        while let wiring = conversation.range(of: "declineInvite:", range: searchStart..<conversation.endIndex) {
+            if conversation[wiring.upperBound...].prefix(320).contains("workspace.declineGroupInvite(for: chat") {
+                wiresDecline = true
+                break
+            }
+            searchStart = wiring.upperBound
+        }
+        #expect(wiresDecline, "the footer's decline must answer the open chat's invitation")
+
         // The pair is one tier each, using the shared native push-button modifiers.
         let pairSource = try SourceContract.source(of: .pendingInviteActionButtons)
         #expect(pairSource.contains(".wnPrimaryButtonStyle()"))

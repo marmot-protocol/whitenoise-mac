@@ -32,9 +32,28 @@ struct ContactDetailsView: View {
         return active.accountIdHex.caseInsensitiveCompare(contact.accountIdHex) == .orderedSame
     }
 
-    /// Another profile on this Mac has no blocking here.
+    /// Whether this is the person who sent the open pending invite, while the conversation still
+    /// shows its prompt. The prompt sends you here to check them and, if need be, block them before
+    /// answering; once an ended group or membership replaces it, there is no invite to answer.
+    private var isPendingInviteInviter: Bool {
+        guard let chat = workspace.selectedChat,
+            PendingGroupInviteComposerNotice.isShown(
+                for: chat,
+                isBlockedDirectPeer: chat.directPeerAccountIdHex.map {
+                    blockedUsersModel.isBlocked(accountID: $0)
+                } ?? false
+            ),
+            let inviter = workspace.pendingInviteInviterIdentity(for: chat)
+        else { return false }
+        return inviter.accountIdHex.caseInsensitiveCompare(contact.accountIdHex) == .orderedSame
+    }
+
+    /// Another profile on this Mac has no blocking here, except Block User for the not-yet-blocked
+    /// inviter of the open pending invite — the control the invite prompt itself used to offer,
+    /// which disappeared once the block took.
     private var showsBlocking: Bool {
-        !isLocalProfile
+        if !isLocalProfile { return true }
+        return isPendingInviteInviter && !blockedUsersModel.isBlocked(accountID: contact.accountIdHex)
     }
 
     /// This person's place in the group whose info the profile was opened over. None over a
@@ -104,7 +123,8 @@ struct ContactDetailsView: View {
                     model: blockedUsersModel,
                     accountID: contact.accountIdHex,
                     reporter: session.accountScope?.moderationReporter,
-                    drawsAsDetailsRow: true
+                    drawsAsDetailsRow: true,
+                    blocksThroughReporter: isPendingInviteInviter
                 )
             }
 
@@ -150,7 +170,8 @@ struct ContactDetailsView: View {
                             model: blockedUsersModel,
                             accountID: contact.accountIdHex,
                             reporter: session.accountScope?.moderationReporter,
-                            drawsWithoutSection: true
+                            drawsWithoutSection: true,
+                            blocksThroughReporter: isPendingInviteInviter
                         )
                     }
                 }
