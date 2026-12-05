@@ -13,7 +13,7 @@ import SwiftUI
 /// on empty toolbar space goes to whatever content lies under it, so a table or list there takes
 /// the click and the window cannot be moved. The band claims only the toolbar's strip (above the
 /// window's content layout rect) and lets every other click through; toolbar items sit above
-/// content, so they keep their clicks. In the strip a drag moves the window and a double-click
+/// content, so they keep their clicks. In the strip a drag moves the window (by following the pointer) and a double-click
 /// does what the person chose for a title bar's double-click, and scrolling reaches the content.
 struct WindowDragBand: NSViewRepresentable {
     func makeNSView(context: Context) -> WindowDragBandView { WindowDragBandView() }
@@ -50,7 +50,23 @@ final class WindowDragBandView: NSView {
         if event.clickCount == 2 {
             Self.performTitleBarDoubleClick(in: window)
         } else {
-            window.performDrag(with: event)
+            Self.trackMove(of: window)
+        }
+    }
+
+    /// Moves the window with the pointer until the button is released. `performDrag(with:)` does
+    /// nothing here: the click reaches the band only after the toolbar has passed it on, and the
+    /// window server no longer starts a move for it.
+    private static func trackMove(of window: NSWindow) {
+        let startMouse = NSEvent.mouseLocation
+        let startOrigin = window.frame.origin
+        while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]),
+              next.type == .leftMouseDragged {
+            let mouse = NSEvent.mouseLocation
+            var frame = window.frame
+            frame.origin = NSPoint(x: startOrigin.x + mouse.x - startMouse.x,
+                                   y: startOrigin.y + mouse.y - startMouse.y)
+            window.setFrameOrigin(window.constrainFrameRect(frame, to: window.screen).origin)
         }
     }
 
