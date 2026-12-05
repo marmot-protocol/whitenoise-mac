@@ -881,10 +881,10 @@ struct ChatRowContent: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: MessagesLayout.chatRowTextLineSpacing) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(chat.title)
-                        .font(.body.weight(.semibold))
+                        .font(MessagesRowFont.title)
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                         // A truncated name stays readable in full on hover.
@@ -924,7 +924,7 @@ struct ChatRowContent: View {
                 }
                 HStack(alignment: .top, spacing: 4) {
                     previewText
-                        .font(.callout)
+                        .font(MessagesRowFont.secondary)
                         .foregroundStyle(.secondary)
                         // Always two lines' room, so every row has the same height (M-21).
                         .lineLimit(2, reservesSpace: true)
@@ -950,7 +950,7 @@ struct ChatRowContent: View {
                 }
             }
         }
-        .padding(.vertical, 8)
+        .padding(.vertical, MessagesLayout.chatRowVerticalPadding)
         // The sidebar's own emphasized-selection styling is kept out: the app draws the selection
         // as a quiet fill, and the row keeps its usual colors on it (M-22).
         .environment(\.backgroundProminence, .standard)

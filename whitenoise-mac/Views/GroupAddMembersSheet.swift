@@ -88,6 +88,9 @@ struct GroupAddMembersSheet: View {
                         accessibilityIdentifier: "addMembers.search", keyboard: keyboard, reportsErrors: false,
                         showsPaste: true, autofocus: false
                     )
+                    // The large pill (C15, M-81), the same "Name or npub" field New Chat and New
+                    // Group show, with its Paste button.
+                    .controlSize(.large)
                     // Invite has committed to the text it is resolving; an edit now would be
                     // ambiguous between "invite that one too" and "not that one". Focus comes back
                     // when the resolve ends, so an error can be fixed in place.

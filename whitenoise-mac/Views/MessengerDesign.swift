@@ -441,6 +441,11 @@ enum MessagesLayout {
     static let chatRowAvatarTextSpacing: CGFloat = 12
     /// Inside the open chat's selection fill, between its edge and the row's avatar and badges.
     static let chatRowSelectionPadding: CGFloat = 8
+    /// Above and below a chat row's content, inside its selection fill. People rows elsewhere (the
+    /// member pickers) take the same, so a person reads at one size in every list.
+    static let chatRowVerticalPadding: CGFloat = 8
+    /// Between a chat row's name and the line under it (the preview, or a person's npub).
+    static let chatRowTextLineSpacing: CGFloat = 2
     /// The open chat's selection fill, the rounded rectangle the system sidebar draws (M-22).
     static let chatRowSelectionCornerRadius: CGFloat = 10
     /// How far a chat row's fill reaches past the sidebar list's own 16 pt row inset, on both
@@ -486,6 +491,15 @@ enum MessagesType {
     static let meta = WNTextStyle.medium12
     static let sectionHeader = WNTextStyle.semiBold12
     static let badge = WNTextStyle.semiBold12
+}
+
+/// The chat list row's two type styles, shared with the rows that list people the same way (the
+/// member pickers), so a name and the line under it look the same wherever they stand.
+enum MessagesRowFont {
+    /// The chat's or person's name.
+    static let title = Font.body.weight(.semibold)
+    /// The line under the name: a chat's preview, a person's npub.
+    static let secondary = Font.callout
 }
 
 struct MessagesSearchField: View {

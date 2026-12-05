@@ -1446,13 +1446,15 @@ private struct ComposeContactRow: View {
                         isSelected: false
                     )
                 }
-                VStack(alignment: .leading, spacing: 2) {
+                // The chat list row's type and spacing (name, then the npub where a chat shows its
+                // preview), so a person looks the same here as in the sidebar.
+                VStack(alignment: .leading, spacing: MessagesLayout.chatRowTextLineSpacing) {
                     Text(title)
-                        .font(.body)
+                        .font(MessagesRowFont.title)
                         .foregroundStyle(Color(nsColor: .labelColor))
                         .lineLimit(1)
                     Text(subtitle)
-                        .font(.caption)
+                        .font(MessagesRowFont.secondary)
                         .foregroundStyle(Color(nsColor: .secondaryLabelColor))
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -1474,7 +1476,7 @@ private struct ComposeContactRow: View {
                 }
             }
             .padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
-            .padding(.vertical, 6)
+            .padding(.vertical, MessagesLayout.chatRowVerticalPadding)
             // Rows are known to the keyboard route by account id, the seed their avatar uses.
             .background {
                 // A picked person wears the one selection fill, as a picked chat does.
