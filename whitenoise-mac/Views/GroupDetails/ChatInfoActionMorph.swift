@@ -88,6 +88,9 @@ enum ChatInfoActionMorphMetrics {
     /// as wide as the toolbar's glass ✕ over the pane (36 pt on macOS 26); at 22 pt the circles
     /// measured 2 pt smaller than the ✕ beside them.
     static let glyphSize: CGFloat = 24
+    /// The whole circle: what the large glass button draws around `glyphSize`, for the one circle
+    /// that has to draw its own glass (a menu's label, which `.buttonStyle(.glass)` leaves flat).
+    static let circleDiameter: CGFloat = 36
 }
 
 /// A quick action: a clear glass circle (bordered before macOS 26) holding one symbol.
