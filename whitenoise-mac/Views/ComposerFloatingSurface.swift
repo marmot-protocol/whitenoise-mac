@@ -167,6 +167,10 @@ extension View {
 /// conversation's window when it closes, so the composer types on.
 struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
     let isPresented: Bool
+    /// A near-opaque page of the window's background under the content, inside the glass, for a
+    /// dense surface (the emoji grid): dark bubbles behind it would otherwise show through as bands
+    /// between the rows. The glass keeps its rim and shadow around it.
+    var pageOpacity: Double = 0
     let onOutsideClick: () -> Void
     @ViewBuilder let content: () -> Content
 
@@ -182,8 +186,14 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
         let coordinator = context.coordinator
         coordinator.onOutsideClick = onOutsideClick
         if isPresented {
+            let shape = RoundedRectangle(cornerRadius: ComposerGlassPanel.cornerRadius, style: .continuous)
             coordinator.show(
-                AnyView(content().environment(\.self, context.environment)),
+                AnyView(
+                    content()
+                        .background(Color(nsColor: .windowBackgroundColor).opacity(pageOpacity), in: shape)
+                        .clipShape(shape)
+                        .environment(\.self, context.environment)
+                ),
                 from: view
             )
         } else {

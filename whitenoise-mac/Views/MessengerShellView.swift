@@ -1242,6 +1242,7 @@ private struct ConversationView: View {
                             && !model.dictation.isActive && !workspace.isRecordingVoiceMessage
                             && workspace.stagedVoiceMessage == nil
                             && ConversationFooterLayout.showsComposer(for: chat, isBlockedDirectPeer: isBlockedDirectPeer),
+                        pageOpacity: 0.9,
                         onOutsideClick: closeComposerEmojiPicker
                     ) {
                         ChatEmojiPicker(
