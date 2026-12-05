@@ -2,11 +2,12 @@
 //  SharedMediaViewerHost.swift
 //  whitenoise-mac
 //
-//  Where the shared-media viewer is drawn: over the whole window — chat list, conversation and
-//  Chat Info — rather than inside the pane that opened it. Chat Info asks for it; the window's
-//  root shell draws it.
+//  Where the shared-media viewer is drawn: over the whole window — chat list, conversation, Chat
+//  Info and the window's own toolbar and buttons — rather than inside the pane that opened it.
+//  Chat Info asks for it; the window's root shell draws it and hides the window chrome under it.
 //
 
+import AppKit
 import SwiftUI
 
 /// Who sent a photo or video, as the viewer's top bar names them.
@@ -59,11 +60,107 @@ struct SharedMediaViewerLayer: View {
                     onClose: host.dismiss
                 )
                 .id(content.id)
-                .transition(.opacity)
+                // It cuts in rather than fading: the window's toolbar goes in the same update, and
+                // a fade would show the panes moving up into the space it leaves. Closing fades,
+                // over the panes already back in place.
+                .transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
         }
         .animation(.smooth(duration: 0.18), value: host.content?.id)
     }
+}
+
+extension View {
+    /// Hides the window's toolbar and its close, minimise and zoom buttons while `host` shows a
+    /// viewer, so nothing of the app is drawn over the viewer's black, and puts them back — with
+    /// keyboard focus where it was — when it closes.
+    func sharedMediaViewerWindowChrome(_ host: SharedMediaViewerHost) -> some View {
+        let isConcealed = host.content != nil
+        return
+            self
+            .toolbarVisibility(isConcealed ? .hidden : .automatic, for: .windowToolbar)
+            .background { SharedMediaViewerWindowButtons(isConcealed: isConcealed) }
+    }
+}
+
+/// The window's standard buttons, which SwiftUI has no modifier for: hidden through the hosting
+/// window while the viewer is up, and only the ones this hid are shown again.
+private struct SharedMediaViewerWindowButtons: NSViewRepresentable {
+    let isConcealed: Bool
+
+    func makeNSView(context: Context) -> ButtonsView {
+        ButtonsView()
+    }
+
+    func updateNSView(_ nsView: ButtonsView, context: Context) {
+        nsView.setConcealed(isConcealed)
+    }
+
+    static func dismantleNSView(_ nsView: ButtonsView, coordinator: ()) {
+        nsView.setConcealed(false)
+    }
+
+    final class ButtonsView: NSView {
+        private var wantsConcealed = false
+        /// The window whose buttons are hidden, while they are.
+        private weak var concealedWindow: NSWindow?
+        private var hiddenButtons: [NSButton] = []
+        /// What had keyboard focus when the viewer opened, given back when it closes in case
+        /// hiding the toolbar moved it.
+        private weak var focusedResponder: NSResponder?
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            apply()
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            if newWindow !== concealedWindow { restore() }
+            super.viewWillMove(toWindow: newWindow)
+        }
+
+        func setConcealed(_ concealed: Bool) {
+            wantsConcealed = concealed
+            apply()
+        }
+
+        private func apply() {
+            if wantsConcealed, let window, concealedWindow == nil {
+                conceal(in: window)
+            } else if !wantsConcealed {
+                restore()
+            }
+        }
+
+        private func conceal(in window: NSWindow) {
+            concealedWindow = window
+            focusedResponder = window.firstResponder
+            for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
+                guard let button = window.standardWindowButton(type), !button.isHidden else { continue }
+                button.isHidden = true
+                hiddenButtons.append(button)
+            }
+        }
+
+        private func restore() {
+            guard let window = concealedWindow else { return }
+            concealedWindow = nil
+            for button in hiddenButtons { button.isHidden = false }
+            hiddenButtons = []
+            if let responder = focusedResponder, window.firstResponder !== responder,
+                responder === window || (responder as? NSView)?.window === window
+            {
+                window.makeFirstResponder(responder)
+            }
+            focusedResponder = nil
+        }
+    }
+}
+
+#Preview("Window buttons") {
+    Color.clear.background { SharedMediaViewerWindowButtons(isConcealed: false) }
 }
 
 #Preview("Closed") {

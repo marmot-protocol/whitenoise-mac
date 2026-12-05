@@ -136,6 +136,8 @@ struct MessengerShellView: View {
         // Over the split view — chat list, conversation and inspector alike — and under the
         // banners and toasts below, so a save started from the viewer confirms itself over it.
         .overlay { SharedMediaViewerLayer(host: mediaViewer) }
+        // The viewer covers the window's toolbar and buttons too, so they step aside while it is up.
+        .sharedMediaViewerWindowChrome(mediaViewer)
         // Through the environment rather than each pane's initialiser, so every conversation in this
         // window opens the same viewer however it was built.
         .environment(mediaViewer)
