@@ -355,11 +355,11 @@ struct ChatEmojiPicker: View {
     /// The rail's jumps, only to sections the grid actually shows, in the grid's order.
     private var railSections: [ChatEmojiRailSelection] {
         var sections: [ChatEmojiRailSelection] = []
-        if !model.catalog.recents(from: recentEmoji).isEmpty {
-            sections.append(.recent)
-        }
         if onEditQuickReactions != nil, !quickReactions.isEmpty {
             sections.append(.quick)
+        }
+        if !model.catalog.recents(from: recentEmoji).isEmpty {
+            sections.append(.recent)
         }
         if let custom, !CustomEmojiSendCatalog.pickerGroups(custom.sendables).isEmpty {
             sections.append(.custom)
@@ -402,9 +402,19 @@ private struct ChatEmojiGridContent: View {
                     // Headers scroll with their emoji: a plain caption on the popover, with no band
                     // of its own to pin.
                     LazyVStack(alignment: .leading, spacing: 10) {
-                        // Recently Used leads, then Custom Emoji, then the standard categories: the
-                        // order of the system character viewer and Messages.
+                        // Quick Reactions lead where offered (M-187), then Recently Used, Custom Emoji
+                        // and the standard categories: the system character viewer's order.
                         if trimmed.isEmpty {
+                            if let onEditQuickReactions, !quickReactions.isEmpty {
+                                ChatEmojiQuickReactionsSection(
+                                    entries: model.catalog.recents(from: quickReactions),
+                                    disabledEmoji: disabledEmoji,
+                                    onEdit: onEditQuickReactions,
+                                    onPick: onPickStandard
+                                )
+                                .reportsTopSection(.quick, to: onVisibleSectionChange)
+                                .id("quick")
+                            }
                             let recents = model.catalog.recents(from: recentEmoji)
                             if !recents.isEmpty {
                                 ChatEmojiSection(
@@ -415,16 +425,6 @@ private struct ChatEmojiGridContent: View {
                                 )
                                 .reportsTopSection(.recent, to: onVisibleSectionChange)
                                 .id("recent")
-                            }
-                            if let onEditQuickReactions, !quickReactions.isEmpty {
-                                ChatEmojiQuickReactionsSection(
-                                    entries: model.catalog.recents(from: quickReactions),
-                                    disabledEmoji: disabledEmoji,
-                                    onEdit: onEditQuickReactions,
-                                    onPick: onPickStandard
-                                )
-                                .reportsTopSection(.quick, to: onVisibleSectionChange)
-                                .id("quick")
                             }
                         }
                         if let custom {

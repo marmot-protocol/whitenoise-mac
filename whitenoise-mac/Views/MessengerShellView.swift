@@ -787,6 +787,11 @@ private struct ConversationView: View {
     @State private var isComposerExpanded = false
     @State private var isComposerMultiline = false
     @State private var isHoveringComposerField = false
+    /// The macOS 26 `+` menu's entries while it is open (nil when closed), drawn over the whole
+    /// conversation because the footer that holds the `+` clips what grows out of it.
+    @State private var attachmentMenuOptions: [ComposerAttachmentOption]?
+    @State private var attachmentMenuHighlight: ComposerAttachmentOption?
+    @State private var attachmentMenuChoice: ComposerAttachmentOption?
     /// Where the field's caret is, read when dictation starts. Not observed: it changes with every
     /// caret move and nothing redraws from it.
     @State private var composerCaret = ComposerCaretTracker()
@@ -1176,6 +1181,23 @@ private struct ConversationView: View {
                         }
                     }
                 }
+                .overlay(alignment: .bottomLeading) {
+                    // The `+` menu (M-179): its lower leading corner on the `+` circle's, at the
+                    // footer's inset, so it reads as the circle grown into a panel.
+                    if let options = attachmentMenuOptions {
+                        ComposerAttachmentMorphMenu(
+                            options: options,
+                            highlighted: $attachmentMenuHighlight,
+                            onSelect: { option in
+                                closeAttachmentMenu()
+                                attachmentMenuChoice = option
+                            },
+                            onClose: closeAttachmentMenu
+                        )
+                        .padding(.leading, ConversationFooterLayout.horizontalInset)
+                        .padding(.bottom, ConversationFooterLayout.bottomInset)
+                    }
+                }
                 .overlay(alignment: .bottomTrailing) {
                     // The emoji panel stands over the transcript above the field's trailing end,
                     // with no tail (M-178); like the mention picker it never changes the footer's
@@ -1211,6 +1233,7 @@ private struct ConversationView: View {
                 .onChange(of: chat.id) { _, _ in
                     isComposerEmojiPickerPresented = false
                     isComposerExpanded = false
+                    attachmentMenuOptions = nil
                 }
             }
             .overlay {
@@ -1561,7 +1584,9 @@ private struct ConversationView: View {
                             in: chat,
                             isPeerBlocked: isBlockedDirectPeer,
                             isEditing: workspace.editingMessageContext != nil
-                        ) ? { isPollComposerPresented = true } : nil
+                        ) ? { isPollComposerPresented = true } : nil,
+                        menuRequest: $attachmentMenuOptions,
+                        chosenOption: $attachmentMenuChoice
                     )
                 }
 
@@ -1815,6 +1840,11 @@ private struct ConversationView: View {
     }
 
     /// Closes the emoji panel and hands the keyboard back to the field.
+    private func closeAttachmentMenu() {
+        attachmentMenuHighlight = nil
+        withAnimation(.snappy(duration: 0.24)) { attachmentMenuOptions = nil }
+    }
+
     private func closeComposerEmojiPicker() {
         guard isComposerEmojiPickerPresented else { return }
         isComposerEmojiPickerPresented = false

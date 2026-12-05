@@ -82,7 +82,8 @@ nonisolated enum ComposerAttachmentOption: String, CaseIterable, Hashable, Senda
 ///
 /// On macOS 26 the menu is the circle's own glass growing upward into a panel, its lower leading
 /// corner kept where the circle sits, with the `+` turned into a ✕ in the same place; closing runs
-/// it back. It is drawn in the conversation's view tree, over the transcript, and reads the
+/// it back. The conversation draws it (`menuRequest`), over the transcript and outside the footer,
+/// which on macOS 26 is an AppKit accessory that clips what it hosts; it reads the
 /// window's clicks and keys the way a menu does: Up and Down move the highlight, Return chooses,
 /// Escape or a click outside closes. Earlier systems keep AppKit's own menu, popped up above the
 /// circle so it never runs off the window's bottom edge.
@@ -105,11 +106,15 @@ struct ComposerAttachmentMenu: View {
     var onCustomEmoji: (() -> Void)? = nil
     var onCreatePoll: (() -> Void)? = nil
 
+    /// Set while the macOS 26 menu is open: the entries the conversation draws it with
+    /// (`ComposerAttachmentMorphMenu`). Nil closes it.
+    @Binding var menuRequest: [ComposerAttachmentOption]?
+    /// What was chosen in the conversation's menu; the `+` acts on it once the glass is back in
+    /// the circle, and clears it.
+    @Binding var chosenOption: ComposerAttachmentOption?
+
     @State private var popoverPage: ComposerAttachmentPopoverPage?
     @State private var anchor = ComposerAttachmentMenuAnchor()
-    @State private var isMenuOpen = false
-    @State private var highlighted: ComposerAttachmentOption?
-    @Namespace private var glassNamespace
 
     private var availableOptions: [ComposerAttachmentOption] {
         ComposerAttachmentOption.available(
@@ -121,35 +126,8 @@ struct ComposerAttachmentMenu: View {
     }
 
     var body: some View {
-        Group {
-            if #available(macOS 26.0, *) {
-                GlassEffectContainer {
-                    ComposerAttachmentCircle(
-                        anchor: anchor, isDisabled: isDisabled, isMenuOpen: isMenuOpen,
-                        glassNamespace: glassNamespace, open: open)
-                        .overlay(alignment: .bottomLeading) {
-                            if isMenuOpen {
-                                ComposerAttachmentMorphMenu(
-                                    options: availableOptions,
-                                    highlighted: $highlighted,
-                                    onSelect: { option in close(then: { select(option) }) },
-                                    onClose: { close() }
-                                )
-                                .glassEffect(
-                                    .regular,
-                                    in: RoundedRectangle(
-                                        cornerRadius: ComposerAttachmentMorphMetrics.cornerRadius, style: .continuous)
-                                )
-                                .glassEffectID("composer.plus", in: glassNamespace)
-                            }
-                        }
-                }
-            } else {
-                ComposerAttachmentCircle(
-                    anchor: anchor, isDisabled: isDisabled, isMenuOpen: false,
-                    glassNamespace: glassNamespace, open: open)
-            }
-        }
+        ComposerAttachmentCircle(
+            anchor: anchor, isDisabled: isDisabled, isMenuOpen: menuRequest != nil, open: open)
         .popover(
             isPresented: Binding(
                 get: { popoverPage != nil },
@@ -169,30 +147,23 @@ struct ComposerAttachmentMenu: View {
             }
         }
         .onChange(of: isDisabled) { _, disabled in
-            if disabled { close() }
+            if disabled { menuRequest = nil }
+        }
+        .onChange(of: chosenOption) { _, option in
+            guard let option else { return }
+            chosenOption = nil
+            // Once the glass is back in the circle, so a picker or panel never opens over the
+            // menu still shrinking.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { select(option) }
         }
     }
 
     private func open() {
         guard !isDisabled, !availableOptions.isEmpty else { return }
         if #available(macOS 26.0, *) {
-            highlighted = nil
-            withAnimation(.snappy(duration: 0.28)) { isMenuOpen = true }
+            withAnimation(.snappy(duration: 0.28)) { menuRequest = availableOptions }
         } else {
             anchor.popUp(options: availableOptions, select: select)
-        }
-    }
-
-    private func close(then action: (() -> Void)? = nil) {
-        guard isMenuOpen else {
-            action?()
-            return
-        }
-        withAnimation(.snappy(duration: 0.24)) { isMenuOpen = false }
-        if let action {
-            // Once the glass is back in the circle, so a picker or panel never opens over the
-            // menu still shrinking.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: action)
         }
     }
 
@@ -227,12 +198,11 @@ struct ComposerAttachmentMenu: View {
 }
 
 /// The `+`'s 36 pt glass circle, the size of the one-line field beside it. While the menu is
-/// open the circle hands its glass to the menu (same `glassEffectID`) and steps back.
+/// open its `+` steps back under the menu's ✕.
 private struct ComposerAttachmentCircle: View {
     let anchor: ComposerAttachmentMenuAnchor
     let isDisabled: Bool
     let isMenuOpen: Bool
-    let glassNamespace: Namespace.ID
     let open: () -> Void
 
     var body: some View {
@@ -254,8 +224,7 @@ private struct ComposerAttachmentCircle: View {
         if #available(macOS 26.0, *) {
             button
                 .opacity(isMenuOpen ? 0 : 1)
-                .glassEffect(isMenuOpen ? .identity : .regular.interactive(), in: Circle())
-                .glassEffectID(isMenuOpen ? "composer.plus.hidden" : "composer.plus", in: glassNamespace)
+                .glassEffect(.regular.interactive(), in: Circle())
         } else {
             button
                 .background {
@@ -267,7 +236,7 @@ private struct ComposerAttachmentCircle: View {
     }
 }
 
-private enum ComposerAttachmentMorphMetrics {
+enum ComposerAttachmentMorphMetrics {
     static let cornerRadius: CGFloat = 18
     static let rowHeight: CGFloat = 30
     static let width: CGFloat = 200
@@ -275,8 +244,9 @@ private enum ComposerAttachmentMorphMetrics {
     static let inset: CGFloat = 6
 }
 
-/// The menu the `+` circle grows into: the rows, then the ✕ in the circle's place.
-private struct ComposerAttachmentMorphMenu: View {
+/// The menu the `+` circle grows into: the rows, then the ✕ in the circle's place. Drawn by the
+/// conversation over the circle, its lower leading corner on the circle's, in glass of its own.
+struct ComposerAttachmentMorphMenu: View {
     let options: [ComposerAttachmentOption]
     @Binding var highlighted: ComposerAttachmentOption?
     let onSelect: (ComposerAttachmentOption) -> Void
@@ -322,7 +292,9 @@ private struct ComposerAttachmentMorphMenu: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.string("Add attachment"))
-        .transition(.opacity)
+        .modifier(ComposerAttachmentMorphGlass())
+        // Grows out of the circle's corner and shrinks back into it.
+        .transition(.scale(scale: 0.2, anchor: .bottomLeading).combined(with: .opacity))
     }
 
     private func handleKey(_ event: NSEvent) -> Bool {
@@ -351,6 +323,19 @@ private struct ComposerAttachmentMorphMenu: View {
             return
         }
         self.highlighted = options[min(max(index + step, 0), options.count - 1)]
+    }
+}
+
+/// The menu's own glass (macOS 26, the only system that shows this menu); material in previews
+/// on earlier systems.
+private struct ComposerAttachmentMorphGlass: ViewModifier {
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: ComposerAttachmentMorphMetrics.cornerRadius, style: .continuous)
+        if #available(macOS 26.0, *) {
+            content.glassEffect(.regular, in: shape)
+        } else {
+            content.background(.regularMaterial, in: shape)
+        }
     }
 }
 
@@ -396,7 +381,6 @@ private struct ComposerAttachmentMorphRow: View {
         onSelect: { _ in },
         onClose: {}
     )
-    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
     .padding()
 }
 
@@ -499,13 +483,17 @@ private enum ComposerAttachmentPopoverPage {
             sendGIF: { _ in },
             stickers: .preview(),
             onCustomEmoji: {},
-            onCreatePoll: {}
+            onCreatePoll: {},
+            menuRequest: .constant(nil),
+            chosenOption: .constant(nil)
         )
         ComposerAttachmentMenu(
             giphyAPIKey: nil,
             isDisabled: true,
             onAttachFiles: {},
-            sendGIF: { _ in }
+            sendGIF: { _ in },
+            menuRequest: .constant(nil),
+            chosenOption: .constant(nil)
         )
     }
     .padding()
