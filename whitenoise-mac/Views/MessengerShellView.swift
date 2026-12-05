@@ -905,6 +905,11 @@ private struct ConversationView: View {
             moderationReporter: session.accountScope?.moderationReporter,
             isSelectionMode: workspace.isTimelineSelectionMode,
             isBlockedDirectPeer: isBlockedDirectPeer,
+            declineInvite: { [workspace, chat, advisory = session.accountScope?.groupChangeAdvisory] confirm in
+                await workspace.declineGroupInvite(for: chat, confirmAdminStepDown: confirm, advisory: advisory)
+            },
+            isDecliningInvite: workspace.isDecliningGroupInvite,
+            isAcceptingInvite: workspace.isAcceptingGroupInvite,
             measuredHeight: $floatingComposerHeight
         ) {
             if agentTranscript.hasAgentActivity || model.agents.failure != nil {
@@ -2173,6 +2178,13 @@ private struct ConversationFooter<Composer: View>: View {
     let moderationReporter: ModerationReporter?
     let isSelectionMode: Bool
     let isBlockedDirectPeer: Bool
+    /// Declines this chat's invitation where the footer offers it without the invite prompt (a
+    /// direct chat whose inviter was blocked).
+    let declineInvite: (_ confirmAdminStepDown: @escaping @MainActor () async -> Bool) async -> Void
+    /// That decline is waiting on the core.
+    let isDecliningInvite: Bool
+    /// An invitation is being accepted, which holds every decline until it finishes.
+    let isAcceptingInvite: Bool
     @Binding var measuredHeight: CGFloat
     let composer: Composer
 
@@ -2184,6 +2196,9 @@ private struct ConversationFooter<Composer: View>: View {
         moderationReporter: ModerationReporter?,
         isSelectionMode: Bool,
         isBlockedDirectPeer: Bool,
+        declineInvite: @escaping (_ confirmAdminStepDown: @escaping @MainActor () async -> Bool) async -> Void,
+        isDecliningInvite: Bool,
+        isAcceptingInvite: Bool,
         measuredHeight: Binding<CGFloat>,
         @ViewBuilder composer: () -> Composer
     ) {
@@ -2194,6 +2209,9 @@ private struct ConversationFooter<Composer: View>: View {
         self.moderationReporter = moderationReporter
         self.isSelectionMode = isSelectionMode
         self.isBlockedDirectPeer = isBlockedDirectPeer
+        self.declineInvite = declineInvite
+        self.isDecliningInvite = isDecliningInvite
+        self.isAcceptingInvite = isAcceptingInvite
         self._measuredHeight = measuredHeight
         // Built by the caller's body, so the state the composer reads is that view's dependency
         // wherever the footer is hosted.
@@ -2218,12 +2236,14 @@ private struct ConversationFooter<Composer: View>: View {
                         MembershipEndedComposerNotice(membership: chat.selfMembership)
                     } else if isBlockedDirectPeer {
                         BlockedConversationComposerNotice()
+                        // The invitation is answered here (M-6); blocking its sender must not
+                        // leave it without a way to decline.
+                        if chat.pendingConfirmation {
+                            BlockedPendingInviteDecline(
+                                decline: declineInvite, isDeclining: isDecliningInvite, isAccepting: isAcceptingInvite)
+                        }
                     } else if chat.pendingConfirmation {
-                        PendingGroupInviteComposerNotice(
-                            chat: chat,
-                            blockedUsersModel: blockedUsersModel,
-                            moderationReporter: moderationReporter
-                        )
+                        PendingGroupInviteComposerNotice(chat: chat)
                     } else if BlockedLeavePresentation.isBlocked(
                         leaveRequestPending: chat.leaveRequestPending, leaveBlocked: chat.leaveBlocked)
                     {
@@ -2239,6 +2259,19 @@ private struct ConversationFooter<Composer: View>: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 14)
+                // M-17: the centered invite prompt (and the blocked footer beside it) has no field
+                // or card of its own, so the footer's
+                // standard surface runs to the conversation's sides and bottom and keeps scrolled
+                // messages out from under its text. Inside the measured footer, so the reserved
+                // height still covers it.
+                .background {
+                    if PendingGroupInviteComposerNotice.isShown(for: chat, isBlockedDirectPeer: isBlockedDirectPeer)
+                        || isBlockedDirectPeer
+                    {
+                        MessagesComposerBarBackground()
+                            .ignoresSafeArea(edges: .bottom)
+                    }
+                }
             }
         }
         .onGeometryChange(for: CGFloat.self) { proxy in
@@ -2400,6 +2433,9 @@ private struct EmptyDetailView: View {
             moderationReporter: nil,
             isSelectionMode: false,
             isBlockedDirectPeer: false,
+            declineInvite: { _ in },
+            isDecliningInvite: false,
+            isAcceptingInvite: false,
             measuredHeight: $height
         ) {
             Text(verbatim: "Composer")

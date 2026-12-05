@@ -15,6 +15,10 @@ struct ContactBlockingSection: View {
     /// Implies `drawsAsDetailsRow`. Callers keep a blocked person's neutral Unblock in a section
     /// of its own, so this is meant for the not-yet-blocked state.
     var drawsWithoutSection = false
+    /// Sends plain Block through `reporter` too (whenever there is one), which reports a block
+    /// that did not take instead of failing silently. Used for a pending invite's inviter, the
+    /// route the invite prompt's own Block button used to take.
+    var blocksThroughReporter = false
 
     @State private var pendingIntent: Bool?
 
@@ -48,7 +52,8 @@ struct ContactBlockingSection: View {
             }
         }
         .contactBlockConfirmation(
-            intent: $pendingIntent, model: model, accountID: accountID, reporter: reporter)
+            intent: $pendingIntent, model: model, accountID: accountID, reporter: reporter,
+            blocksThroughReporter: blocksThroughReporter)
     }
 
     /// The rows inside this view's own section.
@@ -67,6 +72,12 @@ struct ContactBlockingSection: View {
         if let uncertainIntent = model?.uncertainIntent,
             uncertainIntent.accountID == accountID.lowercased()
         {
+            // A retried Block for a pending invite's inviter asks again, so a Block and Report
+            // whose block went uncertain is not finished as a bare block that never reports.
+            if blocksThroughReporter, uncertainIntent.blocked {
+                pendingIntent = true
+                return
+            }
             Task {
                 await model?.setBlocked(uncertainIntent.blocked, accountID: uncertainIntent.accountID)
             }
@@ -79,16 +90,19 @@ struct ContactBlockingSection: View {
 extension View {
     /// The Block / Unblock question for one account: Block and Report when this build can reach the
     /// White Noise team, then Block User or Unblock User, and Cancel. `intent` is the pending
-    /// answer — `true` to block, `false` to unblock, `nil` while nothing is asked. Shared by the
+    /// answer — `true` to block, `false` to unblock, `nil` while nothing is asked. `blocksThroughReporter` sends a plain Block through the reporter as well (a pending invite's inviter). Shared by the
     /// block rows and a group member's menu, so both ask the same question.
     func contactBlockConfirmation(
         intent: Binding<Bool?>,
         model: BlockedUsersViewModel?,
         accountID: String,
-        reporter: ModerationReporter?
+        reporter: ModerationReporter?,
+        blocksThroughReporter: Bool = false
     ) -> some View {
         modifier(
-            ContactBlockConfirmation(intent: intent, model: model, accountID: accountID, reporter: reporter))
+            ContactBlockConfirmation(
+                intent: intent, model: model, accountID: accountID, reporter: reporter,
+                blocksThroughReporter: blocksThroughReporter))
     }
 }
 
@@ -97,6 +111,7 @@ private struct ContactBlockConfirmation: ViewModifier {
     let model: BlockedUsersViewModel?
     let accountID: String
     let reporter: ModerationReporter?
+    let blocksThroughReporter: Bool
 
     func body(content: Content) -> some View {
         content.confirmationDialog(
@@ -121,7 +136,11 @@ private struct ContactBlockConfirmation: ViewModifier {
                     intent ? L10n.string("Block User") : L10n.string("Unblock User"),
                     role: intent ? .destructive : nil
                 ) {
-                    Task { await model?.setBlocked(intent, accountID: accountID) }
+                    if intent, blocksThroughReporter, let reporter, let reportedAccountId {
+                        reporter.startBlocking(accountIdHex: reportedAccountId, reporting: false)
+                    } else {
+                        Task { await model?.setBlocked(intent, accountID: accountID) }
+                    }
                 }
             }
             Button(L10n.string("Cancel"), role: .cancel) {}
