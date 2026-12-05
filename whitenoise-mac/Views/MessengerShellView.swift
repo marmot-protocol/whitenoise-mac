@@ -1769,8 +1769,11 @@ private struct ConversationView: View {
                         MessagesComposerFieldBackground()
                     }
                 }
-                .onHover { hovering in
-                    withAnimation(.easeOut(duration: 0.15)) { isHoveringComposerField = hovering }
+                // AppKit's tracking, not `onHover`: the text view covers most of the field.
+                .background {
+                    ComposerHoverTracker { hovering in
+                        withAnimation(.easeOut(duration: 0.15)) { isHoveringComposerField = hovering }
+                    }
                 }
             }
         }

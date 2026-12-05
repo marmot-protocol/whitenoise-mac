@@ -74,6 +74,57 @@ struct ComposerSurfaceEventMonitor: NSViewRepresentable {
     }
 }
 
+/// Reports the pointer entering and leaving its frame through an AppKit tracking area. For a
+/// region that is mostly an AppKit view (the composer's text view): SwiftUI's `onHover` loses the
+/// pointer once it is over the hosted view, and a tracking area reports it whatever is on top.
+/// Put it in the region's background; it takes no clicks.
+struct ComposerHoverTracker: NSViewRepresentable {
+    let onHover: (Bool) -> Void
+
+    func makeNSView(context: Context) -> TrackingView {
+        let view = TrackingView()
+        view.onHover = onHover
+        return view
+    }
+
+    func updateNSView(_ view: TrackingView, context: Context) {
+        view.onHover = onHover
+    }
+
+    final class TrackingView: NSView {
+        var onHover: (Bool) -> Void = { _ in }
+        private var isInside = false
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach(removeTrackingArea)
+            addTrackingArea(
+                NSTrackingArea(
+                    rect: .zero,
+                    options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                    owner: self
+                )
+            )
+        }
+
+        override func mouseEntered(with event: NSEvent) { report(true) }
+        override func mouseExited(with event: NSEvent) { report(false) }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window == nil { report(false) }
+        }
+
+        private func report(_ inside: Bool) {
+            guard inside != isInside else { return }
+            isInside = inside
+            onHover(inside)
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+}
+
 /// Key codes the floating surfaces read.
 enum ComposerSurfaceKey {
     static let escape: UInt16 = 53
