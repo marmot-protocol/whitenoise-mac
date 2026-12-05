@@ -179,11 +179,23 @@ nonisolated enum DeviceLinkPresentation {
         signIn.beforeThisDevice ? L10n.string("Do You Still Have This Device?") : L10n.string("Was This You?")
     }
 
+    /// The self-reported client claim for an unrecognized sign-in, bidi-isolated and length-capped.
+    static func clientClaim(for signIn: UnrecognizedSignInFfi) -> String {
+        let raw = signIn.client.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return L10n.string("Unknown app") }
+        let resolved = clientName(raw)
+        let capped = resolved.count > 40 ? String(resolved.prefix(39)) + "…" : resolved
+        return String(
+            format: L10n.string("Says it’s: %@"),
+            PeerDisplayText.templateFragment(capped)
+        )
+    }
+
     /// The line under a sign-in, on the link suggestion and in Settings → Devices alike:
-    /// "White Noise · Signed in before this Mac. Last seen 2 hours ago."
+    /// "Says it’s: White Noise · Signed in before this Mac. Last seen 2 hours ago."
     static func subtitle(for signIn: UnrecognizedSignInFfi, now: Date = Date()) -> String {
         [
-            signIn.client.isEmpty ? L10n.string("Unknown app") : clientName(signIn.client),
+            clientClaim(for: signIn),
             message(for: signIn, now: now),
         ].joined(separator: " · ")
     }
@@ -213,6 +225,14 @@ nonisolated enum DeviceLinkPresentation {
                 format: L10n.string("A key package this Mac didn’t make appeared in its place %@. It was replaced."),
                 relative(item.occurredAt, now: now))
         }
+    }
+
+    static var compromiseNextSteps: [String] {
+        [
+            L10n.string("1. Remove any device you don’t recognise."),
+            L10n.string("2. If you use a signer app, remove apps you don’t recognise there."),
+            L10n.string("3. Move to a new account; your contacts will need to add it."),
+        ]
     }
 
     // MARK: Moves

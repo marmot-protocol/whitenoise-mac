@@ -267,6 +267,29 @@ struct MainWindowSurfacesTests: WorkspaceTestSupport {
         )
         #expect(overdue.hasWarnings)
         #expect(overdue.isKeyPackageRefreshOverdue)
+
+        let signIns = AccountDeviceWarningSummary.from(
+            compromiseItems: [],
+            deviceGroupStalled: false,
+            keyPackageRefreshOverdue: false,
+            reviewableSignInCount: 2
+        )
+        #expect(signIns.hasWarnings)
+        #expect(signIns.reviewableSignInCount == 2)
+    }
+
+    @MainActor
+    @Test func sidebarBannerDrawsNeutralNoticeForReviewableSignIns() {
+        let banner = AccountDeviceWarningsBannerContent(
+            summary: AccountDeviceWarningSummary(
+                compromiseMessages: [],
+                isDeviceGroupStalled: false,
+                isKeyPackageRefreshOverdue: false,
+                reviewableSignInCount: 1
+            ),
+            onReview: {}
+        )
+        assertNonZeroLayout(banner, width: 300)
     }
 
     @MainActor

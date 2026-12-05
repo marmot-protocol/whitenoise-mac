@@ -60,13 +60,15 @@ final class AccountScope {
     init(
         account: AccountItem,
         runtime: any MarmotRuntime,
+        linkedDevicesNotices: LinkedDevicesNoticeFileStore? = nil,
         relayListsDidChange: @escaping @MainActor () -> Void = {},
         attachmentsDidChange: @escaping @MainActor () async -> Void = {},
         removeAccount: DeleteProfileViewModel.RemoveAccount? = nil,
         groupDisbandHooks: GroupDisbandHooks = GroupDisbandHooks(),
         chatsDidChange: @escaping @MainActor (ChatListBatchChanges) async -> Void = { _ in },
         globalMessageSearchScopes: @escaping @MainActor () -> [GlobalMessageSearchScope] = { [] },
-        globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none }
+        globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none },
+        postSecurityNotification: @escaping @MainActor (LocalNotificationRequest) async -> Bool = { _ in false }
     ) {
         let attachmentPolicy = AttachmentPolicyController(accountRef: account.accountRef, runtime: runtime)
         let blockedUsers = BlockedUsersViewModel(accountRef: account.accountRef, runtime: runtime)
@@ -132,13 +134,15 @@ final class AccountScope {
             accountIdHex: account.accountIdHex,
             runtime: runtime
         )
-        let linkedDevicesNotices = LinkedDevicesNoticeFileStore(storageRootPath: runtime.storageRootPath)
+        let linkedDevicesNotices =
+            linkedDevicesNotices ?? LinkedDevicesNoticeFileStore(storageRootPath: runtime.storageRootPath)
         self.linkedDevicesNotices = linkedDevicesNotices
         self.deviceLinking = DeviceLinkingViewModel(
             accountRef: account.accountRef,
             accountIdHex: account.accountIdHex,
             runtime: runtime,
-            noticeStore: linkedDevicesNotices
+            noticeStore: linkedDevicesNotices,
+            onSecurityNotification: postSecurityNotification
         )
         self.recoveryStatus = AccountRecoveryStatusViewModel(
             accountRef: account.accountRef,

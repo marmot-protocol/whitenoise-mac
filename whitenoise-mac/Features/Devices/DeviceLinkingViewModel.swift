@@ -77,6 +77,8 @@ final class DeviceLinkingViewModel {
     )
     /// Observed: dismissing the post-link sidebar callout hides it immediately and persists per slot.
     private var dismissedPostLinkSlotIds: Set<String> = []
+    /// Observed: sign-ins marked "Mine, don't link" stay out of sidebar notices, badges, and alerts.
+    private var ignoredSignInSlotIds: Set<String> = []
 
     @ObservationIgnored private let accountRef: String
     @ObservationIgnored private let accountIdHex: String
@@ -85,6 +87,9 @@ final class DeviceLinkingViewModel {
     /// Invoked after Settings → Devices enables linked devices for a group so any cached per-group
     /// model updates immediately. Set by `AccountScope` after `init`.
     @ObservationIgnored var onDidEnableGroupAccountDevices: (@MainActor (String) async -> Void)?
+    @ObservationIgnored var onSecurityNotification: (@MainActor (LocalNotificationRequest) async -> Bool)?
+    @ObservationIgnored private var notifiedSignInSlots: Set<String> = []
+    @ObservationIgnored private var notifiedCompromiseKeys: Set<String> = []
     @ObservationIgnored private var eventsTask: Task<Void, Never>?
     @ObservationIgnored private var refreshers: [Part: CoalescingRead] = [:]
     /// Prompts the user closed or finished with. A prompt id is local to this runtime and MDK keeps
@@ -119,18 +124,47 @@ final class DeviceLinkingViewModel {
         accountRef: String, accountIdHex: String, runtime: (any MarmotRuntime)?,
         noticeStore: LinkedDevicesNoticeFileStore? = nil,
         isAvailable: Bool? = nil,
-        nameRetries: Int = 20, nameRetryDelay: Duration = .seconds(3)
+        nameRetries: Int = 20, nameRetryDelay: Duration = .seconds(3),
+        onSecurityNotification: (@MainActor (LocalNotificationRequest) async -> Bool)? = nil
     ) {
         self.accountRef = accountRef
         self.accountIdHex = accountIdHex.lowercased()
         self.runtime = runtime
         self.noticeStore = noticeStore
+        self.ignoredSignInSlotIds = noticeStore?.ignoredSignInSlotIds(accountIdHex: self.accountIdHex) ?? []
+        self.notifiedSignInSlots = noticeStore?.notifiedSignInSlotIds(accountIdHex: self.accountIdHex) ?? []
+        self.notifiedCompromiseKeys = noticeStore?.notifiedCompromiseKeys(accountIdHex: self.accountIdHex) ?? []
         self.isAvailable = isAvailable ?? (runtime?.deviceGroupsEnabled == true)
         self.nameRetries = nameRetries
         self.nameRetryDelay = nameRetryDelay
+        self.onSecurityNotification = onSecurityNotification
     }
 
     // MARK: Derived
+
+    /// New unknown sign-ins that still need review (not from before this Mac, not resolved elsewhere,
+    /// and not marked "Mine, don't link").
+    var reviewableSignIns: [UnrecognizedSignInFfi] {
+        DeviceSecurityAlertNotifications.reviewableSignIns(from: signIns, ignoredSlots: ignoredSignInSlotIds)
+    }
+
+    var devicesBadgeCount: Int {
+        compromiseItems.count + reviewableSignIns.count
+    }
+
+    func isSignInIgnored(_ slotIdHex: String) -> Bool {
+        ignoredSignInSlotIds.contains(slotIdHex.lowercased())
+    }
+
+    func setSignInIgnored(_ ignored: Bool, slotIdHex: String) {
+        let normalized = slotIdHex.lowercased()
+        if ignored {
+            ignoredSignInSlotIds.insert(normalized)
+        } else {
+            ignoredSignInSlotIds.remove(normalized)
+        }
+        noticeStore?.setSignInIgnored(ignored, accountIdHex: accountIdHex, slotIdHex: normalized)
+    }
 
     /// The account's devices other than this one.
     var otherDevices: [LinkedDeviceFfi] { devices.filter { !$0.isThisDevice } }
@@ -557,6 +591,7 @@ final class DeviceLinkingViewModel {
             })
         {
             signIns = next
+            await notifyNewSignInsIfNeeded()
         }
     }
 
@@ -687,10 +722,12 @@ final class DeviceLinkingViewModel {
                 let next = try await runtime.unrecognizedSignIns(accountRef: accountRef)
                 try Task.checkCancellation()
                 signIns = next
+                await notifyNewSignInsIfNeeded()
             case .compromise:
                 let next = try await runtime.compromiseWarning(accountRef: accountRef)
                 try Task.checkCancellation()
                 compromiseItems = next
+                await notifyNewCompromiseItemsIfNeeded()
             case .keyPackage:
                 let next = try await runtime.keyPackageRefreshOverdue(accountRef: accountRef)
                 try Task.checkCancellation()
@@ -718,6 +755,44 @@ final class DeviceLinkingViewModel {
             guard let part = part(for: event) else { continue }
             await refresh(part)
         }
+    }
+
+    private func notifyNewSignInsIfNeeded() async {
+        guard let onSecurityNotification else { return }
+        if let noticeStore {
+            notifiedSignInSlots.formUnion(noticeStore.notifiedSignInSlotIds(accountIdHex: accountIdHex))
+        }
+        let fresh = reviewableSignIns.filter {
+            !notifiedSignInSlots.contains($0.slotIdHex.lowercased())
+        }
+        guard !fresh.isEmpty else { return }
+        let request = DeviceSecurityAlertNotifications.signInRequest(
+            accountIdHex: accountIdHex,
+            signIns: fresh
+        )
+        guard await onSecurityNotification(request) else { return }
+        let slots = fresh.map { $0.slotIdHex.lowercased() }
+        notifiedSignInSlots.formUnion(slots)
+        noticeStore?.markSignInSlotsNotified(slots, accountIdHex: accountIdHex)
+    }
+
+    private func notifyNewCompromiseItemsIfNeeded() async {
+        guard let onSecurityNotification else { return }
+        if let noticeStore {
+            notifiedCompromiseKeys.formUnion(noticeStore.notifiedCompromiseKeys(accountIdHex: accountIdHex))
+        }
+        let fresh = compromiseItems.filter {
+            !notifiedCompromiseKeys.contains(DeviceSecurityAlertNotifications.compromiseKey($0))
+        }
+        guard !fresh.isEmpty else { return }
+        let request = DeviceSecurityAlertNotifications.compromiseRequest(
+            accountIdHex: accountIdHex,
+            items: fresh
+        )
+        guard await onSecurityNotification(request) else { return }
+        let keys = fresh.map(DeviceSecurityAlertNotifications.compromiseKey)
+        notifiedCompromiseKeys.formUnion(keys)
+        noticeStore?.markCompromiseKeysNotified(keys, accountIdHex: accountIdHex)
     }
 
     private func part(for event: MarmotEventFfi) -> Part? {
@@ -748,6 +823,65 @@ final class DeviceLinkingViewModel {
         model.signIns = signIns
         model.compromiseItems = compromiseItems
         return model
+    }
+}
+
+/// Shared notification formatting and filtering for `DeviceLinkingViewModel` (active account) and
+/// `ProfileLinkRequestsMonitor` (inactive signed-in accounts), keeping lock-screen copy neutral.
+nonisolated enum DeviceSecurityAlertNotifications {
+    static func reviewableSignIns(
+        from signIns: [UnrecognizedSignInFfi],
+        ignoredSlots: Set<String>
+    ) -> [UnrecognizedSignInFfi] {
+        signIns.filter {
+            !$0.beforeThisDevice
+                && ($0.state == .prompt || $0.state == .notNow)
+                && !ignoredSlots.contains($0.slotIdHex.lowercased())
+        }
+    }
+
+    static func compromiseKey(_ item: CompromiseWarningItemFfi) -> String {
+        "\(item.reason)|\(item.slotIdHex.lowercased())|\(item.occurredAt)"
+    }
+
+    static func signInRequest(
+        accountIdHex: String,
+        signIns: [UnrecognizedSignInFfi]
+    ) -> LocalNotificationRequest {
+        let normalizedAccount = accountIdHex.lowercased()
+        let title =
+            signIns.count == 1
+            ? L10n.string("New sign-in to review")
+            : L10n.plural("%lld new sign-ins to review", Int64(signIns.count))
+        let slotSuffix = signIns.map { $0.slotIdHex.lowercased() }.sorted().joined(separator: ",")
+        return LocalNotificationRequest(
+            identifier: "security.signin.\(normalizedAccount).\(slotSuffix)",
+            title: title,
+            body: L10n.string("Open Devices to check whether this was you."),
+            threadIdentifier: "security.\(normalizedAccount)",
+            userInfo: [
+                "accountIdHex": normalizedAccount,
+                "settingsPage": "devices",
+            ]
+        )
+    }
+
+    static func compromiseRequest(
+        accountIdHex: String,
+        items: [CompromiseWarningItemFfi]
+    ) -> LocalNotificationRequest {
+        let normalizedAccount = accountIdHex.lowercased()
+        let keySuffix = items.map(compromiseKey).sorted().joined(separator: ",")
+        return LocalNotificationRequest(
+            identifier: "security.compromise.\(normalizedAccount).\(keySuffix)",
+            title: L10n.string("Security check needed"),
+            body: L10n.string("Someone else may have your private key. Open Devices to review."),
+            threadIdentifier: "security.\(normalizedAccount)",
+            userInfo: [
+                "accountIdHex": normalizedAccount,
+                "settingsPage": "devices",
+            ]
+        )
     }
 }
 

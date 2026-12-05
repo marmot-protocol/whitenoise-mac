@@ -59,10 +59,17 @@ struct whitenoise_macApp: App {
         let session = SessionState()
         _workspace = State(initialValue: workspace)
         _session = State(initialValue: session)
-        _settings = State(initialValue: SettingsWindowCoordinator(workspace: workspace))
-        let notificationResponses = NotificationResponseRouter(workspace: workspace) { [weak session] in
-            session?.accountScope?.onboarding
-        }
+        let settings = SettingsWindowCoordinator(workspace: workspace)
+        _settings = State(initialValue: settings)
+        let notificationResponses = NotificationResponseRouter(
+            workspace: workspace,
+            onOpenSettingsPage: { [weak settings] page in
+                settings?.open(at: page)
+            },
+            onboarding: { [weak session] in
+                session?.accountScope?.onboarding
+            }
+        )
         workspace.localNotificationCenter.setResponseHandler { [weak notificationResponses] userInfo in
             notificationResponses?.route(userInfo)
         }
@@ -168,7 +175,23 @@ struct whitenoise_macApp: App {
             linkRequestsObservation?.cancel()
             guard let client = workspace.client else { return }
             linkRequestsObservation = Task { [weak workspace, weak session] in
-                await session?.linkRequests.observe(client, accounts: { workspace?.signedInAccounts ?? [] })
+                guard let session else { return }
+                let noticeStore = session.linkedDevicesNoticeStore(for: client)
+                await session.linkRequests.observe(
+                    client,
+                    accounts: { workspace?.signedInAccounts ?? [] },
+                    activeAccountIdHex: { workspace?.activeAccount?.accountIdHex },
+                    noticeStore: noticeStore,
+                    onSecurityNotification: { [weak workspace, weak session] account, request in
+                        guard let workspace, let session else { return false }
+                        return await session.securityNotifications.post(
+                            request,
+                            for: account,
+                            in: workspace,
+                            client: client
+                        )
+                    }
+                )
             }
         }
         .onChange(
@@ -221,10 +244,12 @@ struct whitenoise_macApp: App {
 
     @MainActor
     private func synchronizeAccountScope() async {
+        let activatingAccount = workspace.activeAccount
         let activatingAccountID = workspace.activeAccountId
+        let activatingClient = workspace.client
         await session.activate(
-            account: workspace.activeAccount,
-            runtime: workspace.client,
+            account: activatingAccount,
+            runtime: activatingClient,
             connectivityAvailable: !workspace.isOffline,
             relayListsDidChange: { [weak workspace] in
                 guard let workspace, let accountID = activatingAccountID else { return }
@@ -284,6 +309,18 @@ struct whitenoise_macApp: App {
                     workspace.activeAccountId == accountID
                 else { return .none }
                 return workspace.activeContactNicknames
+            },
+            postSecurityNotification: { [weak workspace, weak session] request in
+                guard let workspace, let session,
+                    let account = activatingAccount,
+                    let client = activatingClient
+                else { return false }
+                return await session.securityNotifications.post(
+                    request,
+                    for: account,
+                    in: workspace,
+                    client: client
+                )
             }
         )
         guard let scope = session.accountScope else { return }
