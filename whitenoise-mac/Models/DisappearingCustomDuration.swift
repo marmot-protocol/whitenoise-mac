@@ -2,8 +2,7 @@
 //  DisappearingCustomDuration.swift
 //  whitenoise-mac
 //
-//  The "Custom…" disappearing-message timer as it is being chosen: a count and a unit, each from a
-//  fixed list, so every choice is a whole, valid duration.
+//  The units and counts the Disappearing menu's Custom submenus list, each a whole, valid timer.
 //
 
 import Foundation
@@ -63,33 +62,5 @@ nonisolated enum DisappearingCustomDurationUnit: String, CaseIterable, Identifia
         guard seconds > 0, let unit = allCases.reversed().first(where: { seconds.isMultiple(of: $0.seconds) })
         else { return DisappearingMessageOption.humanDuration(seconds) }
         return unit.localizedDuration(seconds / unit.seconds)
-    }
-}
-
-/// A custom disappearing-message duration: a count from the unit's list, and the unit.
-nonisolated struct DisappearingCustomDuration: Equatable, Sendable {
-    var count = 1
-    /// Changing the unit keeps the count, moved into the new unit's list.
-    var unit = DisappearingCustomDurationUnit.days {
-        didSet { count = min(max(count, unit.counts.lowerBound), unit.counts.upperBound) }
-    }
-
-    /// Prefilled from the current timer when one of the lists holds it exactly, in the largest
-    /// unit, so a 2-week timer opens as "2 Weeks". Anything else, and Off, opens as one day.
-    init(seconds: UInt64) {
-        guard seconds > 0 else { return }
-        for unit in DisappearingCustomDurationUnit.allCases.reversed() where seconds.isMultiple(of: unit.seconds) {
-            let units = seconds / unit.seconds
-            if units <= UInt64(unit.counts.upperBound) {
-                self.unit = unit
-                count = Int(units)
-                return
-            }
-        }
-    }
-
-    /// The chosen duration in seconds.
-    var seconds: UInt64 {
-        UInt64(count) * unit.seconds
     }
 }
