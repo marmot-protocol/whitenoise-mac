@@ -91,6 +91,12 @@ enum ChatInfoActionMorphMetrics {
     /// The whole circle: what the large glass button draws around `glyphSize`, for the one circle
     /// that has to draw its own glass (a menu's label, which `.buttonStyle(.glass)` leaves flat).
     static let circleDiameter: CGFloat = 36
+    /// Between neighbouring quick actions' columns.
+    static let actionSpacing: CGFloat = 12
+    /// Between a circle and its caption (M-159).
+    static let captionSpacing: CGFloat = 4
+    /// How far a caption shrinks before it truncates, as iOS's quick actions.
+    static let captionMinimumScaleFactor: CGFloat = 0.8
 }
 
 /// A quick action: a clear glass circle (bordered before macOS 26) holding one symbol.
