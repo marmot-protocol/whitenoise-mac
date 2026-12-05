@@ -27,6 +27,7 @@ struct GroupDetailsQuickActionsRow: View {
     var followAccountIdHex: String? = nil
 
     @State private var showArchiveConfirmation = false
+    @State private var isCustomDurationPresented = false
 
     private var isGroupCommitInFlight: Bool {
         GroupCommitGuard.isInFlight(
@@ -75,10 +76,22 @@ struct GroupDetailsQuickActionsRow: View {
                     DisappearingMenuItems(
                         currentSeconds: disappearingMessageSecs,
                         canEdit: canEditGroup,
-                        onSelect: setDisappearing
+                        onSelect: setDisappearing,
+                        onCustom: { isCustomDurationPresented = true }
                     )
                 }
                 .disabled(isGroupCommitInFlight)
+                // Custom… opens from the same circle, where the menu was (M-164).
+                .popover(isPresented: $isCustomDurationPresented, arrowEdge: .bottom) {
+                    DisappearingCustomDurationPopover(currentSeconds: disappearingMessageSecs) {
+                        isCustomDurationPresented = false
+                    } onSet: { seconds in
+                        isCustomDurationPresented = false
+                        if seconds != disappearingMessageSecs { setDisappearing(seconds) }
+                    }
+                    // A popover is hosted outside this hierarchy; hand the app-language locale over.
+                    .environment(\.locale, locale)
+                }
                 .accessibilityIdentifier("inspector.action.disappearing")
             }
 
