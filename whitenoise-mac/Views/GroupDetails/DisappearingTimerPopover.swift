@@ -7,6 +7,7 @@
 //  The macOS counterpart of the iOS client's `GroupRetentionEditorSheet`.
 //
 
+import AppKit
 import SwiftUI
 
 /// The Disappearing menu's items. A preset commits at once through `onSelect`; Custom… asks for the
@@ -65,19 +66,23 @@ struct DisappearingCustomDurationPanel: View {
             // whose longest name outmeasures any count), so the pair keeps its width as values change.
             // Each keeps a real name for VoiceOver; the pop-ups show only their values.
             EqualWidthRow(spacing: 8) {
-                Picker(L10n.string("Duration unit", locale: locale), selection: $duration.unit) {
-                    ForEach(DisappearingCustomDurationUnit.allCases) { unit in
-                        Text(unit.label).tag(unit)
-                    }
-                }
-                Picker(L10n.string("Duration value", locale: locale), selection: $duration.count) {
-                    ForEach(duration.unit.counts, id: \.self) { count in
-                        Text(count, format: .number).tag(count)
-                    }
-                }
+                WidthFillingPopUpButton(
+                    accessibilityName: L10n.string("Duration unit", locale: locale),
+                    titles: DisappearingCustomDurationUnit.allCases.map(\.label),
+                    selection: Binding(
+                        get: { DisappearingCustomDurationUnit.allCases.firstIndex(of: duration.unit) ?? 0 },
+                        set: { duration.unit = DisappearingCustomDurationUnit.allCases[$0] }
+                    )
+                )
+                WidthFillingPopUpButton(
+                    accessibilityName: L10n.string("Duration value", locale: locale),
+                    titles: duration.unit.counts.map { $0.formatted(.number.locale(locale)) },
+                    selection: Binding(
+                        get: { duration.count - duration.unit.counts.lowerBound },
+                        set: { duration.count = duration.unit.counts.lowerBound + $0 }
+                    )
+                )
             }
-            .pickerStyle(.menu)
-            .labelsHidden()
 
             HStack(spacing: 8) {
                 Button(L10n.string("Cancel", locale: locale), role: .cancel, action: onCancel)
@@ -89,6 +94,51 @@ struct DisappearingCustomDurationPanel: View {
             }
         }
         .padding(16)
+    }
+}
+
+/// A native pop-up button that takes the width it is offered, which SwiftUI's menu `Picker` does
+/// not: it keeps its own, so two of them can't be made one width. Sized to its widest item when
+/// nothing is offered.
+struct WidthFillingPopUpButton: NSViewRepresentable {
+    let accessibilityName: String
+    let titles: [String]
+    @Binding var selection: Int
+
+    func makeNSView(context: Context) -> NSPopUpButton {
+        let button = NSPopUpButton(frame: .zero, pullsDown: false)
+        button.target = context.coordinator
+        button.action = #selector(Coordinator.changed(_:))
+        button.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        return button
+    }
+
+    func updateNSView(_ button: NSPopUpButton, context: Context) {
+        context.coordinator.selection = $selection
+        if button.itemTitles != titles {
+            button.removeAllItems()
+            button.addItems(withTitles: titles)
+        }
+        if button.indexOfSelectedItem != selection { button.selectItem(at: selection) }
+        button.setAccessibilityLabel(accessibilityName)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView button: NSPopUpButton, context: Context) -> CGSize? {
+        let natural = button.intrinsicContentSize
+        guard let width = proposal.width, width.isFinite, width > natural.width else { return natural }
+        return CGSize(width: width, height: natural.height)
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(selection: $selection) }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var selection: Binding<Int>
+        init(selection: Binding<Int>) { self.selection = selection }
+
+        @objc func changed(_ sender: NSPopUpButton) {
+            selection.wrappedValue = sender.indexOfSelectedItem
+        }
     }
 }
 
