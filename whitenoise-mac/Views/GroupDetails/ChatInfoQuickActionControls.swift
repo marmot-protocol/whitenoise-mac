@@ -124,22 +124,26 @@ struct ChatMuteMenuItems: View {
     let onMute: (TimeInterval?) -> Void
 
     var body: some View {
-        let durations = ChatMuteDuration.allCases
-        ForEach(durations.filter { $0.interval != nil }) { duration in
-            Button(L10n.string(duration.titleKey, locale: locale), systemImage: "clock") {
-                onMute(duration.interval)
+        // Menus draw their symbols only when asked to (K03, M-166).
+        Group {
+            let durations = ChatMuteDuration.allCases
+            ForEach(durations.filter { $0.interval != nil }) { duration in
+                Button(L10n.string(duration.titleKey, locale: locale), systemImage: "clock") {
+                    onMute(duration.interval)
+                }
             }
-        }
 
-        let unending = durations.filter { $0.interval == nil }
-        if !unending.isEmpty {
-            Divider()
-            ForEach(unending) { duration in
-                Button(L10n.string(duration.titleKey, locale: locale), systemImage: "bell.slash") {
-                    onMute(nil)
+            let unending = durations.filter { $0.interval == nil }
+            if !unending.isEmpty {
+                Divider()
+                ForEach(unending) { duration in
+                    Button(L10n.string(duration.titleKey, locale: locale), systemImage: "bell.slash") {
+                        onMute(nil)
+                    }
                 }
             }
         }
+        .menuLabelIcons()
     }
 }
 
