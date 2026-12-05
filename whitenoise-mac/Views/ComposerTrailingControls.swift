@@ -19,6 +19,8 @@ struct ComposerTrailingControls: View {
     /// Dictation is offered where the system supports it and Preferences has it on.
     let showsDictation: Bool
     let isDictationEnabled: Bool
+    /// Dictation is listening: its button stops it.
+    var isDictating = false
     let showsSend: Bool
     let isEditing: Bool
     let canSend: Bool
@@ -55,7 +57,7 @@ struct ComposerTrailingControls: View {
             if showsDictation {
                 // Stays with text in the field: what is dictated goes in at the caret, so the next
                 // part of a message can be spoken where it belongs.
-                ComposerDictationButton(isDisabled: !isDictationEnabled, action: onDictate)
+                ComposerDictationButton(isDictating: isDictating, isDisabled: !isDictationEnabled, action: onDictate)
             }
 
             if isEditing, let onCancelEdit {

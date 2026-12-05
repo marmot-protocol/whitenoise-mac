@@ -41,12 +41,13 @@ import Testing
         )
         defer { host.close() }
 
-        // The ✕ disc sits in the card's top trailing corner: a 28 pt hit target inset 2 pt.
-        host.click(at: CGPoint(x: size.width - 2 - 14, y: 2 + 14))
+        // The ✕ disc sits in the card's top trailing corner, 4 pt in: a 24 pt hit target flush with
+        // the corner.
+        host.click(at: CGPoint(x: size.width - 12, y: 12))
         #expect(await host.settle { didCancel })
     }
 
-    // MARK: - Voice recording and dictation (#1103)
+    // MARK: - Voice recording (#1103)
 
     @Test func voiceRecordingBarDrawsAndSendsWhenSendIsClicked() async throws {
         var didSend = false
@@ -72,82 +73,6 @@ import Testing
         #expect(await host.settle { didSend })
         #expect(!didCancel)
     }
-
-    @Test func dictationComposerDistinguishesStartingListeningAndFinishingStates() async throws {
-        let size = CGSize(width: 480, height: 64)
-
-        let startingHost = HostedViewWindow(
-            DictationComposerView(
-                state: .starting,
-                transcript: DictationTranscript(),
-                claimsReturnAndEscape: false,
-                onCancel: {},
-                onFinish: {}
-            )
-            .frame(width: size.width),
-            size: size
-        )
-        defer { startingHost.close() }
-        let startingShot = try #require(await startingHost.steadyDrawing())
-        #expect(
-            DrawnText.contains(L10n.string("Getting dictation ready"), in: startingShot),
-            "read: \(DrawnText.recognized(in: startingShot))"
-        )
-
-        var didFinish = false
-        let listeningHost = HostedViewWindow(
-            DictationComposerView(
-                state: .listening,
-                transcript: DictationTranscript(finalized: "Hello ", volatile: "world"),
-                claimsReturnAndEscape: false,
-                onCancel: {},
-                onFinish: { didFinish = true }
-            )
-            .frame(width: size.width),
-            size: size
-        )
-        defer { listeningHost.close() }
-        let listeningShot = try #require(await listeningHost.steadyDrawing())
-        #expect(
-            DrawnText.contains("Hello world", in: listeningShot),
-            "read: \(DrawnText.recognized(in: listeningShot))"
-        )
-
-        // Trailing Finish button inside 10pt trailing padding.
-        listeningHost.click(at: CGPoint(x: size.width - 10 - 16, y: size.height / 2))
-        #expect(await listeningHost.settle { didFinish })
-
-        var finishingDidCancel = false
-        var finishingDidFinish = false
-        let finishingHost = HostedViewWindow(
-            DictationComposerView(
-                state: .finishing,
-                transcript: DictationTranscript(finalized: "Hello world", volatile: ""),
-                claimsReturnAndEscape: false,
-                onCancel: { finishingDidCancel = true },
-                onFinish: { finishingDidFinish = true }
-            )
-            .frame(width: size.width),
-            size: size
-        )
-        defer { finishingHost.close() }
-        let finishingShot = try #require(await finishingHost.steadyDrawing())
-        #expect(
-            DrawnText.contains("Hello world", in: finishingShot),
-            "read: \(DrawnText.recognized(in: finishingShot))"
-        )
-
-        // While finishing, Finish is disabled and cannot fire, while Cancel remains clickable.
-        finishingHost.click(at: CGPoint(x: size.width - 10 - 16, y: size.height / 2))
-        try? await Task.sleep(for: .milliseconds(80))
-        #expect(!finishingDidFinish)
-
-        // Cancel sits immediately to the left of Finish (trailing 10pt + 32pt Finish + 10pt spacing + 16pt center).
-        finishingHost.click(at: CGPoint(x: size.width - 10 - 32 - 10 - 16, y: size.height / 2))
-        #expect(await finishingHost.settle { finishingDidCancel })
-    }
-
-    // MARK: - Pickers and poll composer (#1118)
 
     @Test func emojiPickerModelTracksCompletedQueryToAvoidPrematureEmptyState() async {
         let model = ChatEmojiPickerModel()

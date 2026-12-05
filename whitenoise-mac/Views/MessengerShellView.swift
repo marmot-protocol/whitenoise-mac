@@ -753,6 +753,8 @@ private struct ConversationView: View {
     /// it runs to completion and only loses the right to touch the notice.
     @State private var latestAttachmentStagingBatch: UUID?
     @State private var isComposerEmojiPickerPresented = false
+    /// The words dictation has written into the field so far (M-194); nil while not dictating.
+    @State private var dictationInsertion: ComposerDictationInsertion?
     @State private var composerEmojiInsertion: ComposerEmojiInsertion?
     @State private var composerMentionContext: ComposerMentionContext?
     /// The picker row Tab or Return would take. Back to the top whenever the "@query" changes.
@@ -1161,7 +1163,7 @@ private struct ConversationView: View {
                     // on the field's text column, where the "@" was typed; the caret stays in the
                     // field, which keeps the arrows, Tab, Return and Escape.
                     if let context = composerMentionContext, !workspace.isTimelineSelectionMode,
-                        !model.dictation.isActive, !workspace.isRecordingVoiceMessage,
+                        !workspace.isRecordingVoiceMessage,
                         workspace.stagedVoiceMessage == nil,
                         ConversationFooterLayout.showsComposer(for: chat, isBlockedDirectPeer: isBlockedDirectPeer)
                     {
@@ -1193,7 +1195,7 @@ private struct ConversationView: View {
                     // its top edge; centred on the field, which starts after the `+`. Its click area
                     // reaches down to the field, so the pointer never crosses a gap to reach it.
                     if isHoveringComposerField || isHoveringComposerText || isHoveringExpandPill || isComposerExpanded,
-                        !workspace.isTimelineSelectionMode, !model.dictation.isActive,
+                        !workspace.isTimelineSelectionMode,
                         !workspace.isRecordingVoiceMessage, workspace.stagedVoiceMessage == nil,
                         ConversationFooterLayout.showsComposer(for: chat, isBlockedDirectPeer: isBlockedDirectPeer)
                     {
@@ -1239,7 +1241,7 @@ private struct ConversationView: View {
                     // which only a new message carries.
                     ComposerGlassWindow(
                         isPresented: isComposerEmojiPickerPresented && !workspace.isTimelineSelectionMode
-                            && !model.dictation.isActive && !workspace.isRecordingVoiceMessage
+                            && !workspace.isRecordingVoiceMessage
                             && workspace.stagedVoiceMessage == nil
                             && ConversationFooterLayout.showsComposer(for: chat, isBlockedDirectPeer: isBlockedDirectPeer),
                         pageOpacity: 0.9,
@@ -1551,16 +1553,16 @@ private struct ConversationView: View {
             VoiceRecordingNoticeView(notice: notice, onDismiss: model.dismissVoiceRecordingNotice)
         }
 
-        // Reply, edit and attachments sit inside the field, above the text. A dictation or
-        // recording bar takes the field's place, so there they stay stacked above it.
-        let showsTextField =
-            !model.dictation.isActive && !workspace.isRecordingVoiceMessage && workspace.stagedVoiceMessage == nil
+        // Reply, edit and attachments sit inside the field, above the text. A recording bar takes
+        // the field's place, so there they stay stacked above it. Dictation keeps the field: its
+        // words arrive at the caret as they are heard (M-194).
+        let showsTextField = !workspace.isRecordingVoiceMessage && workspace.stagedVoiceMessage == nil
         let showsDraftContext = workspace.editingMessageContext != nil || workspace.replyDraftContext != nil
         let draftContext = ComposerDraftContextView(
             editing: workspace.editingMessageContext,
             reply: workspace.replyDraftContext,
             isEmbedded: showsTextField,
-            replyClaimsEscape: workspace.isRecordingVoiceMessage && !model.dictation.isActive && !model.search.isActive,
+            replyClaimsEscape: workspace.isRecordingVoiceMessage && !model.search.isActive,
             onCancelReply: { workspace.cancelReply() }
         )
 
@@ -1639,12 +1641,17 @@ private struct ConversationView: View {
                         HStack(alignment: .bottom, spacing: ComposerFieldLayout.columnSpacing) {
                             ComposerMessageInputView(
                                 text: $workspace.draftText,
-                                // One placeholder: the edit bar above already says "Editing message" (M-28).
-                                placeholder: L10n.string("Message"),
+                                // One placeholder: the edit line above already says "Editing message"
+                                // (M-28). While dictation starts or listens in an empty field, it
+                                // says so where the words will appear.
+                                placeholder: model.dictation.state == .starting
+                                    ? L10n.string("Getting dictation ready")
+                                    : model.dictation.isActive ? L10n.string("Listening…") : L10n.string("Message"),
                                 emojiInsertion: composerEmojiInsertion,
                                 onEmojiInsertionConsumed: { insertionID in
                                     guard composerEmojiInsertion?.id == insertionID else { return }
                                     composerEmojiInsertion = nil
+                                    dictationInsertionApplied(insertionID)
                                 },
                                 mentionInsertion: composerMentionInsertion,
                                 onMentionInsertionConsumed: { insertionID in
@@ -1698,6 +1705,11 @@ private struct ConversationView: View {
                                         composerFocusRequester.request()
                                         return true
                                     case .cancelEdit:
+                                        // Escape first takes back what dictation wrote and stops it.
+                                        if model.dictation.isActive {
+                                            cancelDictation(restoringDraft: true)
+                                            return true
+                                        }
                                         // Escape ends the edit, or else the reply; the typed text stays.
                                         // (An edit holds any reply aside, so only one is ever showing.)
                                         if workspace.editingMessageContext != nil {
@@ -1740,12 +1752,14 @@ private struct ConversationView: View {
                             ComposerTrailingControls(
                                 isSending: workspace.isSending,
                                 isEmojiPickerOpen: isComposerEmojiPickerPresented,
-                                showsVoiceMessage: workspace.canRecordVoiceMessage && !workspace.isSending,
+                                showsVoiceMessage: workspace.canRecordVoiceMessage && !workspace.isSending
+                                    && !model.dictation.isActive,
                                 isVoiceMessageEnabled: !workspace.isRecordingVoiceMessage
                                     && !workspace.isPreparingVoiceRecording,
                                 showsDictation: DictationSupport.isSupportedOS && DictationPreference.shared.isEnabled,
                                 isDictationEnabled: !workspace.isSending && !workspace.isRecordingVoiceMessage
-                                    && !workspace.isPreparingVoiceRecording,
+                                    && !workspace.isPreparingVoiceRecording && model.dictation.state != .finishing,
+                                isDictating: model.dictation.isActive,
                                 // `canRecordVoiceMessage` is exactly "nothing to send and not editing",
                                 // the complement of the content `canSend` needs, so Send and Voice
                                 // trade places (M-180). An edit shows Save only once it changed.
@@ -1762,7 +1776,13 @@ private struct ConversationView: View {
                                 onVoiceMessage: {
                                     Task { model.showVoiceRecordingNotice(await workspace.toggleVoiceRecording()) }
                                 },
-                                onDictate: startDictation,
+                                onDictate: {
+                                    if model.dictation.isActive {
+                                        model.dictation.stop()
+                                    } else {
+                                        startDictation()
+                                    }
+                                },
                                 onSend: sendComposer,
                                 onCancelEdit: { workspace.cancelEditingMessage() }
                             )
@@ -1783,31 +1803,26 @@ private struct ConversationView: View {
                 .onHover { hovering in
                     withAnimation(.easeOut(duration: 0.15)) { isHoveringComposerField = hovering }
                 }
+                // Dictated words reach the field as they are heard (M-194).
+                .onChange(of: model.dictation.transcript) { _, transcript in
+                    writeDictation(transcript.text)
+                }
+                // Words spoken for one draft never land in another: starting or ending an edit
+                // swaps the draft, and a notice replacing the composer (a block, a removal,
+                // selection mode) takes the field away with the dictation still running.
+                .onChange(of: workspace.editingMessageContext?.targetMessageId) { _, _ in
+                    cancelDictation(restoringDraft: false)
+                }
+                .onChange(of: workspace.selectedComposerDraftKey) { _, _ in
+                    cancelDictation(restoringDraft: false)
+                }
+                .onDisappear {
+                    cancelDictation(restoringDraft: false)
+                }
             }
         }
 
-        if model.dictation.isActive {
-            DictationComposerView(
-                state: model.dictation.state,
-                transcript: model.dictation.transcript,
-                // The search strip's field binds Return (next match) and Escape (close).
-                claimsReturnAndEscape: !model.search.isActive,
-                onCancel: model.dictation.cancel,
-                onFinish: model.dictation.stop
-            )
-            // Words spoken for one draft never land in another: starting or ending an edit swaps
-            // the draft, and a notice replacing the composer (a block, a removal, selection mode)
-            // takes the bar away with the dictation still running.
-            .onChange(of: workspace.editingMessageContext?.targetMessageId) { _, _ in
-                model.dictation.cancel()
-            }
-            .onChange(of: workspace.selectedComposerDraftKey) { _, _ in
-                model.dictation.cancel()
-            }
-            .onDisappear {
-                model.dictation.cancel()
-            }
-        } else if workspace.isRecordingVoiceMessage {
+        if workspace.isRecordingVoiceMessage {
             VoiceRecordingComposerView(
                 samples: workspace.voiceRecordingSamples,
                 durationSeconds: workspace.voiceRecordingDurationSeconds,
@@ -1875,26 +1890,86 @@ private struct ConversationView: View {
         composerFocusRequester.request()
     }
 
-    /// Listens into this chat's composer. The words go in where the caret was when dictation
-    /// started (M-180), so the next part of a sentence can be dictated into the middle of a draft;
-    /// a draft that changed meanwhile takes them at its end instead. Switching chats or edits
-    /// cancels it, and the field takes focus so the person can read the words and send.
+    /// Listens into this chat's composer. The field stays as it is and the words go in at the caret
+    /// as they are heard (M-180, M-194), replacing a selection, so the next part of a sentence can
+    /// be dictated into the middle of a draft. Typing, sending or picking an emoji meanwhile keeps
+    /// what was heard so far and stops listening; Escape takes the words back. Switching chats or
+    /// edits cancels it.
     private func startDictation() {
-        let draftKey = workspace.selectedComposerDraftKey
-        let draftAtStart = workspace.draftText
-        let caretAtStart = composerCaret.selection(in: draftAtStart)
+        guard let draftKey = workspace.selectedComposerDraftKey else { return }
+        let base = workspace.draftText
+        dictationInsertion = ComposerDictationInsertion(
+            draftKey: draftKey, base: base, range: composerCaret.selection(in: base))
         model.dictation.begin(localeIdentifiers: DictationLanguages.candidates) { result in
-            guard workspace.selectedComposerDraftKey == draftKey else { return }
-            if workspace.draftText == draftAtStart,
-                let insertion = DictationTextMerge.insertion(
-                    of: result.text, into: draftAtStart, replacing: caretAtStart)
-            {
-                composerEmojiInsertion = ComposerEmojiInsertion(emoji: insertion, range: caretAtStart)
-            } else {
-                workspace.draftText = DictationTextMerge.merged(draft: workspace.draftText, transcript: result.text)
-                composerFocusRequester.request()
-            }
+            writeDictation(result.text, isFinal: true)
         }
+        composerFocusRequester.request()
+    }
+
+    /// Puts `text` in place of what dictation wrote so far. One write at a time: the field applies a
+    /// write on its next pass, so a newer one waits for it and then goes in with the latest words.
+    private func writeDictation(_ text: String, isFinal: Bool = false) {
+        guard var insertion = dictationInsertion else { return }
+        // The controller clears its transcript as it hands over the final words; that, and any
+        // update after a cancel, is not something heard.
+        guard isFinal || (model.dictation.isActive && !insertion.isFinishing) else { return }
+        if isFinal { insertion.isFinishing = true }
+        guard insertion.pendingID == nil else {
+            insertion.waitingText = text
+            dictationInsertion = insertion
+            return
+        }
+        // Someone else changed the draft (typing, Send, an emoji): what is there stays, and
+        // listening stops.
+        guard workspace.selectedComposerDraftKey == insertion.draftKey,
+            workspace.draftText == insertion.expectedDraft
+        else {
+            dictationInsertion = nil
+            model.dictation.cancel()
+            return
+        }
+        let words = DictationTextMerge.insertion(of: text, into: insertion.base, replacing: insertion.range)
+            ?? (insertion.base as NSString).substring(with: insertion.range)
+        let write = ComposerEmojiInsertion(
+            emoji: words, range: NSRange(location: insertion.range.location, length: insertion.writtenLength))
+        insertion.pendingID = write.id
+        insertion.pendingLength = (words as NSString).length
+        dictationInsertion = insertion
+        composerEmojiInsertion = write
+    }
+
+    /// The field applied a dictation write.
+    private func dictationInsertionApplied(_ id: UUID) {
+        guard var insertion = dictationInsertion, insertion.pendingID == id else { return }
+        insertion.pendingID = nil
+        insertion.writtenLength = insertion.pendingLength
+        insertion.expectedDraft = workspace.draftText
+        let waiting = insertion.waitingText
+        insertion.waitingText = nil
+        dictationInsertion = insertion
+        if let waiting {
+            writeDictation(waiting)
+        } else if insertion.isFinishing {
+            dictationInsertion = nil
+        }
+    }
+
+    /// Stops dictation. `restoringDraft` puts back what was under the caret when it started,
+    /// unless the draft has changed since.
+    private func cancelDictation(restoringDraft: Bool) {
+        guard let insertion = dictationInsertion else {
+            if model.dictation.isActive { model.dictation.cancel() }
+            return
+        }
+        dictationInsertion = nil
+        model.dictation.cancel()
+        guard restoringDraft, insertion.pendingID == nil,
+            workspace.selectedComposerDraftKey == insertion.draftKey,
+            workspace.draftText == insertion.expectedDraft, insertion.writtenLength > 0 || insertion.range.length > 0
+        else { return }
+        composerEmojiInsertion = ComposerEmojiInsertion(
+            emoji: (insertion.base as NSString).substring(with: insertion.range),
+            range: NSRange(location: insertion.range.location, length: insertion.writtenLength))
     }
 
     /// What the transcript hides from this chat, which search must skip as well.
@@ -2464,5 +2539,33 @@ extension ConversationView {
         var view = self
         view.openPreferences = action
         return view
+    }
+}
+
+/// The words dictation has written into one draft (M-194): where they go, how much of the field
+/// they cover now, and the draft as it stood after the last write, so a change made by anyone else
+/// is noticed.
+private struct ComposerDictationInsertion {
+    let draftKey: WorkspaceState.ComposerDraftKey
+    /// The draft when dictation started.
+    let base: String
+    /// The caret or selection the words replace, in `base`.
+    let range: NSRange
+    /// How much of the field, from `range.location`, holds dictation's words (the selection, until
+    /// the first write).
+    var writtenLength: Int
+    var expectedDraft: String
+    var pendingID: UUID?
+    var pendingLength = 0
+    var waitingText: String?
+    /// The final words are on their way; the write that lands them ends the insertion.
+    var isFinishing = false
+
+    init(draftKey: WorkspaceState.ComposerDraftKey, base: String, range: NSRange) {
+        self.draftKey = draftKey
+        self.base = base
+        self.range = range
+        writtenLength = range.length
+        expectedDraft = base
     }
 }

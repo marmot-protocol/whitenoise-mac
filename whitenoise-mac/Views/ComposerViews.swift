@@ -26,8 +26,8 @@ struct ComposerEmojiInsertion: Equatable {
 }
 
 /// Where the field's caret is, kept outside SwiftUI's observation: it changes with every caret move
-/// and nothing redraws from it. Dictation reads it when it starts, because the dictation bar takes
-/// the field's place until the words come back (M-180).
+/// and nothing redraws from it. Dictation reads it when it starts: its words go in there (M-180,
+/// M-194).
 @MainActor
 final class ComposerCaretTracker {
     private var selection = NSRange(location: NSNotFound, length: 0)
@@ -1587,7 +1587,7 @@ nonisolated enum PendingMediaDraftThumbnailDecoder {
 /// then two text buttons inside the field's trailing end, 4 pt from its edge like the Send disc:
 /// **Cancel** (throws the take away), a flat gray capsule, and **Send** (sends it as it is), the
 /// black one (M-193). Escape stops the take into the voice-draft bar, where it can be played
-/// back before sending, unless a field still on screen binds Escape (see `DictationComposerView`)
+/// back before sending, unless the in-chat search strip's field binds Escape
 /// or a reply above the bar takes it first (the reply ends before the take, as in the field's
 /// Escape order).
 struct VoiceRecordingComposerView: View {
