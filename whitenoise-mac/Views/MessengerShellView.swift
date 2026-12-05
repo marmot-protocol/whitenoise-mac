@@ -1903,7 +1903,6 @@ private struct ConversationView: View {
         model.dictation.begin(localeIdentifiers: DictationLanguages.candidates) { result in
             writeDictation(result.text, isFinal: true)
         }
-        composerFocusRequester.request()
     }
 
     /// Puts `text` in place of what dictation wrote so far. One write at a time: the field applies a

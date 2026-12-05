@@ -6,13 +6,14 @@
     import Foundation
 
     extension DictationEngine {
-        /// `-uiFixtureDictation "<words>"`: dictation "hears" these words, one at a time, the last
+        /// `-uiFixtureDictation "<words>"` (or `words_like_this`): dictation "hears" these words, one at a time, the last
         /// one still a guess, and keeps listening until stopped; nil without the argument.
         static var uiFixtureScripted: DictationEngine? {
             let arguments = ProcessInfo.processInfo.arguments
             guard let index = arguments.firstIndex(of: "-uiFixtureDictation"), index + 1 < arguments.count
             else { return nil }
-            let words = arguments[index + 1].split(separator: " ").map(String.init)
+            // Underscores stand for spaces, for launchers that split arguments on spaces.
+            let words = arguments[index + 1].split(whereSeparator: { $0 == " " || $0 == "_" }).map(String.init)
             return DictationEngine { _, onUpdate, _ in
                 var transcript = DictationTranscript()
                 let feed = Task { @MainActor in
