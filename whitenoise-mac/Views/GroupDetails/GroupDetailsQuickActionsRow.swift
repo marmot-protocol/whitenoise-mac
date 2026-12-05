@@ -37,24 +37,20 @@ struct GroupDetailsQuickActionsRow: View {
     var body: some View {
         // Equal columns, so the circles stay evenly spaced whatever their captions measure.
         ChatInfoQuickActionsLayout {
-            // Muted: one click unmutes, as the labelled button did. Not muted: the durations' menu,
-            // a native one, so it draws as the system's own glass menu.
+            // One native menu either way: the durations, and while muted the circle is filled and the
+            // menu leads with Off, which unmutes (M-172).
             ChatInfoQuickAction(caption: L10n.string(chat.muted ? "Unmute" : "Mute", locale: locale)) {
-                Group {
-                    if chat.muted {
-                        // Filled while muted, as Disappearing is while a timer is set (M-171).
-                        ChatInfoGlassIconButton(
-                            symbol: "bell.slash", help: L10n.string("Unmute", locale: locale), isFilled: true
-                        ) {
-                            Task { await workspace.clearChatMuted(chat) }
-                        }
-                    } else {
-                        ChatInfoGlassMenu(symbol: "bell", help: L10n.string("Mute", locale: locale)) {
-                            ChatMuteMenuItems { interval in
-                                Task { await workspace.setChatMuted(chat, duration: interval) }
-                            }
-                        }
-                    }
+                ChatInfoGlassMenu(
+                    symbol: chat.muted ? "bell.slash" : "bell",
+                    help: L10n.string(chat.muted ? "Unmute" : "Mute", locale: locale),
+                    isFilled: chat.muted
+                ) {
+                    ChatMuteMenuItems(
+                        onMute: { interval in
+                            Task { await workspace.setChatMuted(chat, duration: interval) }
+                        },
+                        onUnmute: chat.muted ? { Task { await workspace.clearChatMuted(chat) } } : nil
+                    )
                 }
                 .disabled(workspace.isMutatingChatPreferences(chat))
                 .accessibilityIdentifier("inspector.action.mute")
