@@ -804,6 +804,7 @@ private struct ConversationView: View {
     /// Where the field's caret is, read when dictation starts. Not observed: it changes with every
     /// caret move and nothing redraws from it.
     @State private var composerCaret = ComposerCaretTracker()
+    @State private var composerTextScroll = ComposerTextScroll()
     /// The text each open edit loaded into the field, by draft, captured as the edit starts. Save
     /// and Return compare against it, so an untouched edit stays unchanged even after its message
     /// leaves the loaded window (the context's own quote shows names where the text has mention
@@ -1749,6 +1750,7 @@ private struct ConversationView: View {
                                 focusRequestID: composerFocusRequester.requestID,
                                 onFocusRequestConsumed: composerFocusRequester.consume,
                                 caret: composerCaret,
+                                scroll: composerTextScroll,
                                 isExpanded: isComposerExpanded,
                             )
                             // AppKit's tracking, not `onHover`, which loses the pointer over the
@@ -1807,6 +1809,20 @@ private struct ConversationView: View {
                         .padding(.trailing, ComposerFieldLayout.edgeInset)
                         .padding(.vertical, 4)
                         .frame(minHeight: MessagesLayout.composerControlSize)
+                        // A draft taller than the field: a thin knob on the field's far edge, 4 pt
+                        // in from the top and the edge, ending 4 pt above Send (M-195).
+                        .overlay(alignment: .topTrailing) {
+                            if composerTextScroll.overflows {
+                                ComposerScrollKnob(
+                                    position: composerTextScroll.position,
+                                    proportion: composerTextScroll.proportion,
+                                    onScroll: composerTextScroll.scroll(to:)
+                                )
+                                .padding(.top, ComposerFieldLayout.innerInset)
+                                .padding(.trailing, ComposerFieldLayout.innerInset - 2)
+                                .padding(.bottom, 4 + MessagesLayout.composerInlineControlSize + ComposerFieldLayout.innerInset)
+                            }
+                        }
                         .accessibilityIdentifier("composer.message")
                     }
                 }

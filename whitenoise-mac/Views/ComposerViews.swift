@@ -49,6 +49,97 @@ final class ComposerCaretTracker {
     }
 }
 
+/// Where a draft taller than the field is scrolled to, for the field's own scroll knob: the text
+/// view's system scroller is off, because it would take a column beside the text and draw a track
+/// (M-195). The text view reports here; the knob reads it and drags through it.
+@MainActor @Observable
+final class ComposerTextScroll {
+    /// The draft is taller than the field.
+    private(set) var overflows = false
+    /// The scrolled offset, 0 at the top of the draft and 1 at its end.
+    private(set) var position: CGFloat = 0
+    /// The share of the draft in view, 0 to 1.
+    private(set) var proportion: CGFloat = 1
+    @ObservationIgnored private weak var scrollView: NSScrollView?
+
+    func update(from scrollView: NSScrollView) {
+        self.scrollView = scrollView
+        let content = scrollView.documentView?.frame.height ?? 0
+        let visible = scrollView.contentView.bounds.height
+        let overflows = content > visible + 0.5
+        let proportion = overflows ? max(0, min(1, visible / content)) : 1
+        let position = overflows ? max(0, min(1, scrollView.contentView.bounds.minY / (content - visible))) : 0
+        if overflows != self.overflows { self.overflows = overflows }
+        if abs(proportion - self.proportion) > 0.001 { self.proportion = proportion }
+        if abs(position - self.position) > 0.001 { self.position = position }
+    }
+
+    /// Scrolls the draft so `position` (0 top, 1 end) is in view.
+    func scroll(to position: CGFloat) {
+        guard let scrollView, let content = scrollView.documentView?.frame.height else { return }
+        let visible = scrollView.contentView.bounds.height
+        guard content > visible else { return }
+        let clip = scrollView.contentView
+        clip.scroll(to: NSPoint(x: clip.bounds.minX, y: max(0, min(1, position)) * (content - visible)))
+        scrollView.reflectScrolledClipView(clip)
+    }
+}
+
+/// The field's scroll knob while the draft is taller than the field (M-195): a thin gray capsule on
+/// the field's trailing edge, no track, 4 pt in from the edge like the attachment tiles. Dragging
+/// it, or clicking where it runs, scrolls the draft.
+struct ComposerScrollKnob: View {
+    static let width: CGFloat = 4
+    static let minLength: CGFloat = 16
+
+    let position: CGFloat
+    let proportion: CGFloat
+    let onScroll: (CGFloat) -> Void
+
+    @State private var dragStart: CGFloat?
+
+    var body: some View {
+        GeometryReader { proxy in
+            let length = max(Self.minLength, proxy.size.height * proportion)
+            let travel = max(0, proxy.size.height - length)
+            Capsule()
+                .fill(Color.primary.opacity(0.25))
+                .frame(width: Self.width, height: length)
+                .offset(y: travel * position)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .contentShape(Rectangle())
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            guard travel > 0 else { return }
+                            let start = dragStart ?? {
+                                // A press off the knob first brings its centre under the pointer.
+                                let knob = travel * position
+                                let onKnob = value.startLocation.y >= knob && value.startLocation.y <= knob + length
+                                let origin = onKnob ? position : (value.startLocation.y - length / 2) / travel
+                                return max(0, min(1, origin))
+                            }()
+                            dragStart = start
+                            onScroll(start + value.translation.height / travel)
+                        }
+                        .onEnded { _ in dragStart = nil }
+                )
+        }
+        .frame(width: Self.width + 4)
+        .accessibilityHidden(true)
+    }
+}
+
+#Preview("Composer scroll knob") {
+    HStack(spacing: 24) {
+        ComposerScrollKnob(position: 0, proportion: 0.4) { _ in }
+        ComposerScrollKnob(position: 0.6, proportion: 0.4) { _ in }
+        ComposerScrollKnob(position: 1, proportion: 0.15) { _ in }
+    }
+    .frame(height: 96)
+    .padding()
+}
+
 /// Lets a transcript control (Reply, Edit) hand keyboard focus to the composer. One per
 /// conversation, held in `ConversationView` state and passed down through the environment:
 /// rows only call `request()` and never read `requestID`, so a request re-renders the composer
@@ -156,6 +247,8 @@ struct ComposerMessageInputView: View {
     var focusRequestID: UUID?
     var onFocusRequestConsumed: (UUID) -> Void = { _ in }
     var caret: ComposerCaretTracker?
+    /// Receives the draft's scroll position for the field's knob.
+    var scroll: ComposerTextScroll?
     /// Expanded with the field's pill, the draft grows to 16 lines before it scrolls, or half the
     /// window in a short one (M-184, M-190).
     var isExpanded = false
@@ -181,6 +274,7 @@ struct ComposerMessageInputView: View {
                 focusRequestID: focusRequestID,
                 onFocusRequestConsumed: onFocusRequestConsumed,
                 caret: caret,
+                scroll: scroll,
                 maxHeight: isExpanded
                     ? ComposerMessageInputMetrics.expandedMaxHeight : ComposerMessageInputMetrics.maxHeight
             )
@@ -555,6 +649,7 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
     var focusRequestID: UUID?
     var onFocusRequestConsumed: (UUID) -> Void = { _ in }
     var caret: ComposerCaretTracker?
+    var scroll: ComposerTextScroll?
     var maxHeight: CGFloat = ComposerMessageInputMetrics.maxHeight
     /// Native macOS semantic body font shared by displayed text, placeholder, and height
     /// measurement (F04, T08).
@@ -595,10 +690,17 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         let scrollView = NSScrollView()
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
-        // Shown only once the draft outgrows the field's cap (`updateMeasuredHeight`), so a draft
-        // that fits never reserves a scroller's width or flashes one while typing.
+        // No system scroller: the field draws its own knob on its trailing edge (M-195). The
+        // draft still scrolls with the wheel, the trackpad and the caret.
         scrollView.hasVerticalScroller = false
-        scrollView.autohidesScrollers = true
+        scrollView.contentView.postsBoundsChangedNotifications = true
+        scrollView.contentView.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            context.coordinator, selector: #selector(Coordinator.clipViewChanged(_:)),
+            name: NSView.boundsDidChangeNotification, object: scrollView.contentView)
+        NotificationCenter.default.addObserver(
+            context.coordinator, selector: #selector(Coordinator.clipViewChanged(_:)),
+            name: NSView.frameDidChangeNotification, object: scrollView.contentView)
 
         let textView = ComposerPasteInterceptingTextView()
         textView.delegate = context.coordinator
@@ -643,6 +745,7 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         context.coordinator.onMentionCommand = onMentionCommand
         context.coordinator.onEditCommand = onEditCommand
         context.coordinator.caret = caret
+        context.coordinator.scroll = scroll
         context.coordinator.maxHeight = maxHeight
 
         guard let textView = scrollView.documentView as? ComposerPasteInterceptingTextView else { return }
@@ -692,6 +795,7 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         var onMentionCommand: (ComposerMentionCommand) -> Bool
         var onEditCommand: (ComposerEditCommand) -> Bool
         var caret: ComposerCaretTracker?
+        var scroll: ComposerTextScroll?
         var maxHeight: CGFloat = ComposerMessageInputMetrics.maxHeight
         private var lastEmojiInsertionID: UUID?
         /// Dedupes the focus attempt already queued for this update pass; cleared when it runs,
@@ -948,6 +1052,13 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
             return true
         }
 
+        @objc func clipViewChanged(_ notification: Notification) {
+            guard let clip = notification.object as? NSClipView,
+                let scrollView = clip.enclosingScrollView ?? (clip.superview as? NSScrollView)
+            else { return }
+            scroll?.update(from: scrollView)
+        }
+
         func updateMeasuredHeight(for textView: NSTextView) {
             guard let layoutManager = textView.layoutManager,
                 let textContainer = textView.textContainer
@@ -971,11 +1082,10 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
             if abs(measuredHeight.wrappedValue - height) > 0.5 {
                 measuredHeight.wrappedValue = height
             }
-            // Past the cap the draft scrolls inside the field; the system's autohiding scroller
-            // says there is more above or below.
-            let overflows = contentHeight > cap + 0.5
-            if let scrollView = textView.enclosingScrollView, scrollView.hasVerticalScroller != overflows {
-                scrollView.hasVerticalScroller = overflows
+            // Past the cap the draft scrolls inside the field, and the field's knob says there is
+            // more above or below.
+            if let scrollView = textView.enclosingScrollView {
+                scroll?.update(from: scrollView)
             }
         }
     }
