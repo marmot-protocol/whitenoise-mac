@@ -320,50 +320,54 @@ struct GroupMemberActionItems: View {
     var hasItems: Bool { hasContactItems || hasRoleItems || hasFinalItems }
 
     var body: some View {
-        if let onMessage {
-            Button(L10n.string("Message"), systemImage: "message", action: onMessage)
-                .disabled(!isMessageEnabled)
-        }
+        // Menus draw their symbols only when asked to (K03, M-166).
+        Group {
+            if let onMessage {
+                Button(L10n.string("Message"), systemImage: "message", action: onMessage)
+                    .disabled(!isMessageEnabled)
+            }
 
-        if let follow {
-            Button(
-                follow.isFollowing ? L10n.string("Unfollow") : L10n.string("Follow"),
-                systemImage: follow.isFollowing ? "person.badge.minus" : "person.badge.plus",
-                action: follow.action
-            )
-                .disabled(!follow.isEnabled)
-        }
+            if let follow {
+                Button(
+                    follow.isFollowing ? L10n.string("Unfollow") : L10n.string("Follow"),
+                    systemImage: follow.isFollowing ? "person.badge.minus" : "person.badge.plus",
+                    action: follow.action
+                )
+                    .disabled(!follow.isEnabled)
+            }
 
-        if hasContactItems && hasRoleItems {
-            Divider()
-        }
+            if hasContactItems && hasRoleItems {
+                Divider()
+            }
 
-        if member.canPromote {
-            Button(L10n.string("Make Admin"), systemImage: "star", action: onPromote)
-        }
+            if member.canPromote {
+                Button(L10n.string("Make Admin"), systemImage: "star", action: onPromote)
+            }
 
-        if member.offersRemoveAdmin {
-            Button(L10n.string("Remove Admin"), systemImage: "star.slash", action: onDemote)
-        }
+            if member.offersRemoveAdmin {
+                Button(L10n.string("Remove Admin"), systemImage: "star.slash", action: onDemote)
+            }
 
-        if hasFinalItems && (hasContactItems || hasRoleItems) {
-            Divider()
-        }
+            if hasFinalItems && (hasContactItems || hasRoleItems) {
+                Divider()
+            }
 
-        if member.canRemove {
-            Button(L10n.string("Remove from Group…"), systemImage: "minus.circle", role: .destructive, action: onRemove)
-        }
+            if member.canRemove {
+                Button(L10n.string("Remove from Group…"), systemImage: "minus.circle", role: .destructive, action: onRemove)
+            }
 
-        if let block {
-            // Unblocking is not destructive, as on the block row.
-            Button(
-                block.isBlocked ? L10n.string("Unblock User…") : L10n.string("Block User…"),
-                systemImage: block.isBlocked ? "person.crop.circle.badge.checkmark" : "hand.raised",
-                role: block.isBlocked ? nil : .destructive,
-                action: block.action
-            )
-            .disabled(!block.isEnabled)
+            if let block {
+                // Unblocking is not destructive, as on the block row.
+                Button(
+                    block.isBlocked ? L10n.string("Unblock User…") : L10n.string("Block User…"),
+                    systemImage: block.isBlocked ? "person.crop.circle.badge.checkmark" : "hand.raised",
+                    role: block.isBlocked ? nil : .destructive,
+                    action: block.action
+                )
+                .disabled(!block.isEnabled)
+            }
         }
+        .menuLabelIcons()
     }
 }
 
