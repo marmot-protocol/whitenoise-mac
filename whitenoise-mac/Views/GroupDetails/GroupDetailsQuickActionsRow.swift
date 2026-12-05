@@ -4,7 +4,8 @@
 //
 //  The quick actions under Chat Info's identity header, as clear glass icon circles with a caption
 //  under each, as iOS's (M-159): Mute opens a native menu, Disappearing messages opens its menu out
-//  of its own glass (`ChatInfoActionMorph`), Archive asks first, Edit opens the profile editor, and
+//  of its own glass (`ChatInfoActionMorph`) and, while a timer is set, is a filled circle captioned
+//  with it, Archive asks first, Edit opens the profile editor, and
 //  a direct chat's Follow follows the person. No Search: the conversation toolbar has it.
 //
 
@@ -28,7 +29,6 @@ struct GroupDetailsQuickActionsRow: View {
     var followAccountIdHex: String? = nil
 
     @State private var isCustomDurationPresented = false
-    @State private var isMuteUntilPresented = false
     @State private var showArchiveConfirmation = false
 
     private var isGroupCommitInFlight: Bool {
@@ -49,45 +49,40 @@ struct GroupDetailsQuickActionsRow: View {
                         }
                     } else {
                         ChatInfoGlassMenu(symbol: "bell", help: L10n.string("Mute", locale: locale)) {
-                            ChatMuteMenuItems(
-                                onMute: { interval in Task { await workspace.setChatMuted(chat, duration: interval) } },
-                                onMuteUntil: { isMuteUntilPresented = true }
-                            )
+                            ChatMuteMenuItems { interval in
+                                Task { await workspace.setChatMuted(chat, duration: interval) }
+                            }
                         }
                     }
                 }
                 .disabled(workspace.isMutatingChatPreferences(chat))
                 .accessibilityIdentifier("inspector.action.mute")
-                .sheet(isPresented: $isMuteUntilPresented) {
-                    ChatMuteUntilSheet { deadline in
-                        isMuteUntilPresented = false
-                        // The same mute as the fixed lengths: MDK stores now plus the interval, which
-                        // is the chosen moment. One that passed while the sheet stood open mutes
-                        // nothing.
-                        let interval = deadline.timeIntervalSinceNow
-                        guard interval > 0 else { return }
-                        Task { await workspace.setChatMuted(chat, duration: interval) }
-                    }
-                    // A sheet is hosted outside this hierarchy; hand the app-language locale over again.
-                    .environment(\.locale, locale)
-                }
             }
 
-            ChatInfoQuickAction(caption: L10n.string("Disappearing", locale: locale)) {
+            // Off: the clear circle, captioned "Disappearing". On: a filled circle captioned with
+            // the timer, so the row says what is set without opening the menu.
+            let isDisappearingOn = disappearingMessageSecs > 0
+            let disappearingLabel = DisappearingCustomDurationUnit.durationLabel(seconds: disappearingMessageSecs)
+            ChatInfoQuickAction(
+                caption: isDisappearingOn ? disappearingLabel : L10n.string("Disappearing", locale: locale)
+            ) {
                 ChatInfoGlassMenuButton(
                     id: "disappearing",
                     symbol: "timer",
-                    help: L10n.string("Disappearing messages", locale: locale),
+                    help: isDisappearingOn
+                        ? String(format: L10n.string("Disappearing messages: %@", locale: locale), disappearingLabel)
+                        : L10n.string("Disappearing messages", locale: locale),
+                    isFilled: isDisappearingOn,
                     host: morphHost,
                     sections: disappearingSections
                 )
                 .disabled(isGroupCommitInFlight)
-                .popover(isPresented: $isCustomDurationPresented, arrowEdge: .bottom) {
-                    DisappearingCustomDurationPopover(currentSeconds: disappearingMessageSecs) { seconds in
+                .sheet(isPresented: $isCustomDurationPresented) {
+                    DisappearingCustomDurationSheet(currentSeconds: disappearingMessageSecs) { seconds in
                         isCustomDurationPresented = false
                         setDisappearing(seconds)
                     }
-                    // A popover is hosted outside this hierarchy; hand the app-language locale over again.
+                    // A sheet is hosted outside this hierarchy; hand the app-language locale over again.
                     .environment(\.locale, locale)
                 }
                 .accessibilityIdentifier("inspector.action.disappearing")
@@ -120,7 +115,8 @@ struct GroupDetailsQuickActionsRow: View {
                 ChatInfoFollowButton(accountIdHex: followAccountIdHex)
             }
         }
-        .onChange(of: chat.id) { _, _ in isMuteUntilPresented = false }
+        // The custom-duration sheet belongs to the chat it opened over; another chat closes it.
+        .onChange(of: chat.id) { _, _ in isCustomDurationPresented = false }
         .confirmationDialog(archiveQuestion, isPresented: $showArchiveConfirmation, titleVisibility: .visible) {
             // No destructive role: archiving is reversible and notifies no one (M-31).
             Button(archiveActionTitle) {
@@ -151,7 +147,8 @@ struct GroupDetailsQuickActionsRow: View {
         let presets = DisappearingMessageOption.options(for: current).map { option in
             ChatInfoMenuItem(
                 id: "\(option.seconds)",
-                title: option.label,
+                // The same words as the circle's caption, so a 60-day timer reads "2 months" in both.
+                title: DisappearingCustomDurationUnit.durationLabel(seconds: option.seconds),
                 isChecked: option.seconds == current,
                 isEnabled: canEdit
             ) {
@@ -162,7 +159,12 @@ struct GroupDetailsQuickActionsRow: View {
         guard canEdit else { return [presets] }
         return [
             presets,
-            [ChatInfoMenuItem(id: "custom", title: L10n.string("Custom…")) { isCustomDurationPresented = true }],
+            // A checkmarked choice list: only Custom…, the one command, carries a symbol.
+            [
+                ChatInfoMenuItem(id: "custom", title: L10n.string("Custom…"), systemImage: "slider.horizontal.3") {
+                    isCustomDurationPresented = true
+                }
+            ],
         ]
     }
 

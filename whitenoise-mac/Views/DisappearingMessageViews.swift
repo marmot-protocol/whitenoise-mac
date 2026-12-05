@@ -7,9 +7,9 @@
 
 import SwiftUI
 
-/// Units supported by the custom disappearing-timer editor. `seconds` keeps every exact core
-/// value round-trippable, while `largestWholeUnit(for:)` gives display and editing one canonical
-/// seconds-to-components conversion.
+/// Units for spelling a disappearing-message timer of any length. `seconds` keeps every exact core
+/// value expressible, while `largestWholeUnit(for:)` gives display one canonical seconds-to-components
+/// conversion. The custom-timer editor offers its own, shorter list (`DisappearingCustomDurationUnit`).
 nonisolated enum DisappearingMessageDurationUnit: String, CaseIterable, Identifiable, Sendable {
     case seconds
     case minutes
@@ -26,16 +26,6 @@ nonisolated enum DisappearingMessageDurationUnit: String, CaseIterable, Identifi
         case .hours: return 3_600
         case .days: return 86_400
         case .weeks: return 604_800
-        }
-    }
-
-    var label: String {
-        switch self {
-        case .seconds: return L10n.string("Seconds")
-        case .minutes: return L10n.string("Minutes")
-        case .hours: return L10n.string("Hours")
-        case .days: return L10n.string("Days")
-        case .weeks: return L10n.string("Weeks")
         }
     }
 

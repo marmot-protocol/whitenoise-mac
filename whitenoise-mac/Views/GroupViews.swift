@@ -264,7 +264,7 @@ private struct GroupMemberRowLabel: View {
 }
 
 /// A member's commands, shared by the row's menu and its context menu so the two can never
-/// differ: text only — Message and Follow first, then the role changes, then Remove from Group
+/// differ: each with the symbol the app uses for that action elsewhere — Message and Follow first, then the role changes, then Remove from Group
 /// and Block User together after a divider. Removal and blocking ask first, so their titles
 /// carry an ellipsis and their actions only open the question.
 struct GroupMemberActionItems: View {
@@ -299,12 +299,16 @@ struct GroupMemberActionItems: View {
 
     var body: some View {
         if let onMessage {
-            Button(L10n.string("Message"), action: onMessage)
+            Button(L10n.string("Message"), systemImage: "message", action: onMessage)
                 .disabled(!isMessageEnabled)
         }
 
         if let follow {
-            Button(follow.isFollowing ? L10n.string("Unfollow") : L10n.string("Follow"), action: follow.action)
+            Button(
+                follow.isFollowing ? L10n.string("Unfollow") : L10n.string("Follow"),
+                systemImage: follow.isFollowing ? "person.badge.minus" : "person.badge.plus",
+                action: follow.action
+            )
                 .disabled(!follow.isEnabled)
         }
 
@@ -313,11 +317,11 @@ struct GroupMemberActionItems: View {
         }
 
         if member.canPromote {
-            Button(L10n.string("Make Admin"), action: onPromote)
+            Button(L10n.string("Make Admin"), systemImage: "star", action: onPromote)
         }
 
         if member.offersRemoveAdmin {
-            Button(L10n.string("Remove Admin"), action: onDemote)
+            Button(L10n.string("Remove Admin"), systemImage: "star.slash", action: onDemote)
         }
 
         if hasFinalItems && (hasContactItems || hasRoleItems) {
@@ -325,13 +329,14 @@ struct GroupMemberActionItems: View {
         }
 
         if member.canRemove {
-            Button(L10n.string("Remove from Group…"), role: .destructive, action: onRemove)
+            Button(L10n.string("Remove from Group…"), systemImage: "minus.circle", role: .destructive, action: onRemove)
         }
 
         if let block {
             // Unblocking is not destructive, as on the block row.
             Button(
                 block.isBlocked ? L10n.string("Unblock User…") : L10n.string("Block User…"),
+                systemImage: block.isBlocked ? "person.crop.circle.badge.checkmark" : "hand.raised",
                 role: block.isBlocked ? nil : .destructive,
                 action: block.action
             )

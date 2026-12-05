@@ -32,6 +32,8 @@ final class ChatInfoActionMorphHost {
     struct Presentation {
         let id: String
         let symbol: String
+        /// The circle is drawn filled (`ChatInfoGlassIconButton.isFilled`), so its stand-in is too.
+        let isFilled: Bool
         /// Groups of rows, divided by separators.
         let sections: [[ChatInfoMenuItem]]
         let menuSize: CGSize
@@ -45,14 +47,18 @@ final class ChatInfoActionMorphHost {
 
     func isHidingCircle(_ id: String) -> Bool { presentation?.id == id }
 
-    func open(id: String, symbol: String, sections: [[ChatInfoMenuItem]], locale: Locale, reduceMotion: Bool) {
+    func open(
+        id: String, symbol: String, isFilled: Bool = false, sections: [[ChatInfoMenuItem]], locale: Locale,
+        reduceMotion: Bool
+    ) {
         guard presentation == nil else { return }
         let menuSize = NSHostingView(
             rootView: ChatInfoMorphMenuRows(sections: sections, highlighted: nil, onChoose: { _ in })
                 .environment(\.locale, locale)
                 .fixedSize()
         ).fittingSize
-        presentation = Presentation(id: id, symbol: symbol, sections: sections, menuSize: menuSize)
+        presentation = Presentation(
+            id: id, symbol: symbol, isFilled: isFilled, sections: sections, menuSize: menuSize)
         // The stand-in lands first, with no animation, then grows on the next turn.
         DispatchQueue.main.async { [weak self] in
             withAnimation(reduceMotion ? nil : ChatInfoActionMorphMetrics.animation) { self?.isExpanded = true }
@@ -99,37 +105,72 @@ enum ChatInfoActionMorphMetrics {
     static let captionMinimumScaleFactor: CGFloat = 0.8
 }
 
-/// A quick action: a clear glass circle (bordered before macOS 26) holding one symbol.
+/// A quick action: a clear glass circle (bordered before macOS 26) holding one symbol. Filled, it is
+/// a solid disc in the text colour with the symbol cut out in the window's background colour, for an
+/// action whose setting is on (Disappearing messages with a timer set); it inverts with the
+/// appearance and keeps the clear circle's size.
 struct ChatInfoGlassIconButton: View {
     let symbol: String
     let help: String
+    var isFilled = false
     let action: () -> Void
 
     var body: some View {
-        let button = Button(action: action) {
-            ChatInfoGlassIconGlyph(symbol: symbol)
-        }
-        .buttonBorderShape(.circle)
-        .controlSize(.large)
-        .help(help)
-        .accessibilityLabel(help)
-
-        if #available(macOS 26.0, *) {
-            button.buttonStyle(.glass)
+        if isFilled {
+            Button(action: action) {
+                ChatInfoGlassIconGlyph(symbol: symbol, isFilled: true)
+                    .chatInfoFilledCircle()
+            }
+            .buttonStyle(ChatInfoFilledCircleButtonStyle())
+            .help(help)
+            .accessibilityLabel(help)
         } else {
-            button.buttonStyle(.bordered)
+            let button = Button(action: action) {
+                ChatInfoGlassIconGlyph(symbol: symbol)
+            }
+            .buttonBorderShape(.circle)
+            .controlSize(.large)
+            .help(help)
+            .accessibilityLabel(help)
+
+            if #available(macOS 26.0, *) {
+                button.buttonStyle(.glass)
+            } else {
+                button.buttonStyle(.bordered)
+            }
         }
     }
 }
 
 struct ChatInfoGlassIconGlyph: View {
     let symbol: String
+    /// Drawn on a filled disc: the symbol takes the window's background colour.
+    var isFilled = false
 
     var body: some View {
         Image(systemName: symbol)
             .font(.title3)
-            .foregroundStyle(WNColor.textPrimary)
+            .foregroundStyle(isFilled ? Color(nsColor: .windowBackgroundColor) : WNColor.textPrimary)
             .frame(width: ChatInfoActionMorphMetrics.glyphSize, height: ChatInfoActionMorphMetrics.glyphSize)
+    }
+}
+
+extension View {
+    /// The filled quick-action circle: a solid disc in the text colour, as large as the clear ones.
+    fileprivate func chatInfoFilledCircle() -> some View {
+        frame(width: ChatInfoActionMorphMetrics.circleDiameter, height: ChatInfoActionMorphMetrics.circleDiameter)
+            .background(Circle().fill(.primary))
+            .contentShape(Circle())
+    }
+}
+
+/// The filled circle's press and disabled states, which a plain button leaves out.
+private struct ChatInfoFilledCircleButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .opacity(isEnabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
     }
 }
 
@@ -138,6 +179,8 @@ struct ChatInfoGlassMenuButton: View {
     let id: String
     let symbol: String
     let help: String
+    /// Drawn as the filled circle, for a setting that is on.
+    var isFilled = false
     let host: ChatInfoActionMorphHost
     let sections: [[ChatInfoMenuItem]]
 
@@ -146,8 +189,10 @@ struct ChatInfoGlassMenuButton: View {
 
     var body: some View {
         if #available(macOS 26.0, *) {
-            ChatInfoGlassIconButton(symbol: symbol, help: help) {
-                host.open(id: id, symbol: symbol, sections: sections, locale: locale, reduceMotion: reduceMotion)
+            ChatInfoGlassIconButton(symbol: symbol, help: help, isFilled: isFilled) {
+                host.open(
+                    id: id, symbol: symbol, isFilled: isFilled, sections: sections, locale: locale,
+                    reduceMotion: reduceMotion)
             }
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { host.circleFrames[id] = $0 }
             // The overlay's stand-in draws it while its menu is open; the swap is instant both ways.
@@ -169,16 +214,35 @@ struct ChatInfoGlassMenuButton: View {
                     }
                 }
             } label: {
-                ChatInfoGlassIconGlyph(symbol: symbol)
+                if isFilled {
+                    ChatInfoGlassIconGlyph(symbol: symbol, isFilled: true)
+                        .chatInfoFilledCircle()
+                } else {
+                    ChatInfoGlassIconGlyph(symbol: symbol)
+                }
             }
             .menuStyle(.button)
             .menuIndicator(.hidden)
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.circle)
-            .controlSize(.large)
+            .modifier(ChatInfoMenuCircleStyle(isFilled: isFilled))
             .fixedSize()
             .help(help)
             .accessibilityLabel(help)
+        }
+    }
+}
+
+/// The pull-down's circle before macOS 26: bordered when clear, the label's own disc when filled.
+private struct ChatInfoMenuCircleStyle: ViewModifier {
+    let isFilled: Bool
+
+    func body(content: Content) -> some View {
+        if isFilled {
+            content.buttonStyle(ChatInfoFilledCircleButtonStyle())
+        } else {
+            content
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.circle)
+                .controlSize(.large)
         }
     }
 }
@@ -230,8 +294,11 @@ struct ChatInfoActionMorphOverlay: View {
                         }
                         .onExitCommand { close() }
                     } else {
-                        ChatInfoGlassIconGlyph(symbol: presentation.symbol)
+                        ChatInfoGlassIconGlyph(symbol: presentation.symbol, isFilled: presentation.isFilled)
                             .frame(width: local.width, height: local.height)
+                            .background {
+                                if presentation.isFilled { Circle().fill(.primary) }
+                            }
                             .glassEffect(.regular, in: Circle())
                             .glassEffectID("menu", in: namespace)
                             .padding(.leading, local.minX)
@@ -437,6 +504,9 @@ private struct ChatInfoMorphOutsideClickMonitor: NSViewRepresentable {
 }
 
 #Preview("Glass icon button") {
-    ChatInfoGlassIconButton(symbol: "archivebox", help: "Archive Chat…", action: {})
-        .padding()
+    HStack(spacing: 12) {
+        ChatInfoGlassIconButton(symbol: "archivebox", help: "Archive Chat…", action: {})
+        ChatInfoGlassIconButton(symbol: "timer", help: "Disappearing messages: 1 week", isFilled: true, action: {})
+    }
+    .padding()
 }

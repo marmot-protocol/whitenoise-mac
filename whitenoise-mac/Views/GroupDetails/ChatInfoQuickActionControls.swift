@@ -3,8 +3,8 @@
 //  whitenoise-mac
 //
 //  Chat Info quick actions that are not plain buttons: the caption under every circle and the row
-//  that spaces them (M-159), a glass circle that opens a native menu (Mute), the Mute menu's items
-//  and its Mute Until… sheet (M-160), and a direct chat's Follow circle.
+//  that spaces them (M-159), a glass circle that opens a native menu (Mute), the Mute menu's items,
+//  and a direct chat's Follow circle.
 //
 
 import SwiftUI
@@ -116,166 +116,30 @@ struct ChatInfoGlassMenu<Content: View>: View {
     }
 }
 
-/// The Mute menu: the fixed lengths, Mute Until… for a moment of the reader's choosing, then the
-/// mute with no end. Text only, as the chat rows' Mute menu.
+/// The Mute menu: the fixed lengths, each with a clock, then the mute with no end, with the muted
+/// bell (Chat Info's menus carry a symbol on every item).
 struct ChatMuteMenuItems: View {
     @Environment(\.locale) private var locale
     /// Mutes for the interval, or until turned back on for `nil`.
     let onMute: (TimeInterval?) -> Void
-    let onMuteUntil: () -> Void
 
     var body: some View {
         let durations = ChatMuteDuration.allCases
         ForEach(durations.filter { $0.interval != nil }) { duration in
-            Button(L10n.string(duration.titleKey, locale: locale)) { onMute(duration.interval) }
+            Button(L10n.string(duration.titleKey, locale: locale), systemImage: "clock") {
+                onMute(duration.interval)
+            }
         }
-
-        Divider()
-
-        Button(L10n.string("Mute Until…", locale: locale), action: onMuteUntil)
 
         let unending = durations.filter { $0.interval == nil }
         if !unending.isEmpty {
             Divider()
             ForEach(unending) { duration in
-                Button(L10n.string(duration.titleKey, locale: locale)) { onMute(nil) }
-            }
-        }
-    }
-}
-
-/// Mute Until…: a Date field and a Time field, from a minute from now, and Mute (M-160). Each field
-/// is the compact date picker, which opens the system's calendar popover from the date, instead of
-/// the full graphical calendar and clock.
-/// The Mute Until sheet's quick picks (M-160). Each is a fixed clock time, so it reads the same
-/// whenever the sheet opens; one that would already be past, or is the day itself, is left out.
-enum MuteUntilPreset: CaseIterable, Hashable {
-    case tonight
-    case tomorrow
-    case thisWeekend
-    case nextWeek
-
-    var title: String {
-        switch self {
-        case .tonight: L10n.string("Tonight")
-        case .tomorrow: L10n.string("Tomorrow")
-        case .thisWeekend: L10n.string("This Weekend")
-        case .nextWeek: L10n.string("Next Week")
-        }
-    }
-
-    /// When notifications come back for this pick, or nil when it does not apply right now.
-    func date(after now: Date, calendar: Calendar) -> Date? {
-        let today = calendar.startOfDay(for: now)
-        func at(_ hour: Int, daysFromToday days: Int) -> Date? {
-            calendar.date(byAdding: .day, value: days, to: today)
-                .flatMap { calendar.date(bySettingHour: hour, minute: 0, second: 0, of: $0) }
-        }
-        switch self {
-        case .tonight:
-            // Only while there is still an evening ahead to mute through.
-            guard calendar.component(.hour, from: now) < 19 else { return nil }
-            return at(20, daysFromToday: 0)
-        case .tomorrow:
-            return at(8, daysFromToday: 1)
-        case .thisWeekend:
-            // On a Saturday or Sunday it is already the weekend.
-            guard !calendar.isDateInWeekend(now) else { return nil }
-            return nextDay(.saturday, after: today, calendar: calendar).flatMap { at(8, daysFromToday: $0) }
-        case .nextWeek:
-            return nextDay(.monday, after: today, calendar: calendar).flatMap { at(8, daysFromToday: $0) }
-        }
-    }
-
-    private enum Weekday: Int {
-        case monday = 2
-        case saturday = 7
-    }
-
-    /// Days from `today` to the next given weekday, never today itself.
-    private func nextDay(_ weekday: Weekday, after today: Date, calendar: Calendar) -> Int? {
-        let current = calendar.component(.weekday, from: today)
-        let days = (weekday.rawValue - current + 7) % 7
-        return days == 0 ? 7 : days
-    }
-}
-
-struct ChatMuteUntilSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    /// The moment notifications come back on.
-    let onMute: (Date) -> Void
-
-    /// Fixed when the sheet opens, so the earliest choice does not move under the pointer.
-    @State private var earliest: Date
-    @State private var deadline: Date
-    /// The quick picks that are still ahead of the moment the sheet opened.
-    private let presets: [(preset: MuteUntilPreset, date: Date)]
-
-    init(onMute: @escaping (Date) -> Void) {
-        self.onMute = onMute
-        let now = Date.now
-        let calendar = Calendar.current
-        let earliest = calendar.date(byAdding: .minute, value: 1, to: now) ?? now
-        _earliest = State(initialValue: earliest)
-        _deadline = State(initialValue: calendar.date(byAdding: .hour, value: 1, to: now) ?? earliest)
-        presets = MuteUntilPreset.allCases.compactMap { preset in
-            preset.date(after: now, calendar: calendar).map { (preset, $0) }
-        }
-    }
-
-    /// The pick the fields currently show, or none once they are edited by hand.
-    private var selectedPreset: Binding<MuteUntilPreset?> {
-        Binding(
-            get: { presets.first { $0.date == deadline }?.preset },
-            set: { choice in
-                if let date = presets.first(where: { $0.preset == choice })?.date { deadline = date }
-            }
-        )
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text(L10n.string("Mute Until"))
-                .font(.headline)
-
-            Picker(L10n.string("Mute Until"), selection: selectedPreset) {
-                ForEach(presets, id: \.preset) { item in
-                    Text(item.preset.title).tag(Optional(item.preset))
+                Button(L10n.string(duration.titleKey, locale: locale), systemImage: "bell.slash") {
+                    onMute(nil)
                 }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-
-            // Both fields edit the one moment; the range keeps either from choosing the past.
-            Form {
-                DatePicker(
-                    L10n.string("Date"),
-                    selection: $deadline,
-                    in: earliest...,
-                    displayedComponents: .date
-                )
-                DatePicker(
-                    L10n.string("Time"),
-                    selection: $deadline,
-                    in: earliest...,
-                    displayedComponents: .hourAndMinute
-                )
-            }
-            .formStyle(.columns)
-            .datePickerStyle(.compact)
-
-            HStack(spacing: 8) {
-                Spacer()
-                Button(L10n.string("Cancel"), role: .cancel) { dismiss() }
-                    .wnSecondaryButtonStyle()
-                    .keyboardShortcut(.cancelAction)
-                Button(L10n.string("Mute")) { onMute(deadline) }
-                    .wnPrimaryButtonStyle()
-                    .keyboardShortcut(.defaultAction)
-            }
         }
-        .padding(20)
-        .fixedSize()
     }
 }
 
@@ -333,13 +197,9 @@ struct ChatInfoFollowButton: View {
 
 #Preview("Mute menu") {
     ChatInfoGlassMenu(symbol: "bell", help: "Mute") {
-        ChatMuteMenuItems(onMute: { _ in }, onMuteUntil: {})
+        ChatMuteMenuItems(onMute: { _ in })
     }
     .padding()
-}
-
-#Preview("Mute Until") {
-    ChatMuteUntilSheet(onMute: { _ in })
 }
 
 #Preview("Captioned quick actions") {
@@ -347,8 +207,9 @@ struct ChatInfoFollowButton: View {
         ChatInfoQuickAction(caption: "Mute") {
             ChatInfoGlassIconButton(symbol: "bell", help: "Mute", action: {})
         }
-        ChatInfoQuickAction(caption: "Disappearing") {
-            ChatInfoGlassIconButton(symbol: "timer", help: "Disappearing messages", action: {})
+        ChatInfoQuickAction(caption: "1 week") {
+            ChatInfoGlassIconButton(
+                symbol: "timer", help: "Disappearing messages: 1 week", isFilled: true, action: {})
         }
         ChatInfoQuickAction(caption: "Archive") {
             ChatInfoGlassIconButton(symbol: "archivebox", help: "Archive Group…", action: {})
