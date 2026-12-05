@@ -2,11 +2,72 @@
 //  ChatInfoQuickActionControls.swift
 //  whitenoise-mac
 //
-//  Chat Info quick actions that are not plain buttons: a glass circle that opens a native menu
-//  (Mute), the Mute menu's items and its Mute Until… sheet, and a direct chat's Follow circle.
+//  Chat Info quick actions that are not plain buttons: the caption under every circle and the row
+//  that spaces them (M-159), a glass circle that opens a native menu (Mute), the Mute menu's items
+//  and its Mute Until… sheet (M-160), and a direct chat's Follow circle.
 //
 
 import SwiftUI
+
+/// One quick action: its circle, and under it a footnote caption, as iOS's `DetailsQuickAction`
+/// (M-159). The caption is one line that shrinks a little before it truncates; it is hidden from
+/// accessibility because the circle already carries the action's name.
+struct ChatInfoQuickAction<Control: View>: View {
+    let caption: String
+    @ViewBuilder let control: Control
+
+    var body: some View {
+        VStack(spacing: ChatInfoActionMorphMetrics.captionSpacing) {
+            control
+            Text(caption)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(ChatInfoActionMorphMetrics.captionMinimumScaleFactor)
+                .accessibilityHidden(true)
+        }
+    }
+}
+
+/// The quick actions' row: one column per action, every column as wide as the widest caption needs
+/// (never narrower than a circle, and narrowed to fit the pane), so the circles stay evenly spaced
+/// and the row stays centred whatever the captions measure.
+struct ChatInfoQuickActionsLayout: Layout {
+    var spacing: CGFloat = ChatInfoActionMorphMetrics.actionSpacing
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let column = columnWidth(proposal: proposal, subviews: subviews)
+        let height = subviews.map { $0.sizeThatFits(ProposedViewSize(width: column, height: nil)).height }.max() ?? 0
+        return CGSize(width: rowWidth(column: column, count: subviews.count), height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard !subviews.isEmpty else { return }
+        let column = columnWidth(proposal: proposal, subviews: subviews)
+        var x = bounds.midX - rowWidth(column: column, count: subviews.count) / 2
+        for subview in subviews {
+            subview.place(
+                at: CGPoint(x: x + column / 2, y: bounds.minY),
+                anchor: .top,
+                proposal: ProposedViewSize(width: column, height: nil)
+            )
+            x += column + spacing
+        }
+    }
+
+    private func columnWidth(proposal: ProposedViewSize, subviews: Subviews) -> CGFloat {
+        let widest = subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+        guard let available = proposal.width, available.isFinite else { return widest }
+        let count = CGFloat(subviews.count)
+        let fitting = (available - spacing * (count - 1)) / count
+        return max(ChatInfoActionMorphMetrics.circleDiameter, min(widest, fitting))
+    }
+
+    private func rowWidth(column: CGFloat, count: Int) -> CGFloat {
+        column * CGFloat(count) + spacing * CGFloat(count - 1)
+    }
+}
 
 /// A quick action that opens a native menu: the same clear glass circle as
 /// `ChatInfoGlassIconButton` (bordered before macOS 26), with the system's own menu under it, which
@@ -83,7 +144,9 @@ struct ChatMuteMenuItems: View {
     }
 }
 
-/// Mute Until…: a calendar and a time, from a minute from now, and Mute.
+/// Mute Until…: a Date field and a Time field, from a minute from now, and Mute (M-160). Each field
+/// is the compact date picker, which opens the system's calendar popover from the date, instead of
+/// the full graphical calendar and clock.
 struct ChatMuteUntilSheet: View {
     @Environment(\.dismiss) private var dismiss
     /// The moment notifications come back on.
@@ -107,15 +170,23 @@ struct ChatMuteUntilSheet: View {
             Text(L10n.string("Mute Until"))
                 .font(.headline)
 
-            DatePicker(
-                L10n.string("Mute Until"),
-                selection: $deadline,
-                in: earliest...,
-                displayedComponents: [.date, .hourAndMinute]
-            )
-            .datePickerStyle(.graphical)
-            .labelsHidden()
-            .frame(maxWidth: .infinity)
+            // Both fields edit the one moment; the range keeps either from choosing the past.
+            Form {
+                DatePicker(
+                    L10n.string("Date"),
+                    selection: $deadline,
+                    in: earliest...,
+                    displayedComponents: .date
+                )
+                DatePicker(
+                    L10n.string("Time"),
+                    selection: $deadline,
+                    in: earliest...,
+                    displayedComponents: .hourAndMinute
+                )
+            }
+            .formStyle(.columns)
+            .datePickerStyle(.compact)
 
             HStack(spacing: 8) {
                 Spacer()
@@ -143,30 +214,44 @@ struct ChatInfoFollowButton: View {
     var body: some View {
         // Never offered for another identity on this device, as the profile's control.
         if workspace.canOfferFollow(accountIdHex: accountIdHex) {
-            switch workspace.contactFollowStatus(accountIdHex: accountIdHex) {
-            case .loading:
-                ChatInfoGlassIconButton(symbol: "person.badge.plus", help: L10n.string("Checking…", locale: locale)) {}
-                    .disabled(true)
+            let status = workspace.contactFollowStatus(accountIdHex: accountIdHex)
+            ChatInfoQuickAction(caption: L10n.string(caption(for: status), locale: locale)) {
+                Group {
+                    switch status {
+                    case .loading:
+                        ChatInfoGlassIconButton(
+                            symbol: "person.badge.plus", help: L10n.string("Checking…", locale: locale)
+                        ) {}
+                        .disabled(true)
 
-            case .known(let isFollowing):
-                ChatInfoGlassIconButton(
-                    symbol: isFollowing ? "person.fill.checkmark" : "person.badge.plus",
-                    help: L10n.string(isFollowing ? "Unfollow" : "Follow", locale: locale)
-                ) {
-                    Task { await workspace.toggleFollow(accountIdHex: accountIdHex) }
-                }
-                .disabled(workspace.isTogglingFollow)
+                    case .known(let isFollowing):
+                        ChatInfoGlassIconButton(
+                            symbol: isFollowing ? "person.fill.checkmark" : "person.badge.plus",
+                            help: L10n.string(isFollowing ? "Unfollow" : "Follow", locale: locale)
+                        ) {
+                            Task { await workspace.toggleFollow(accountIdHex: accountIdHex) }
+                        }
+                        .disabled(workspace.isTogglingFollow)
 
-            case .unavailable:
-                // A failed read is a problem to retry, not a missing feature.
-                ChatInfoGlassIconButton(
-                    symbol: "arrow.clockwise",
-                    help: L10n.string("Couldn't check whether you follow this person.", locale: locale)
-                ) {
-                    Task { await workspace.refreshFollowStatus(forContactIdHex: accountIdHex) }
+                    case .unavailable:
+                        // A failed read is a problem to retry, not a missing feature.
+                        ChatInfoGlassIconButton(
+                            symbol: "arrow.clockwise",
+                            help: L10n.string("Couldn't check whether you follow this person.", locale: locale)
+                        ) {
+                            Task { await workspace.refreshFollowStatus(forContactIdHex: accountIdHex) }
+                        }
+                    }
                 }
+                .accessibilityIdentifier("inspector.action.follow")
             }
         }
+    }
+
+    /// Unfollow only while following; the action is Follow while the state is read or retried.
+    private func caption(for status: ContactFollowStatus) -> String {
+        if case .known(true) = status { return "Unfollow" }
+        return "Follow"
     }
 }
 
@@ -179,6 +264,25 @@ struct ChatInfoFollowButton: View {
 
 #Preview("Mute Until") {
     ChatMuteUntilSheet(onMute: { _ in })
+}
+
+#Preview("Captioned quick actions") {
+    ChatInfoQuickActionsLayout {
+        ChatInfoQuickAction(caption: "Mute") {
+            ChatInfoGlassIconButton(symbol: "bell", help: "Mute", action: {})
+        }
+        ChatInfoQuickAction(caption: "Disappearing") {
+            ChatInfoGlassIconButton(symbol: "timer", help: "Disappearing messages", action: {})
+        }
+        ChatInfoQuickAction(caption: "Archive") {
+            ChatInfoGlassIconButton(symbol: "archivebox", help: "Archive Group…", action: {})
+        }
+        ChatInfoQuickAction(caption: "Edit") {
+            ChatInfoGlassIconButton(symbol: "pencil", help: "Edit Group Info", action: {})
+        }
+    }
+    .frame(width: 348)
+    .padding()
 }
 
 #Preview("Follow") {

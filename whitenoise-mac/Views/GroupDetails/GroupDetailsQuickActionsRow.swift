@@ -2,10 +2,10 @@
 //  GroupDetailsQuickActionsRow.swift
 //  whitenoise-mac
 //
-//  The quick actions under Chat Info's identity header, as clear glass icon circles: Mute opens a
-//  native menu, Disappearing messages opens its menu out of its own glass (`ChatInfoActionMorph`),
-//  Archive asks first, Edit opens the profile editor, and a direct chat's Follow follows the
-//  person. No Search: the conversation toolbar has it.
+//  The quick actions under Chat Info's identity header, as clear glass icon circles with a caption
+//  under each, as iOS's (M-159): Mute opens a native menu, Disappearing messages opens its menu out
+//  of its own glass (`ChatInfoActionMorph`), Archive asks first, Edit opens the profile editor, and
+//  a direct chat's Follow follows the person. No Search: the conversation toolbar has it.
 //
 
 import SwiftUI
@@ -37,78 +37,87 @@ struct GroupDetailsQuickActionsRow: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
+        // Equal columns, so the circles stay evenly spaced whatever their captions measure.
+        ChatInfoQuickActionsLayout {
             // Muted: one click unmutes, as the labelled button did. Not muted: the durations' menu,
             // a native one, so it draws as the system's own glass menu.
-            Group {
-                if chat.muted {
-                    ChatInfoGlassIconButton(symbol: "bell.slash", help: L10n.string("Unmute", locale: locale)) {
-                        Task { await workspace.clearChatMuted(chat) }
-                    }
-                } else {
-                    ChatInfoGlassMenu(symbol: "bell", help: L10n.string("Mute", locale: locale)) {
-                        ChatMuteMenuItems(
-                            onMute: { interval in Task { await workspace.setChatMuted(chat, duration: interval) } },
-                            onMuteUntil: { isMuteUntilPresented = true }
-                        )
+            ChatInfoQuickAction(caption: L10n.string(chat.muted ? "Unmute" : "Mute", locale: locale)) {
+                Group {
+                    if chat.muted {
+                        ChatInfoGlassIconButton(symbol: "bell.slash", help: L10n.string("Unmute", locale: locale)) {
+                            Task { await workspace.clearChatMuted(chat) }
+                        }
+                    } else {
+                        ChatInfoGlassMenu(symbol: "bell", help: L10n.string("Mute", locale: locale)) {
+                            ChatMuteMenuItems(
+                                onMute: { interval in Task { await workspace.setChatMuted(chat, duration: interval) } },
+                                onMuteUntil: { isMuteUntilPresented = true }
+                            )
+                        }
                     }
                 }
-            }
-            .disabled(workspace.isMutatingChatPreferences(chat))
-            .accessibilityIdentifier("inspector.action.mute")
-            .sheet(isPresented: $isMuteUntilPresented) {
-                ChatMuteUntilSheet { deadline in
-                    isMuteUntilPresented = false
-                    // The same mute as the fixed lengths: MDK stores now plus the interval, which is
-                    // the chosen moment. One that passed while the sheet stood open mutes nothing.
-                    let interval = deadline.timeIntervalSinceNow
-                    guard interval > 0 else { return }
-                    Task { await workspace.setChatMuted(chat, duration: interval) }
+                .disabled(workspace.isMutatingChatPreferences(chat))
+                .accessibilityIdentifier("inspector.action.mute")
+                .sheet(isPresented: $isMuteUntilPresented) {
+                    ChatMuteUntilSheet { deadline in
+                        isMuteUntilPresented = false
+                        // The same mute as the fixed lengths: MDK stores now plus the interval, which
+                        // is the chosen moment. One that passed while the sheet stood open mutes
+                        // nothing.
+                        let interval = deadline.timeIntervalSinceNow
+                        guard interval > 0 else { return }
+                        Task { await workspace.setChatMuted(chat, duration: interval) }
+                    }
+                    // A sheet is hosted outside this hierarchy; hand the app-language locale over again.
+                    .environment(\.locale, locale)
                 }
-                // A sheet is hosted outside this hierarchy; hand the app-language locale over again.
-                .environment(\.locale, locale)
             }
 
-            ChatInfoGlassMenuButton(
-                id: "disappearing",
-                symbol: "timer",
-                help: L10n.string("Disappearing messages", locale: locale),
-                host: morphHost,
-                sections: disappearingSections
-            )
-            .disabled(isGroupCommitInFlight)
-            .popover(isPresented: $isCustomDurationPresented, arrowEdge: .bottom) {
-                DisappearingCustomDurationPopover(currentSeconds: disappearingMessageSecs) { seconds in
-                    isCustomDurationPresented = false
-                    setDisappearing(seconds)
+            ChatInfoQuickAction(caption: L10n.string("Disappearing", locale: locale)) {
+                ChatInfoGlassMenuButton(
+                    id: "disappearing",
+                    symbol: "timer",
+                    help: L10n.string("Disappearing messages", locale: locale),
+                    host: morphHost,
+                    sections: disappearingSections
+                )
+                .disabled(isGroupCommitInFlight)
+                .popover(isPresented: $isCustomDurationPresented, arrowEdge: .bottom) {
+                    DisappearingCustomDurationPopover(currentSeconds: disappearingMessageSecs) { seconds in
+                        isCustomDurationPresented = false
+                        setDisappearing(seconds)
+                    }
+                    // A popover is hosted outside this hierarchy; hand the app-language locale over again.
+                    .environment(\.locale, locale)
                 }
-                // A popover is hosted outside this hierarchy; hand the app-language locale over again.
-                .environment(\.locale, locale)
+                .accessibilityIdentifier("inspector.action.disappearing")
             }
-            .accessibilityIdentifier("inspector.action.disappearing")
 
             // Reversible, and asked about first, as the row it replaces was (M-31).
-            ChatInfoGlassIconButton(
-                symbol: isArchived ? "tray.and.arrow.up" : "archivebox",
-                help: archiveTitle
-            ) {
-                showArchiveConfirmation = true
+            ChatInfoQuickAction(caption: L10n.string(isArchived ? "Unarchive" : "Archive", locale: locale)) {
+                ChatInfoGlassIconButton(
+                    symbol: isArchived ? "tray.and.arrow.up" : "archivebox",
+                    help: archiveTitle
+                ) {
+                    showArchiveConfirmation = true
+                }
+                .disabled(workspace.isArchivingGroup)
+                .accessibilityIdentifier("inspector.action.archive")
             }
-            .disabled(workspace.isArchivingGroup)
-            .accessibilityIdentifier("inspector.action.archive")
 
             if let onEditProfile {
-                ChatInfoGlassIconButton(
-                    symbol: "pencil",
-                    help: L10n.string("Edit Group Info", locale: locale),
-                    action: onEditProfile
-                )
-                .accessibilityIdentifier("details.topbar.edit")
+                ChatInfoQuickAction(caption: L10n.string("Edit", locale: locale)) {
+                    ChatInfoGlassIconButton(
+                        symbol: "pencil",
+                        help: L10n.string("Edit Group Info", locale: locale),
+                        action: onEditProfile
+                    )
+                    .accessibilityIdentifier("details.topbar.edit")
+                }
             }
 
             if let followAccountIdHex {
                 ChatInfoFollowButton(accountIdHex: followAccountIdHex)
-                    .accessibilityIdentifier("inspector.action.follow")
             }
         }
         .onChange(of: chat.id) { _, _ in isMuteUntilPresented = false }
