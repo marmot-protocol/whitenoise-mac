@@ -225,10 +225,15 @@ where Row.ID == String {
         container.addSubview(scrollView)
     }
 
+    /// Transparent room above the footer's content for the composer's glass shadow. AppKit clips
+    /// an accessory to its bounds, so with the field's top on the accessory's top edge the shadow
+    /// was cut flat there, and the glass showed the cut as a dark band inside the field's top edge.
+    static var footerShadowAllowance: CGFloat { 12 }
+
     /// The footer hosted in its own `NSHostingView` sees none of the conversation's environment
     /// unless it is handed over: the workspace, session, locale and the rest come from here.
     private static func footer(_ footer: AnyView, environment: EnvironmentValues) -> AnyView {
-        AnyView(footer.environment(\.self, environment))
+        AnyView(footer.padding(.top, footerShadowAllowance).environment(\.self, environment))
     }
 }
 
