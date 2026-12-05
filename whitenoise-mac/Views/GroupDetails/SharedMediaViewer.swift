@@ -3,8 +3,8 @@
 //  whitenoise-mac
 //
 //  The viewer a shared-media tile opens, over the whole window and its title bar: the photo or
-//  video fitted on an opaque black backdrop, its sender and date above it, Save and Close top
-//  right, and paging through the rest of what Chat Info has loaded. Fed from retained attachments.
+//  video fitted on an opaque black backdrop, its sender and date above it, Close in the top-left
+//  corner and Save in the top-right, and paging through the rest of what Chat Info has loaded. Fed from retained attachments.
 //
 
 import AVKit
@@ -65,7 +65,7 @@ struct SharedMediaViewerOverlay: View {
                     .alignmentGuide(.leading) { _ in -mediaBox.minX }
                     .alignmentGuide(.top) { _ in -mediaBox.minY }
 
-                // Above the media, on its leading edge, and never under Save and Close.
+                // Above the media, on its leading edge, and never under Save.
                 SharedMediaViewerCaption(
                     sender: senders[selectedItem.sender.lowercased()],
                     fallbackTitle: selectedItem.reference?.fileName ?? L10n.string("Attachment"),
@@ -73,7 +73,7 @@ struct SharedMediaViewerOverlay: View {
                         ? Date(timeIntervalSince1970: TimeInterval(selectedItem.timelineAt)) : nil
                 )
                 .frame(
-                    maxWidth: max(0, geometry.size.width - mediaRect.minX - SharedMediaViewerLayout.controlsWidth),
+                    maxWidth: max(0, geometry.size.width - mediaRect.minX - SharedMediaViewerLayout.trailingControlsWidth),
                     alignment: .leading
                 )
                 .alignmentGuide(.leading) { _ in -mediaRect.minX }
@@ -81,12 +81,18 @@ struct SharedMediaViewerOverlay: View {
                     dimensions[.bottom] - (mediaRect.minY - SharedMediaViewerLayout.captionGap)
                 }
 
-                SharedMediaViewerControls(
-                    download: selectedItem.target == nil
-                        ? nil : SharedMediaViewerDownload(isInFlight: isSaving, perform: save),
-                    onClose: onClose
-                )
-                .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topTrailing)
+                // Close in the window's top-left corner, where a window's own close button sits.
+                SharedMediaViewerCircleButton(systemName: "xmark", label: L10n.string("Close"), action: onClose)
+                    // Escape closes the viewer wherever keyboard focus is, not only from inside it.
+                    .keyboardShortcut(.cancelAction)
+                    .padding(SharedMediaViewerLayout.edgeInset)
+
+                if selectedItem.target != nil {
+                    SharedMediaViewerSaveButton(
+                        download: SharedMediaViewerDownload(isInFlight: isSaving, perform: save)
+                    )
+                    .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topTrailing)
+                }
 
                 if canNavigate {
                     HStack {
@@ -143,22 +149,20 @@ struct SharedMediaViewerOverlay: View {
 }
 
 /// The viewer's geometry. The media keeps one margin on every side — the controls' inset, their
-/// size and a clear gap — so it never runs under Save, Close or the paging arrows, and the
+/// size and a clear gap — so it never runs under Close, Save or the paging arrows, and the
 /// caption above it has room in the top margin.
 private enum SharedMediaViewerLayout {
     /// The controls' inset from the window edge.
     static let edgeInset: CGFloat = 20
-    /// Save, Close and the paging arrows share one size.
+    /// Close, Save and the paging arrows share one size.
     static let buttonSide: CGFloat = 34
-    /// Between Save and Close.
-    static let controlSpacing: CGFloat = 8
     /// Clear space between a control and the media.
     static let controlClearance: CGFloat = 12
     /// Between the caption and the top of the media.
     static let captionGap: CGFloat = 8
     static let mediaMargin: CGFloat = edgeInset + buttonSide + controlClearance
-    /// The top-right width the caption leaves to Save and Close.
-    static let controlsWidth: CGFloat = edgeInset + 2 * buttonSide + controlSpacing + 16
+    /// The top-right width the caption leaves to Save.
+    static let trailingControlsWidth: CGFloat = edgeInset + buttonSide + 16
 
     /// Where the page is laid out: the window less the margin on every side.
     static func mediaBox(in size: CGSize) -> CGRect {
@@ -225,32 +229,21 @@ private struct SharedMediaViewerDownload {
     let perform: () -> Void
 }
 
-/// Save and Close, top right, as two equal secondary glass circles.
-private struct SharedMediaViewerControls: View {
-    /// `nil` when the item on screen has nothing the core could fetch.
-    let download: SharedMediaViewerDownload?
-    let onClose: () -> Void
+/// Save As, top right, a secondary glass circle like Close.
+private struct SharedMediaViewerSaveButton: View {
+    let download: SharedMediaViewerDownload
 
     var body: some View {
-        HStack(spacing: SharedMediaViewerLayout.controlSpacing) {
-            if let download {
-                // It opens a save panel to pick a name and place, so it is named like the menu
-                // command that does the same.
-                SharedMediaViewerCircleButton(
-                    systemName: "square.and.arrow.down",
-                    label: L10n.string("Save As…"),
-                    isInFlight: download.isInFlight,
-                    action: download.perform
-                )
-                .disabled(download.isInFlight)
-            }
-
-            SharedMediaViewerCircleButton(systemName: "xmark", label: L10n.string("Close"), action: onClose)
-                // Escape closes the viewer wherever keyboard focus is, not only from inside it.
-                .keyboardShortcut(.cancelAction)
-        }
-        .padding(.top, SharedMediaViewerLayout.edgeInset)
-        .padding(.trailing, SharedMediaViewerLayout.edgeInset)
+        // It opens a save panel to pick a name and place, so it is named like the menu command
+        // that does the same.
+        SharedMediaViewerCircleButton(
+            systemName: "square.and.arrow.down",
+            label: L10n.string("Save As…"),
+            isInFlight: download.isInFlight,
+            action: download.perform
+        )
+        .disabled(download.isInFlight)
+        .padding(SharedMediaViewerLayout.edgeInset)
     }
 }
 
@@ -510,11 +503,10 @@ private struct SharedMediaViewerUnavailable: View {
         )
         .padding(.leading, SharedMediaViewerLayout.mediaMargin)
         .padding(.top, SharedMediaViewerLayout.edgeInset)
-        SharedMediaViewerControls(
-            download: SharedMediaViewerDownload(isInFlight: false, perform: {}),
-            onClose: {}
-        )
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+        SharedMediaViewerCircleButton(systemName: "xmark", label: "Close", action: {})
+            .padding(SharedMediaViewerLayout.edgeInset)
+        SharedMediaViewerSaveButton(download: SharedMediaViewerDownload(isInFlight: false, perform: {}))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
         HStack {
             SharedMediaViewerNavigationButton(
                 systemName: "chevron.left", accessibilityLabel: "Previous image", isEnabled: true, action: {})
