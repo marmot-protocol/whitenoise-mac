@@ -54,23 +54,27 @@ struct ChatInfoIdentityHeader<Avatar: View, Actions: View>: View {
         Section {
         } header: {
             VStack(spacing: 12) {
-                GroupDetailsHero(
-                    title: title,
-                    subtitle: subtitle,
-                    description: description,
-                    onEditImage: onEditImage
-                ) {
-                    avatar
-                }
-                .disabled(isHeroDisabled)
+                // The hero keeps 8 pt below the name, so 4 more sets the key as far under the name
+                // as the name sits under the avatar.
+                VStack(spacing: 4) {
+                    GroupDetailsHero(
+                        title: title,
+                        subtitle: subtitle,
+                        description: description,
+                        onEditImage: onEditImage
+                    ) {
+                        avatar
+                    }
+                    .disabled(isHeroDisabled)
 
-                if !publicKey.isEmpty {
-                    WNCopyCard(
-                        displayText: DisplayText.short(publicKey, head: 14, tail: 4),
-                        value: publicKey,
-                        actionDescription: L10n.string("Copy npub"),
-                        style: .pill
-                    )
+                    if !publicKey.isEmpty {
+                        WNCopyCard(
+                            displayText: DisplayText.short(publicKey, head: 14, tail: 4),
+                            value: publicKey,
+                            actionDescription: L10n.string("Copy npub"),
+                            style: .pill
+                        )
+                    }
                 }
 
                 actions
