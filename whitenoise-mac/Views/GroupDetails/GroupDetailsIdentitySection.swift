@@ -17,7 +17,6 @@ struct GroupDetailsIdentitySection: View {
     let snapshot: GroupDetailsSnapshot
     let permissions: GroupDetailsPermissions
     let onEditProfile: () -> Void
-    let morphHost: ChatInfoActionMorphHost
     /// A direct chat's peer: their public key for the copyable pill under the name, their published
     /// name while a nickname hides it, and whether Follow can be offered yet.
     var directPeer: DirectPeerIdentity? = nil
@@ -61,7 +60,6 @@ struct GroupDetailsIdentitySection: View {
                 isArchived: snapshot.archived,
                 disappearingMessageSecs: snapshot.disappearingMessageSecs,
                 canEditGroup: permissions.canEditGroup,
-                morphHost: morphHost,
                 onEditProfile: permissions.canEditProfile ? onEditProfile : nil,
                 followAccountIdHex: directPeer?.followAccountIdHex
             )

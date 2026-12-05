@@ -24,8 +24,6 @@ struct GroupDetailsSheet: View {
     @State private var addToGroupModel: AddToGroupViewModel?
     /// Hosted by the profile editor sheet, which is on top while its save runs.
     @State private var profileAdvisory = GroupChangeAdvisoryPrompter()
-    /// The quick actions' open menu, drawn over the whole pane (`ChatInfoActionMorphOverlay`).
-    @State private var actionMorphHost = ChatInfoActionMorphHost()
     let chat: ChatItem
     let conversationModel: ConversationViewModel
     let attachmentModel: AttachmentViewModel
@@ -177,7 +175,6 @@ struct GroupDetailsSheet: View {
                         snapshot: snapshot,
                         permissions: permissions,
                         onEditProfile: { presentProfileEditor(snapshot) },
-                        morphHost: actionMorphHost,
                         directPeer: directPeerIdentity(in: snapshot)
                     )
 
@@ -376,9 +373,7 @@ struct GroupDetailsSheet: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .overlay { ChatInfoActionMorphOverlay(host: actionMorphHost) }
         .onChange(of: chat.id) { _, _ in
-            actionMorphHost.reset()
             invalidateEditors()
         }
         .onChange(of: workspace.activeAccountId) { _, _ in
