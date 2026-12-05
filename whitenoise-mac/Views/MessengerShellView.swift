@@ -1282,6 +1282,9 @@ private struct ConversationView: View {
                     )
                 }
             )
+            // Chat Info's rows scroll under the toolbar and would take clicks on its empty space;
+            // the band gives them back to the window, to drag it.
+            .overlay { WindowDragBand().ignoresSafeArea() }
             .inspectorColumnWidth(MessagesLayout.chatInfoColumnWidth)
             .background { ChatInfoSettledOpenProbe { isChatInfoSettledOpen = true } }
         }
