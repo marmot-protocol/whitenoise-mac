@@ -5,6 +5,7 @@ import Foundation
 nonisolated enum ChatMuteDuration: CaseIterable, Identifiable, Sendable {
     case oneHour
     case eightHours
+    case oneDay
     case oneWeek
     case indefinitely
 
@@ -15,6 +16,7 @@ nonisolated enum ChatMuteDuration: CaseIterable, Identifiable, Sendable {
         switch self {
         case .oneHour: 60 * 60
         case .eightHours: 8 * 60 * 60
+        case .oneDay: 24 * 60 * 60
         case .oneWeek: 7 * 24 * 60 * 60
         case .indefinitely: nil
         }
@@ -24,8 +26,9 @@ nonisolated enum ChatMuteDuration: CaseIterable, Identifiable, Sendable {
         switch self {
         case .oneHour: "For 1 Hour"
         case .eightHours: "For 8 Hours"
+        case .oneDay: "For 1 Day"
         case .oneWeek: "For 1 Week"
-        case .indefinitely: "Until I Turn It Back On"
+        case .indefinitely: "Always"
         }
     }
 

@@ -115,7 +115,7 @@ struct ChatListSelectionTests {
     @Test func muteDurationsMatchTheRowMenu() {
         #expect(
             ChatMuteDuration.allCases.map(\.titleKey) == [
-                "For 1 Hour", "For 8 Hours", "For 1 Week", "Until I Turn It Back On",
+                "For 1 Hour", "For 8 Hours", "For 1 Day", "For 1 Week", "Always",
             ])
         let now = Date(timeIntervalSince1970: 1_000)
         #expect(ChatMuteDuration.oneHour.mutedUntilMs(from: now) == 4_600_000)
