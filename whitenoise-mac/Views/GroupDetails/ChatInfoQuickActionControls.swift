@@ -17,23 +17,40 @@ struct ChatInfoGlassMenu<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        let menu = Menu {
-            content
-        } label: {
-            ChatInfoGlassIconGlyph(symbol: symbol)
-        }
-        .menuStyle(.button)
-        .menuIndicator(.hidden)
-        .buttonBorderShape(.circle)
-        .controlSize(.large)
-        .fixedSize()
-        .help(help)
-        .accessibilityLabel(help)
-
         if #available(macOS 26.0, *) {
-            menu.buttonStyle(.glass)
+            // A menu's button ignores `.buttonStyle(.glass)` and draws a flat grey disc, so the
+            // label carries the same clear glass circle as the quick actions beside it.
+            Menu {
+                content
+            } label: {
+                ChatInfoGlassIconGlyph(symbol: symbol)
+                    .frame(
+                        width: ChatInfoActionMorphMetrics.circleDiameter,
+                        height: ChatInfoActionMorphMetrics.circleDiameter
+                    )
+                    .contentShape(Circle())
+                    .glassEffect(.regular.interactive(), in: Circle())
+            }
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .buttonStyle(.plain)
+            .fixedSize()
+            .help(help)
+            .accessibilityLabel(help)
         } else {
-            menu.buttonStyle(.bordered)
+            Menu {
+                content
+            } label: {
+                ChatInfoGlassIconGlyph(symbol: symbol)
+            }
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .buttonBorderShape(.circle)
+            .controlSize(.large)
+            .buttonStyle(.bordered)
+            .fixedSize()
+            .help(help)
+            .accessibilityLabel(help)
         }
     }
 }
