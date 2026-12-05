@@ -61,7 +61,7 @@ struct ConversationToolbarModifier: ViewModifier {
         if isCatchingUp {
             return L10n.string("Catching up…", locale: locale)
         }
-        return metadata?.subtitle ?? chat.subtitle
+        return ConversationHeaderSubtitle.text(chat: chat, metadata: metadata)
     }
 
     /// The disappearing-message timer shown after the subtitle, as the compact "⏱ 1d" rather than
@@ -311,7 +311,7 @@ struct ConversationSwitchingPlaceholderView: View {
                 ToolbarItem(placement: .navigation) {
                     ConversationToolbarHeaderLabel(
                         chat: chat,
-                        subtitle: metadata?.subtitle ?? chat.subtitle,
+                        subtitle: ConversationHeaderSubtitle.text(chat: chat, metadata: metadata),
                         disappearingSeconds: metadata?.disappearingMessageSecs
                     )
                 }
@@ -419,7 +419,7 @@ struct ConversationToolbarIdentity: View {
                         .font(.caption)
                         .lineLimit(1)
                 } else {
-                    let subtitle = metadata?.subtitle ?? chat.subtitle
+                    let subtitle = ConversationHeaderSubtitle.text(chat: chat, metadata: metadata)
                     let durationSeconds = metadata?.disappearingMessageSecs
                     if !subtitle.isEmpty || (durationSeconds ?? 0) > 0 {
                         DisappearingMessageHeaderSubtitle(
@@ -552,4 +552,12 @@ private struct ConversationSelectionDoneButton: View {
 #Preview("Selection Done button") {
     ConversationSelectionDoneButton(workspace: WorkspaceState.preview(), escapeEndsMessageSelection: true)
         .padding()
+}
+
+/// The header's line under the title. A direct chat's header names the person and nothing more,
+/// so it drops the "Direct message" label; its timer and Catching up still show (M-152).
+enum ConversationHeaderSubtitle {
+    static func text(chat: ChatItem, metadata: ConversationMetadata?) -> String {
+        chat.isDirect ? "" : (metadata?.subtitle ?? chat.subtitle)
+    }
 }
