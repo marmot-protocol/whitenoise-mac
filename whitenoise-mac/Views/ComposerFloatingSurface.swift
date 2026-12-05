@@ -247,12 +247,6 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
             let hosting = NSHostingView(rootView: root)
             hosting.frame = NSRect(origin: .zero, size: hosting.fittingSize)
             hosting.autoresizingMask = [.width, .height]
-            // Clipped to the panel's shape: the hosting view fills its whole frame, which showed as
-            // a faint square behind the glass's rounded corners.
-            hosting.wantsLayer = true
-            hosting.layer?.cornerRadius = ComposerGlassPanel.cornerRadius
-            hosting.layer?.cornerCurve = .continuous
-            hosting.layer?.masksToBounds = true
 
             let panel = ComposerGlassPanelWindow(contentRect: hosting.frame)
             panel.appearance = parent.effectiveAppearance
@@ -260,7 +254,16 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
                 let glass = NSGlassEffectView(frame: hosting.frame)
                 glass.cornerRadius = ComposerGlassPanel.cornerRadius
                 glass.contentView = hosting
-                panel.contentView = glass
+                glass.autoresizingMask = [.width, .height]
+                // Clipped to the panel's shape: unclipped, the glass left a faint square in the
+                // window's corners, which the window's shadow then outlined.
+                let container = NSView(frame: hosting.frame)
+                container.wantsLayer = true
+                container.layer?.cornerRadius = ComposerGlassPanel.cornerRadius
+                container.layer?.cornerCurve = .continuous
+                container.layer?.masksToBounds = true
+                container.addSubview(glass)
+                panel.contentView = container
             } else {
                 let surface = NSVisualEffectView(frame: hosting.frame)
                 surface.material = .menu
