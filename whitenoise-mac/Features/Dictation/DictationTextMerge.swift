@@ -13,6 +13,28 @@ nonisolated enum DictationTextMerge {
         return draft + " " + dictated
     }
 
+    /// The words to put in place of `range` in `draft` — the caret dictation started from — with the
+    /// spaces the script expects on either side, so "the entrance" with the caret after "the "
+    /// takes "north" as "north " and reads "the north entrance". Nil when nothing was heard or the
+    /// range is not inside the draft.
+    static func insertion(of transcript: String, into draft: String, replacing range: NSRange) -> String? {
+        let dictated = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = draft as NSString
+        guard !dictated.isEmpty, range.location != NSNotFound, NSMaxRange(range) <= text.length else { return nil }
+        let before = text.substring(to: range.location).last
+        let after = text.substring(from: NSMaxRange(range)).first
+        var result = dictated
+        if let before, !before.isWhitespace, needsSeparator(after: before, before: dictated) {
+            result = " " + result
+        }
+        if let after, !after.isWhitespace, !after.isPunctuation, let last = dictated.last,
+            needsSeparator(after: last, before: String(after))
+        {
+            result += " "
+        }
+        return result
+    }
+
     /// Scripts written without spaces (Chinese, Japanese) join directly.
     private static func needsSeparator(after last: Character, before dictated: String) -> Bool {
         guard let first = dictated.first else { return false }

@@ -12,35 +12,36 @@ import SwiftUI
 /// The destinations the composer's `+` button offers.
 ///
 /// This is `whitenoise-ios`'s `ComposerAttachmentOption` minus the entries a Mac has nothing
-/// behind: there is no camera or camera roll here (the open panel already takes photos and
+/// behind yet: there is no camera or camera roll here (the open panel already takes photos and
 /// videos), and no location or contact sends. Declaration order is the presented order, and
-/// `available(gifsAvailable:pollsAvailable:)` is the whole decision the menu makes, so it stays
-/// assertable without a view. **Voice Message** is the Mac's addition: the field keeps its trailing
-/// edge for Emoji, Dictate and Send, so recording a voice message starts here instead.
+/// `available(gifsAvailable:stickersAvailable:customEmojiAvailable:pollsAvailable:)` is the whole
+/// decision the menu makes, so it stays assertable without a view. Voice Message is a control in
+/// the field again (M-180), so it is not here.
 nonisolated enum ComposerAttachmentOption: String, CaseIterable, Hashable, Sendable {
     case files
     case gifs
     case stickers
+    case customEmoji
     case poll
-    case voiceMessage
 
     /// `pollsAvailable` is false only where the menu has no poll composer behind it; MDK 0.13
     /// accepts polls in direct conversations as well as groups. `stickersAvailable` is false where
     /// the conversation cannot send or has no account's sticker library behind it.
-    /// `voiceMessageAvailable` is false where the composer has no recorder behind it.
+    /// `customEmojiAvailable` is false where the composer's emoji picker offers no custom emoji
+    /// (an edit, which is saved as plain text).
     static func available(
         gifsAvailable: Bool,
         stickersAvailable: Bool = false,
-        pollsAvailable: Bool = false,
-        voiceMessageAvailable: Bool = false
+        customEmojiAvailable: Bool = false,
+        pollsAvailable: Bool = false
     ) -> [Self] {
         allCases.filter { option in
             switch option {
             case .files: true
             case .gifs: gifsAvailable
             case .stickers: stickersAvailable
+            case .customEmoji: customEmojiAvailable
             case .poll: pollsAvailable
-            case .voiceMessage: voiceMessageAvailable
             }
         }
     }
@@ -52,47 +53,48 @@ nonisolated enum ComposerAttachmentOption: String, CaseIterable, Hashable, Senda
         chat.canUseComposer && !isPeerBlocked && !isEditing
     }
 
-    /// Files and Poll end in an ellipsis because a panel or sheet follows; GIFs and Stickers open a
-    /// picker popover and Voice Message starts recording, so they do not.
+    /// Files and Poll end in an ellipsis because a panel or sheet follows; GIFs, Stickers and
+    /// Custom Emoji open a picker, so they do not.
     var titleKey: String {
         switch self {
         case .files: "Files…"
         case .gifs: "GIFs"
         case .stickers: "Stickers"
+        case .customEmoji: "Custom Emoji"
         case .poll: "Poll…"
-        case .voiceMessage: "Voice Message"
         }
     }
 
+    /// The iOS menu's symbols.
     var systemImage: String {
         switch self {
         case .files: "folder"
         case .gifs: "rectangle.stack.badge.play"
-        case .stickers: "seal"
+        case .stickers: "face.dashed"
+        case .customEmoji: "face.smiling"
         case .poll: "chart.bar.xaxis"
-        // The iOS composer's voice symbol; the microphone belongs to Dictate in the field.
-        case .voiceMessage: "waveform"
         }
     }
 }
 
-/// The composer's `+` menu and the popovers its picker entries open (T08, C03, P02). It sits at
-/// the leading edge inside the composer field, as a plain symbol: the field's glass is the only
-/// surface, so the controls on it carry none of their own (no glass on glass).
+/// The composer's `+`: a glass circle of its own beside the field, as on iOS (M-179), and the menu
+/// of every way to put something other than text into a message.
 ///
-/// The menu is AppKit's own, with its keyboard navigation, highlight and VoiceOver menu semantics,
-/// popped up from a plain button rather than a SwiftUI `Menu`, for two reasons: a SwiftUI menu
-/// button drops its items' symbols, and it always pulls down, which from a composer at the foot of
-/// the window runs the menu off the window's bottom edge. This one opens upward, over the
-/// transcript, with each item's template symbol. Choosing **GIFs** or **Stickers** dismisses the
-/// menu and opens the picker in a popover above the same control; a fresh picker model per opening
-/// means a closed picker keeps no stale query or results.
+/// On macOS 26 the menu is the circle's own glass growing upward into a panel, its lower leading
+/// corner kept where the circle sits, with the `+` turned into a ✕ in the same place; closing runs
+/// it back. It is drawn in the conversation's view tree, over the transcript, and reads the
+/// window's clicks and keys the way a menu does: Up and Down move the highlight, Return chooses,
+/// Escape or a click outside closes. Earlier systems keep AppKit's own menu, popped up above the
+/// circle so it never runs off the window's bottom edge.
+///
+/// Choosing **GIFs** or **Stickers** closes the menu and opens the picker in a popover above the
+/// same control; a fresh picker model per opening means a closed picker keeps no stale query or
+/// results. **Custom Emoji** asks the field's emoji picker to open at the custom emoji.
 ///
 /// `giphyAPIKey` is nil when this build carries no GIPHY key, or when the conversation cannot send
 /// right now; either way the GIFs entry is left out, the way the iOS menu leaves it out.
-/// `onCreatePoll` is nil where a poll cannot be sent, which leaves the Poll entry out the same way.
-/// `stickers` is nil where a sticker cannot be sent; choosing **Stickers** opens the sticker
-/// picker popover, as GIFs does.
+/// `onCreatePoll`, `stickers` and `onCustomEmoji` are nil where that cannot be sent, which leaves
+/// their entries out the same way.
 struct ComposerAttachmentMenu: View {
     let giphyAPIKey: String?
     let isDisabled: Bool
@@ -100,44 +102,54 @@ struct ComposerAttachmentMenu: View {
     let sendGIF: GiphySearchViewModel.Send
     var stickers: StickerLibrary? = nil
     var sendSticker: (StickerFfi) async throws -> Void = { _ in }
+    var onCustomEmoji: (() -> Void)? = nil
     var onCreatePoll: (() -> Void)? = nil
-    /// Nil where no voice message can be recorded, which leaves the entry out. Present but
-    /// `isVoiceMessageEnabled` false while the composer holds text, an attachment or an edit: a
-    /// recording is sent on its own, so the entry stays visible and dimmed rather than discarding
-    /// the draft.
-    var onRecordVoiceMessage: (() -> Void)? = nil
-    var isVoiceMessageEnabled = true
 
     @State private var popoverPage: ComposerAttachmentPopoverPage?
     @State private var anchor = ComposerAttachmentMenuAnchor()
+    @State private var isMenuOpen = false
+    @State private var highlighted: ComposerAttachmentOption?
+    @Namespace private var glassNamespace
 
     private var availableOptions: [ComposerAttachmentOption] {
         ComposerAttachmentOption.available(
             gifsAvailable: giphyAPIKey != nil,
             stickersAvailable: stickers != nil,
-            pollsAvailable: onCreatePoll != nil,
-            voiceMessageAvailable: onRecordVoiceMessage != nil
+            customEmojiAvailable: onCustomEmoji != nil,
+            pollsAvailable: onCreatePoll != nil
         )
     }
 
     var body: some View {
-        Button {
-            anchor.popUp(
-                options: availableOptions,
-                isEnabled: { option in option != .voiceMessage || isVoiceMessageEnabled },
-                select: select
-            )
-        } label: {
-            Label(L10n.string("Add attachment"), systemImage: "plus")
-                .labelStyle(.iconOnly)
-                .composerInlineControlLabel()
+        Group {
+            if #available(macOS 26.0, *) {
+                GlassEffectContainer {
+                    ComposerAttachmentCircle(
+                        anchor: anchor, isDisabled: isDisabled, isMenuOpen: isMenuOpen,
+                        glassNamespace: glassNamespace, open: open)
+                        .overlay(alignment: .bottomLeading) {
+                            if isMenuOpen {
+                                ComposerAttachmentMorphMenu(
+                                    options: availableOptions,
+                                    highlighted: $highlighted,
+                                    onSelect: { option in close(then: { select(option) }) },
+                                    onClose: { close() }
+                                )
+                                .glassEffect(
+                                    .regular,
+                                    in: RoundedRectangle(
+                                        cornerRadius: ComposerAttachmentMorphMetrics.cornerRadius, style: .continuous)
+                                )
+                                .glassEffectID("composer.plus", in: glassNamespace)
+                            }
+                        }
+                }
+            } else {
+                ComposerAttachmentCircle(
+                    anchor: anchor, isDisabled: isDisabled, isMenuOpen: false,
+                    glassNamespace: glassNamespace, open: open)
+            }
         }
-        .buttonStyle(.plain)
-        .background(ComposerAttachmentMenuAnchorView(anchor: anchor))
-        .disabled(isDisabled)
-        .help(L10n.string("Add attachment"))
-        .accessibilityLabel(L10n.string("Add attachment"))
-        .accessibilityIdentifier("composer.attachments")
         .popover(
             isPresented: Binding(
                 get: { popoverPage != nil },
@@ -156,6 +168,32 @@ struct ComposerAttachmentMenu: View {
                 EmptyView()
             }
         }
+        .onChange(of: isDisabled) { _, disabled in
+            if disabled { close() }
+        }
+    }
+
+    private func open() {
+        guard !isDisabled, !availableOptions.isEmpty else { return }
+        if #available(macOS 26.0, *) {
+            highlighted = nil
+            withAnimation(.snappy(duration: 0.28)) { isMenuOpen = true }
+        } else {
+            anchor.popUp(options: availableOptions, select: select)
+        }
+    }
+
+    private func close(then action: (() -> Void)? = nil) {
+        guard isMenuOpen else {
+            action?()
+            return
+        }
+        withAnimation(.snappy(duration: 0.24)) { isMenuOpen = false }
+        if let action {
+            // Once the glass is back in the circle, so a picker or panel never opens over the
+            // menu still shrinking.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: action)
+        }
     }
 
     private func select(_ option: ComposerAttachmentOption) {
@@ -166,9 +204,9 @@ struct ComposerAttachmentMenu: View {
         case .poll:
             popoverPage = nil
             onCreatePoll?()
-        case .voiceMessage:
+        case .customEmoji:
             popoverPage = nil
-            onRecordVoiceMessage?()
+            onCustomEmoji?()
         case .stickers:
             popoverPage = stickers.map(ComposerAttachmentPopoverPage.stickers)
         case .gifs:
@@ -188,6 +226,180 @@ struct ComposerAttachmentMenu: View {
     }
 }
 
+/// The `+`'s 36 pt glass circle, the size of the one-line field beside it. While the menu is
+/// open the circle hands its glass to the menu (same `glassEffectID`) and steps back.
+private struct ComposerAttachmentCircle: View {
+    let anchor: ComposerAttachmentMenuAnchor
+    let isDisabled: Bool
+    let isMenuOpen: Bool
+    let glassNamespace: Namespace.ID
+    let open: () -> Void
+
+    var body: some View {
+        let button = Button(action: open) {
+            Label(L10n.string("Add attachment"), systemImage: "plus")
+                .labelStyle(.iconOnly)
+                .font(.body.weight(.medium))
+                .foregroundStyle(WNColor.textPrimary)
+                .frame(width: MessagesLayout.composerControlSize, height: MessagesLayout.composerControlSize)
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .background(ComposerAttachmentMenuAnchorView(anchor: anchor))
+        .disabled(isDisabled)
+        .help(L10n.string("Add attachment"))
+        .accessibilityLabel(L10n.string("Add attachment"))
+        .accessibilityIdentifier("composer.attachments")
+
+        if #available(macOS 26.0, *) {
+            button
+                .opacity(isMenuOpen ? 0 : 1)
+                .glassEffect(isMenuOpen ? .identity : .regular.interactive(), in: Circle())
+                .glassEffectID(isMenuOpen ? "composer.plus.hidden" : "composer.plus", in: glassNamespace)
+        } else {
+            button
+                .background {
+                    Circle()
+                        .fill(.regularMaterial)
+                        .overlay { Circle().strokeBorder(Color(nsColor: .separatorColor).opacity(0.5), lineWidth: 0.75) }
+                }
+        }
+    }
+}
+
+private enum ComposerAttachmentMorphMetrics {
+    static let cornerRadius: CGFloat = 18
+    static let rowHeight: CGFloat = 30
+    static let width: CGFloat = 200
+    /// Inside the glass, around the rows: the circle's own inset, so the ✕ lands where the + was.
+    static let inset: CGFloat = 6
+}
+
+/// The menu the `+` circle grows into: the rows, then the ✕ in the circle's place.
+private struct ComposerAttachmentMorphMenu: View {
+    let options: [ComposerAttachmentOption]
+    @Binding var highlighted: ComposerAttachmentOption?
+    let onSelect: (ComposerAttachmentOption) -> Void
+    let onClose: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(options, id: \.self) { option in
+                ComposerAttachmentMorphRow(
+                    option: option,
+                    isHighlighted: highlighted == option,
+                    onHover: { hovering in
+                        if hovering {
+                            highlighted = option
+                        } else if highlighted == option {
+                            highlighted = nil
+                        }
+                    },
+                    action: { onSelect(option) }
+                )
+            }
+            Button(action: onClose) {
+                Label(L10n.string("Close"), systemImage: "plus")
+                    .labelStyle(.iconOnly)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(WNColor.textPrimary)
+                    .rotationEffect(.degrees(45))
+                    .frame(
+                        width: MessagesLayout.composerControlSize - ComposerAttachmentMorphMetrics.inset * 2,
+                        height: MessagesLayout.composerControlSize - ComposerAttachmentMorphMetrics.inset * 2
+                    )
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help(L10n.string("Close"))
+            .padding(.top, 2)
+        }
+        .padding(ComposerAttachmentMorphMetrics.inset)
+        .frame(width: ComposerAttachmentMorphMetrics.width, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .background {
+            ComposerSurfaceEventMonitor(onOutsideClick: onClose, onKeyDown: handleKey)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(L10n.string("Add attachment"))
+        .transition(.opacity)
+    }
+
+    private func handleKey(_ event: NSEvent) -> Bool {
+        switch event.keyCode {
+        case ComposerSurfaceKey.escape:
+            onClose()
+        case ComposerSurfaceKey.upArrow:
+            moveHighlight(by: -1)
+        case ComposerSurfaceKey.downArrow:
+            moveHighlight(by: 1)
+        case ComposerSurfaceKey.returnKey, ComposerSurfaceKey.enter:
+            guard let highlighted else { return true }
+            onSelect(highlighted)
+        default:
+            // Typing goes on into the field under the menu, as with a closed menu.
+            onClose()
+            return false
+        }
+        return true
+    }
+
+    private func moveHighlight(by step: Int) {
+        guard !options.isEmpty else { return }
+        guard let highlighted, let index = options.firstIndex(of: highlighted) else {
+            self.highlighted = step > 0 ? options.first : options.last
+            return
+        }
+        self.highlighted = options[min(max(index + step, 0), options.count - 1)]
+    }
+}
+
+/// One entry: its monochrome symbol and name, on the profile switcher rows' quiet wash while the
+/// pointer or the arrow keys are on it.
+private struct ComposerAttachmentMorphRow: View {
+    let option: ComposerAttachmentOption
+    let isHighlighted: Bool
+    let onHover: (Bool) -> Void
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: option.systemImage)
+                    .frame(width: 20)
+                    .foregroundStyle(WNColor.textPrimary)
+                Text(L10n.string(option.titleKey))
+                    .foregroundStyle(WNColor.textPrimary)
+                Spacer(minLength: 0)
+            }
+            .font(.body)
+            .padding(.horizontal, 8)
+            .frame(height: ComposerAttachmentMorphMetrics.rowHeight)
+            .background(
+                Color.primary.opacity(isHighlighted ? 0.08 : 0),
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover(perform: onHover)
+        .accessibilityIdentifier("composer.attachments.\(option.rawValue)")
+    }
+}
+
+#Preview("Composer + menu rows") {
+    @Previewable @State var highlighted: ComposerAttachmentOption? = .stickers
+    ComposerAttachmentMorphMenu(
+        options: ComposerAttachmentOption.available(
+            gifsAvailable: true, stickersAvailable: true, customEmojiAvailable: true, pollsAvailable: true),
+        highlighted: $highlighted,
+        onSelect: { _ in },
+        onClose: {}
+    )
+    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+    .padding()
+}
+
 /// Holds the AppKit view the `+` menu is positioned from, and builds and runs the menu.
 @MainActor
 private final class ComposerAttachmentMenuAnchor {
@@ -198,7 +410,6 @@ private final class ComposerAttachmentMenuAnchor {
 
     func popUp(
         options: [ComposerAttachmentOption],
-        isEnabled: (ComposerAttachmentOption) -> Bool,
         select: @escaping (ComposerAttachmentOption) -> Void
     ) {
         guard let view, !options.isEmpty else { return }
@@ -206,10 +417,6 @@ private final class ComposerAttachmentMenuAnchor {
         let menu = NSMenu()
         menu.autoenablesItems = false
         for (index, option) in options.enumerated() {
-            if option == .voiceMessage, index > 0 {
-                // Recording is its own kind of send, kept apart from the things that join a message.
-                menu.addItem(.separator())
-            }
             let item = NSMenuItem(
                 title: L10n.string(option.titleKey),
                 action: #selector(ComposerAttachmentMenuTarget.choose(_:)),
@@ -226,7 +433,7 @@ private final class ComposerAttachmentMenuAnchor {
                     item.preferredImageVisibility = .visible
                 }
             #endif
-            item.isEnabled = isEnabled(option)
+            item.isEnabled = true
             item.identifier = NSUserInterfaceItemIdentifier("composer.attachments.\(option.rawValue)")
             menu.addItem(item)
         }
@@ -291,8 +498,8 @@ private enum ComposerAttachmentPopoverPage {
             onAttachFiles: {},
             sendGIF: { _ in },
             stickers: .preview(),
-            onCreatePoll: {},
-            onRecordVoiceMessage: {}
+            onCustomEmoji: {},
+            onCreatePoll: {}
         )
         ComposerAttachmentMenu(
             giphyAPIKey: nil,

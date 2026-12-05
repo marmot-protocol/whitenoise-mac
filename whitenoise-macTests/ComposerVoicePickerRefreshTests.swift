@@ -36,26 +36,28 @@ import Testing
                 context: MessageReplyContext(targetMessageId: "m1", senderName: "Alice", body: "Quoted message"),
                 cancel: { didCancel = true }
             )
-            .frame(width: size.width),
+            .frame(width: size.width, height: size.height, alignment: .top),
             size: size
         )
         defer { host.close() }
 
-        // Trailing cancel button sits inside 8pt trailing padding with a 24pt hit target.
-        host.click(at: CGPoint(x: size.width - 8 - 12, y: size.height / 2))
+        // The ✕ disc sits in the card's top trailing corner: a 28 pt hit target inset 2 pt.
+        host.click(at: CGPoint(x: size.width - 2 - 14, y: 2 + 14))
         #expect(await host.settle { didCancel })
     }
 
     // MARK: - Voice recording and dictation (#1103)
 
-    @Test func voiceRecordingBarDrawsAndStopsWhenClicked() async throws {
-        var didStop = false
+    @Test func voiceRecordingBarDrawsAndSendsWhenSendIsClicked() async throws {
+        var didSend = false
+        var didCancel = false
         let size = CGSize(width: 440, height: 56)
         let host = HostedViewWindow(
             VoiceRecordingComposerView(
                 samples: [0.3, 0.7, 0.5, 0.9, 0.4],
                 durationSeconds: 5.0,
-                onStop: { didStop = true }
+                onCancel: { didCancel = true },
+                onSend: { didSend = true }
             )
             .frame(width: size.width),
             size: size
@@ -65,9 +67,10 @@ import Testing
         let drawn = try #require(await host.steadyDrawing())
         #expect(DrawnText.contains("0:05", in: drawn), "read: \(DrawnText.recognized(in: drawn))")
 
-        // Trailing Stop button inside 10pt trailing padding.
-        host.click(at: CGPoint(x: size.width - 10 - 16, y: size.height / 2))
-        #expect(await host.settle { didStop })
+        // Send is the trailing capsule; Cancel stands to its left.
+        host.click(at: CGPoint(x: size.width - 20, y: size.height / 2))
+        #expect(await host.settle { didSend })
+        #expect(!didCancel)
     }
 
     @Test func dictationComposerDistinguishesStartingListeningAndFinishingStates() async throws {

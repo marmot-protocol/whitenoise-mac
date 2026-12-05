@@ -1,0 +1,110 @@
+//
+//  ComposerFloatingSurface.swift
+//  whitenoise-mac
+//
+//  The pieces the composer's floating surfaces share: the `+` menu grown out of its glass circle
+//  and the emoji panel above the field. Both are drawn in the conversation's own view tree, over
+//  the transcript, instead of in a popover: a popover always draws a tail, and the owner wants
+//  none (M-178).
+//
+
+import AppKit
+import SwiftUI
+
+/// Watches the window's mouse and key events while a floating surface is open, the way a menu
+/// does: a click outside the surface closes it (the click still lands), and keys can be claimed
+/// before the field under the surface sees them. Put it in the surface's background, so its own
+/// view marks the surface's frame.
+struct ComposerSurfaceEventMonitor: NSViewRepresentable {
+    /// A click anywhere in the window outside this view's frame.
+    let onOutsideClick: () -> Void
+    /// A key press. Return true to consume it.
+    var onKeyDown: (NSEvent) -> Bool = { _ in false }
+
+    func makeNSView(context: Context) -> MonitorView {
+        let view = MonitorView()
+        view.onOutsideClick = onOutsideClick
+        view.onKeyDown = onKeyDown
+        return view
+    }
+
+    func updateNSView(_ view: MonitorView, context: Context) {
+        view.onOutsideClick = onOutsideClick
+        view.onKeyDown = onKeyDown
+    }
+
+    static func dismantleNSView(_ view: MonitorView, coordinator: ()) {
+        view.stopMonitoring()
+    }
+
+    final class MonitorView: NSView {
+        var onOutsideClick: () -> Void = {}
+        var onKeyDown: (NSEvent) -> Bool = { _ in false }
+        private var monitor: Any?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            stopMonitoring()
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(
+                matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]
+            ) { [weak self] event in
+                guard let self, let window = self.window, event.window === window else { return event }
+                if event.type == .keyDown {
+                    return self.onKeyDown(event) ? nil : event
+                }
+                let point = self.convert(event.locationInWindow, from: nil)
+                if !self.bounds.contains(point) {
+                    // After the event, so a click on the control that opened the surface is not
+                    // read as a second open.
+                    DispatchQueue.main.async { self.onOutsideClick() }
+                }
+                return event
+            }
+        }
+
+        func stopMonitoring() {
+            if let monitor {
+                NSEvent.removeMonitor(monitor)
+            }
+            monitor = nil
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+}
+
+/// Key codes the floating surfaces read.
+enum ComposerSurfaceKey {
+    static let escape: UInt16 = 53
+    static let returnKey: UInt16 = 36
+    static let enter: UInt16 = 76
+    static let upArrow: UInt16 = 126
+    static let downArrow: UInt16 = 125
+}
+
+extension View {
+    /// The quiet circular wash a composer control shows under the pointer, and holds while what
+    /// it opened is showing: the emoji picker rail's own highlight (M-181).
+    func composerControlHighlight(isHovering: Bool, isActive: Bool) -> some View {
+        background(
+            Color.primary.opacity(isActive ? 0.12 : isHovering ? 0.07 : 0),
+            in: Circle()
+        )
+    }
+}
+
+#Preview("Composer control highlight") {
+    HStack(spacing: 8) {
+        Image(systemName: "face.smiling")
+            .composerInlineControlLabel()
+            .composerControlHighlight(isHovering: false, isActive: false)
+        Image(systemName: "face.smiling")
+            .composerInlineControlLabel()
+            .composerControlHighlight(isHovering: true, isActive: false)
+        Image(systemName: "face.smiling")
+            .composerInlineControlLabel()
+            .composerControlHighlight(isHovering: false, isActive: true)
+    }
+    .padding()
+}

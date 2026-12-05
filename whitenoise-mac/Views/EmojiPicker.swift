@@ -104,6 +104,8 @@ enum ChatEmojiPickerMetrics {
     /// Square with the column width (about 38 pt between the grid's 4 pt gaps), for standard and
     /// custom emoji alike.
     static let cellHeight: CGFloat = 38
+    /// The composer panel's own edge, standing over the transcript (M-178).
+    static let panelCornerRadius: CGFloat = 14
 }
 
 private struct ChatEmojiCategory: Identifiable {
@@ -209,6 +211,7 @@ enum ChatEmojiRecents {
 
 private enum ChatEmojiRailSelection: Hashable {
     case custom
+    case quick
     case recent
     case category(Int)
 }
@@ -222,6 +225,14 @@ struct ChatEmojiPicker: View {
     /// Custom emoji and emoji sets, offered where a pick can send one: a conversation's composer and
     /// reactions. A custom pick reaches `onPick` as its `:shortcode:` token.
     let custom: CustomEmojiPickerContent?
+    /// The six Quick Reactions, shown as their own row where the picker offers them (the composer's
+    /// panel, M-187), with `onEditQuickReactions` opening where they are edited.
+    let quickReactions: [String]
+    let onEditQuickReactions: (() -> Void)?
+    /// Opens scrolled to the custom emoji (the + menu's Custom Emoji).
+    let startsAtCustomEmoji: Bool
+    /// Closes a picker that is not in a popover (Escape with an empty search).
+    let onDismiss: (() -> Void)?
     let onPick: (String) -> Void
 
     @StateObject private var model = ChatEmojiPickerModel()
@@ -233,13 +244,23 @@ struct ChatEmojiPicker: View {
     @State private var isBrowsingEmojiSets = false
     @Environment(\.dismiss) private var dismiss
 
+    @State private var didScrollToStart = false
+
     init(
         disabledEmoji: Set<String> = [],
         custom: CustomEmojiPickerContent? = nil,
+        quickReactions: [String] = [],
+        onEditQuickReactions: (() -> Void)? = nil,
+        startsAtCustomEmoji: Bool = false,
+        onDismiss: (() -> Void)? = nil,
         onPick: @escaping (String) -> Void
     ) {
         self.disabledEmoji = disabledEmoji
         self.custom = custom
+        self.quickReactions = quickReactions
+        self.onEditQuickReactions = onEditQuickReactions
+        self.startsAtCustomEmoji = startsAtCustomEmoji
+        self.onDismiss = onDismiss
         self.onPick = onPick
     }
 
@@ -263,6 +284,8 @@ struct ChatEmojiPicker: View {
                             model: model,
                             query: query,
                             recentEmoji: recentEmoji,
+                            quickReactions: quickReactions,
+                            onEditQuickReactions: onEditQuickReactions,
                             disabledEmoji: disabledEmoji,
                             custom: custom,
                             onPickStandard: { emoji in
@@ -284,10 +307,22 @@ struct ChatEmojiPicker: View {
                             )
                         }
                     }
+                    // Once the catalog has drawn its sections, a picker opened for the custom emoji
+                    // scrolls to them.
+                    .onChange(of: model.catalog.entries.isEmpty) { _, isEmpty in
+                        guard startsAtCustomEmoji, !isEmpty, !didScrollToStart else { return }
+                        didScrollToStart = true
+                        DispatchQueue.main.async {
+                            proxy.scrollTo(ChatEmojiRailSelection.custom.scrollID, anchor: .top)
+                            visibleSection = .custom
+                        }
+                    }
                 }
                 .pickerEscapeHandler {
                     if !query.isEmpty {
                         query = ""
+                    } else if let onDismiss {
+                        onDismiss()
                     } else {
                         dismiss()
                     }
@@ -323,6 +358,9 @@ struct ChatEmojiPicker: View {
         if !model.catalog.recents(from: recentEmoji).isEmpty {
             sections.append(.recent)
         }
+        if onEditQuickReactions != nil, !quickReactions.isEmpty {
+            sections.append(.quick)
+        }
         if let custom, !CustomEmojiSendCatalog.pickerGroups(custom.sendables).isEmpty {
             sections.append(.custom)
         }
@@ -335,6 +373,8 @@ private struct ChatEmojiGridContent: View {
     @ObservedObject var model: ChatEmojiPickerModel
     let query: String
     let recentEmoji: [String]
+    let quickReactions: [String]
+    let onEditQuickReactions: (() -> Void)?
     let disabledEmoji: Set<String>
     let custom: CustomEmojiPickerContent?
     let onPickStandard: (String) -> Void
@@ -375,6 +415,16 @@ private struct ChatEmojiGridContent: View {
                                 )
                                 .reportsTopSection(.recent, to: onVisibleSectionChange)
                                 .id("recent")
+                            }
+                            if let onEditQuickReactions, !quickReactions.isEmpty {
+                                ChatEmojiQuickReactionsSection(
+                                    entries: model.catalog.recents(from: quickReactions),
+                                    disabledEmoji: disabledEmoji,
+                                    onEdit: onEditQuickReactions,
+                                    onPick: onPickStandard
+                                )
+                                .reportsTopSection(.quick, to: onVisibleSectionChange)
+                                .id("quick")
                             }
                         }
                         if let custom {
@@ -437,6 +487,41 @@ private struct ChatEmojiSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             EmojiPickerSectionHeader(title: title)
+            LazyVGrid(columns: columns, spacing: 4) {
+                ForEach(entries) { entry in
+                    ChatEmojiGridCell(
+                        entry: entry,
+                        isDisabled: disabledEmoji.contains(entry.emoji),
+                        onPick: { onPick(entry.emoji) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+/// The Quick Reactions (M-187): the six emoji the message actions offer, picked like any other, with
+/// Edit… opening Settings → Preferences, where they are chosen.
+private struct ChatEmojiQuickReactionsSection: View {
+    let entries: [ChatEmojiCatalogEntry]
+    let disabledEmoji: Set<String>
+    let onEdit: () -> Void
+    let onPick: (String) -> Void
+
+    private let columns = Array(
+        repeating: GridItem(.flexible(), spacing: 4), count: ChatEmojiPickerMetrics.columnCount)
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline) {
+                EmojiPickerSectionHeader(title: L10n.string("Quick Reactions"))
+                Button(L10n.string("Edit…"), action: onEdit)
+                    .buttonStyle(.plain)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(WNColor.textPrimary)
+                    .help(L10n.string("Edit Quick Reactions in Settings"))
+                    .accessibilityIdentifier("emojiPicker.editQuickReactions")
+            }
             LazyVGrid(columns: columns, spacing: 4) {
                 ForEach(entries) { entry in
                     ChatEmojiGridCell(
@@ -549,6 +634,7 @@ extension ChatEmojiRailSelection {
     fileprivate var systemImage: String {
         switch self {
         case .custom: "sparkles"
+        case .quick: "star"
         case .recent: "clock"
         case .category(let id): ChatEmojiCategory.all.first(where: { $0.id == id })?.systemImage ?? "face.smiling"
         }
@@ -557,6 +643,7 @@ extension ChatEmojiRailSelection {
     fileprivate var label: String {
         switch self {
         case .custom: L10n.string("Custom Emoji")
+        case .quick: L10n.string("Quick Reactions")
         case .recent: L10n.string("Recently Used")
         case .category(let id): ChatEmojiCategory.all.first(where: { $0.id == id })?.title ?? ""
         }
@@ -565,6 +652,7 @@ extension ChatEmojiRailSelection {
     fileprivate var scrollID: String {
         switch self {
         case .custom: "custom"
+        case .quick: "quick"
         case .recent: "recent"
         case .category(let id): "category-\(id)"
         }
@@ -624,4 +712,33 @@ private struct ChatEmojiRailButton: View {
 
 #Preview("Emoji picker") {
     ChatEmojiPicker(onPick: { _ in })
+}
+
+#Preview("Emoji picker with Quick Reactions") {
+    ChatEmojiPicker(
+        quickReactions: ChatReactionDefaults.quick,
+        onEditQuickReactions: {},
+        onDismiss: {},
+        onPick: { _ in }
+    )
+}
+
+extension View {
+    /// The composer's emoji panel chrome (M-178): the picker's opaque page in its own rounded edge
+    /// and shadow, standing over the transcript with no tail, closed by a click outside it.
+    func composerFloatingPanel(onOutsideClick: @escaping () -> Void) -> some View {
+        background {
+            RoundedRectangle(cornerRadius: ChatEmojiPickerMetrics.panelCornerRadius, style: .continuous)
+                .fill(Color(nsColor: .windowBackgroundColor))
+                .shadow(color: .black.opacity(0.18), radius: 16, y: 6)
+                .overlay {
+                    RoundedRectangle(cornerRadius: ChatEmojiPickerMetrics.panelCornerRadius, style: .continuous)
+                        .strokeBorder(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 0.75)
+                }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: ChatEmojiPickerMetrics.panelCornerRadius, style: .continuous))
+        .background {
+            ComposerSurfaceEventMonitor(onOutsideClick: onOutsideClick)
+        }
+    }
 }
