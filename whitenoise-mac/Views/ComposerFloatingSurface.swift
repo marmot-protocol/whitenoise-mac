@@ -127,13 +127,18 @@ struct ComposerHoverTracker: NSViewRepresentable {
 
 /// The glass every floating composer surface stands in: the `+` menu and the emoji panel (M-191,
 /// M-192). Glass on macOS 26, which draws its own edge and shadow; material and a shadow before it.
+/// A dense surface (the emoji grid) lays a near-opaque page over the glass, so dark bubbles behind
+/// it never show through as bands between the rows, while the glass keeps its edge and shadow.
 private struct ComposerGlassPanel: ViewModifier {
     static let cornerRadius: CGFloat = 18
+    let pageOpacity: Double
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
         if #available(macOS 26.0, *) {
-            content.glassEffect(.regular, in: shape)
+            content
+                .background(Color(nsColor: .windowBackgroundColor).opacity(pageOpacity), in: shape)
+                .glassEffect(.regular, in: shape)
         } else {
             content
                 .background(.regularMaterial, in: shape)
@@ -144,8 +149,8 @@ private struct ComposerGlassPanel: ViewModifier {
 }
 
 extension View {
-    func composerGlassPanel() -> some View {
-        modifier(ComposerGlassPanel())
+    func composerGlassPanel(pageOpacity: Double = 0) -> some View {
+        modifier(ComposerGlassPanel(pageOpacity: pageOpacity))
     }
 }
 

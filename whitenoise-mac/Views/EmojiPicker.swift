@@ -596,6 +596,9 @@ private struct ChatEmojiGridCell: View {
         Button(action: onPick) {
             Text(entry.emoji)
                 .font(.system(size: 24))
+                // At its own size: a few glyphs (🫡) draw wider than the width the grid offers a
+                // squeezed Text, which cut them off.
+                .fixedSize()
                 .frame(maxWidth: .infinity, minHeight: ChatEmojiPickerMetrics.cellHeight)
                 .background(
                     isHovering && !isDisabled ? WNColor.fillSecondaryHover : .clear,
@@ -762,6 +765,6 @@ extension View {
         background {
             ComposerSurfaceEventMonitor(onOutsideClick: onOutsideClick)
         }
-        .composerGlassPanel()
+        .composerGlassPanel(pageOpacity: 0.9)
     }
 }
