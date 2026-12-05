@@ -1202,10 +1202,12 @@ private struct ConversationView: View {
                         !workspace.isRecordingVoiceMessage, workspace.stagedVoiceMessage == nil,
                         ConversationFooterLayout.showsComposer(for: chat, isBlockedDirectPeer: isBlockedDirectPeer)
                     {
-                        ComposerExpandPill(isExpanded: isComposerExpanded) {
+                        ComposerExpandPill(
+                            isExpanded: isComposerExpanded,
+                            onHoverChange: { isHoveringExpandPill = $0 }
+                        ) {
                             withAnimation(.snappy(duration: 0.22)) { isComposerExpanded.toggle() }
                         }
-                        .onHover { isHoveringExpandPill = $0 }
                         .offset(
                             x: workspace.editingMessageContext == nil
                                 ? ComposerFieldLayout.fieldLeadingWithAttachmentButton / 2 : 0

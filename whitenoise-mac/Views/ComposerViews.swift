@@ -266,6 +266,8 @@ struct ComposerExpandPill: View {
     static let hitPadding: CGFloat = 4
 
     let isExpanded: Bool
+    /// The pointer on the pill's click area, which keeps it up once the pointer leaves the field.
+    var onHoverChange: (Bool) -> Void = { _ in }
     let action: () -> Void
 
     @State private var isHovering = false
@@ -283,11 +285,16 @@ struct ComposerExpandPill: View {
                 // A larger target than the drawn pill, as the composer's ✕ has.
                 .padding(Self.hitPadding)
                 .contentShape(Capsule())
+                // AppKit's tracking, not `onHover`, which never fires here: the pill stands over
+                // the transcript's table view.
+                .background {
+                    ComposerHoverTracker { hovering in
+                        withAnimation(.easeOut(duration: 0.15)) { isHovering = hovering }
+                        onHoverChange(hovering)
+                    }
+                }
         }
         .buttonStyle(.plain)
-        .onHover { hovering in
-            withAnimation(.easeOut(duration: 0.15)) { isHovering = hovering }
-        }
         .help(title)
         .accessibilityLabel(title)
         .accessibilityIdentifier("composer.expand")
