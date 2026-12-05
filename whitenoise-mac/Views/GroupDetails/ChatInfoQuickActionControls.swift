@@ -168,7 +168,7 @@ struct ChatMuteMenuItems: View {
 }
 
 /// A direct chat's Follow as a quick action: the person's follow state in the pill, the same
-/// toggle as the profile's Follow button. Following draws a checked person, and a click unfollows,
+/// toggle as the profile's Follow button. Following draws a person with a minus, and a click unfollows,
 /// as a muted bell unmutes.
 struct ChatInfoFollowButton: View {
     @Environment(WorkspaceState.self) private var workspace
@@ -190,7 +190,7 @@ struct ChatInfoFollowButton: View {
 
                     case .known(let isFollowing):
                         ChatInfoGlassIconButton(
-                            symbol: isFollowing ? "person.fill.checkmark" : "person.badge.plus",
+                            symbol: isFollowing ? "person.badge.minus" : "person.badge.plus",
                             help: L10n.string(isFollowing ? "Unfollow" : "Follow", locale: locale)
                         ) {
                             Task { await workspace.toggleFollow(accountIdHex: accountIdHex) }
