@@ -14,24 +14,32 @@ nonisolated final class LinkedDevicesNoticeFileStore: @unchecked Sendable {
         let accountIdHex: String
         var dismissedPostLinkSlotIds: [String]
         var ignoredSignInSlotIds: [String] = []
+        var notifiedSignInSlotIds: [String] = []
+        var notifiedCompromiseKeys: [String] = []
 
         enum CodingKeys: String, CodingKey {
             case version
             case accountIdHex
             case dismissedPostLinkSlotIds
             case ignoredSignInSlotIds
+            case notifiedSignInSlotIds
+            case notifiedCompromiseKeys
         }
 
         init(
             version: Int,
             accountIdHex: String,
             dismissedPostLinkSlotIds: [String],
-            ignoredSignInSlotIds: [String] = []
+            ignoredSignInSlotIds: [String] = [],
+            notifiedSignInSlotIds: [String] = [],
+            notifiedCompromiseKeys: [String] = []
         ) {
             self.version = version
             self.accountIdHex = accountIdHex
             self.dismissedPostLinkSlotIds = dismissedPostLinkSlotIds
             self.ignoredSignInSlotIds = ignoredSignInSlotIds
+            self.notifiedSignInSlotIds = notifiedSignInSlotIds
+            self.notifiedCompromiseKeys = notifiedCompromiseKeys
         }
 
         init(from decoder: Decoder) throws {
@@ -41,6 +49,8 @@ nonisolated final class LinkedDevicesNoticeFileStore: @unchecked Sendable {
             dismissedPostLinkSlotIds =
                 try container.decodeIfPresent([String].self, forKey: .dismissedPostLinkSlotIds) ?? []
             ignoredSignInSlotIds = try container.decodeIfPresent([String].self, forKey: .ignoredSignInSlotIds) ?? []
+            notifiedSignInSlotIds = try container.decodeIfPresent([String].self, forKey: .notifiedSignInSlotIds) ?? []
+            notifiedCompromiseKeys = try container.decodeIfPresent([String].self, forKey: .notifiedCompromiseKeys) ?? []
         }
     }
 
@@ -118,6 +128,57 @@ nonisolated final class LinkedDevicesNoticeFileStore: @unchecked Sendable {
             }
             record.ignoredSignInSlotIds = updated.sorted()
             saveLocked(record)
+        }
+    }
+
+    func notifiedSignInSlotIds(accountIdHex: String) -> Set<String> {
+        let account = accountIdHex.lowercased()
+        return lock.withLock {
+            guard loadIfNeededLocked() else { return [] }
+            return Set(cache[account]?.notifiedSignInSlotIds ?? [])
+        }
+    }
+
+    func markSignInSlotsNotified(_ slotIds: [String], accountIdHex: String) {
+        let account = accountIdHex.lowercased()
+        let normalized = slotIds.map { $0.lowercased() }
+        guard !normalized.isEmpty else { return }
+        lock.withLock {
+            guard loadIfNeededLocked() else { return }
+            var record = recordLocked(for: account)
+            let updated = Set(record.notifiedSignInSlotIds).union(normalized)
+            guard updated.count != record.notifiedSignInSlotIds.count else { return }
+            record.notifiedSignInSlotIds = updated.sorted()
+            saveLocked(record)
+        }
+    }
+
+    func notifiedCompromiseKeys(accountIdHex: String) -> Set<String> {
+        let account = accountIdHex.lowercased()
+        return lock.withLock {
+            guard loadIfNeededLocked() else { return [] }
+            return Set(cache[account]?.notifiedCompromiseKeys ?? [])
+        }
+    }
+
+    func markCompromiseKeysNotified(_ keys: [String], accountIdHex: String) {
+        let account = accountIdHex.lowercased()
+        guard !keys.isEmpty else { return }
+        lock.withLock {
+            guard loadIfNeededLocked() else { return }
+            var record = recordLocked(for: account)
+            let updated = Set(record.notifiedCompromiseKeys).union(keys)
+            guard updated.count != record.notifiedCompromiseKeys.count else { return }
+            record.notifiedCompromiseKeys = updated.sorted()
+            saveLocked(record)
+        }
+    }
+
+    func clear(accountIdHex: String) {
+        let account = accountIdHex.lowercased()
+        lock.withLock {
+            cache.removeValue(forKey: account)
+            try? records.remove(forKey: account)
         }
     }
 

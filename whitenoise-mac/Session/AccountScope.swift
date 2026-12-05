@@ -67,7 +67,7 @@ final class AccountScope {
         chatsDidChange: @escaping @MainActor (ChatListBatchChanges) async -> Void = { _ in },
         globalMessageSearchScopes: @escaping @MainActor () -> [GlobalMessageSearchScope] = { [] },
         globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none },
-        postSecurityNotification: @escaping @MainActor (LocalNotificationRequest) async -> Void = { _ in }
+        postSecurityNotification: @escaping @MainActor (LocalNotificationRequest) async -> Bool = { _ in false }
     ) {
         let attachmentPolicy = AttachmentPolicyController(accountRef: account.accountRef, runtime: runtime)
         let blockedUsers = BlockedUsersViewModel(accountRef: account.accountRef, runtime: runtime)

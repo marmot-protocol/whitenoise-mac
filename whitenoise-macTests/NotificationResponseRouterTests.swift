@@ -159,4 +159,85 @@ struct NotificationResponseRouterTests {
         #expect(state.selection == nil)
         #expect(router.pendingResponse == nil)
     }
+
+    @Test func securityNotificationSwitchesToTargetAccountAndOpensDevices() async throws {
+        let primary = AccountSummaryFfi(
+            label: "Primary",
+            accountIdHex: String(repeating: "a", count: 64),
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+        let secondary = AccountSummaryFfi(
+            label: "Secondary",
+            accountIdHex: String(repeating: "b", count: 64),
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+        let state = WorkspaceState(clientFactory: { FakeMarmotRuntime(accounts: [primary, secondary]) })
+        await state.bootstrap()
+        #expect(state.activeAccount?.accountIdHex == primary.accountIdHex)
+
+        var openedPages: [SettingsPage] = []
+        let router = NotificationResponseRouter(
+            workspace: state,
+            onOpenSettingsPage: { openedPages.append($0) },
+            onboarding: { nil }
+        )
+
+        router.route([
+            "accountIdHex": secondary.accountIdHex,
+            "settingsPage": "devices",
+        ])
+
+        #expect(state.activeAccount?.accountIdHex == secondary.accountIdHex)
+        #expect(openedPages == [.devices])
+    }
+
+    @Test func securityNotificationForSignedOutOrMissingAccountReportsUnavailable() async throws {
+        let primary = AccountSummaryFfi(
+            label: "Primary",
+            accountIdHex: String(repeating: "a", count: 64),
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+        let signedOut = AccountSummaryFfi(
+            label: "Signed Out",
+            accountIdHex: String(repeating: "c", count: 64),
+            localSigning: true,
+            externalSigning: false,
+            signedOut: true,
+            running: false,
+            unlinked: false
+        )
+        let state = WorkspaceState(clientFactory: { FakeMarmotRuntime(accounts: [primary, signedOut]) })
+        await state.bootstrap()
+        #expect(state.phase == .ready)
+
+        var openedPages: [SettingsPage] = []
+        let router = NotificationResponseRouter(
+            workspace: state,
+            onOpenSettingsPage: { openedPages.append($0) },
+            onboarding: { nil }
+        )
+
+        router.route([
+            "accountIdHex": signedOut.accountIdHex,
+            "settingsPage": "devices",
+        ])
+
+        #expect(openedPages.isEmpty)
+        #expect(
+            state.backgroundStatus
+                == L10n.string("This notification is for an account or chat that is no longer available.")
+        )
+    }
 }

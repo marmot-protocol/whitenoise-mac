@@ -36,7 +36,7 @@ final class SessionState {
         chatsDidChange: @escaping @MainActor (ChatListBatchChanges) async -> Void = { _ in },
         globalMessageSearchScopes: @escaping @MainActor () -> [GlobalMessageSearchScope] = { [] },
         globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none },
-        postSecurityNotification: @escaping @MainActor (LocalNotificationRequest) async -> Void = { _ in }
+        postSecurityNotification: @escaping @MainActor (LocalNotificationRequest) async -> Bool = { _ in false }
     ) async {
         guard let account, let runtime else {
             await deactivate()

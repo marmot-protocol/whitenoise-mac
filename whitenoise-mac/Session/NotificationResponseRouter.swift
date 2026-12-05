@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 
 /// Where a click on one of the app's banners lands, whatever the shell is showing when it arrives.
@@ -27,21 +28,28 @@ final class NotificationResponseRouter {
     /// The active account's onboarding checkpoint, read at the moment a click arrives. A closure
     /// because the shell replaces the account scope on every switch.
     private let onboarding: @MainActor () -> OnboardingCoordinator?
+    private let onOpenSettingsPage: @MainActor (SettingsPage) -> Void
     /// The latest click that could not be answered yet. One, not a queue: a later click supersedes
     /// an earlier one, as it would on screen.
     private(set) var pendingResponse: [String: String]?
 
-    init(workspace: WorkspaceState, onboarding: @escaping @MainActor () -> OnboardingCoordinator?) {
+    init(
+        workspace: WorkspaceState,
+        onOpenSettingsPage: @escaping @MainActor (SettingsPage) -> Void = { _ in },
+        onboarding: @escaping @MainActor () -> OnboardingCoordinator?
+    ) {
         self.workspace = workspace
+        self.onOpenSettingsPage = onOpenSettingsPage
         self.onboarding = onboarding
     }
 
     func route(_ userInfo: [String: String]) {
-        guard userInfo["groupIdHex"] != nil else { return }
+        let isSecurityAlert = userInfo["settingsPage"] == "devices"
+        guard userInfo["groupIdHex"] != nil || isSecurityAlert else { return }
         switch workspace.phase {
         case .ready:
             pendingResponse = nil
-            workspace.handleNotificationResponse(userInfo)
+            dispatchResponse(userInfo, isSecurityAlert: isSecurityAlert)
         case .bootstrapping:
             pendingResponse = userInfo
         case .onboarding:
@@ -50,6 +58,33 @@ final class NotificationResponseRouter {
             // Nothing behind the failure pane can show a chat.
             pendingResponse = nil
         }
+    }
+
+    private func dispatchResponse(_ userInfo: [String: String], isSecurityAlert: Bool) {
+        if isSecurityAlert {
+            handleSecurityNotificationResponse(userInfo)
+        } else {
+            workspace.handleNotificationResponse(userInfo)
+        }
+    }
+
+    private func handleSecurityNotificationResponse(_ userInfo: [String: String]) {
+        guard let account = workspace.notificationAccount(from: userInfo),
+            !account.signedOut,
+            !account.unlinked
+        else {
+            workspace.setBackgroundStatus(
+                L10n.string("This notification is for an account or chat that is no longer available.")
+            )
+            NSApplication.shared.activate(ignoringOtherApps: true)
+            return
+        }
+        if workspace.activeAccountId != account.id {
+            workspace.switchActiveAccount(account, finalSelection: nil)
+        }
+        NSApplication.shared.activate(ignoringOtherApps: true)
+        WorkspaceAccountPresentation.focusMainWindow.post(from: workspace)
+        onOpenSettingsPage(.devices)
     }
 
     /// Replays a held click once the chats are on screen. The shell calls this on every `phase`
@@ -97,6 +132,6 @@ final class NotificationResponseRouter {
         pendingResponse = nil
         workspace.leaveAccountOnboarding(returningToSettings: false)
         guard workspace.phase == .ready else { return }
-        workspace.handleNotificationResponse(userInfo)
+        dispatchResponse(userInfo, isSecurityAlert: userInfo["settingsPage"] == "devices")
     }
 }

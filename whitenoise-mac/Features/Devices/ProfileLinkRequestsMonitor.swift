@@ -31,7 +31,12 @@ final class ProfileLinkRequestsMonitor {
     /// Runs until cancelled. The shell restarts it when the runtime or the set of signed-in profiles
     /// changes: a profile signed in meanwhile may have had its one `DeviceLinkChanged` before it was
     /// listed, so every start reads each profile again, and drops what a signed-out profile had.
-    func observe(_ runtime: any MarmotRuntime, accounts: @escaping @MainActor () -> [AccountItem]) async {
+    func observe(
+        _ runtime: any MarmotRuntime,
+        accounts: @escaping @MainActor () -> [AccountItem],
+        noticeStore: LinkedDevicesNoticeFileStore? = nil,
+        onSecurityNotification: (@MainActor (AccountItem, LocalNotificationRequest) async -> Bool)? = nil
+    ) async {
         guard runtime.deviceGroupsEnabled else { return }
         let subscription = runtime.subscribeEvents()
         let signedIn = Set(accounts().filter { !$0.signedOut }.map { $0.accountIdHex.lowercased() })
@@ -39,13 +44,37 @@ final class ProfileLinkRequestsMonitor {
         if let alert, !signedIn.contains(alert.accountIdHex) { self.alert = nil }
         for account in accounts() {
             await refresh(account, runtime: runtime)
+            if onSecurityNotification != nil {
+                await refreshSignIns(
+                    account, runtime: runtime, noticeStore: noticeStore, notify: onSecurityNotification)
+                await refreshCompromise(
+                    account, runtime: runtime, noticeStore: noticeStore, notify: onSecurityNotification)
+            }
         }
         while !Task.isCancelled {
             guard let event = try? await runtime.nextEvent(subscription: subscription) else { return }
-            guard case .deviceLinkChanged(let accountIdHex, _) = event else { continue }
-            let id = accountIdHex.lowercased()
-            if let account = accounts().first(where: { $0.accountIdHex.lowercased() == id }) {
-                await refresh(account, runtime: runtime)
+            switch event {
+            case .deviceLinkChanged(let accountIdHex, _):
+                let id = accountIdHex.lowercased()
+                if let account = accounts().first(where: { $0.accountIdHex.lowercased() == id }) {
+                    await refresh(account, runtime: runtime)
+                }
+            case .unrecognizedSignInsChanged(let accountIdHex, _):
+                guard let onSecurityNotification else { continue }
+                let id = accountIdHex.lowercased()
+                if let account = accounts().first(where: { $0.accountIdHex.lowercased() == id }) {
+                    await refreshSignIns(
+                        account, runtime: runtime, noticeStore: noticeStore, notify: onSecurityNotification)
+                }
+            case .compromiseWarningChanged(let accountIdHex, _):
+                guard let onSecurityNotification else { continue }
+                let id = accountIdHex.lowercased()
+                if let account = accounts().first(where: { $0.accountIdHex.lowercased() == id }) {
+                    await refreshCompromise(
+                        account, runtime: runtime, noticeStore: noticeStore, notify: onSecurityNotification)
+                }
+            default:
+                continue
             }
         }
     }
@@ -99,6 +128,51 @@ final class ProfileLinkRequestsMonitor {
         pending[id] = prompts.isEmpty ? nil : prompts
         if let alert, alert.accountIdHex == id, prompts.isEmpty {
             self.alert = nil
+        }
+    }
+
+    private func refreshSignIns(
+        _ account: AccountItem,
+        runtime: any MarmotRuntime,
+        noticeStore: LinkedDevicesNoticeFileStore?,
+        notify: (@MainActor (AccountItem, LocalNotificationRequest) async -> Bool)?
+    ) async {
+        guard let notify, !account.signedOut, !account.unlinked, !Task.isCancelled,
+            let signIns = try? await runtime.unrecognizedSignIns(accountRef: account.accountRef),
+            !Task.isCancelled
+        else { return }
+        let accountIdHex = account.accountIdHex.lowercased()
+        let ignored = noticeStore?.ignoredSignInSlotIds(accountIdHex: accountIdHex) ?? []
+        let notified = noticeStore?.notifiedSignInSlotIds(accountIdHex: accountIdHex) ?? []
+        let fresh = DeviceSecurityAlertNotifications.reviewableSignIns(from: signIns, ignoredSlots: ignored)
+            .filter { !notified.contains($0.slotIdHex.lowercased()) }
+        guard !fresh.isEmpty else { return }
+        let request = DeviceSecurityAlertNotifications.signInRequest(accountIdHex: accountIdHex, signIns: fresh)
+        if await notify(account, request) {
+            noticeStore?.markSignInSlotsNotified(fresh.map { $0.slotIdHex.lowercased() }, accountIdHex: accountIdHex)
+        }
+    }
+
+    private func refreshCompromise(
+        _ account: AccountItem,
+        runtime: any MarmotRuntime,
+        noticeStore: LinkedDevicesNoticeFileStore?,
+        notify: (@MainActor (AccountItem, LocalNotificationRequest) async -> Bool)?
+    ) async {
+        guard let notify, !account.signedOut, !account.unlinked, !Task.isCancelled,
+            let items = try? await runtime.compromiseWarning(accountRef: account.accountRef),
+            !Task.isCancelled
+        else { return }
+        let accountIdHex = account.accountIdHex.lowercased()
+        let notified = noticeStore?.notifiedCompromiseKeys(accountIdHex: accountIdHex) ?? []
+        let fresh = items.filter { !notified.contains(DeviceSecurityAlertNotifications.compromiseKey($0)) }
+        guard !fresh.isEmpty else { return }
+        let request = DeviceSecurityAlertNotifications.compromiseRequest(accountIdHex: accountIdHex, items: fresh)
+        if await notify(account, request) {
+            noticeStore?.markCompromiseKeysNotified(
+                fresh.map(DeviceSecurityAlertNotifications.compromiseKey),
+                accountIdHex: accountIdHex
+            )
         }
     }
 }

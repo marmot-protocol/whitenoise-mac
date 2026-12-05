@@ -59,10 +59,17 @@ struct whitenoise_macApp: App {
         let session = SessionState()
         _workspace = State(initialValue: workspace)
         _session = State(initialValue: session)
-        _settings = State(initialValue: SettingsWindowCoordinator(workspace: workspace))
-        let notificationResponses = NotificationResponseRouter(workspace: workspace) { [weak session] in
-            session?.accountScope?.onboarding
-        }
+        let settings = SettingsWindowCoordinator(workspace: workspace)
+        _settings = State(initialValue: settings)
+        let notificationResponses = NotificationResponseRouter(
+            workspace: workspace,
+            onOpenSettingsPage: { [weak settings] page in
+                settings?.open(at: page)
+            },
+            onboarding: { [weak session] in
+                session?.accountScope?.onboarding
+            }
+        )
         workspace.localNotificationCenter.setResponseHandler { [weak notificationResponses] userInfo in
             notificationResponses?.route(userInfo)
         }
@@ -168,7 +175,21 @@ struct whitenoise_macApp: App {
             linkRequestsObservation?.cancel()
             guard let client = workspace.client else { return }
             linkRequestsObservation = Task { [weak workspace, weak session] in
-                await session?.linkRequests.observe(client, accounts: { workspace?.signedInAccounts ?? [] })
+                let noticeStore = LinkedDevicesNoticeFileStore(storageRootPath: client.storageRootPath)
+                await session?.linkRequests.observe(
+                    client,
+                    accounts: { workspace?.signedInAccounts ?? [] },
+                    noticeStore: noticeStore,
+                    onSecurityNotification: { [weak workspace] account, request in
+                        guard let workspace else { return false }
+                        return await Self.postSecurityNotification(
+                            request,
+                            for: account,
+                            in: workspace,
+                            client: client
+                        )
+                    }
+                )
             }
         }
         .onChange(
@@ -287,13 +308,15 @@ struct whitenoise_macApp: App {
             },
             postSecurityNotification: { [weak workspace] request in
                 guard let workspace,
-                    workspace.notificationSettings.localNotificationsEnabled
-                else { return }
-                if !workspace.notificationAuthorizationStatus.canPostNotifications {
-                    await workspace.refreshNotificationAuthorizationStatus()
-                }
-                guard workspace.notificationAuthorizationStatus.canPostNotifications else { return }
-                try? await workspace.localNotificationCenter.post(request)
+                    let account = workspace.activeAccount,
+                    let client = workspace.client
+                else { return false }
+                return await Self.postSecurityNotification(
+                    request,
+                    for: account,
+                    in: workspace,
+                    client: client
+                )
             }
         )
         guard let scope = session.accountScope else { return }
@@ -396,6 +419,57 @@ struct whitenoise_macApp: App {
         await blockedUsers.setChangeObserver { [weak model] _ in
             guard let snapshot = model?.snapshot else { return }
             await installSnapshot(snapshot)
+        }
+    }
+
+    @MainActor
+    private static func postSecurityNotification(
+        _ request: LocalNotificationRequest,
+        for account: AccountItem,
+        in workspace: WorkspaceState,
+        client: any MarmotRuntime
+    ) async -> Bool {
+        guard !account.signedOut, !account.unlinked else { return false }
+        let localNotificationsEnabled: Bool
+        if workspace.activeAccountId == account.id {
+            localNotificationsEnabled = workspace.notificationSettings.localNotificationsEnabled
+        } else {
+            let accountRef = account.accountRef
+            localNotificationsEnabled =
+                (try? await FFIExecutor.run {
+                    try client.notificationSettings(accountRef: accountRef)
+                })?.localNotificationsEnabled ?? false
+        }
+        guard localNotificationsEnabled else { return false }
+        if !workspace.notificationAuthorizationStatus.canPostNotifications {
+            await workspace.refreshNotificationAuthorizationStatus()
+        }
+        guard workspace.notificationAuthorizationStatus.canPostNotifications else { return false }
+        guard
+            !AccountExit.shouldSuppressNotification(
+                accountIdHex: account.accountIdHex,
+                accountRef: account.accountRef,
+                wasKnownAtStart: true,
+                in: workspace
+            )
+        else { return false }
+        do {
+            try await workspace.localNotificationCenter.post(request)
+            if AccountExit.shouldSuppressNotification(
+                accountIdHex: account.accountIdHex,
+                accountRef: account.accountRef,
+                wasKnownAtStart: true,
+                in: workspace
+            ) {
+                await workspace.localNotificationCenter.removeNotifications(
+                    forAccountIdHexes: [account.accountIdHex],
+                    includingIdentifiers: [request.identifier]
+                )
+                return false
+            }
+            return true
+        } catch {
+            return false
         }
     }
 }
