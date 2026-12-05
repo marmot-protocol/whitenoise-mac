@@ -66,7 +66,8 @@ final class AccountScope {
         groupDisbandHooks: GroupDisbandHooks = GroupDisbandHooks(),
         chatsDidChange: @escaping @MainActor (ChatListBatchChanges) async -> Void = { _ in },
         globalMessageSearchScopes: @escaping @MainActor () -> [GlobalMessageSearchScope] = { [] },
-        globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none }
+        globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none },
+        postSecurityNotification: @escaping @MainActor (LocalNotificationRequest) async -> Void = { _ in }
     ) {
         let attachmentPolicy = AttachmentPolicyController(accountRef: account.accountRef, runtime: runtime)
         let blockedUsers = BlockedUsersViewModel(accountRef: account.accountRef, runtime: runtime)
@@ -138,7 +139,8 @@ final class AccountScope {
             accountRef: account.accountRef,
             accountIdHex: account.accountIdHex,
             runtime: runtime,
-            noticeStore: linkedDevicesNotices
+            noticeStore: linkedDevicesNotices,
+            onSecurityNotification: postSecurityNotification
         )
         self.recoveryStatus = AccountRecoveryStatusViewModel(
             accountRef: account.accountRef,

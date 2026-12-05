@@ -247,7 +247,10 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
         #expect(DeviceLinkPresentation.appDescription(platform: "iOS", client: "whitenoise") == "iOS · White Noise")
         #expect(DeviceLinkPresentation.appDescription(platform: "", client: "") == nil)
         // The link suggestion and Settings → Devices share this line, so they cannot disagree.
-        #expect(DeviceLinkPresentation.subtitle(for: Self.earlierSignIn()).hasPrefix("White Noise · "))
+        let claim = DeviceLinkPresentation.clientClaim(for: Self.earlierSignIn())
+        #expect(claim.contains(PeerDisplayText.templateFragment("White Noise")))
+        #expect(DeviceLinkPresentation.subtitle(for: Self.earlierSignIn()).hasPrefix("\(claim) · "))
+        #expect(DeviceLinkPresentation.compromiseNextSteps.count == 3)
     }
 
     @Test func linkingSendsTheTrimmedLabelAndBothChoices() async {
@@ -517,6 +520,83 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
         #expect(DeviceLinkPresentation.offersKeepOrRemove(device))
         device.keepWhileInactive = true
         #expect(!DeviceLinkPresentation.offersKeepOrRemove(device))
+    }
+
+    @Test func newUnknownSignInsNotifyOnceAndExcludeIgnoredAndBeforeThisDevice() async {
+        let runtime = makeRuntime()
+        let noticeStore = LinkedDevicesNoticeFileStore(storageRootPath: runtime.storageRootPath)
+        var posted: [LocalNotificationRequest] = []
+        let model = DeviceLinkingViewModel(
+            accountRef: Self.account.accountRef,
+            accountIdHex: Self.account.accountIdHex,
+            runtime: runtime,
+            noticeStore: noticeStore,
+            onSecurityNotification: { posted.append($0) }
+        )
+
+        var older = Self.earlierSignIn()
+        older.beforeThisDevice = true
+        var newer = Self.earlierSignIn()
+        newer.slotIdHex = "slot-new"
+        newer.client = "suspicious-client"
+        newer.beforeThisDevice = false
+        runtime.deviceLinking.signIns = [older, newer]
+
+        await model.refreshAll()
+        #expect(model.reviewableSignIns.map(\.slotIdHex) == ["slot-new"])
+        #expect(model.devicesBadgeCount == 1)
+        #expect(posted.count == 1)
+        #expect(!posted[0].title.contains("suspicious-client"))
+        #expect(!posted[0].body.contains("suspicious-client"))
+
+        // Re-refreshing does not re-notify for the same slot.
+        await model.refreshAll()
+        #expect(posted.count == 1)
+
+        // Marking "Mine, don't link" persists and drops it from reviewableSignIns and the badge.
+        model.setSignInIgnored(true, slotIdHex: "slot-new")
+        #expect(model.isSignInIgnored("slot-new"))
+        #expect(model.reviewableSignIns.isEmpty)
+        #expect(model.devicesBadgeCount == 0)
+
+        let relaunched = DeviceLinkingViewModel(
+            accountRef: Self.account.accountRef,
+            accountIdHex: Self.account.accountIdHex,
+            runtime: runtime,
+            noticeStore: noticeStore,
+            onSecurityNotification: { posted.append($0) }
+        )
+        await relaunched.refreshAll()
+        #expect(relaunched.isSignInIgnored("slot-new"))
+        #expect(relaunched.reviewableSignIns.isEmpty)
+        #expect(posted.count == 1)
+    }
+
+    @Test func compromiseWarningPostsNeutralNotificationOnce() async {
+        let runtime = makeRuntime()
+        var posted: [LocalNotificationRequest] = []
+        let model = DeviceLinkingViewModel(
+            accountRef: Self.account.accountRef,
+            accountIdHex: Self.account.accountIdHex,
+            runtime: runtime,
+            onSecurityNotification: { posted.append($0) }
+        )
+        runtime.deviceLinking.compromiseItems = [
+            CompromiseWarningItemFfi(
+                reason: .rejectedSignIn,
+                slotIdHex: "slot-1",
+                keyPackageRefHex: nil,
+                occurredAt: 1_700_000_000
+            )
+        ]
+
+        await model.refreshAll()
+        #expect(model.devicesBadgeCount == 1)
+        #expect(posted.count == 1)
+        #expect(posted[0].title == L10n.string("Security check needed"))
+
+        await model.refreshAll()
+        #expect(posted.count == 1)
     }
 }
 

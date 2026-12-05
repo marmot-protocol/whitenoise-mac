@@ -284,6 +284,16 @@ struct whitenoise_macApp: App {
                     workspace.activeAccountId == accountID
                 else { return .none }
                 return workspace.activeContactNicknames
+            },
+            postSecurityNotification: { [weak workspace] request in
+                guard let workspace,
+                    workspace.notificationSettings.localNotificationsEnabled
+                else { return }
+                if !workspace.notificationAuthorizationStatus.canPostNotifications {
+                    await workspace.refreshNotificationAuthorizationStatus()
+                }
+                guard workspace.notificationAuthorizationStatus.canPostNotifications else { return }
+                try? await workspace.localNotificationCenter.post(request)
             }
         )
         guard let scope = session.accountScope else { return }
