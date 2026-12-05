@@ -108,7 +108,7 @@ struct MessengerShellView: View {
                             .id(scope.account.id)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                         } else {
-                            DetailPaneView(settings: settings, mediaViewer: mediaViewer)
+                            DetailPaneView(settings: settings)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     }
@@ -120,7 +120,7 @@ struct MessengerShellView: View {
                     }
                 }
             } else {
-                DetailPaneView(settings: settings, mediaViewer: mediaViewer)
+                DetailPaneView(settings: settings)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .safeAreaInset(edge: .top, spacing: 0) {
                         if workspace.isOffline {
@@ -136,6 +136,9 @@ struct MessengerShellView: View {
         // Over the split view — chat list, conversation and inspector alike — and under the
         // banners and toasts below, so a save started from the viewer confirms itself over it.
         .overlay { SharedMediaViewerLayer(host: mediaViewer) }
+        // Through the environment rather than each pane's initialiser, so every conversation in this
+        // window opens the same viewer however it was built.
+        .environment(mediaViewer)
         // A dismissible, transient failure keeps floating over the content instead of
         // shifting the transcript down and back up for a few seconds.
         .overlay(alignment: .top) {
@@ -210,7 +213,6 @@ private struct DetailPaneView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(SessionState.self) private var session
     let settings: SettingsWindowCoordinator
-    let mediaViewer: SharedMediaViewerHost
 
     var body: some View {
         Group {
@@ -274,8 +276,7 @@ private struct DetailPaneView: View {
                                     accountDevicesModel: scope.accountDevicesModel(groupIdHex: chat.id),
                                     deviceLinking: scope.deviceLinking,
                                     blockedUsersModel: scope.blockedUsers,
-                                    avatarAssets: scope.avatarAssets,
-                                    mediaViewer: mediaViewer
+                                    avatarAssets: scope.avatarAssets
                                 )
                             } else {
                                 ConversationSwitchingPlaceholderView(
@@ -805,7 +806,8 @@ private struct ConversationView: View {
     /// Avatar bytes for the snapshot's identities, so the mention picker draws the same pictures
     /// the transcript does.
     let avatarAssets: AvatarAssetStore
-    let mediaViewer: SharedMediaViewerHost
+    /// The window's one media viewer, drawn over the whole window (M-155); none outside it.
+    @Environment(SharedMediaViewerHost.self) private var mediaViewer: SharedMediaViewerHost?
 
     /// Chat Info is asked for: the window's minimum makes room for it from this moment.
     private var wantsInspector: Bool {
@@ -1263,7 +1265,7 @@ private struct ConversationView: View {
         .onChange(of: workspace.isGroupDetailsPresented) { _, isPresented in
             if !isPresented { isSharedMediaLibraryPresented = false }
         }
-        .onDisappear { mediaViewer.dismiss() }
+        .onDisappear { mediaViewer?.dismiss() }
         .sheet(
             item: Binding(
                 get: { workspace.messageInfoTarget },
@@ -1335,7 +1337,7 @@ private struct ConversationView: View {
                     accountIdHex: member.id, displayName: member.displayName, pictureURL: pictureURL)
             }
         }
-        mediaViewer.present(presentation, model: attachmentModel, senders: senders)
+        mediaViewer?.present(presentation, model: attachmentModel, senders: senders)
     }
 
     private func invalidateConversationPresentation() {
@@ -1343,7 +1345,7 @@ private struct ConversationView: View {
         imageGallery = nil
         isSharedMediaLibraryPresented = false
         sharedMediaCategory = .media
-        mediaViewer.dismiss()
+        mediaViewer?.dismiss()
         findSelectionRevision &+= 1
         composerMentionContext = nil
         composerMentionInsertion = nil
