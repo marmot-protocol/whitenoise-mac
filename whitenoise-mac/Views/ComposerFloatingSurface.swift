@@ -275,6 +275,10 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.15
                 panel.animator().alphaValue = 1
+            } completionHandler: { [weak panel] in
+                // Measured again once the glass has drawn, so the shadow follows its rounded
+                // corners rather than the window's square frame.
+                panel?.invalidateShadow()
             }
 
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) {
