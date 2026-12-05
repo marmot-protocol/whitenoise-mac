@@ -793,6 +793,9 @@ private struct ConversationView: View {
     /// The pointer is on the expand pill, which stands over the field's top edge: it keeps the
     /// pill up while the pointer moves from the field onto it.
     @State private var isHoveringExpandPill = false
+    /// The pill stays up a moment after the pointer leaves the field and the pill, so it survives
+    /// the strip between the text and the field's top edge that neither hover sees.
+    @State private var isExpandPillShown = false
     /// The macOS 26 `+` menu's entries while it is open (nil when closed), drawn over the whole
     /// conversation because the footer that holds the `+` clips what grows out of it.
     @State private var attachmentMenuOptions: [ComposerAttachmentOption]?
@@ -1194,7 +1197,7 @@ private struct ConversationView: View {
                     // Drawn here, over the conversation, because the footer clips what reaches past
                     // its top edge; centred on the field, which starts after the `+`. Its click area
                     // reaches down to the field, so the pointer never crosses a gap to reach it.
-                    if isHoveringComposerField || isHoveringComposerText || isHoveringExpandPill || isComposerExpanded,
+                    if isExpandPillShown || isComposerExpanded,
                         !workspace.isTimelineSelectionMode,
                         !workspace.isRecordingVoiceMessage, workspace.stagedVoiceMessage == nil,
                         ConversationFooterLayout.showsComposer(for: chat, isBlockedDirectPeer: isBlockedDirectPeer)
@@ -1211,6 +1214,17 @@ private struct ConversationView: View {
                         .padding(.bottom, floatingComposerHeight + ComposerExpandPill.fieldGap - ComposerExpandPill.hitPadding)
                         .transition(.opacity)
                     }
+                }
+                // Shown at once on hover; hidden only once the pointer has stayed away a moment.
+                // `task(id:)` cancels the pending hide when the pointer comes back.
+                .task(id: isHoveringComposerField || isHoveringComposerText || isHoveringExpandPill) {
+                    if isHoveringComposerField || isHoveringComposerText || isHoveringExpandPill {
+                        withAnimation(.easeOut(duration: 0.15)) { isExpandPillShown = true }
+                        return
+                    }
+                    try? await Task.sleep(for: .milliseconds(400))
+                    guard !Task.isCancelled else { return }
+                    withAnimation(.easeOut(duration: 0.15)) { isExpandPillShown = false }
                 }
                 .overlay(alignment: .bottomLeading) {
                     // The `+` menu (M-179, M-191): a panel of its own above the `+` circle, its
