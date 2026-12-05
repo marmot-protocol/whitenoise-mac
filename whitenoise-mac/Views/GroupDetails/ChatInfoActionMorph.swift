@@ -349,7 +349,7 @@ struct ChatInfoActionMorphOverlay: View {
     }
 }
 
-/// The menu's rows: a checkmark column, the symbol column when any row has one, the title, and the
+/// The menu's rows: one leading column for a checkmark or a symbol, the title, and the
 /// text-colour wash under the pointer or the arrow keys, as the chat list's filter menu (M-106).
 struct ChatInfoMorphMenuRows: View {
     let sections: [[ChatInfoMenuItem]]
@@ -387,17 +387,14 @@ struct ChatInfoMorphMenuRows: View {
 
     private func row(_ item: ChatInfoMenuItem) -> some View {
         HStack(spacing: 8) {
-            if hasChecks {
+            if hasChecks || hasSymbols {
+                // One leading column, as a native menu draws it: the current value's checkmark, or a
+                // command's symbol (Custom…). Two columns pushed every title far from its check.
                 // Kept in place but hidden on other rows, so every title shares a column.
-                Image(systemName: "checkmark")
-                    .fontWeight(.semibold)
-                    .opacity(item.isChecked ? 1 : 0)
-                    .accessibilityHidden(true)
-            }
-            if hasSymbols {
-                Image(systemName: item.systemImage ?? "circle")
+                Image(systemName: item.isChecked ? "checkmark" : (item.systemImage ?? "circle"))
+                    .fontWeight(item.isChecked ? .semibold : nil)
                     .symbolRenderingMode(.monochrome)
-                    .opacity(item.systemImage == nil ? 0 : 1)
+                    .opacity(item.isChecked || item.systemImage != nil ? 1 : 0)
                     .frame(width: ChatInfoActionMorphMetrics.symbolColumnWidth)
                     .accessibilityHidden(true)
             }
