@@ -877,7 +877,6 @@ private struct ConversationView: View {
         )
         let searchMatchMessageId = model.search.isActive ? model.search.currentMatchMessageId : nil
         let searchHighlight = model.search.isActive ? MessageSearchHighlight(query: model.search.query) : nil
-        let hasTranscriptMessages = !messageIDs.isEmpty || !pendingOutgoingRows.isEmpty
         let nativeScrollEdges = ConversationScrollEdges.areNative
         let transcriptRows = TranscriptRow.rows(
             displayItems: displayItems,
