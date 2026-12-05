@@ -256,6 +256,9 @@ enum ComposerFieldLayout {
 /// The tab on the composer field's top edge that gives a long draft twelve lines and folds it back
 /// (M-184), after Signal's: a small glass pill with a chevron, centred on the edge.
 struct ComposerExpandPill: View {
+    /// How far the pill reaches down over the field's top edge.
+    static let fieldOverlap: CGFloat = 5
+
     let isExpanded: Bool
     let action: () -> Void
 

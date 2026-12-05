@@ -1719,14 +1719,16 @@ private struct ConversationView: View {
                         MessagesComposerFieldBackground()
                     }
                 }
-                // A draft past one line offers a glass pill on the field's top edge while the
+                // A draft past one line offers a glass pill just above the field's top edge while the
                 // pointer is over the field (M-184): up gives it twelve lines, down folds it back.
                 .overlay(alignment: .top) {
                     if showsTextField, isComposerMultiline, isHoveringComposerField || isComposerExpanded {
                         ComposerExpandPill(isExpanded: isComposerExpanded) {
                             withAnimation(.snappy(duration: 0.22)) { isComposerExpanded.toggle() }
                         }
-                        .alignmentGuide(.top) { $0[VerticalAlignment.center] }
+                        // Mostly above the field, overlapping its edge by a few points, so it never
+                        // covers the draft's first line.
+                        .alignmentGuide(.top) { $0[.bottom] - ComposerExpandPill.fieldOverlap }
                         .transition(.opacity)
                     }
                 }
