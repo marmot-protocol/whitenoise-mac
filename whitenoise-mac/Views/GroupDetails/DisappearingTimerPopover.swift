@@ -2,83 +2,105 @@
 //  DisappearingTimerPopover.swift
 //  whitenoise-mac
 //
-//  Choosing a group's disappearing-message timer, as the items of the Disappearing circle's native
-//  menu: the presets with the current one checked, then Custom with a submenu per unit (M-164).
+//  Choosing a group's disappearing-message timer: the Disappearing circle's native menu of presets,
+//  and Custom…, a popover from the same circle with an amount and a time frame (M-164).
 //  The macOS counterpart of the iOS client's `GroupRetentionEditorSheet`.
 //
 
 import SwiftUI
 
-/// The Disappearing menu's items. Every choice commits at once through `onSelect`; there is no
-/// sheet and nothing typed, so whatever the menu lists is a valid timer. Whoever may not change the
-/// timer sees the presets read-only (checked, disabled) and no Custom submenu.
+/// The Disappearing menu's items. A preset commits at once through `onSelect`; Custom… asks for the
+/// popover through `onCustom`. Whoever may not change the timer sees the presets read-only (checked,
+/// disabled) and no Custom….
 struct DisappearingMenuItems: View {
     @Environment(\.locale) private var locale
     let currentSeconds: UInt64
     let canEdit: Bool
     let onSelect: (UInt64) -> Void
+    let onCustom: () -> Void
 
     var body: some View {
-        // A checkmarked choice list: the values carry no symbol, Custom does (M-166).
+        // A checkmarked choice list: the values carry no symbol, Custom… does (M-166).
         Group {
             ForEach(DisappearingMessageOption.options(for: currentSeconds)) { option in
-                DisappearingMenuChoice(
-                    title: DisappearingCustomDurationUnit.durationLabel(seconds: option.seconds),
-                    seconds: option.seconds,
-                    currentSeconds: currentSeconds,
-                    canEdit: canEdit,
-                    onSelect: onSelect
+                Toggle(
+                    DisappearingCustomDurationUnit.durationLabel(seconds: option.seconds),
+                    isOn: Binding(
+                        get: { option.seconds == currentSeconds },
+                        set: { _ in if option.seconds != currentSeconds { onSelect(option.seconds) } }
+                    )
                 )
+                .disabled(!canEdit)
             }
 
             if canEdit {
                 Divider()
-                Menu {
-                    ForEach(DisappearingCustomDurationUnit.allCases) { unit in
-                        Menu(unit.label) {
-                            ForEach(unit.counts, id: \.self) { count in
-                                DisappearingMenuChoice(
-                                    title: unit.localizedDuration(UInt64(count)),
-                                    seconds: UInt64(count) * unit.seconds,
-                                    currentSeconds: currentSeconds,
-                                    canEdit: canEdit,
-                                    onSelect: onSelect
-                                )
-                            }
-                        }
-                    }
-                } label: {
-                    Label(L10n.string("Custom", locale: locale), systemImage: "slider.horizontal.3")
-                }
+                // An ellipsis: a popover follows (K03).
+                Button(L10n.string("Custom…", locale: locale), systemImage: "slider.horizontal.3", action: onCustom)
             }
         }
         .menuLabelIcons()
     }
 }
 
-/// One value: checked while it is the timer in force; choosing it again changes nothing.
-private struct DisappearingMenuChoice: View {
-    let title: String
-    let seconds: UInt64
-    let currentSeconds: UInt64
-    let canEdit: Bool
-    let onSelect: (UInt64) -> Void
+/// Custom…: the amount over the time frame, each a native pop-up, then Cancel and Set. Both lists
+/// are fixed, so whatever they show is a valid timer; changing the time frame moves the amount into
+/// its list. Shown as a popover from the Disappearing circle, glass on macOS 26.
+struct DisappearingCustomDurationPopover: View {
+    let onCancel: () -> Void
+    let onSet: (UInt64) -> Void
+
+    @Environment(\.locale) private var locale
+    @State private var duration: DisappearingCustomDuration
+
+    init(currentSeconds: UInt64, onCancel: @escaping () -> Void, onSet: @escaping (UInt64) -> Void) {
+        self.onCancel = onCancel
+        self.onSet = onSet
+        _duration = State(initialValue: DisappearingCustomDuration(seconds: currentSeconds))
+    }
 
     var body: some View {
-        Toggle(
-            title,
-            isOn: Binding(
-                get: { seconds == currentSeconds },
-                set: { _ in if seconds != currentSeconds { onSelect(seconds) } }
-            )
-        )
-        .disabled(!canEdit)
+        VStack(spacing: 12) {
+            VStack(spacing: 8) {
+                // Each keeps a real name for VoiceOver; the pop-ups show only their values.
+                Picker(L10n.string("Duration value", locale: locale), selection: $duration.count) {
+                    ForEach(duration.unit.counts, id: \.self) { count in
+                        Text(count, format: .number).tag(count)
+                    }
+                }
+                Picker(L10n.string("Duration unit", locale: locale), selection: $duration.unit) {
+                    ForEach(DisappearingCustomDurationUnit.allCases) { unit in
+                        Text(unit.label).tag(unit)
+                    }
+                }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .frame(maxWidth: .infinity)
+
+            HStack(spacing: 8) {
+                Button(L10n.string("Cancel", locale: locale), role: .cancel, action: onCancel)
+                    .keyboardShortcut(.cancelAction)
+                    .frame(maxWidth: .infinity)
+                Button(L10n.string("Set", locale: locale)) { onSet(duration.seconds) }
+                    .keyboardShortcut(.defaultAction)
+                    .frame(maxWidth: .infinity)
+            }
+            .controlSize(.large)
+        }
+        .padding(16)
+        // As wide as the widest control needs; the pop-ups and buttons share it.
+        .fixedSize()
     }
 }
 
 #Preview("Menu") {
     Menu("Disappearing") {
-        DisappearingMenuItems(currentSeconds: 2 * 2_592_000, canEdit: true) { _ in }
+        DisappearingMenuItems(currentSeconds: 2 * 2_592_000, canEdit: true, onSelect: { _ in }, onCustom: {})
     }
     .padding()
+}
+
+#Preview("Custom…") {
+    DisappearingCustomDurationPopover(currentSeconds: 2 * 604_800, onCancel: {}, onSet: { _ in })
 }
