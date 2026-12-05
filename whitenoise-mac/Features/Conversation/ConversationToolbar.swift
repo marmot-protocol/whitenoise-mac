@@ -51,6 +51,22 @@ struct ConversationToolbarModifier: ViewModifier {
     /// in-conversation search.
     let escapeEndsMessageSelection: Bool
 
+    /// The conversation column's width, so the header can be held inside it (below).
+    @State private var paneWidth: CGFloat = 0
+
+    /// The widest the header may be. The toolbar sizes an item to its whole title, so a very long
+    /// chat name would push Find, More and Chat Info's ✕ into the overflow menu; held to the
+    /// column, the title truncates instead. While Chat Info is open its ✕ and the Find and More
+    /// pill sit over the pane, so the header may use the column; otherwise the pill takes the
+    /// column's trailing end.
+    private var headerMaxWidth: CGFloat? {
+        guard paneWidth > 0 else { return nil }
+        let reserved = showsChatInfoClose
+            ? ChatInfoToolbarMetrics.headerTrailingRoom
+            : ChatInfoToolbarMetrics.headerTrailingRoom + ChatInfoToolbarMetrics.findMorePillWidth
+        return max(0, paneWidth - reserved)
+    }
+
     private var toolbarTitle: String {
         if messenger.workspace.isTimelineSelectionMode {
             return L10n.plural(
@@ -101,6 +117,7 @@ struct ConversationToolbarModifier: ViewModifier {
         )
 
         content
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { paneWidth = $0 }
             // Keep window title updated for Window menu / Mission Control while hosting a clickable
             // avatar+title+subtitle in the leading toolbar slot (no pill chrome) and Search + More
             // on the far trailing right.
@@ -153,6 +170,7 @@ struct ConversationToolbarModifier: ViewModifier {
                         .accessibilityLabel(chat.title)
                         .accessibilityHint(infoTitle)
                         .accessibilityIdentifier("conversation.info.open")
+                        .frame(maxWidth: headerMaxWidth, alignment: .leading)
                     }
                     .sharedBackgroundVisibilityIfAvailable(.hidden)
 
@@ -281,6 +299,10 @@ enum ChatInfoToolbarMetrics {
     /// The clear room between the ✕ and the pill, so the ✕ sits as far in from the pane's leading
     /// edge as the pill from its trailing edge.
     static let closeToPillGap: CGFloat = chatInfoColumnWidth - occupiedWidth
+    /// The Find and More pill with the toolbar's spacing before it, measured on macOS 26.
+    static let findMorePillWidth: CGFloat = 96
+    /// Clear room kept between the header and whatever the toolbar sets after it.
+    static let headerTrailingRoom: CGFloat = 24
 }
 
 /// Shared leading header content (chat avatar + title + subtitle) used by both the live
