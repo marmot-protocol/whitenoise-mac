@@ -30,6 +30,9 @@ struct PendingInviteActionButtons: View {
     let isAccepting: Bool
     /// A decline of this invitation is waiting on the core.
     let isDeclining: Bool
+    /// The invitation footer's Liquid Glass pair (M-186): Decline in clear glass, Accept in the
+    /// ink's prominent glass. Elsewhere, and before macOS 26, the bordered pair.
+    var usesGlass = false
     /// The decline waiting on the admin step-down confirmation, if any.
     @State private var stepDownConfirmation: CheckedContinuation<Bool, Never>?
 
@@ -45,7 +48,7 @@ struct PendingInviteActionButtons: View {
                     isInFlight: isDeclining
                 )
             }
-            .wnSecondaryButtonStyle()
+            .modifier(PendingInviteButtonChrome(isPrimary: false, usesGlass: usesGlass))
             .help(L10n.string("Decline invite"))
             .accessibilityLabel(
                 isDeclining ? L10n.string("Declining…") : L10n.string("Decline invite")
@@ -62,7 +65,7 @@ struct PendingInviteActionButtons: View {
                         isInFlight: isAccepting
                     )
                 }
-                .wnPrimaryButtonStyle()
+                .modifier(PendingInviteButtonChrome(isPrimary: true, usesGlass: usesGlass))
                 .help(L10n.string("Accept invite"))
                 // Follows the visible title, so VoiceOver says "Accepting…" while the call is out.
                 .accessibilityLabel(
@@ -106,6 +109,32 @@ struct PendingInviteActionButtons: View {
     }
 }
 
+/// One answer button's chrome: the glass pair on macOS 26 where the caller asks for it, else the
+/// app's bordered primary and secondary styles.
+private struct PendingInviteButtonChrome: ViewModifier {
+    let isPrimary: Bool
+    let usesGlass: Bool
+
+    func body(content: Content) -> some View {
+        if usesGlass, #available(macOS 26.0, *) {
+            if isPrimary {
+                content
+                    .buttonStyle(.glassProminent)
+                    .tint(WNColor.fillPrimary)
+                    .foregroundStyle(WNColor.fillContentPrimary)
+            } else {
+                content
+                    .buttonStyle(.glass)
+                    .foregroundStyle(WNColor.textPrimary)
+            }
+        } else if isPrimary {
+            content.wnPrimaryButtonStyle()
+        } else {
+            content.wnSecondaryButtonStyle()
+        }
+    }
+}
+
 /// One button's label: its title, led by a spinner once the call is in flight.
 ///
 /// Filling the width it is offered is what makes the pair equal halves of the row. Height is left
@@ -126,4 +155,17 @@ private struct PendingInviteActionLabel: View {
         }
         .frame(maxWidth: .infinity)
     }
+}
+
+#Preview("Invite answer buttons") {
+    VStack(spacing: 20) {
+        PendingInviteActionButtons(
+            accept: {}, decline: { _ in }, isAccepting: false, isDeclining: false, usesGlass: true
+        )
+        .controlSize(.extraLarge)
+        PendingInviteActionButtons(accept: {}, decline: { _ in }, isAccepting: false, isDeclining: false)
+            .controlSize(.large)
+    }
+    .padding()
+    .frame(width: 520)
 }
