@@ -278,6 +278,7 @@ struct ChatInfoToolbarPageTitle: View {
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
+                    .padding(.leading, ChatInfoToolbarMetrics.pageTitleLeadingInset)
             } else {
                 Color.clear
                     .frame(height: 1)
@@ -290,6 +291,10 @@ struct ChatInfoToolbarPageTitle: View {
 
 /// Where Chat Info's ✕ sits in the toolbar (M-147).
 enum ChatInfoToolbarMetrics {
+    /// Added to the toolbar's own spacing (about 6 pt) after the back chevron, so a pushed page's
+    /// title sits as far from it as System Settings' title from its back and forward buttons,
+    /// measured at 12 pt on macOS 26 (M-175).
+    static let pageTitleLeadingInset: CGFloat = 6
     /// Chat info's fixed width: `MessagesLayout.chatInfoColumnWidth`, which lives on the chat info
     /// branch this one does not build on. Converge on that one when both land.
     static let chatInfoColumnWidth: CGFloat = 380
