@@ -787,6 +787,8 @@ private struct ConversationView: View {
     @State private var isComposerExpanded = false
     @State private var isComposerOverflowing = false
     @State private var isHoveringComposerField = false
+    /// The pointer over the draft's text, which SwiftUI's hover cannot see (an AppKit text view).
+    @State private var isHoveringComposerText = false
     /// The pointer is on the expand pill, which stands over the field's top edge: it keeps the
     /// pill up while the pointer moves from the field onto it.
     @State private var isHoveringExpandPill = false
@@ -1191,7 +1193,8 @@ private struct ConversationView: View {
                     // Drawn here, over the conversation, because the footer clips what reaches past
                     // its top edge; centred on the field, which starts after the `+`. Its click area
                     // reaches down to the field, so the pointer never crosses a gap to reach it.
-                    if isComposerOverflowing, isHoveringComposerField || isHoveringExpandPill || isComposerExpanded,
+                    if isComposerOverflowing,
+                        isHoveringComposerField || isHoveringComposerText || isHoveringExpandPill || isComposerExpanded,
                         !workspace.isTimelineSelectionMode, !model.dictation.isActive,
                         !workspace.isRecordingVoiceMessage, workspace.stagedVoiceMessage == nil,
                         ConversationFooterLayout.showsComposer(for: chat, isBlockedDirectPeer: isBlockedDirectPeer)
@@ -1725,6 +1728,14 @@ private struct ConversationView: View {
                                     if !overflows { isComposerExpanded = false }
                                 }
                             )
+                            // AppKit's tracking, not `onHover`, which loses the pointer over the
+                            // text view. Behind the text alone: over the trailing controls it
+                            // would take their own hover washes away.
+                            .background {
+                                ComposerHoverTracker { hovering in
+                                    withAnimation(.easeOut(duration: 0.15)) { isHoveringComposerText = hovering }
+                                }
+                            }
                             // Centred on the controls while it is one line; grows upward past them
                             // with the same clearance from the field's edge.
                             .padding(.vertical, ComposerFieldLayout.textVerticalInset)
@@ -1773,11 +1784,9 @@ private struct ConversationView: View {
                         MessagesComposerFieldBackground()
                     }
                 }
-                // AppKit's tracking, not `onHover`: the text view covers most of the field.
-                .background {
-                    ComposerHoverTracker { hovering in
-                        withAnimation(.easeOut(duration: 0.15)) { isHoveringComposerField = hovering }
-                    }
+                // The field's margins and controls; the text view inside reports its own hover.
+                .onHover { hovering in
+                    withAnimation(.easeOut(duration: 0.15)) { isHoveringComposerField = hovering }
                 }
             }
         }

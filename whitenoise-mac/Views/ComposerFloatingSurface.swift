@@ -75,9 +75,10 @@ struct ComposerSurfaceEventMonitor: NSViewRepresentable {
 }
 
 /// Reports the pointer entering and leaving its frame through an AppKit tracking area. For a
-/// region that is mostly an AppKit view (the composer's text view): SwiftUI's `onHover` loses the
+/// region that is an AppKit view (the composer's text view): SwiftUI's `onHover` loses the
 /// pointer once it is over the hosted view, and a tracking area reports it whatever is on top.
-/// Put it in the region's background; it takes no clicks.
+/// Put it in the region's background, and only behind the AppKit view: over SwiftUI controls it
+/// takes their own hover away. It takes no clicks.
 struct ComposerHoverTracker: NSViewRepresentable {
     let onHover: (Bool) -> Void
 
