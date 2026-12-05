@@ -20,6 +20,8 @@ struct GroupDetailsSheet: View {
     /// A direct chat's groups in common. Kept apart from the contact profile's list, which a
     /// member's profile sliding in over this pane clears again when it closes.
     @State private var groupsInCommon = GroupsInCommonViewModel()
+    /// A direct chat's Add to Group sheet, while it is open.
+    @State private var addToGroupModel: AddToGroupViewModel?
     /// Hosted by the profile editor sheet, which is on top while its save runs.
     @State private var profileAdvisory = GroupChangeAdvisoryPrompter()
     /// The quick actions' open menu, drawn over the whole pane (`ChatInfoActionMorphOverlay`).
@@ -137,7 +139,25 @@ struct GroupDetailsSheet: View {
             workspace: workspace, endingGroupIds: endingGroupIds, isBulkLeavingChats: isBulkLeavingChats)
     }
 
+    /// The direct chat's person, for Add to Group: nil when they are blocked or nothing can be sent.
+    private func addToGroupPerson(in snapshot: GroupDetailsSnapshot) -> NewChatRecipient? {
+        guard workspace.client != nil, workspace.activeAccount != nil,
+            let peerHex = directPeerAccountIdHex(in: snapshot),
+            !blockedUsersModel.isBlocked(accountID: peerHex)
+        else { return nil }
+        let npub = directPeerMember(in: snapshot)?.npub ?? ""
+        return NewChatRecipient(
+            sourceQuery: peerHex,
+            memberRef: npub.isEmpty ? peerHex : npub,
+            accountIdHex: peerHex,
+            npub: npub,
+            displayName: chat.title,
+            pictureURL: nil
+        )
+    }
+
     private func invalidateEditors() {
+        addToGroupModel = nil
         isAddMembersPresented = false
         isProfileEditorPresented = false
         profileAdvisory.cancelPending()
@@ -197,7 +217,13 @@ struct GroupDetailsSheet: View {
                             groups: groupsInCommon.groups,
                             isLoading: groupsInCommon.isLoading,
                             hadFailures: groupsInCommon.hadFailures,
-                            onOpen: { workspace.openCommonGroup($0) }
+                            onOpen: { workspace.openCommonGroup($0) },
+                            onAddToGroup: addToGroupPerson(in: snapshot).map { person in
+                                {
+                                    addToGroupModel = AddToGroupViewModel(
+                                        person: person, source: .workspace(workspace))
+                                }
+                            }
                         )
                         // Keyed on the model too, so the fresh one a returning profile leaves
                         // behind (below) reads the chat list again.
@@ -377,6 +403,15 @@ struct GroupDetailsSheet: View {
             .environment(\.locale, workspace.preferredLocale)
             .environment(\.endingGroupIds, endingGroupIds)
             .environment(\.isBulkLeavingChats, isBulkLeavingChats)
+        }
+        .sheet(item: $addToGroupModel) { model in
+            AddToGroupSheet(
+                model: model,
+                isGroupCommitInFlight: isGroupCommitInFlight,
+                // A fresh model reads the groups in common again, now with the new group.
+                onAdded: { groupsInCommon = GroupsInCommonViewModel() }
+            )
+            .environment(\.locale, workspace.preferredLocale)
         }
         .sheet(isPresented: $isProfileEditorPresented) {
             GroupProfileEditorSheet(

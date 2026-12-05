@@ -1,0 +1,209 @@
+//
+//  AddToGroupViewModel.swift
+//  whitenoise-mac
+//
+//  "Add to Group" for one person: the groups you could add them to, and the invite to the one you
+//  pick. Opened from the Groups in Common section of a direct chat's info and of a profile.
+//
+
+import Foundation
+import MarmotKit
+import Observation
+
+/// A group the person could be added to, with the roster size its row shows.
+nonisolated struct AddableGroup: Identifiable, Equatable {
+    let chat: ChatItem
+    let memberCount: Int
+    var id: String { chat.id }
+}
+
+/// Pure decisions behind the Add to Group list.
+enum AddToGroup {
+    /// The conversations worth reading a roster for: the groups you are in (the same set Groups in
+    /// Common checks, newest first), less unnamed ones, whose title is only their raw id, and
+    /// ended ones, which take no new members.
+    static func candidates(from chats: [ChatItem]) -> [ChatItem] {
+        GroupsInCommon.candidates(from: chats, excludingGroupIdHex: nil).filter {
+            $0.title != $0.id && PeerDisplayText.sanitize($0.title) != nil && $0.lifecycle.allowsMessaging
+        }
+    }
+
+    /// Whether a roster takes the person: you are on it as an admin, and they are not on it. MDK
+    /// still enforces the admin right on the invite itself.
+    static func admits(_ personIdHex: String, members: [GroupMemberDetailsFfi]) -> Bool {
+        let person = personIdHex.lowercased()
+        return members.contains { $0.isSelf && $0.isAdmin }
+            && !members.contains { $0.memberIdHex.lowercased() == person }
+    }
+}
+
+/// How one Add to Group invite ended.
+enum AddToGroupInviteResult: Equatable {
+    case added
+    /// Nothing changed. `message` says why, or is nil when the invite never started (no account,
+    /// or another group change running).
+    case notAdded(message: String?)
+}
+
+/// Where Add to Group reads groups from and sends its invite.
+struct AddToGroupSource {
+    /// Every conversation of the active account, archived ones included.
+    let conversations: @MainActor () -> [ChatItem]
+    /// A group's roster, or nil when it could not be read.
+    let members: @MainActor (_ groupIdHex: String) async -> [GroupMemberDetailsFfi]?
+    /// Invites the person to the group, asking through `advisory` before acknowledging an advisory.
+    let invite:
+        @MainActor (_ person: NewChatRecipient, _ groupIdHex: String, _ advisory: GroupChangeAdvisoryPrompter) async
+            -> AddToGroupInviteResult
+}
+
+extension AddToGroupSource {
+    static func workspace(_ workspace: WorkspaceState) -> Self {
+        Self(
+            conversations: { [weak workspace] in
+                guard let workspace, let accountId = workspace.activeAccountId else { return [] }
+                return (workspace.chatsByAccount[accountId] ?? [])
+                    + (workspace.archivedChatsByAccount[accountId] ?? [])
+            },
+            members: { [weak workspace] groupIdHex in
+                guard let workspace, let client = workspace.client, let account = workspace.activeAccount
+                else { return nil }
+                return await workspace.cachedGroupMembers(groupIdHex: groupIdHex, account: account, client: client)
+            },
+            invite: { [weak workspace] person, groupIdHex, advisory in
+                guard let workspace else { return .notAdded(message: nil) }
+                return await invite(person, to: groupIdHex, advisory: advisory, in: workspace)
+            }
+        )
+    }
+
+    /// The Add Members invite (`WorkspaceState.inviteMembers`) for a group other than the one whose
+    /// details are open: the same `inviteMembersDetailed` call through `GroupChangeAdvisoryRetry`,
+    /// the same `MemberResolutionReport` reading and error copy, and the same post-commit
+    /// reconciliation when the details read fails after the invite went out. It counts as the
+    /// workspace's in-flight group commit while it runs, as that invite does.
+    @MainActor
+    private static func invite(
+        _ person: NewChatRecipient,
+        to groupIdHex: String,
+        advisory: GroupChangeAdvisoryPrompter,
+        in workspace: WorkspaceState
+    ) async -> AddToGroupInviteResult {
+        guard let client = workspace.client, let account = workspace.activeAccount,
+            !workspace.hasInFlightGroupCommit
+        else { return .notAdded(message: nil) }
+        let accountId = account.id
+        workspace.isInvitingGroupMember = true
+        defer { workspace.isInvitingGroupMember = false }
+
+        do {
+            let result = try await GroupChangeAdvisoryRetry.perform(
+                prompter: advisory, isInvite: true, runtime: client,
+                accountRef: account.accountRef, groupIdHex: groupIdHex
+            ) {
+                try await client.inviteMembersDetailed(
+                    accountRef: account.accountRef,
+                    groupIdHex: groupIdHex,
+                    memberRefs: [person.inviteRef]
+                )
+            }
+            guard workspace.activeAccountId == accountId else { return .notAdded(message: nil) }
+            let report = MemberResolutionReport(outcomes: result.invite.memberOutcomes, recipients: [person])
+            guard result.invite.summary != nil else {
+                // Nobody was available, so no commit was made.
+                return .notAdded(
+                    message: report.nothingAddedMessage
+                        ?? String(
+                            format: L10n.string("%@ isn't on White Noise yet, so they can't be added."),
+                            person.title))
+            }
+            workspace.storeGroupMembers(
+                result.details.members,
+                welcomerAccountIdHex: result.details.group.welcomerAccountIdHex,
+                for: groupIdHex
+            )
+            await workspace.reloadChats(forceFreshSnapshot: true)
+            return .added
+        } catch {
+            guard workspace.activeAccountId == accountId else { return .notAdded(message: nil) }
+            if error is GroupChangeAdvisoryDeclined || GroupChangeAdvisory(error: error) != nil {
+                // Nothing was committed: the group itself is what the core held back.
+                return .notAdded(message: UserFacingError.message(for: error))
+            }
+            // The invite can publish before the details read after it fails. Read the roster
+            // afresh: if the person is on it, the invite went out.
+            workspace.invalidateGroupMembers(for: groupIdHex)
+            await workspace.reloadChats(forceFreshSnapshot: true)
+            guard workspace.activeAccountId == accountId else { return .notAdded(message: nil) }
+            let roster = await workspace.cachedGroupMembers(groupIdHex: groupIdHex, account: account, client: client)
+            let personIdHex = person.accountIdHex.lowercased()
+            if roster?.contains(where: { $0.memberIdHex.lowercased() == personIdHex }) == true {
+                return .added
+            }
+            return .notAdded(message: ChatCreationFailure.message(for: error, candidates: [person]))
+        }
+    }
+}
+
+/// The Add to Group sheet's state: which groups it offers, and the invite running from it.
+@MainActor
+@Observable
+final class AddToGroupViewModel: Identifiable {
+    let person: NewChatRecipient
+    private(set) var groups: [AddableGroup] = []
+    private(set) var isLoading = true
+    /// Some roster could not be read, so the list may be missing groups.
+    private(set) var hadFailures = false
+    /// The group an invite is running for; every row waits while it does.
+    private(set) var invitingGroupId: String?
+    /// Why the last invite added nobody.
+    private(set) var inviteError: String?
+    @ObservationIgnored private let source: AddToGroupSource
+
+    init(person: NewChatRecipient, source: AddToGroupSource) {
+        self.person = person
+        self.source = source
+    }
+
+    /// Reads every candidate's roster and keeps the groups that take the person.
+    ///
+    /// Driven by `.task(id:)`: a superseded load is cancelled, so it checks cancellation after
+    /// every await instead of carrying a generation counter.
+    func load() async {
+        groups = []
+        hadFailures = false
+        isLoading = true
+        defer {
+            if !Task.isCancelled { isLoading = false }
+        }
+
+        var found: [AddableGroup] = []
+        for chat in AddToGroup.candidates(from: source.conversations()) {
+            let members = await source.members(chat.id)
+            guard !Task.isCancelled else { return }
+            guard let members else {
+                hadFailures = true
+                continue
+            }
+            if AddToGroup.admits(person.accountIdHex, members: members) {
+                found.append(AddableGroup(chat: chat, memberCount: members.count))
+            }
+        }
+        groups = found
+    }
+
+    /// Invites the person to `group`. True when they were added, so the sheet can close.
+    func add(to group: AddableGroup, advisory: GroupChangeAdvisoryPrompter) async -> Bool {
+        guard invitingGroupId == nil else { return false }
+        inviteError = nil
+        invitingGroupId = group.id
+        defer { invitingGroupId = nil }
+        switch await source.invite(person, group.id, advisory) {
+        case .added:
+            return true
+        case .notAdded(let message):
+            inviteError = message
+            return false
+        }
+    }
+}

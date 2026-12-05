@@ -13,6 +13,8 @@ struct GroupsInCommonSection: View {
     let isLoading: Bool
     let hadFailures: Bool
     let onOpen: (ChatItem) -> Void
+    /// Opens Add to Group; nil hides the row (your own profile, a blocked person, no account).
+    var onAddToGroup: (() -> Void)? = nil
 
     /// The row's second line, or nil when it would be blank or only repeat the group's name, so a
     /// shared group's name shows once (M-8).
@@ -85,6 +87,16 @@ struct GroupsInCommonSection: View {
                     .font(.caption)
                     .foregroundStyle(WNColor.backgroundContentSecondary)
             }
+
+            // Drawn as group info's Add Members… row.
+            if let onAddToGroup {
+                Button(action: onAddToGroup) {
+                    Label(L10n.string("Add to Group…"), systemImage: "person.2.badge.plus")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
         }
     }
 }
@@ -106,7 +118,8 @@ struct GroupsInCommonSection: View {
             ],
             isLoading: false,
             hadFailures: true,
-            onOpen: { _ in }
+            onOpen: { _ in },
+            onAddToGroup: {}
         )
         GroupsInCommonSection(groups: [], isLoading: true, hadFailures: false, onOpen: { _ in })
     }
