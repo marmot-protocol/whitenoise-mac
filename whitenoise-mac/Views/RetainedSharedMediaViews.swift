@@ -631,6 +631,8 @@ private struct RetainedAttachmentControlMenu: View {
                 Image(systemName: "ellipsis.circle")
             }
             .menuStyle(.borderlessButton)
+            // A bare ⋯, as the member rows' (S06): the symbol already says it opens a menu.
+            .menuIndicator(.hidden)
             .fixedSize()
         }
     }
