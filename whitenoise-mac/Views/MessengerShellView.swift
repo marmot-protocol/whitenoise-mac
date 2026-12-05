@@ -1224,14 +1224,12 @@ private struct ConversationView: View {
             DispatchQueue.main.async(execute: reveal)
         }
         .inspector(isPresented: inspectorPresented) {
-            Group {
-                if let contact = workspace.contactDetailsTarget {
-                    ContactDetailsPane(
-                        contact: contact,
-                        blockedUsersModel: blockedUsersModel,
-                        returnsToGroupInfo: workspace.isGroupDetailsPresented
-                    )
-                } else {
+            // A member opened from chat info is pushed over it (N07), so Back returns to chat
+            // info as it was left; a profile opened on its own is the root and closes instead.
+            ChatInfoNavigationStack(
+                contact: { workspace.contactDetailsTarget },
+                showsChatInfo: workspace.isGroupDetailsPresented,
+                chatInfo: {
                     GroupDetailsPane(
                         chat: chat,
                         conversationModel: model,
@@ -1244,8 +1242,15 @@ private struct ConversationView: View {
                         sharedMediaCategory: $sharedMediaCategory,
                         onOpenSharedMediaViewer: openSharedMediaViewer
                     )
+                },
+                contactDetails: { contact, isPushed in
+                    ContactDetailsPane(
+                        contact: contact,
+                        blockedUsersModel: blockedUsersModel,
+                        returnsToGroupInfo: isPushed
+                    )
                 }
-            }
+            )
             .inspectorColumnWidth(MessagesLayout.chatInfoColumnWidth)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSTextView.didChangeSelectionNotification)) { _ in
