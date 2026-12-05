@@ -787,6 +787,9 @@ private struct ConversationView: View {
     @State private var isComposerExpanded = false
     @State private var isComposerMultiline = false
     @State private var isHoveringComposerField = false
+    /// The pointer is on the expand pill, which stands over the field's top edge: it keeps the
+    /// pill up while the pointer moves from the field onto it.
+    @State private var isHoveringExpandPill = false
     /// The macOS 26 `+` menu's entries while it is open (nil when closed), drawn over the whole
     /// conversation because the footer that holds the `+` clips what grows out of it.
     @State private var attachmentMenuOptions: [ComposerAttachmentOption]?
@@ -1179,6 +1182,28 @@ private struct ConversationView: View {
                             .padding(.trailing, ConversationFooterLayout.horizontalInset)
                             .padding(.bottom, floatingComposerHeight + 6)
                         }
+                    }
+                }
+                .overlay(alignment: .bottom) {
+                    // A draft past one line offers a glass pill just above the field while the
+                    // pointer is over the field (M-184): up gives it twelve lines, down folds it
+                    // back. Drawn here, over the conversation, because the footer clips what
+                    // reaches past its top edge; centred on the field, which starts after the `+`.
+                    if isComposerMultiline, isHoveringComposerField || isHoveringExpandPill || isComposerExpanded,
+                        !workspace.isTimelineSelectionMode, !model.dictation.isActive,
+                        !workspace.isRecordingVoiceMessage, workspace.stagedVoiceMessage == nil,
+                        ConversationFooterLayout.showsComposer(for: chat, isBlockedDirectPeer: isBlockedDirectPeer)
+                    {
+                        ComposerExpandPill(isExpanded: isComposerExpanded) {
+                            withAnimation(.snappy(duration: 0.22)) { isComposerExpanded.toggle() }
+                        }
+                        .onHover { isHoveringExpandPill = $0 }
+                        .offset(
+                            x: workspace.editingMessageContext == nil
+                                ? ComposerFieldLayout.fieldLeadingWithAttachmentButton / 2 : 0
+                        )
+                        .padding(.bottom, floatingComposerHeight - ComposerExpandPill.fieldOverlap)
+                        .transition(.opacity)
                     }
                 }
                 .overlay(alignment: .bottomLeading) {
@@ -1742,19 +1767,6 @@ private struct ConversationView: View {
                 .background {
                     if showsTextField {
                         MessagesComposerFieldBackground()
-                    }
-                }
-                // A draft past one line offers a glass pill just above the field's top edge while the
-                // pointer is over the field (M-184): up gives it twelve lines, down folds it back.
-                .overlay(alignment: .top) {
-                    if showsTextField, isComposerMultiline, isHoveringComposerField || isComposerExpanded {
-                        ComposerExpandPill(isExpanded: isComposerExpanded) {
-                            withAnimation(.snappy(duration: 0.22)) { isComposerExpanded.toggle() }
-                        }
-                        // Mostly above the field, overlapping its edge by a few points, so it never
-                        // covers the draft's first line.
-                        .alignmentGuide(.top) { $0[.bottom] - ComposerExpandPill.fieldOverlap }
-                        .transition(.opacity)
                     }
                 }
                 .onHover { hovering in
