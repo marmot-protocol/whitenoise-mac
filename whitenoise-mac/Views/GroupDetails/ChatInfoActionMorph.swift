@@ -26,7 +26,7 @@ enum ChatInfoActionMorphMetrics {
 
 /// A quick action: a clear glass circle (bordered before macOS 26) holding one symbol. Filled, it is
 /// a solid disc in the text colour with the symbol cut out in the window's background colour, for an
-/// action whose setting is on (Disappearing messages with a timer set); it inverts with the
+/// action whose setting is on (Unmute while muted, Disappearing messages with a timer set); it inverts with the
 /// appearance and keeps the clear circle's size.
 struct ChatInfoGlassIconButton: View {
     let symbol: String

@@ -3,8 +3,8 @@
 //  whitenoise-mac
 //
 //  The quick actions under Chat Info's identity header, as clear glass icon circles with a caption
-//  under each, as iOS's (M-159): Mute and Disappearing messages open native menus, and while a
-//  timer is set the Disappearing circle is filled and captioned with it, Archive asks first, Edit opens the profile editor, and
+//  under each, as iOS's (M-159): Mute and Disappearing messages open native menus, and a muted chat's
+//  Unmute and a set timer's Disappearing are filled circles, Archive asks first, Edit opens the profile editor, and
 //  a direct chat's Follow follows the person. No Search: the conversation toolbar has it.
 //
 
@@ -41,7 +41,10 @@ struct GroupDetailsQuickActionsRow: View {
             ChatInfoQuickAction(caption: L10n.string(chat.muted ? "Unmute" : "Mute", locale: locale)) {
                 Group {
                     if chat.muted {
-                        ChatInfoGlassIconButton(symbol: "bell.slash", help: L10n.string("Unmute", locale: locale)) {
+                        // Filled while muted, as Disappearing is while a timer is set (M-171).
+                        ChatInfoGlassIconButton(
+                            symbol: "bell.slash", help: L10n.string("Unmute", locale: locale), isFilled: true
+                        ) {
                             Task { await workspace.clearChatMuted(chat) }
                         }
                     } else {
@@ -56,14 +59,10 @@ struct GroupDetailsQuickActionsRow: View {
                 .accessibilityIdentifier("inspector.action.mute")
             }
 
-            // Off: the clear circle, captioned "Disappearing". On: a filled circle captioned with the
-            // timer in the conversation header's short form ("1d"), so the two read the same.
+            // Always captioned "Disappearing"; a set timer fills the circle, and the header and the
+            // menu's checkmark say which (M-165).
             let isDisappearingOn = disappearingMessageSecs > 0
-            ChatInfoQuickAction(
-                caption: isDisappearingOn
-                    ? DisappearingMessageDuration.compactLabel(seconds: disappearingMessageSecs, locale: locale)
-                    : L10n.string("Disappearing", locale: locale)
-            ) {
+            ChatInfoQuickAction(caption: L10n.string("Disappearing", locale: locale)) {
                 ChatInfoGlassMenu(
                     symbol: "timer",
                     help: isDisappearingOn
