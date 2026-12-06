@@ -9,9 +9,12 @@ import SwiftUI
 struct ConversationSelectionBar: View {
     @Environment(\.locale) private var locale
     let messenger: MessengerCommandContext
-    let chatId: String
-    let conversationModel: ConversationViewModel
+    let chat: ChatItem
+    /// A confirmed bulk delete is still running.
+    let isDeletingSelection: Bool
     let escapeEndsMessageSelection: Bool
+    /// Opens the Delete confirmation, hosted by the toolbar, for this snapshot of the selection (M-1).
+    let requestDeletion: (SelectedMessagesDeletion) -> Void
 
     static let controlSize: CGFloat = 36
 
@@ -35,8 +38,9 @@ struct ConversationSelectionBar: View {
 
             ConversationSelectionActions(
                 messenger: messenger,
-                chatId: chatId,
-                conversationModel: conversationModel
+                chat: chat,
+                isDeletingSelection: isDeletingSelection,
+                requestDeletion: requestDeletion
             )
         }
     }
@@ -75,20 +79,20 @@ private struct ConversationSelectionBarIcon: View {
 private struct ConversationSelectionActions: View {
     @Environment(\.locale) private var locale
     let messenger: MessengerCommandContext
-    let chatId: String
-    let conversationModel: ConversationViewModel
+    let chat: ChatItem
+    let isDeletingSelection: Bool
+    let requestDeletion: (SelectedMessagesDeletion) -> Void
 
     var body: some View {
         let workspace = messenger.workspace
         let messages = workspace.selectedTimelineMessagesForAction
         let canForward = messages.contains(where: \.canForward)
-        // Must match `WorkspaceState.deleteSelectedMessages`: bulk deletion acts only on messages
-        // the user may delete for everyone (never silently mixing in local hides).
-        let canDelete = messages.contains { workspace.messageDeletionCapability($0).canDeleteForEveryone }
+        let deletion = SelectedMessagesDeletion(workspace: workspace, chat: chat)
+        let canDelete = deletion.hasEligibleMessages && !isDeletingSelection
 
         HStack(spacing: 8) {
             Button {
-                guard messenger.activeChat(matching: chatId) != nil else { return }
+                guard messenger.activeChat(matching: chat.id) != nil else { return }
                 workspace.startForwarding(messages)
             } label: {
                 ConversationSelectionBarIcon(systemName: "arrowshape.turn.up.right")
@@ -101,12 +105,8 @@ private struct ConversationSelectionActions: View {
             .accessibilityIdentifier("conversation.selection.forward")
 
             Button {
-                Task {
-                    guard messenger.activeChat(matching: chatId) != nil else { return }
-                    await workspace.deleteSelectedMessages { message in
-                        await FailedSendDiscard.run(message, model: conversationModel, workspace: workspace)
-                    }
-                }
+                guard messenger.activeChat(matching: chat.id) != nil else { return }
+                requestDeletion(deletion)
             } label: {
                 ConversationSelectionBarIcon(systemName: "trash")
             }
