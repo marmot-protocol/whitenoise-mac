@@ -1631,6 +1631,30 @@ struct PureValueTests {
     }
 
     @MainActor
+    @Test func restoringDictatedTextKeepsTheChosenMentionIdentity() async {
+        let textView = NSTextView()
+        textView.string = "hello"
+        let mention = ComposerMentionSelection(
+            range: NSRange(location: 0, length: 5), displayText: "@Alex", npub: "npub1selected")
+        let restore = ComposerEmojiInsertion(
+            emoji: "@Alex", range: NSRange(location: 0, length: 5), restoredMentions: [mention])
+        var selections: [ComposerMentionSelection] = []
+
+        await withCheckedContinuation { continuation in
+            let coordinator = ComposerMessageTextViewRepresentable.Coordinator(
+                text: .constant("hello"), measuredHeight: .constant(0),
+                mentionSelections: Binding(get: { selections }, set: { selections = $0 }),
+                mentionContextScope: nil, onPasteMedia: { _ in }, onSend: {},
+                onEmojiInsertionConsumed: { _ in continuation.resume() }
+            )
+            coordinator.scheduleEmojiInsertion(restore, into: textView)
+        }
+
+        #expect(textView.string == "@Alex")
+        #expect(selections == [mention])
+    }
+
+    @MainActor
     @Test func emojiInsertionDefersObservableWritesUntilAfterViewUpdate() async {
         var boundText = ""
         var measuredHeight: CGFloat = -1
@@ -1793,6 +1817,14 @@ struct PureValueTests {
         #expect(ChatEmojiSearch.results(in: catalog, query: "LAUGH").map(\.emoji) == ["😂"])
         #expect(ChatEmojiSearch.results(in: catalog, query: "red").map(\.emoji) == ["❤️"])
         #expect(ChatEmojiSearch.results(in: catalog, query: "face").map(\.emoji) == ["😂", "😀"])
+    }
+
+    @Test func quickReactionsKeepConfiguredVariantsMissingFromTheCatalog() {
+        let catalog = ChatEmojiCatalog(entries: [
+            ChatEmojiCatalogEntry(emoji: "👍", name: "thumbs up", group: 1, keywords: [])
+        ])
+
+        #expect(catalog.quickReactions(from: ["👍🏽", "👍"]).map(\.emoji) == ["👍🏽", "👍"])
     }
 
     @Test func emojiCatalogPreservesEntriesPartitionsByGroupAndToleratesDuplicateEmojiKeys() {

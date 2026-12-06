@@ -28,6 +28,8 @@ struct ComposerEmojiInsertion: Equatable {
     var expectedText: String?
     /// An emoji pick returns to typing. A speech update respects the current first responder.
     var requestsFocus = true
+    /// Escape reinstates selected identities together with the text it restores.
+    var restoredMentions: [ComposerMentionSelection]?
 }
 
 /// Where the field's caret is, kept outside SwiftUI's observation: it changes with every caret move
@@ -891,6 +893,10 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
                     insertion.range.flatMap { NSMaxRange($0) <= length ? $0 : nil }
                     ?? textView.selectedRange()
                 textView.insertText(insertion.emoji, replacementRange: selectedRange)
+                if let restored = insertion.restoredMentions {
+                    ComposerMentionMarkerStore.replaceAll(with: restored, in: textView)
+                    publishMentionSelections(for: textView)
+                }
                 text.wrappedValue = textView.string
                 updateMeasuredHeight(for: textView)
                 if insertion.requestsFocus { textView.window?.makeFirstResponder(textView) }

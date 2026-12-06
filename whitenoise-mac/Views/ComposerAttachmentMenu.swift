@@ -112,6 +112,7 @@ struct ComposerAttachmentMenu: View {
     /// What was chosen in the conversation's menu; the `+` acts on it once the panel has gone,
     /// and clears it.
     @Binding var chosenOption: ComposerAttachmentOption?
+    let closeMenu: () -> Void
 
     @State private var popoverPage: ComposerAttachmentPopoverPage?
     var anchor = ComposerControlAnchor()
@@ -148,7 +149,7 @@ struct ComposerAttachmentMenu: View {
             }
         }
         .onChange(of: isDisabled) { _, disabled in
-            if disabled { menuRequest = nil }
+            if disabled { closeMenu() }
         }
         .onChange(of: chosenOption) { _, option in
             guard let option else { return }
@@ -160,7 +161,7 @@ struct ComposerAttachmentMenu: View {
 
     private func toggle() {
         guard menuRequest == nil else {
-            withAnimation(.snappy(duration: 0.24)) { menuRequest = nil }
+            closeMenu()
             return
         }
         open()
@@ -299,6 +300,7 @@ struct ComposerAttachmentPanel: View {
     }
 
     private func handleKey(_ event: NSEvent) -> Bool {
+        if let editor = event.window?.firstResponder as? NSTextView, editor.hasMarkedText() { return false }
         switch event.keyCode {
         case ComposerSurfaceKey.escape:
             onClose()
@@ -478,7 +480,7 @@ private enum ComposerAttachmentPopoverPage {
             onCustomEmoji: {},
             onCreatePoll: {},
             menuRequest: .constant(nil),
-            chosenOption: .constant(nil)
+            chosenOption: .constant(nil), closeMenu: {}
         )
         ComposerAttachmentMenu(
             giphyAPIKey: nil,
@@ -486,7 +488,7 @@ private enum ComposerAttachmentPopoverPage {
             onAttachFiles: {},
             sendGIF: { _ in },
             menuRequest: .constant(nil),
-            chosenOption: .constant(nil)
+            chosenOption: .constant(nil), closeMenu: {}
         )
     }
     .padding()

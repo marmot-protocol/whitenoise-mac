@@ -1711,7 +1711,8 @@ private struct ConversationView: View {
                             isEditing: workspace.editingMessageContext != nil
                         ) ? { isPollComposerPresented = true } : nil,
                         menuRequest: $attachmentMenuOptions,
-                        chosenOption: $attachmentMenuChoice, anchor: attachmentButtonAnchor
+                        chosenOption: $attachmentMenuChoice, closeMenu: closeAttachmentMenu,
+                        anchor: attachmentButtonAnchor
                     )
                     .id(workspace.selectedComposerDraftKey)
                 }
@@ -1980,6 +1981,7 @@ private struct ConversationView: View {
         guard let draftKey = workspace.selectedComposerDraftKey,
             let recordingURL = workspace.voiceRecordingURL
         else { return }
+        let replyID = workspace.replyDraftContext?.targetMessageId
         Task {
             guard workspace.selectedComposerDraftKey == draftKey, workspace.voiceRecordingURL == recordingURL else {
                 return
@@ -1987,6 +1989,7 @@ private struct ConversationView: View {
             await workspace.finishVoiceRecording()
             guard workspace.selectedComposerDraftKey == draftKey,
                 workspace.stagedVoiceMessage?.fileName == recordingURL.lastPathComponent,
+                workspace.replyDraftContext?.targetMessageId == replyID,
                 workspace.pendingMediaAttachments.count == 1,
                 workspace.draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                 workspace.editingMessageContext == nil
@@ -2047,7 +2050,8 @@ private struct ConversationView: View {
         composerCaret.focusPreservingSelection()
         let base = workspace.draftText
         dictationInsertion = ComposerDictationInsertion(
-            draftKey: draftKey, base: base, range: composerCaret.selection(in: base))
+            draftKey: draftKey, base: base, range: composerCaret.selection(in: base),
+            originalMentions: workspace.composerMentionSelections)
         model.dictation.begin(localeIdentifiers: DictationLanguages.candidates) { result in
             writeDictation(result.text, isFinal: true)
         }
@@ -2118,9 +2122,11 @@ private struct ConversationView: View {
             workspace.selectedComposerDraftKey == insertion.draftKey,
             workspace.draftText == insertion.expectedDraft, insertion.writtenLength > 0 || insertion.range.length > 0
         else { return }
-        composerEmojiInsertion = makeInsertion(
+        var restore = makeInsertion(
             emoji: (insertion.base as NSString).substring(with: insertion.range),
             range: NSRange(location: insertion.range.location, length: insertion.writtenLength))
+        restore.restoredMentions = insertion.originalMentions
+        composerEmojiInsertion = restore
     }
 
     /// What the transcript hides from this chat, which search must skip as well.
@@ -2230,8 +2236,12 @@ private struct ConversationView: View {
             baseline.flatMap { $0.messageId == edit.targetMessageId ? $0.text : nil }
             ?? workspace.selectedMessages.last { $0.id == edit.targetMessageId }?.wireBody
             ?? edit.originalBody
-        return workspace.draftText.trimmingCharacters(in: .whitespacesAndNewlines)
-            != original.trimmingCharacters(in: .whitespacesAndNewlines)
+        let originalText = original.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = workspace.draftText
+        let selections = workspace.composerMentionSelections
+        if selections.isEmpty, text.trimmingCharacters(in: .whitespacesAndNewlines) == originalText { return false }
+        return workspace.canonicalizeMentions(in: text, selections: selections)
+            .trimmingCharacters(in: .whitespacesAndNewlines) != originalText
     }
 
     /// Sends the composer: a draft using custom emoji goes out with their images, anything else
@@ -2704,7 +2714,13 @@ private struct ComposerDictationInsertion {
     /// The final words are on their way; the write that lands them ends the insertion.
     var isFinishing = false
 
-    init(draftKey: WorkspaceState.ComposerDraftKey, base: String, range: NSRange) {
+    let originalMentions: [ComposerMentionSelection]
+
+    init(
+        draftKey: WorkspaceState.ComposerDraftKey, base: String, range: NSRange,
+        originalMentions: [ComposerMentionSelection]
+    ) {
+        self.originalMentions = originalMentions
         self.draftKey = draftKey
         self.base = base
         self.range = range

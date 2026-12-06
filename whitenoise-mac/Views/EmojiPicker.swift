@@ -38,6 +38,13 @@ nonisolated struct ChatEmojiCatalog: Sendable {
         entriesByGroup[group] ?? []
     }
 
+    /// Settings can hold a variant the bundled catalog does not list.
+    func quickReactions(from configured: [String]) -> [ChatEmojiCatalogEntry] {
+        configured.map { emoji in
+            lookup[emoji] ?? ChatEmojiCatalogEntry(emoji: emoji, name: emoji, group: 0, keywords: [])
+        }
+    }
+
     func recents(from emojiOrder: [String]) -> [ChatEmojiCatalogEntry] {
         emojiOrder.compactMap { lookup[$0] }
     }
@@ -393,10 +400,8 @@ struct ChatEmojiPicker: View {
                             )
                         }
                     }
-                    // Once the catalog has drawn its sections, a picker opened for the custom emoji
-                    // scrolls to them.
-                    .onChange(of: model.catalog.entries.isEmpty) { _, isEmpty in
-                        guard startsAtCustomEmoji, !isEmpty, !didScrollToStart else { return }
+                    .onChange(of: canScrollToCustomEmoji, initial: true) { _, available in
+                        guard startsAtCustomEmoji, available, !didScrollToStart else { return }
                         didScrollToStart = true
                         DispatchQueue.main.async {
                             proxy.scrollTo(ChatEmojiRailSelection.custom.scrollID, anchor: .top)
@@ -428,7 +433,7 @@ struct ChatEmojiPicker: View {
         }
         // A query replaces the sections and clearing it rebuilds them at the top, so the rail starts
         // again from the first section until the grid reports otherwise.
-        .onChange(of: query) { railTracker.reset() }
+        .onChange(of: isShowingSections) { railTracker.reset() }
         .onChange(of: isBrowsingEmojiSets) { railTracker.reset() }
         .onAppear {
             railTracker.onChange = { visibleSection = $0 }
@@ -448,6 +453,10 @@ struct ChatEmojiPicker: View {
 
     private var isShowingSections: Bool {
         query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var canScrollToCustomEmoji: Bool {
+        !model.catalog.entries.isEmpty && isShowingSections && railSections.contains(.custom)
     }
 
     /// The rail's jumps, only to sections the grid actually shows, in the grid's order.
@@ -505,7 +514,7 @@ private struct ChatEmojiGridContent: View {
                         if trimmed.isEmpty {
                             if let onEditQuickReactions, !quickReactions.isEmpty {
                                 ChatEmojiQuickReactionsSection(
-                                    entries: model.catalog.recents(from: quickReactions),
+                                    entries: model.catalog.quickReactions(from: quickReactions),
                                     disabledEmoji: disabledEmoji,
                                     onEdit: onEditQuickReactions,
                                     onPick: onPickStandard

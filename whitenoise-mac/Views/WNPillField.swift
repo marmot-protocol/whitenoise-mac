@@ -105,3 +105,10 @@ private struct WNPillFocusHalo: View {
         .allowsHitTesting(false)
     }
 }
+
+#Preview("Drawn search field") {
+    @Previewable @State var query = ""
+    TextField(L10n.string("Search"), text: $query)
+        .wnPillField(.drawn)
+        .padding()
+}

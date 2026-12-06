@@ -405,8 +405,11 @@ import os
         let host = HostedViewWindow(
             StickerPickerPopover(library: library, send: { _ in }, onDismiss: {}), size: popoverSize)
         defer { host.close() }
-        #expect(await host.settle { library.hasLoadedInstalled && runtime.syncStickerPacksCallCount == 1 })
-        _ = await host.settle { !library.isSyncing }
+        try #require(
+            await host.settle {
+                library.hasLoadedInstalled && runtime.syncStickerPacksCallCount == 1 && !library.isSyncing
+                    && !library.isInstallingDefaults
+            })
         let pickerRows = DrawnPixels.inkedRows(try #require(host.snapshot()))
         let fetched = runtime.fetchStickerAssetRequests.count
         openBrowser(in: host, library: library)
