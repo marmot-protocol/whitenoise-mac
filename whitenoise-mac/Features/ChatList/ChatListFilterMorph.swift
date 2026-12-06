@@ -57,7 +57,8 @@ final class ChatListFilterMorphPresenter {
 
         var union = capsule.union(menu)
         if let newChat { union = union.union(newChat) }
-        let frame = union.insetBy(dx: -ChatListFilterMorphMetrics.margin, dy: -ChatListFilterMorphMetrics.margin).integral
+        let frame = union.insetBy(dx: -ChatListFilterMorphMetrics.margin, dy: -ChatListFilterMorphMetrics.margin)
+            .integral
         // SwiftUI's coordinates in the window: origin at the top left.
         func local(_ rect: CGRect) -> CGRect {
             CGRect(x: rect.minX - frame.minX, y: frame.maxY - rect.maxY, width: rect.width, height: rect.height)
@@ -340,7 +341,8 @@ private enum ChatListFilterMorphMetrics {
 /// Never key or main: the main window keeps its active look and its first responder.
 private final class ChatListFilterMorphPanel: NSPanel {
     init(contentRect: CGRect) {
-        super.init(contentRect: contentRect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        super.init(
+            contentRect: contentRect, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         isOpaque = false
         backgroundColor = .clear
         // The glass draws its own shadow; a window shadow would lag the animation.
@@ -399,7 +401,9 @@ private struct ChatListFilterMorphView: View {
                         .opacity(expanded ? 0 : 1)
                         // Out at once when opening; back only near the end of closing, once the rows
                         // are gone, so the two never draw over each other.
-                        .animation(expanded ? .easeOut(duration: 0.08) : .easeIn(duration: 0.1).delay(0.14), value: expanded)
+                        .animation(
+                            expanded ? .easeOut(duration: 0.08) : .easeIn(duration: 0.1).delay(0.14), value: expanded
+                        )
                         .offset(x: model.capsule.minX - surface.minX)
                 }
                 ChatListFilterMorphRows(
@@ -485,10 +489,14 @@ private struct ChatListFilterMorphRows: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(ChatListFilter.allCases, id: \.self) { filter in
-                ChatListFilterMorphRow(filter: filter, isSelected: filter == selection, isHighlighted: filter == highlighted)
-                    .onGeometryChange(for: CGRect.self) {
-                        $0.frame(in: .named(ChatListFilterMorphMetrics.coordinateSpace))
-                    } action: { onRowFrame(filter, $0) }
+                ChatListFilterMorphRow(
+                    filter: filter, isSelected: filter == selection, isHighlighted: filter == highlighted
+                )
+                .onGeometryChange(for: CGRect.self) {
+                    $0.frame(in: .named(ChatListFilterMorphMetrics.coordinateSpace))
+                } action: {
+                    onRowFrame(filter, $0)
+                }
                 if filter == .invites {
                     Divider()
                         .padding(.vertical, 4)
