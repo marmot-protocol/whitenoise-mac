@@ -454,7 +454,7 @@ struct AgentItemTests {
                 canVoteInPolls: true, showsDebugMetadata: false, isSelectionMode: false, localeIdentifier: "en",
                 referenceDay: 0))
         let messages = rows.compactMap { row -> MessageItem? in
-            guard case .message(let item, _, _, _, _, _) = row else { return nil }
+            guard case .message(let item, _, _, _, _, _, _) = row else { return nil }
             return item.message
         }
         #expect(messages.map(\.id) == [reply])
