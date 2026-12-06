@@ -292,6 +292,11 @@ struct SidebarProfileSwitcherPanel: View {
     /// The tallest the panel may be (the space above the bar, below the toolbar). Past it the
     /// profile rows scroll and Add Profile… and Settings… stay pinned at the panel's foot.
     var maxHeight: CGFloat?
+    /// Ends with Settings…; Settings' own copy of the panel leaves it out.
+    var showsSettings = true
+    /// The panel's corner radius; its row highlights stay concentric with it. Settings' copy
+    /// matches its profile card.
+    var cornerRadius: CGFloat = MessagesLayout.sidebarProfileSwitcherCornerRadius
     let onChoose: (Item) -> Void
     let onDismiss: () -> Void
     /// Closes the panel without moving focus: its window stopped being key, or keyboard focus left
@@ -364,16 +369,18 @@ struct SidebarProfileSwitcherPanel: View {
                     )
                 }
 
-                SidebarProfileSwitcherRow(
-                    isHighlighted: highlighted == .settings,
-                    isEnabled: true,
-                    onHover: { hover(.settings, $0) },
-                    action: { onChoose(.settings) }
-                ) {
-                    SidebarProfileSwitcherActionRowContent(
-                        title: L10n.string("Settings…", locale: locale),
-                        systemImage: "gearshape"
-                    )
+                if showsSettings {
+                    SidebarProfileSwitcherRow(
+                        isHighlighted: highlighted == .settings,
+                        isEnabled: true,
+                        onHover: { hover(.settings, $0) },
+                        action: { onChoose(.settings) }
+                    ) {
+                        SidebarProfileSwitcherActionRowContent(
+                            title: L10n.string("Settings…", locale: locale),
+                            systemImage: "gearshape"
+                        )
+                    }
                 }
             }
             .onGeometryChange(for: CGFloat.self) {
@@ -383,6 +390,7 @@ struct SidebarProfileSwitcherPanel: View {
             }
         }
         .padding(MessagesLayout.sidebarProfileSwitcherPanelInset)
+        .environment(\.profileSwitcherPanelCornerRadius, cornerRadius)
         .background { OutsideClickMonitor(onOutsideClick: onDismiss, onWindowResignKey: onResign) }
         .focusable()
         .focusEffectDisabled()
@@ -420,7 +428,7 @@ struct SidebarProfileSwitcherPanel: View {
     }
 
     private var orderedItems: [Item] {
-        entries.map { Item.account($0.id) } + [.addProfile, .settings]
+        entries.map { Item.account($0.id) } + (showsSettings ? [.addProfile, .settings] : [.addProfile])
     }
 
     private func isEnabled(_ item: Item) -> Bool {
@@ -498,6 +506,7 @@ private struct SidebarProfileSwitcherAccountRows: View {
 /// the panel's, inset by the panel's padding, so the two curves stay concentric.
 private struct SidebarProfileSwitcherRow<Content: View>: View {
     let isHighlighted: Bool
+    @Environment(\.profileSwitcherPanelCornerRadius) private var panelCornerRadius
     let isEnabled: Bool
     let onHover: (Bool) -> Void
     let action: () -> Void
@@ -513,8 +522,7 @@ private struct SidebarProfileSwitcherRow<Content: View>: View {
                 .background {
                     if isHighlighted && isEnabled {
                         RoundedRectangle(
-                            cornerRadius: MessagesLayout.sidebarProfileSwitcherCornerRadius
-                                - MessagesLayout.sidebarProfileSwitcherPanelInset,
+                            cornerRadius: panelCornerRadius - MessagesLayout.sidebarProfileSwitcherPanelInset,
                             style: .continuous
                         )
                         .fill(Color(nsColor: .unemphasizedSelectedContentBackgroundColor))
@@ -772,4 +780,9 @@ private struct OutsideClickMonitor: NSViewRepresentable {
         .environment(WorkspaceState.preview())
         .padding(MessagesLayout.sidebarListRowInset)
         .frame(width: MessagesLayout.chatListColumnWidth)
+}
+
+private extension EnvironmentValues {
+    /// The open panel's corner radius, for its rows' highlights.
+    @Entry var profileSwitcherPanelCornerRadius: CGFloat = MessagesLayout.sidebarProfileSwitcherCornerRadius
 }
