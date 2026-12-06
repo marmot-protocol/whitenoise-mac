@@ -60,7 +60,6 @@ struct SettingsSidebarView: View {
                     account: account,
                     signedInAccounts: signedInAccounts,
                     preferredLocale: preferredLocale,
-                    isSwitcherOpen: isSwitcherOpen,
                     onOpenSwitcher: openSwitcher,
                     onAddProfile: coordinator.beginAddProfile
                 )
@@ -223,7 +222,6 @@ private struct SettingsSidebarProfileCard: View {
     let account: AccountItem
     let signedInAccounts: [AccountItem]
     let preferredLocale: Locale
-    var isSwitcherOpen = false
     let onOpenSwitcher: () -> Void
     let onAddProfile: () -> Void
 
@@ -239,8 +237,7 @@ private struct SettingsSidebarProfileCard: View {
             if otherAccounts.isEmpty {
                 SettingsSidebarAddProfileRow(onAddProfile: onAddProfile)
             } else {
-                SettingsSidebarSwitchProfileRow(
-                    otherAccounts: otherAccounts, isOpen: isSwitcherOpen, onOpen: onOpenSwitcher)
+                SettingsSidebarSwitchProfileRow(otherAccounts: otherAccounts, onOpen: onOpenSwitcher)
             }
         }
         .padding(.vertical, SettingsSidebarProfileCardMetrics.verticalPadding)
@@ -354,9 +351,6 @@ private struct SettingsSidebarAddProfileRow: View {
 private struct SettingsSidebarSwitchProfileRow: View {
     @Environment(\.locale) private var locale
     let otherAccounts: [AccountItem]
-    /// The panel is open: it lists every profile right under the card, so the row's avatars,
-    /// which would only repeat them, step aside.
-    var isOpen = false
     /// Opens the profile panel under the card (hosted by the sidebar, over the list).
     let onOpen: () -> Void
 
@@ -365,7 +359,6 @@ private struct SettingsSidebarSwitchProfileRow: View {
             HStack(spacing: SettingsSidebarProfileCardMetrics.columnSpacing) {
                 SettingsSidebarStackedAvatars(accounts: otherAccounts)
                     .frame(width: SettingsSidebarProfileCardMetrics.leadingColumnWidth)
-                    .opacity(isOpen ? 0 : 1)
 
                 Text(L10n.string("Switch Profile", locale: locale))
                     .font(.body)
