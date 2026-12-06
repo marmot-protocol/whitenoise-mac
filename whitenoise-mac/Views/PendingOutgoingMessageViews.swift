@@ -74,19 +74,35 @@ struct PendingOutgoingMessageBubble: View {
             // button lands in (`inlineLoadingAudioAttachment`), which is where a listener already
             // looks. A large spinner floated over that single short row on top of it would be the
             // same send announced twice, and the dim would fade the inline one along with the row.
-            attachments
-                .opacity(dimsForSend ? 0.55 : 1)
-                .overlay(alignment: .center) {
-                    if dimsForSend {
-                        ProgressView()
-                            .controlSize(.large)
-                            .accessibilityLabel(L10n.string("Sending"))
+            if let audio = message.inlineLoadingAudioAttachment {
+                PendingOutgoingAudioRow(
+                    attachment: audio,
+                    isFailed: message.state == .failed,
+                    onRetry: { workspace.retryPendingOutgoingMediaMessage(message.id) }
+                )
+            } else {
+                // The committed row's media shell (M-197): media, then the caption on the text
+                // column, 6 pt in from the sent bubble's edge.
+                VStack(alignment: .leading, spacing: MessageReplyMediaLayout.outerInset) {
+                    attachments
+                        .opacity(dimsForSend ? 0.55 : 1)
+                        .overlay(alignment: .center) {
+                            if dimsForSend {
+                                PendingOutgoingUploadIndicator()
+                            }
+                        }
+
+                    if !message.caption.isEmpty {
+                        PendingOutgoingMessageCaption(caption: message.caption)
+                            .opacity(dimsForSend ? 0.55 : 1)
                     }
                 }
-
-            if !message.caption.isEmpty {
-                PendingOutgoingMessageCaption(caption: message.caption)
-                    .opacity(dimsForSend ? 0.55 : 1)
+                .frame(width: shellWidth, alignment: .leading)
+                .padding(MessageReplyMediaLayout.outerInset)
+                .background {
+                    MessageBubbleShape()
+                        .fill(MessagesPalette.sentBubble)
+                }
             }
 
             // Under the message on its outer side, as the committed row draws it (M-196), with a
@@ -123,25 +139,23 @@ struct PendingOutgoingMessageBubble: View {
 
     /// The visual body of the bubble: the grid, then any audio/document rows. Never empty — a
     /// pending outgoing message exists only because it carries attachments.
-    @ViewBuilder
     private var attachments: some View {
-        VStack(alignment: .trailing, spacing: 6) {
-            if let audio = message.inlineLoadingAudioAttachment {
-                PendingOutgoingAudioRow(
-                    attachment: audio,
-                    isFailed: message.state == .failed,
-                    onRetry: { workspace.retryPendingOutgoingMediaMessage(message.id) }
-                )
-            } else {
-                if !message.visualAttachments.isEmpty {
-                    PendingOutgoingMediaGrid(attachments: message.visualAttachments)
-                }
+        VStack(alignment: .leading, spacing: MessageReplyMediaLayout.outerInset) {
+            if !message.visualAttachments.isEmpty {
+                PendingOutgoingMediaGrid(attachments: message.visualAttachments)
+            }
 
-                ForEach(message.nonvisualAttachments) { attachment in
-                    PendingOutgoingMediaAttachmentRow(attachment: attachment)
-                }
+            ForEach(message.nonvisualAttachments) { attachment in
+                PendingOutgoingMediaAttachmentRow(attachment: attachment)
             }
         }
+    }
+
+    /// The shell's content width, as the committed row's `MessageBubbleMedia.shellWidth`.
+    private var shellWidth: CGFloat {
+        let visual = message.visualAttachments
+        guard visual.count == 1 else { return MessageVisualMediaGrid.width }
+        return PendingOutgoingMediaGrid.layout(for: visual).size.width
     }
 
     private var metadata: some View {
@@ -154,8 +168,8 @@ struct PendingOutgoingMessageBubble: View {
     }
 }
 
-/// Caption surface for a pending message, matching the sent bubble's fill and corner treatment so
-/// the row does not visibly change shape when the real message replaces it.
+/// A pending message's caption on the media shell's text column: 12 pt from the bubble's side and
+/// 8 pt from its bottom, as the committed row draws it.
 private struct PendingOutgoingMessageCaption: View {
     let caption: String
 
@@ -165,16 +179,29 @@ private struct PendingOutgoingMessageCaption: View {
             .foregroundStyle(MessagesPalette.sentBubbleContent)
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background {
-            // The bubble's own shape, not a copy of it: the invariant this surface exists for is
-            // that a pending row and the committed message that replaces it are the same shape.
-            MessageBubbleShape()
-                .fill(MessagesPalette.sentBubble)
-        }
-        .frame(maxWidth: 540, alignment: .trailing)
+            .padding(.horizontal, 12 - MessageReplyMediaLayout.outerInset)
+            .padding(.bottom, 8 - MessageReplyMediaLayout.outerInset)
     }
+}
+
+/// The one wait over a sending message's media, iOS's `MessageMediaUploadIndicator` without byte
+/// progress (which this send path does not report): a white spinner in a 48 pt disc of black at
+/// 0.55.
+private struct PendingOutgoingUploadIndicator: View {
+    var body: some View {
+        ProgressView()
+            .controlSize(.regular)
+            .tint(WNColor.fillContentQuaternary)
+            .frame(width: 48, height: 48)
+            .background(Color.black.opacity(0.55), in: Circle())
+            .accessibilityLabel(L10n.string("Sending"))
+    }
+}
+
+#Preview("Upload indicator") {
+    PendingOutgoingUploadIndicator()
+        .padding()
+        .background(Color.gray)
 }
 
 /// Delivery marker plus timestamp, matching `MessageBubble.compactMetadata` — a pending row is a
@@ -211,82 +238,40 @@ private struct PendingOutgoingMessageMetadata: View {
     private var tint: Color { WNColor.messageReceivedSecondaryContent }
 }
 
-/// Grid of locally staged previews, using the published bubble's own row/tile geometry
+/// Grid of locally staged previews, using the published bubble's own frames
 /// (`MessageMediaGridPresentation`) so the layout does not shift when the real row lands.
 private struct PendingOutgoingMediaGrid: View {
     let attachments: [PendingMediaAttachment]
 
-    private let maxWidth: CGFloat = 360
-    private let spacing: CGFloat = 3
-    private let cornerRadius: CGFloat = AttachmentRowMetrics.cornerRadius
+    static func layout(for attachments: [PendingMediaAttachment]) -> MessageMediaGridLayout {
+        MessageMediaGridPresentation.layout(
+            totalCount: attachments.count, width: MessageVisualMediaGrid.width,
+            singleItemDim: attachments.first?.dim)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: spacing) {
-            ForEach(rows) { row in
-                HStack(spacing: spacing) {
-                    ForEach(row.attachments) { attachment in
-                        PendingOutgoingMediaTile(
-                            attachment: attachment,
-                            sideLength: row.side,
-                            hiddenCount: attachment.id == visibleAttachments.last?.id ? hiddenCount : 0
-                        )
-                    }
-                }
-            }
-        }
-        .frame(
-            width: maxWidth,
-            height: MessageMediaGridPresentation.gridHeight(
-                totalCount: attachments.count,
-                maxWidth: maxWidth,
-                spacing: spacing
-            ),
-            alignment: .topLeading
-        )
-        .clipShape(.rect(cornerRadius: cornerRadius, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(WNColor.borderTertiary, lineWidth: 1)
-        }
-    }
-
-    private var visibleAttachments: [PendingMediaAttachment] {
-        Array(attachments.prefix(MessageMediaGridPresentation.visibleCount(totalCount: attachments.count)))
-    }
-
-    private var hiddenCount: Int {
-        MessageMediaGridPresentation.hiddenCount(totalCount: attachments.count)
-    }
-
-    private var rows: [PendingOutgoingMediaGridRow] {
-        let visible = visibleAttachments
-        return MessageMediaGridPresentation.rowRanges(totalCount: attachments.count)
-            .enumerated()
-            .compactMap { index, range in
-                guard !range.isEmpty, range.upperBound <= visible.count else { return nil }
-                return PendingOutgoingMediaGridRow(
-                    id: index,
-                    side: MessageMediaGridPresentation.tileSide(
-                        rowCount: range.count,
-                        maxWidth: maxWidth,
-                        spacing: spacing
-                    ),
-                    attachments: Array(visible[range])
+        let layout = Self.layout(for: attachments)
+        let visible = Array(attachments.prefix(layout.frames.count))
+        ZStack(alignment: .topLeading) {
+            ForEach(Array(visible.enumerated()), id: \.element.id) { index, attachment in
+                let frame = layout.frames[index]
+                PendingOutgoingMediaTile(
+                    attachment: attachment,
+                    size: frame.size,
+                    hiddenCount: index == visible.count - 1 ? layout.overflowCount : 0
                 )
+                .position(x: frame.midX, y: frame.midY)
             }
+        }
+        .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
+        .clipShape(.rect(cornerRadius: MessageReplyMediaLayout.innerCornerRadius, style: .continuous))
     }
-}
-
-private struct PendingOutgoingMediaGridRow: Identifiable {
-    let id: Int
-    let side: CGFloat
-    let attachments: [PendingMediaAttachment]
 }
 
 private struct PendingOutgoingMediaTile: View {
     @Environment(\.displayScale) private var displayScale
     let attachment: PendingMediaAttachment
-    let sideLength: CGFloat
+    let size: CGSize
     let hiddenCount: Int
 
     @State private var preview: NSImage?
@@ -299,7 +284,7 @@ private struct PendingOutgoingMediaTile: View {
                 Image(nsImage: preview)
                     .resizable()
                     .scaledToFill()
-                    .frame(width: sideLength, height: sideLength)
+                    .frame(width: size.width, height: size.height)
                     .clipped()
                     .accessibilityLabel(attachment.fileName)
             } else {
@@ -311,11 +296,11 @@ private struct PendingOutgoingMediaTile: View {
             if hiddenCount > 0 {
                 WNColor.overlayTertiary
                 Text(verbatim: "+\(hiddenCount)")
-                    .font(.title2.weight(.bold))
+                    .font(.title.weight(.medium))
                     .foregroundStyle(WNColor.fillContentQuaternary)
             }
         }
-        .frame(width: sideLength, height: sideLength)
+        .frame(width: size.width, height: size.height)
         .clipped()
         .task(id: attachment.id) {
             await loadPreview()
@@ -324,7 +309,7 @@ private struct PendingOutgoingMediaTile: View {
 
     private func loadPreview() async {
         let data = attachment.data
-        let maxPixelSize = ceil(sideLength * max(1, displayScale) * pendingMediaThumbnailOversample)
+        let maxPixelSize = ceil(max(size.width, size.height) * max(1, displayScale) * pendingMediaThumbnailOversample)
         preview = await Task.detached(priority: .utility) {
             PendingMediaDraftThumbnailDecoder.image(from: data, maxPixelSize: maxPixelSize)
         }.value
@@ -373,35 +358,13 @@ private struct PendingOutgoingMediaAttachmentRow: View {
     let attachment: PendingMediaAttachment
 
     var body: some View {
-        fileRow
-            .foregroundStyle(AttachmentRowPalette.content(isOutgoing: true))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .frame(width: 260, alignment: .leading)
-            // The committed file card's corner, so nothing changes shape when the send lands.
-            .background {
-                RoundedRectangle(cornerRadius: AttachmentRowMetrics.cornerRadius, style: .continuous)
-                    .fill(MessagesPalette.sentBubble)
-            }
-    }
-
-    private var fileRow: some View {
-        HStack(spacing: 10) {
-            Image(systemName: attachment.kind.systemImageName)
-                .font(.title3.weight(.semibold))
-
-            VStack(alignment: .leading, spacing: 2) {
-                Text(attachment.fileName)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Text(attachment.durationLabel ?? attachment.sizeLabel)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(AttachmentRowPalette.detailContent(isOutgoing: true))
-            }
-
-            Spacer(minLength: 0)
-        }
+        // The committed file card, so nothing changes shape when the send lands.
+        MessageAttachmentStatusRow(
+            systemImage: AttachmentFileSymbol.name(mediaType: attachment.mediaType, fileName: attachment.fileName),
+            title: attachment.fileName,
+            detail: attachment.durationLabel ?? attachment.sizeLabel,
+            isOutgoing: true
+        )
     }
 }
 /// The bubble a text message wears while the core cannot speak for it: queued behind an earlier send,

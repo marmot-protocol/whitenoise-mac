@@ -3043,70 +3043,81 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(message.mediaAttachments.first?.reference.fileName == reference.fileName)
     }
 
-    @Test func mediaGridRowCountsMatchFlutterLayout() {
-        #expect(MessageMediaGridPresentation.rowCounts(totalCount: 0) == [])
-        #expect(MessageMediaGridPresentation.rowCounts(totalCount: 1) == [1])
-        #expect(MessageMediaGridPresentation.rowCounts(totalCount: 2) == [2])
-        #expect(MessageMediaGridPresentation.rowCounts(totalCount: 3) == [3])
-        #expect(MessageMediaGridPresentation.rowCounts(totalCount: 4) == [2, 2])
-        #expect(MessageMediaGridPresentation.rowCounts(totalCount: 5) == [3, 2])
-        #expect(MessageMediaGridPresentation.rowCounts(totalCount: 6) == [3, 3])
-        #expect(MessageMediaGridPresentation.rowCounts(totalCount: 20) == [3, 3])
-        #expect(MessageMediaGridPresentation.rowCounts(totalCount: -1) == [])
+    /// iOS's `MessageMediaGridPresentation.layout` reference frames at its 256 pt width, 2 pt seams.
+    private static let iOSAlbumFrames: [Int: [CGRect]] = [
+        2: [CGRect(x: 0, y: 0, width: 127, height: 127), CGRect(x: 129, y: 0, width: 127, height: 127)],
+        3: [
+            CGRect(x: 0, y: 0, width: 170, height: 170), CGRect(x: 172, y: 0, width: 84, height: 84),
+            CGRect(x: 172, y: 86, width: 84, height: 84),
+        ],
+        4: [
+            CGRect(x: 0, y: 0, width: 127, height: 127), CGRect(x: 129, y: 0, width: 127, height: 127),
+            CGRect(x: 0, y: 129, width: 127, height: 127), CGRect(x: 129, y: 129, width: 127, height: 127),
+        ],
+        5: [
+            CGRect(x: 0, y: 0, width: 127, height: 127), CGRect(x: 129, y: 0, width: 127, height: 127),
+            CGRect(x: 0, y: 129, width: 84, height: 84), CGRect(x: 86, y: 129, width: 84, height: 84),
+            CGRect(x: 172, y: 129, width: 84, height: 84),
+        ],
+    ]
+
+    @Test func mediaGridReproducesTheIOSAlbumFramesAtItsReferenceWidth() {
+        // At iOS's own width and seam the album is iOS's, tile for tile: a regression in any shape
+        // (a lost seam, a swapped row) moves a frame here.
+        for (count, frames) in Self.iOSAlbumFrames {
+            let layout = MessageMediaGridPresentation.layout(totalCount: count, width: 256)
+            #expect(layout.frames == frames, "album of \(count)")
+            #expect(layout.size.width == 256)
+            #expect(layout.size.height == frames.map(\.maxY).max())
+            #expect(layout.overflowCount == 0)
+        }
     }
 
-    @Test func mediaGridOverflowBadgeStartsAtSeven() {
-        #expect(MessageMediaGridPresentation.visibleCount(totalCount: 6) == 6)
-        #expect(MessageMediaGridPresentation.hiddenCount(totalCount: 6) == 0)
+    @Test func mediaGridGoesOnToThreeOverThreeWithTheRestCountedOnTheSixthTile() {
+        // Past iOS's five: six is two rows of three, and seven or more stay six tiles, with "+N".
+        let topRow = [0, 86, 172].map { CGRect(x: $0, y: 0, width: 84, height: 84) }
+        let bottomRow = [0, 86, 172].map { CGRect(x: $0, y: 86, width: 84, height: 84) }
+        let threeOverThree = topRow + bottomRow
+        #expect(MessageMediaGridPresentation.layout(totalCount: 6, width: 256).frames == threeOverThree)
+        let nine = MessageMediaGridPresentation.layout(totalCount: 9, width: 256)
+        #expect(nine.frames == threeOverThree)
+        #expect(nine.overflowCount == 3)
+        #expect(MessageMediaGridPresentation.layout(totalCount: 7, width: 256).overflowCount == 1)
         #expect(MessageMediaGridPresentation.visibleCount(totalCount: 7) == 6)
-        #expect(MessageMediaGridPresentation.hiddenCount(totalCount: 7) == 1)
-        #expect(MessageMediaGridPresentation.hiddenCount(totalCount: 0) == 0)
-        // rowCounts always sums to visibleCount — no short rows, ever.
-        for total in 0...12 {
-            #expect(
-                MessageMediaGridPresentation.rowCounts(totalCount: total).reduce(0, +)
-                    == MessageMediaGridPresentation.visibleCount(totalCount: total)
-            )
-        }
+        #expect(MessageMediaGridPresentation.layout(totalCount: 0, width: 256).frames.isEmpty)
+        #expect(MessageMediaGridPresentation.layout(totalCount: -1, width: 256).size == .zero)
     }
 
-    @Test func mediaGridRowRangesPartitionTheVisibleAttachments() {
-        #expect(MessageMediaGridPresentation.rowRanges(totalCount: 0) == [])
-        #expect(MessageMediaGridPresentation.rowRanges(totalCount: 1) == [0..<1])
-        #expect(MessageMediaGridPresentation.rowRanges(totalCount: 2) == [0..<2])
-        #expect(MessageMediaGridPresentation.rowRanges(totalCount: 3) == [0..<3])
-        #expect(MessageMediaGridPresentation.rowRanges(totalCount: 4) == [0..<2, 2..<4])
-        #expect(MessageMediaGridPresentation.rowRanges(totalCount: 5) == [0..<3, 3..<5])
-        #expect(MessageMediaGridPresentation.rowRanges(totalCount: 6) == [0..<3, 3..<6])
-        #expect(MessageMediaGridPresentation.rowRanges(totalCount: 9) == [0..<3, 3..<6])
-
-        // Contiguous from 0 and covering exactly the visible prefix: every visible tile is
-        // placed once, and no range can ever run past `visibleAttachments`.
-        for total in 0...12 {
-            let ranges = MessageMediaGridPresentation.rowRanges(totalCount: total)
-            let visible = MessageMediaGridPresentation.visibleCount(totalCount: total)
-            #expect((ranges.first?.lowerBound ?? 0) == 0)
-            #expect((ranges.last?.upperBound ?? 0) == visible)
-            #expect(ranges.allSatisfy { !$0.isEmpty })
-            for (previous, next) in zip(ranges, ranges.dropFirst()) {
-                #expect(previous.upperBound == next.lowerBound)
-            }
-        }
+    @Test func mediaGridKeepsTwoPointSeamsAtTheMacWidth() {
+        // At 360 pt the seams stay 2 pt rather than scaling with the width, and the tiles take the
+        // rest: two 179 pt squares, or a full-width two by two.
+        let pair = MessageMediaGridPresentation.layout(totalCount: 2, width: 360)
+        #expect(
+            pair.frames == [
+                CGRect(x: 0, y: 0, width: 179, height: 179), CGRect(x: 181, y: 0, width: 179, height: 179),
+            ])
+        #expect(MessageMediaGridPresentation.layout(totalCount: 4, width: 360).size == CGSize(width: 360, height: 360))
     }
 
-    @Test func mediaGridTileSidesAreSquareAndFillTheWidth() {
-        #expect(MessageMediaGridPresentation.tileSide(rowCount: 1, maxWidth: 360, spacing: 3) == 360)
-        #expect(MessageMediaGridPresentation.tileSide(rowCount: 2, maxWidth: 360, spacing: 3) == 178.5)
-        #expect(MessageMediaGridPresentation.tileSide(rowCount: 3, maxWidth: 360, spacing: 3) == 118)
-        #expect(MessageMediaGridPresentation.tileSide(rowCount: 0, maxWidth: 360, spacing: 3) == 1)
+    @Test func aLoneImageKeepsItsProportionsWithinTheIOSClamps() {
+        let width: CGFloat = 360
+        func size(_ dim: String?) -> CGSize { MessageMediaGridPresentation.singleItemSize(width: width, dim: dim) }
 
-        #expect(MessageMediaGridPresentation.gridHeight(totalCount: 0, maxWidth: 360, spacing: 3) == 0)
-        #expect(MessageMediaGridPresentation.gridHeight(totalCount: 1, maxWidth: 360, spacing: 3) == 360)
-        #expect(MessageMediaGridPresentation.gridHeight(totalCount: 2, maxWidth: 360, spacing: 3) == 178.5)
-        #expect(MessageMediaGridPresentation.gridHeight(totalCount: 3, maxWidth: 360, spacing: 3) == 118)
-        #expect(MessageMediaGridPresentation.gridHeight(totalCount: 4, maxWidth: 360, spacing: 3) == 360)
-        #expect(MessageMediaGridPresentation.gridHeight(totalCount: 5, maxWidth: 360, spacing: 3) == 299.5)
-        #expect(MessageMediaGridPresentation.gridHeight(totalCount: 6, maxWidth: 360, spacing: 3) == 239)
+        #expect(size("2000x1000") == CGSize(width: 360, height: 180))
+        // A tall portrait is no narrower than the 192 pt floor.
+        #expect(size("1000x2000") == CGSize(width: 192, height: 360))
+        // The aspect is clamped at 0.35, so a sliver still reads as an image.
+        #expect(size("100x2000") == CGSize(width: 192, height: 360))
+        // A small source is not blown up past the floor.
+        #expect(size("100x100") == CGSize(width: 192, height: 192))
+        // No usable dimensions: a square.
+        #expect(size(nil) == CGSize(width: 360, height: 360))
+        #expect(size("wide") == CGSize(width: 360, height: 360))
+        #expect(size("0x100") == CGSize(width: 360, height: 360))
+        // The album's single frame is the same size.
+        #expect(
+            MessageMediaGridPresentation.layout(totalCount: 1, width: width, singleItemDim: "2000x1000").size
+                == CGSize(width: 360, height: 180))
     }
 
     @MainActor

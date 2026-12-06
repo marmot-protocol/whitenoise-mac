@@ -242,6 +242,15 @@ nonisolated enum MessageBubblePolarity: Hashable, Sendable {
 
     var link: Color { Color(nsColor: nsLink) }
 
+    /// A file card inside the bubble (iOS `MessageBubbleReplyLayout`: the bubble's foreground at
+    /// 0.16 sent, 0.09 received).
+    var cardFill: Color {
+        switch self {
+        case .sent: content.opacity(0.16)
+        case .received: content.opacity(0.09)
+        }
+    }
+
     /// The pill behind a mention (iOS: the bubble's foreground at 0.2 sent, 0.1 received).
     var mentionFill: Color {
         switch self {

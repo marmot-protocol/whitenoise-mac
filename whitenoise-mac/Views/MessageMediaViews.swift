@@ -213,9 +213,6 @@ private struct ConversationHoverSelectionCoordinatorKey: EnvironmentKey {
 }
 
 extension EnvironmentValues {
-    /// The footer a caption-less file message draws inside its card (`MessageAttachmentStatusRow`).
-    @Entry var attachmentRowFooter: AnyView?
-
     var conversationHoverSelectionCoordinator: ConversationHoverSelectionCoordinator {
         get { self[ConversationHoverSelectionCoordinatorKey.self] }
         set { self[ConversationHoverSelectionCoordinatorKey.self] = newValue }
@@ -709,17 +706,7 @@ struct MessageBubble: View {
                 }
             }
 
-            if !message.visualMediaAttachments.isEmpty, !embedsVisualMediaInBubble {
-                MessageVisualMediaGrid(
-                    message: message,
-                    attachments: message.visualMediaAttachments,
-                    isOutgoing: message.isOutgoing,
-                    onOpenImageGallery: onOpenImageGallery
-                )
-                .layoutValue(key: MessageRowBodyKey.self, value: true)
-            }
-
-            ForEach(message.nonvisualMediaAttachments) { attachment in
+            ForEach(media.detached) { attachment in
                 MessageMediaAttachmentView(
                     downloadState: workspace.mediaDownloadStateStore(for: message, attachment: attachment),
                     message: message,
@@ -739,7 +726,7 @@ struct MessageBubble: View {
                 .layoutValue(key: MessageRowBodyKey.self, value: true)
             }
 
-            if showsDebugMetadata || message.hasBubbleContent {
+            if usesBubbleSurface {
                 // The stack caps the bubble's width itself, so the bubble reports the width it
                 // draws and reactions hang from its real edge.
                 bubbleContent
@@ -1099,7 +1086,12 @@ struct MessageBubble: View {
     }
 
     private var usesBubbleSurface: Bool {
-        showsDebugMetadata || message.hasBubbleContent
+        showsDebugMetadata || message.hasBubbleContent || media.fillsShell
+    }
+
+    /// How the message's attachments divide between the bubble's media shell and the row.
+    private var media: MessageBubbleMedia {
+        MessageBubbleMedia(message.contentMediaAttachments)
     }
 
     /// Whether the message draws a bubble fill: a lone emoji is drawn large with none.
@@ -1107,20 +1099,11 @@ struct MessageBubble: View {
         usesBubbleSurface && stickerEmoji == nil && customStickerEmoji == nil
     }
 
-    /// A reply that carries images or videos draws them inside its own bubble, under the quote,
-    /// as iOS does — instead of as a detached card above a bubble holding only the quote.
-    private var embedsVisualMediaInBubble: Bool {
-        MessageReplyMediaLayout.embedsVisualMedia(
-            hasReply: message.replyContext != nil,
-            visualMediaCount: message.visualMediaAttachments.count
-        )
-    }
-
     /// A bubble holding a quote or media hugs it at `MessageReplyMediaLayout.outerInset` on every
     /// side, as iOS's bubbles do (M-197), and moves its text back in by the difference, so the text
-    /// keeps the plain bubble's insets.
+    /// keeps the plain bubble's insets: a caption sits under the media on the text column.
     private var usesInsetShell: Bool {
-        embedsVisualMediaInBubble || message.replyContext != nil
+        media.fillsShell || message.replyContext != nil
     }
 
     /// The bubble's padding: the inset shell's, or the plain text bubble's.
@@ -1390,60 +1373,84 @@ struct MessageBubble: View {
                 .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
             }
 
-            if embedsVisualMediaInBubble {
+            if !media.album.isEmpty {
                 MessageVisualMediaGrid(
                     message: message,
-                    attachments: message.visualMediaAttachments,
+                    attachments: media.album,
                     isOutgoing: message.isOutgoing,
-                    onOpenImageGallery: onOpenImageGallery,
-                    cornerRadius: MessageReplyMediaLayout.innerCornerRadius
+                    onOpenImageGallery: onOpenImageGallery
                 )
             }
 
-            // One container, so the insets wrap the text block rather than each line of it.
-            VStack(alignment: .leading, spacing: 8) {
-                if let giphyMedia = message.remoteGiphyMedia {
-                    RemoteGiphyMediaView(
-                        media: giphyMedia,
-                        mayLoadAutomatically: message.isOutgoing,
-                        loadingPreference: .shared
+            // Under the album in the message's own order, as iOS's inline rows: a GIF as its own
+            // tile, a file as a card spanning the shell.
+            ForEach(media.inline) { attachment in
+                if media.isGIF(attachment) {
+                    MessageGIFAttachmentTile(
+                        message: message,
+                        attachment: attachment,
+                        isOutgoing: message.isOutgoing,
+                        onOpenImageGallery: onOpenImageGallery
                     )
-                } else if !message.trimmedBody.isEmpty {
-                    if let linkPreviewURL {
-                        LinkPreviewCard(url: linkPreviewURL, loader: .shared)
-                            .id(linkPreviewURL)
-                    }
-
-                    if let nostrEventReference {
-                        NostrEventPreviewCard(
-                            reference: nostrEventReference, store: conversationModel.nostrEventPreviews
-                        )
-                        .id(nostrEventReference)
-                    }
-
-                    MarkdownMessageView(message: message)
-                    .font(MessageTypography.body)
-                    .foregroundStyle(bodyColor)
-                    // A mention is a link run without a color, so the tint is what it draws in: the
-                    // bubble's own content, as on iOS. Real links take the bubble's link role per run
-                    // (`MessageLinkStyle`).
-                    .tint(bodyColor)
-                    .multilineTextAlignment(.leading)
-                    // The text is most of what a bubble shows, so a hold on it opens the bar too.
-                    .modifier(
-                        MessageReactionHoldGesture(
-                            presentation: $inlineActionPresentation,
-                            messageID: message.id,
-                            isEnabled: reactionHold.isEnabled
-                        )
+                } else {
+                    MessageMediaAttachmentView(
+                        downloadState: workspace.mediaDownloadStateStore(for: message, attachment: attachment),
+                        message: message,
+                        attachment: attachment,
+                        isOutgoing: message.isOutgoing
                     )
+                    .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
                 }
             }
-            .padding(.horizontal, textHorizontalInset)
-            .padding(.bottom, textBottomInset)
+
+            // Nothing for media alone: an empty block would still add its inset and a gap.
+            if message.remoteGiphyMedia != nil || !message.trimmedBody.isEmpty {
+                // One container, so the insets wrap the text block rather than each line of it.
+                VStack(alignment: .leading, spacing: 8) {
+                    if let giphyMedia = message.remoteGiphyMedia {
+                        RemoteGiphyMediaView(
+                            media: giphyMedia,
+                            mayLoadAutomatically: message.isOutgoing,
+                            loadingPreference: .shared
+                        )
+                    } else if !message.trimmedBody.isEmpty {
+                        if let linkPreviewURL {
+                            LinkPreviewCard(url: linkPreviewURL, loader: .shared)
+                                .id(linkPreviewURL)
+                        }
+
+                        if let nostrEventReference {
+                            NostrEventPreviewCard(
+                                reference: nostrEventReference, store: conversationModel.nostrEventPreviews
+                            )
+                            .id(nostrEventReference)
+                        }
+
+                        MarkdownMessageView(message: message)
+                        .font(MessageTypography.body)
+                        .foregroundStyle(bodyColor)
+                        // A mention is a link run without a color, so the tint is what it draws in: the
+                        // bubble's own content, as on iOS. Real links take the bubble's link role per run
+                        // (`MessageLinkStyle`).
+                        .tint(bodyColor)
+                        .multilineTextAlignment(.leading)
+                        // The text is most of what a bubble shows, so a hold on it opens the bar too.
+                        .modifier(
+                            MessageReactionHoldGesture(
+                                presentation: $inlineActionPresentation,
+                                messageID: message.id,
+                                isEnabled: reactionHold.isEnabled
+                            )
+                        )
+                    }
+                }
+                .padding(.horizontal, textHorizontalInset)
+                .padding(.bottom, textBottomInset)
+            }
         }
-        // Media sets the bubble's width: the quote stretches to it and the caption wraps inside it.
-        .frame(width: embedsVisualMediaInBubble ? MessageVisualMediaGrid.width : nil, alignment: .leading)
+        // Media sets the bubble's width: the quote and file cards stretch to it and the caption
+        // wraps inside it.
+        .frame(width: media.shellWidth, alignment: .leading)
         // One hover-gated selection gate for the whole bubble: `.textSelection` propagates
         // through the environment to the body + reply-quote Text, so only the active bubble
         // (`isSelectable`) is backed by a selection NSView. See whitenoise-mac#205.
@@ -2032,9 +2039,8 @@ struct MessageBubbleFillsWidthKey: LayoutValueKey {
     static let defaultValue = false
 }
 
-/// How a reply that carries images or videos is laid out: one bubble, quote on top, then the
-/// media, then the caption — the iOS client's rich-media bubble. Audio and documents keep their
-/// own rows above the bubble, as they do on iOS.
+/// The media shell: one bubble holding the quote, then the media, then the caption — the iOS
+/// client's rich-media bubble (M-197). Every part sits 6 pt in from the bubble's edge.
 nonisolated enum MessageReplyMediaLayout {
     /// The gap between the bubble's edge and the media it wraps.
     static let outerInset: CGFloat = 6
@@ -2042,9 +2048,54 @@ nonisolated enum MessageReplyMediaLayout {
     /// The wrapped media's corner radius: concentric with the bubble's, so the rim of bubble fill
     /// around the media is as thick at the corners as along the edges.
     static let innerCornerRadius = MessageBubbleShape.cornerRadius - outerInset
+}
 
-    static func embedsVisualMedia(hasReply: Bool, visualMediaCount: Int) -> Bool {
-        hasReply && visualMediaCount > 0
+/// A message's attachments, split the way iOS's media bubble draws them: photos and videos as one
+/// album, then GIFs and files in their own rows, all inside the bubble's 6 pt shell. Audio keeps its
+/// own row beside the bubble.
+struct MessageBubbleMedia {
+    /// Photos and videos, drawn by `MessageVisualMediaGrid`.
+    let album: [MessageMediaAttachment]
+    /// GIFs and files, under the album.
+    let inline: [MessageMediaAttachment]
+    /// Attachments drawn as their own rows beside the bubble.
+    let detached: [MessageMediaAttachment]
+
+    init(_ attachments: [MessageMediaAttachment]) {
+        var album: [MessageMediaAttachment] = []
+        var inline: [MessageMediaAttachment] = []
+        var detached: [MessageMediaAttachment] = []
+        for attachment in attachments {
+            switch attachment.kind {
+            case .image where AttachmentGIF.isGIF(mediaType: attachment.mediaType): inline.append(attachment)
+            case .image, .video: album.append(attachment)
+            case .file: inline.append(attachment)
+            case .audio: detached.append(attachment)
+            }
+        }
+        self.album = album
+        self.inline = inline
+        self.detached = detached
+    }
+
+    func isGIF(_ attachment: MessageMediaAttachment) -> Bool {
+        attachment.kind == .image && AttachmentGIF.isGIF(mediaType: attachment.mediaType)
+    }
+
+    /// Whether the bubble wraps media at all, so draws even with no text.
+    var fillsShell: Bool {
+        !album.isEmpty || !inline.isEmpty
+    }
+
+    /// The shell's content width: a lone photo or video at its own width, as iOS's
+    /// `MessageVisualMediaBubblePresentation.contentWidth`, else the album's full width. Nil for a
+    /// bubble with no media, which hugs its text.
+    var shellWidth: CGFloat? {
+        guard fillsShell else { return nil }
+        if album.count == 1, !inline.contains(where: isGIF) {
+            return MessageVisualMediaGrid.layout(for: album).size.width
+        }
+        return MessageVisualMediaGrid.width
     }
 }
 
@@ -2103,87 +2154,70 @@ enum MessageVideoAttachmentPlayerAccessibility {
     }
 }
 
+/// A message's photos and videos as one album inside its bubble: the iOS gallery frames at the
+/// Mac's width, 2 pt seams, and one 12 pt clip concentric with the bubble (M-197).
 struct MessageVisualMediaGrid: View {
     @Environment(WorkspaceState.self) private var workspace
     let message: MessageItem
     let attachments: [MessageMediaAttachment]
     let isOutgoing: Bool
     let onOpenImageGallery: (MessageImageGalleryPresentation) -> Void
-    /// A standalone grid's own rounding; a bubble wrapping the grid passes its concentric radius.
-    var cornerRadius: CGFloat = AttachmentRowMetrics.cornerRadius
 
-    /// The grid's fixed width; a reply bubble that embeds the grid takes it as its content width.
+    /// The widest an album draws; a bubble holding media takes it as its content width.
     static let width: CGFloat = 360
 
-    private let maxWidth = Self.width
-    private let spacing: CGFloat = 3
-
-    private var visibleAttachments: [MessageMediaAttachment] {
-        Array(attachments.prefix(MessageMediaGridPresentation.visibleCount(totalCount: attachments.count)))
-    }
-
-    private var hiddenCount: Int {
-        MessageMediaGridPresentation.hiddenCount(totalCount: attachments.count)
-    }
-
-    private var gridHeight: CGFloat {
-        MessageMediaGridPresentation.gridHeight(totalCount: attachments.count, maxWidth: maxWidth, spacing: spacing)
-    }
-
-    private var rows: [MediaGridRow] {
-        let visible = visibleAttachments
-        return MessageMediaGridPresentation.rowRanges(totalCount: attachments.count)
-            .enumerated()
-            .compactMap { index, range in
-                guard !range.isEmpty, range.upperBound <= visible.count else { return nil }
-                return MediaGridRow(
-                    id: index,
-                    side: MessageMediaGridPresentation.tileSide(
-                        rowCount: range.count,
-                        maxWidth: maxWidth,
-                        spacing: spacing
-                    ),
-                    attachments: Array(visible[range])
-                )
-            }
+    static func layout(for attachments: [MessageMediaAttachment]) -> MessageMediaGridLayout {
+        MessageMediaGridPresentation.layout(
+            totalCount: attachments.count, width: width, singleItemDim: attachments.first?.reference.dim)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: spacing) {
-            ForEach(rows) { row in
-                HStack(spacing: spacing) {
-                    ForEach(row.attachments) { attachment in
-                        tile(for: attachment, side: row.side)
-                    }
-                }
+        let layout = Self.layout(for: attachments)
+        let visible = Array(attachments.prefix(layout.frames.count))
+        ZStack(alignment: .topLeading) {
+            ForEach(Array(visible.enumerated()), id: \.element.id) { index, attachment in
+                let frame = layout.frames[index]
+                MessageVisualMediaTile(
+                    downloadState: workspace.mediaDownloadStateStore(for: message, attachment: attachment),
+                    message: message,
+                    attachment: attachment,
+                    isOutgoing: isOutgoing,
+                    size: frame.size,
+                    hiddenCount: index == visible.count - 1 ? layout.overflowCount : 0,
+                    onOpenImageGallery: onOpenImageGallery
+                )
+                .position(x: frame.midX, y: frame.midY)
             }
         }
-        .frame(width: maxWidth, height: gridHeight, alignment: .topLeading)
-        .clipShape(.rect(cornerRadius: cornerRadius, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(WNColor.borderTertiary, lineWidth: 1)
-        }
+        .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
+        .clipShape(.rect(cornerRadius: MessageReplyMediaLayout.innerCornerRadius, style: .continuous))
     }
+}
 
-    private func tile(for attachment: MessageMediaAttachment, side: CGFloat) -> some View {
-        let isLastVisible = attachment.id == visibleAttachments.last?.id
-        return MessageVisualMediaTile(
+/// An animated GIF attachment: its own tile under the album rather than one of its cells, as on
+/// iOS (`tile(item, size: CGSize(width: maxWidth, height: 188))` at 256 pt, so 360 × 264 here).
+/// It opens in the viewer like any image.
+struct MessageGIFAttachmentTile: View {
+    @Environment(WorkspaceState.self) private var workspace
+    let message: MessageItem
+    let attachment: MessageMediaAttachment
+    let isOutgoing: Bool
+    let onOpenImageGallery: (MessageImageGalleryPresentation) -> Void
+
+    static let size = CGSize(width: MessageVisualMediaGrid.width, height: 264)
+
+    var body: some View {
+        MessageVisualMediaTile(
             downloadState: workspace.mediaDownloadStateStore(for: message, attachment: attachment),
             message: message,
             attachment: attachment,
             isOutgoing: isOutgoing,
-            sideLength: side,
-            hiddenCount: isLastVisible ? hiddenCount : 0,
+            size: Self.size,
+            hiddenCount: 0,
             onOpenImageGallery: onOpenImageGallery
         )
+        .clipShape(.rect(cornerRadius: MessageReplyMediaLayout.innerCornerRadius, style: .continuous))
     }
-}
-
-private struct MediaGridRow: Identifiable {
-    let id: Int
-    let side: CGFloat
-    let attachments: [MessageMediaAttachment]
 }
 
 struct MessageVisualMediaTile: View {
@@ -2193,7 +2227,7 @@ struct MessageVisualMediaTile: View {
     let message: MessageItem
     let attachment: MessageMediaAttachment
     let isOutgoing: Bool
-    let sideLength: CGFloat
+    let size: CGSize
     let hiddenCount: Int
     let onOpenImageGallery: (MessageImageGalleryPresentation) -> Void
 
@@ -2230,14 +2264,17 @@ struct MessageVisualMediaTile: View {
             if hiddenCount > 0 {
                 // Chrome over media: `overlayTertiary` is the palette's scrim, and content on it
                 // takes `fillContentQuaternary` — white in both appearances, because the scrim is
-                // dark in both.
+                // dark in both. iOS's 22 pt medium count, which is the Mac's `.title`.
                 WNColor.overlayTertiary
                 Text(verbatim: "+\(hiddenCount)")
-                    .font(.title3.weight(.bold))
+                    .font(.title.weight(.medium))
                     .foregroundStyle(WNColor.fillContentQuaternary)
+            } else if showsGIFBadge {
+                MessageGIFBadge()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             }
         }
-        .frame(width: sideLength, height: sideLength)
+        .frame(width: size.width, height: size.height)
         .contentShape(Rectangle())
         .clipped()
         .autoDownloadMediaAttachment(
@@ -2245,6 +2282,14 @@ struct MessageVisualMediaTile: View {
             attachment: attachment,
             message: message
         )
+    }
+
+    /// iOS labels a GIF once it has loaded, never over its placeholder.
+    private var showsGIFBadge: Bool {
+        guard AttachmentGIF.isGIF(mediaType: attachment.mediaType), case .loaded = downloadState.state else {
+            return false
+        }
+        return true
     }
 
     private func performPrimaryAction() {
@@ -2272,13 +2317,13 @@ struct MessageVisualMediaTile: View {
         case .idle, .loading:
             placeholder(systemImage: attachment.kind == .video ? "play.rectangle" : "photo", isLoading: true)
         case .failed:
-            placeholder(systemImage: "arrow.clockwise", isLoading: false)
+            placeholder(systemImage: "arrow.clockwise", isLoading: false, label: L10n.string("Retry"))
         case .loaded(let download):
             switch attachment.kind {
             case .image:
                 DownsampledDataImage(
                     payload: download.payload,
-                    maxPixelSize: sideLength * max(1, displayScale) * mediaThumbnailOversample
+                    maxPixelSize: max(size.width, size.height) * max(1, displayScale) * mediaThumbnailOversample
                 ) { image in
                     AttachmentGIFPlayback(
                         contentID: download.payload.id,
@@ -2288,7 +2333,7 @@ struct MessageVisualMediaTile: View {
                         (frame ?? image)
                             .resizable()
                             .scaledToFill()
-                            .frame(width: sideLength, height: sideLength)
+                            .frame(width: size.width, height: size.height)
                             .clipped()
                             .accessibilityLabel(attachment.fileName)
                     }
@@ -2300,7 +2345,7 @@ struct MessageVisualMediaTile: View {
                     download: download,
                     attachment: attachment,
                     isOutgoing: isOutgoing,
-                    sideLength: sideLength
+                    size: size
                 )
             case .audio, .file:
                 placeholder(systemImage: attachment.kind.systemImageName, isLoading: false)
@@ -2308,19 +2353,74 @@ struct MessageVisualMediaTile: View {
         }
     }
 
-    private func placeholder(systemImage: String, isLoading: Bool) -> some View {
+    /// iOS's tile placeholder: a small spinner while loading, else the kind's glyph, or for a
+    /// failed download the retry glyph over a "Retry" caption.
+    private func placeholder(systemImage: String, isLoading: Bool, label: String? = nil) -> some View {
         ZStack {
             WNColor.backgroundTertiary
             if isLoading {
                 ProgressView()
                     .controlSize(.small)
             } else {
-                Image(systemName: systemImage)
-                    .font(.title2.weight(.semibold))
-                    .foregroundStyle(WNColor.messageReceivedSecondaryContent)
+                VStack(spacing: 5) {
+                    Image(systemName: systemImage)
+                        .font(.title2)
+                    if let label {
+                        Text(label)
+                            .font(.subheadline.weight(.semibold))
+                    }
+                }
+                .foregroundStyle(WNColor.messageReceivedSecondaryContent)
             }
         }
     }
+}
+
+/// The "GIF" label at a loaded GIF's bottom-leading corner: iOS's 12 pt caption (the Mac's
+/// `.callout`), 7 × 3 pt padding, white on black at 0.6, 7 pt in from the corner.
+struct MessageGIFBadge: View {
+    var body: some View {
+        Text(verbatim: "GIF")
+            .font(.callout)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .foregroundStyle(WNColor.fillContentQuaternary)
+            .background(Color.black.opacity(0.6), in: .capsule)
+            .padding(7)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+#Preview("GIF badge") {
+    MessageGIFBadge()
+        .frame(width: 180, height: 132, alignment: .bottomLeading)
+        .background(Color.gray)
+}
+
+#Preview("GIF tile and file card glyphs") {
+    let gif = MessageMediaAttachment(
+        id: "gif",
+        reference: MediaAttachmentReferenceFfi(
+            locators: [], ciphertextSha256: "", plaintextSha256: "", nonceHex: "", fileName: "loop.gif",
+            mediaType: "image/gif", version: .v2, sourceEpoch: 0, dim: "480x352", thumbhash: nil)
+    )
+    VStack(alignment: .leading, spacing: 6) {
+        MessageGIFAttachmentTile(
+            message: MessageItem(
+                id: "preview", senderName: "Avery", body: "", sentAt: Date(), isOutgoing: false,
+                mediaAttachments: [gif]),
+            attachment: gif,
+            isOutgoing: false,
+            onOpenImageGallery: { _ in }
+        )
+        HStack {
+            MessageAttachmentTrailingGlyph(systemName: "chevron.right")
+            MessageAttachmentTrailingGlyph(systemName: "arrow.clockwise")
+        }
+    }
+    .padding()
+    .environment(WorkspaceState.preview())
 }
 
 struct MessageMediaAttachmentView: View {
@@ -2354,7 +2454,7 @@ struct MessageMediaAttachmentView: View {
                         )
                     } else {
                         MessageAttachmentStatusRow(
-                            systemImage: "arrow.down.circle",
+                            systemImage: fileSymbol,
                             title: attachment.fileName,
                             detail: AttachmentContentType.kindLabel(
                                 mediaType: attachment.mediaType,
@@ -2376,7 +2476,7 @@ struct MessageMediaAttachmentView: View {
                         }
                     } else {
                         MessageAttachmentStatusRow(
-                            systemImage: "exclamationmark.triangle",
+                            systemImage: fileSymbol,
                             title: attachment.fileName,
                             detail: L10n.string("Attachment unavailable"),
                             isOutgoing: isOutgoing,
@@ -2429,7 +2529,7 @@ struct MessageMediaAttachmentView: View {
                 download: download,
                 attachment: attachment,
                 isOutgoing: isOutgoing,
-                sideLength: 260
+                size: CGSize(width: 260, height: 260)
             )
         case .file:
             MessageDocumentAttachmentRow(
@@ -2469,10 +2569,14 @@ struct MessageMediaAttachmentView: View {
     private func mediaDetail(_ download: MessageMediaDownload) -> String {
         download.detailText(fallbackMediaType: attachment.mediaType, fallbackFileName: attachment.fileName)
     }
+
+    private var fileSymbol: String {
+        AttachmentFileSymbol.name(mediaType: attachment.mediaType, fileName: attachment.fileName)
+    }
 }
 
-/// Resolves a native macOS file-type icon via `UTType` and `NSWorkspace.shared.icon(for:)` (D02).
-/// Used only for loaded document cards — never in place of a meaningful failed or loading state.
+/// Resolves a native macOS file-type icon via `UTType` and `NSWorkspace.shared.icon(for:)` (D02),
+/// for Shared Media's file list. A file in the transcript uses `AttachmentFileSymbol` instead.
 nonisolated enum AttachmentFileTypeIcon {
     static func contentType(mediaType: String, fileName: String) -> UTType {
         AttachmentContentType.resolve(mediaType: mediaType, fileName: fileName)
@@ -2504,12 +2608,12 @@ struct MessageDocumentAttachmentRow: View {
             Task { await openAttachment() }
         } label: {
             MessageAttachmentStatusRow(
-                systemImage: "doc",
-                fileIcon: AttachmentFileTypeIcon.icon(mediaType: resolvedMediaType, fileName: resolvedFileName),
+                systemImage: AttachmentFileSymbol.name(mediaType: resolvedMediaType, fileName: resolvedFileName),
                 title: resolvedFileName,
                 detail: mediaDetail,
                 isOutgoing: isOutgoing,
-                isLoading: isOpening
+                isLoading: isOpening,
+                showsDisclosure: true
             )
         }
         .buttonStyle(.plain)
@@ -2584,72 +2688,92 @@ struct MessageDocumentAttachmentRow: View {
     private static let cleanupDelaySeconds: TimeInterval = 30
 }
 
+/// A file inside the bubble, as iOS's document card: the kind's SF Symbol, the name over "PDF •
+/// 1.2 MB", and at the trailing end a chevron to open it, a spinner while it loads, or Retry. A
+/// 12 pt card in the bubble's own ink at 0.16 on a sent bubble and 0.09 on a received one,
+/// spanning the media shell.
 struct MessageAttachmentStatusRow: View {
     let systemImage: String
-    /// Native macOS file-type icon for loaded documents (`D02`). Nil for loading, failed, or
-    /// rejected rows so status glyphs are never replaced by a generic file thumbnail.
-    var fileIcon: NSImage? = nil
     let title: String
     let detail: String
     let isOutgoing: Bool
     var isLoading = false
+    /// A loaded document that opens on click shows the chevron.
+    var showsDisclosure = false
     var retryAction: (() -> Void)?
-    /// A caption-less message's time and delivery mark, drawn at the card's bottom-trailing corner.
-    @Environment(\.attachmentRowFooter) private var footer
 
     var body: some View {
-        HStack(spacing: 10) {
-            if !isLoading, let fileIcon {
-                Image(nsImage: fileIcon)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 30, height: 30)
-                    .accessibilityHidden(true)
-            } else {
-                ZStack {
-                    Circle()
-                        .fill(AttachmentRowPalette.controlFill(isOutgoing: isOutgoing))
-                        .frame(width: 30, height: 30)
-                    if isLoading {
-                        ProgressView()
-                            .controlSize(.small)
-                            .tint(AttachmentRowPalette.content(isOutgoing: isOutgoing))
-                    } else {
-                        Image(systemName: systemImage)
-                            .font(.subheadline.weight(.semibold))
-                    }
-                }
-            }
+        HStack(spacing: 8) {
+            Image(systemName: systemImage)
+                .font(.title2.weight(.medium))
+                .frame(width: 24, alignment: .leading)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(MessageTypography.bodySemibold)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(detail)
-                        .font(.caption)
-                        .foregroundStyle(AttachmentRowPalette.detailContent(isOutgoing: isOutgoing))
-                        .lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    if let footer {
-                        footer.fixedSize()
-                    }
-                }
+                Text(detail)
+                    .font(.subheadline)
+                    .foregroundStyle(AttachmentRowPalette.detailContent(isOutgoing: isOutgoing))
+                    .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            if let retryAction {
+            if isLoading {
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(AttachmentRowPalette.content(isOutgoing: isOutgoing))
+            } else if let retryAction {
                 Button(action: retryAction) {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.subheadline.weight(.semibold))
+                    MessageAttachmentTrailingGlyph(systemName: "arrow.clockwise")
                 }
                 .buttonStyle(.plain)
                 .help(L10n.string("Retry"))
                 .accessibilityLabel(L10n.string("Retry"))
+            } else if showsDisclosure {
+                MessageAttachmentTrailingGlyph(systemName: "chevron.right")
             }
         }
-        .attachmentRowChrome(isOutgoing: isOutgoing)
+        .foregroundStyle(AttachmentRowPalette.content(isOutgoing: isOutgoing))
+        .padding(6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            MessageBubblePolarity(isOutgoing: isOutgoing).cardFill,
+            in: .rect(cornerRadius: MessageReplyMediaLayout.innerCornerRadius, style: .continuous)
+        )
+    }
+}
+
+/// A file card's trailing glyph, in iOS's 20 × 24 slot 4 pt in from the card's edge.
+private struct MessageAttachmentTrailingGlyph: View {
+    let systemName: String
+
+    var body: some View {
+        Image(systemName: systemName)
+            .font(.caption.weight(.semibold))
+            .frame(width: 20, height: 24)
+            .padding(.trailing, 4)
+    }
+}
+
+/// The monochrome SF Symbol for a file's kind, by extension, as iOS's document card picks it.
+nonisolated enum AttachmentFileSymbol {
+    static func name(mediaType: String, fileName: String) -> String {
+        let nameExtension = (fileName as NSString).pathExtension.lowercased()
+        let ext =
+            nameExtension.isEmpty
+            ? AttachmentContentType.fileExtensionKind(mediaType: mediaType, fileName: fileName)?.lowercased()
+            : nameExtension
+        switch ext {
+        case "pdf": return "doc.richtext"
+        case "doc", "docx", "txt": return "doc.text"
+        case "xls", "xlsx": return "tablecells"
+        case "zip": return "archivebox"
+        case "vcf", "vcard": return "person.crop.circle"
+        default: return "doc"
+        }
     }
 }
 
@@ -3016,7 +3140,7 @@ struct MessageVideoAttachmentPlayer: View {
     let download: MessageMediaDownload
     let attachment: MessageMediaAttachment
     let isOutgoing: Bool
-    let sideLength: CGFloat
+    let size: CGSize
 
     @State private var player: AVPlayer?
     @State private var playbackURL: URL?
@@ -3034,7 +3158,7 @@ struct MessageVideoAttachmentPlayer: View {
         ZStack {
             if let player {
                 VideoPlayer(player: player)
-                    .frame(width: sideLength, height: sideLength)
+                    .frame(width: size.width, height: size.height)
                     .background(WNColor.shadow)
             } else {
                 Button(action: activatePlayback) {
@@ -3050,7 +3174,7 @@ struct MessageVideoAttachmentPlayer: View {
                 )
             }
         }
-        .frame(width: sideLength, height: sideLength)
+        .frame(width: size.width, height: size.height)
         .contentShape(Rectangle())
         // Transcript rows are intentionally eager, so scrolling this tile out of the viewport
         // does not trigger onDisappear. Tear down here as well to release the player and delete
@@ -3077,25 +3201,17 @@ struct MessageVideoAttachmentPlayer: View {
     // Chrome that sits over a video frame, so it follows the other clients' media pairing rather
     // than the app surface's: `overlayTertiary` for the scrim (black at 50% in both appearances,
     // since a video frame is not light or dark in a way the palette can know) and
-    // `fillContentQuaternary` for everything drawn on it.
+    // `fillContentQuaternary` for everything drawn on it. The play disc is iOS's transcript tile
+    // (`VideoPreviewPlayOverlay(diameter: 34, style: .transcriptTile)`): a 17 pt semibold glyph
+    // on black at 0.4.
     private var playbackPlaceholder: some View {
         ZStack {
             WNColor.overlayTertiary
             Image(systemName: didFail ? "arrow.clockwise" : "play.fill")
-                .font(.title2.weight(.bold))
+                .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(WNColor.fillContentQuaternary)
-                .frame(width: 48, height: 48)
-                .background(WNColor.overlayTertiary, in: Circle())
-
-            VStack {
-                Spacer()
-                Text(download.fileName.nilIfBlank ?? attachment.fileName)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(WNColor.fillContentQuaternary.opacity(0.86))
-                    .lineLimit(1)
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, 8)
-            }
+                .frame(width: 34, height: 34)
+                .background(Color.black.opacity(0.4), in: Circle())
 
             if isLoading {
                 ProgressView()
@@ -3105,7 +3221,7 @@ struct MessageVideoAttachmentPlayer: View {
                     .background(WNColor.overlayTertiary, in: Circle())
             }
         }
-        .frame(width: sideLength, height: sideLength)
+        .frame(width: size.width, height: size.height)
         .contentShape(Rectangle())
     }
 
@@ -4490,21 +4606,21 @@ struct TimelineDayHeaderView: View {
     #Preview("Attachment rows – Polarities") {
         VStack(alignment: .leading, spacing: 12) {
             MessageAttachmentStatusRow(
-                systemImage: "doc",
-                fileIcon: AttachmentFileTypeIcon.icon(mediaType: "application/pdf", fileName: "architecture.pdf"),
+                systemImage: "doc.richtext",
                 title: "architecture.pdf",
-                detail: "2.4 MB",
-                isOutgoing: false
+                detail: "PDF • 2.4 MB",
+                isOutgoing: false,
+                showsDisclosure: true
             )
             MessageAttachmentStatusRow(
-                systemImage: "doc",
-                fileIcon: AttachmentFileTypeIcon.icon(mediaType: "application/pdf", fileName: "architecture.pdf"),
-                title: "architecture.pdf",
-                detail: "2.4 MB",
-                isOutgoing: true
+                systemImage: "tablecells",
+                title: "budget.xlsx",
+                detail: "XLSX • 48 KB",
+                isOutgoing: true,
+                showsDisclosure: true
             )
             MessageAttachmentStatusRow(
-                systemImage: "exclamationmark.triangle",
+                systemImage: "archivebox",
                 title: "missing.zip",
                 detail: L10n.string("Attachment unavailable"),
                 isOutgoing: false,
@@ -4515,6 +4631,7 @@ struct TimelineDayHeaderView: View {
                 accessibilityLabel: "Voice message"
             )
         }
+        .frame(width: 360)
         .padding()
         .background(WNColor.backgroundPrimary)
     }
