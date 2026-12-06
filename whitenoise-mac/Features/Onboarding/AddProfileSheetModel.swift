@@ -16,7 +16,8 @@ final class AddProfileSheetModel {
     /// The one way into Add Profile from a signed-in workspace: the profile switcher, the profile
     /// chooser and Settings all come through here.
     func begin(in workspace: WorkspaceState) {
-        originAccountID = workspace.activeAccountId
+        // The chooser can still name a signed-out profile. Signing back into it starts setup too.
+        originAccountID = workspace.activeAccount?.signedOut == false ? workspace.activeAccountId : nil
         isRequested = true
         workspace.showAccountOnboarding()
     }

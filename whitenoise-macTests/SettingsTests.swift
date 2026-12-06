@@ -519,14 +519,24 @@ struct SettingsTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func addProfileKeepsTheSheetForTheNewIdentityUntilChatsOpen() throws {
+    @Test(arguments: [false, true])
+    func addProfileKeepsTheSheetThroughSetup(returnsToSignedOutProfile: Bool) async throws {
         let state = WorkspaceState.preview()
-        let nextAccount = try #require(state.signedInAccounts.first { $0.id != state.activeAccountId })
+        let nextAccount: AccountItem
+        if returnsToSignedOutProfile {
+            nextAccount = try #require(state.activeAccount)
+            state.accountRoster.markSignedOut(accountId: nextAccount.id)
+        } else {
+            nextAccount = try #require(state.signedInAccounts.first { $0.id != state.activeAccountId })
+        }
         let sheet = AddProfileSheetModel()
         sheet.begin(in: state)
         #expect(!sheet.showsNewProfileSetup(in: state))
 
-        // Sign-in installs the new identity before its account-scoped checkpoint arrives.
+        // Sign-in installs the identity before its account-scoped checkpoint arrives.
+        if returnsToSignedOutProfile {
+            try await state.accountRoster.reload(from: FakeMarmotRuntime(accounts: []), including: nextAccount)
+        }
         state.activeAccountId = nextAccount.id
         sheet.synchronize(with: state)
         #expect(sheet.isPresented(in: state))

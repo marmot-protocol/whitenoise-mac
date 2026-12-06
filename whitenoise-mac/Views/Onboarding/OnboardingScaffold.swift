@@ -303,15 +303,13 @@ private struct OnboardingSheetScrollLayout: Layout {
     }
 }
 
-/// The pane's way out as a footer button: `Cancel` on the welcome pane, which is also the sheet's
-/// Escape, and `Back` on the panes behind it, whose Escape stays with the pane's own exit command.
+/// The pane owns Escape so its keyboard and button exits follow the same consent rules.
 private struct OnboardingSheetExitButton: View {
     let exit: OnboardingExitControl
 
     var body: some View {
         Button(L10n.string(exit.helpKey), action: exit.action)
             .wnSecondaryButtonStyle()
-            .keyboardShortcut(exit.isCancel ? .cancelAction : nil)
             .accessibilityIdentifier(exit.accessibilityIdentifier)
     }
 }
