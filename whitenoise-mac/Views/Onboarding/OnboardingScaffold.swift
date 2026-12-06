@@ -64,50 +64,64 @@ struct OnboardingScaffold<Hero: View, Content: View, Actions: View>: View {
     @ViewBuilder var content: Content
     @ViewBuilder var actions: Actions
 
+    @Environment(\.onboardingPresentation) private var presentation
+
     var body: some View {
-        VStack(spacing: 0) {
-            OnboardingHeaderRow(exit: exit)
+        if presentation == .sheet {
+            OnboardingSheetColumn(
+                exit: exit,
+                // The mark is the window's centrepiece, not part of the form; a sheet drops it. A
+                // pane's own hero (the sign-up avatar) is content and stays.
+                showsHero: Hero.self != OnboardingMarkHero.self,
+                hero: hero,
+                content: content,
+                actions: actions
+            )
+        } else {
+            VStack(spacing: 0) {
+                OnboardingHeaderRow(exit: exit)
 
-            OnboardingShortWindowScroll(isEnabled: scrollsWhenShort) {
-                VStack(spacing: 0) {
-                    Spacer(minLength: minimumEdgeSpacing)
+                OnboardingShortWindowScroll(isEnabled: scrollsWhenShort) {
+                    VStack(spacing: 0) {
+                        Spacer(minLength: minimumEdgeSpacing)
 
-                    hero
+                        hero
 
-                    // Capped, unlike the `Spacer` above the hero, so the pane's spare height collects at
-                    // the top instead of being split evenly across the hero. See
-                    // `maximumHeroToContentSpacing`.
-                    //
-                    // The floor yields to the ceiling rather than fighting it: a pane that wants this gap
-                    // held tighter than its own margins — the sign-up pane does — would otherwise clamp a
-                    // `minLength` above `maxHeight`, and the two would disagree about a gap neither is
-                    // wrong about.
-                    Spacer(minLength: min(minimumEdgeSpacing, maximumHeroToContentSpacing))
-                        .frame(maxHeight: maximumHeroToContentSpacing)
+                        // Capped, unlike the `Spacer` above the hero, so the pane's spare height collects at
+                        // the top instead of being split evenly across the hero. See
+                        // `maximumHeroToContentSpacing`.
+                        //
+                        // The floor yields to the ceiling rather than fighting it: a pane that wants this gap
+                        // held tighter than its own margins — the sign-up pane does — would otherwise clamp a
+                        // `minLength` above `maxHeight`, and the two would disagree about a gap neither is
+                        // wrong about.
+                        Spacer(minLength: min(minimumEdgeSpacing, maximumHeroToContentSpacing))
+                            .frame(maxHeight: maximumHeroToContentSpacing)
 
-                    VStack(spacing: OnboardingLayout.contentToActionsSpacing) {
-                        content
+                        VStack(spacing: OnboardingLayout.contentToActionsSpacing) {
+                            content
 
-                        VStack(spacing: OnboardingLayout.actionSpacing) {
-                            actions
+                            VStack(spacing: OnboardingLayout.actionSpacing) {
+                                actions
+                            }
                         }
-                    }
-                    .frame(width: OnboardingLayout.contentWidth)
+                        .frame(width: OnboardingLayout.contentWidth)
 
-                    // Flexible, and the twin of the `Spacer` above the hero rather than a fixed inset.
-                    // A fixed one made every point of spare height land *above* the hero, so a tall
-                    // window pushed the whole group onto the bottom edge; two flexible ends split it and
-                    // the group sits centred with real air under the buttons. `minimumEdgeSpacing`
-                    // is the floor, for the short window where there is nothing to split.
-                    Spacer(minLength: minimumEdgeSpacing)
+                        // Flexible, and the twin of the `Spacer` above the hero rather than a fixed inset.
+                        // A fixed one made every point of spare height land *above* the hero, so a tall
+                        // window pushed the whole group onto the bottom edge; two flexible ends split it and
+                        // the group sits centred with real air under the buttons. `minimumEdgeSpacing`
+                        // is the floor, for the short window where there is nothing to split.
+                        Spacer(minLength: minimumEdgeSpacing)
+                    }
                 }
             }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background {
-            // Native window reading surface (F02): adapts automatically in Light and Dark mode.
-            Color(nsColor: .windowBackgroundColor)
-                .ignoresSafeArea()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                // Native window reading surface (F02): adapts automatically in Light and Dark mode.
+                Color(nsColor: .windowBackgroundColor)
+                    .ignoresSafeArea()
+            }
         }
     }
 }
@@ -195,6 +209,113 @@ extension OnboardingHeaderRow where Accessory == EmptyView {
     }
 }
 
+/// Where the onboarding panes are drawn: filling the window, for a first profile, or as the Add
+/// Profile sheet over a signed-in workspace (M-13, M-14).
+enum OnboardingPresentation {
+    case window
+    case sheet
+}
+
+extension EnvironmentValues {
+    @Entry var onboardingPresentation = OnboardingPresentation.window
+}
+
+/// An onboarding pane as the Add Profile sheet (M-31): one content-sized column under a title, and
+/// the pane's way out followed by its actions in a trailing footer of large capsules. The pane's
+/// controls, their order, enabled states and actions are the same as in the window.
+struct OnboardingSheetColumn<Hero: View, Content: View, Actions: View>: View {
+    let exit: OnboardingExitControl?
+    let showsHero: Bool
+    let hero: Hero
+    let content: Content
+    let actions: Actions
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(L10n.string("Add Profile"))
+                .font(.title3.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+                .padding([.horizontal, .top], 20)
+
+            // The form scrolls once the sheet is shorter than it (the sign-up pane with its privacy
+            // note open, on a short screen), as `OnboardingShortWindowScroll` does in the window;
+            // the title and the footer stay put.
+            OnboardingSheetScroll {
+                VStack(alignment: .leading, spacing: 16) {
+                    if showsHero {
+                        hero
+                            .frame(maxWidth: .infinity)
+                    }
+
+                    content
+                }
+                .frame(width: OnboardingLayout.contentWidth, alignment: .leading)
+                .padding(.horizontal, 20)
+                .padding(.top, 16)
+            }
+
+            HStack {
+                Spacer(minLength: 0)
+
+                if let exit {
+                    OnboardingSheetExitButton(exit: exit)
+                }
+
+                actions
+            }
+            .controlSize(.large)
+            .wnButtonShape(.capsule)
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
+        }
+    }
+}
+
+/// A scroll view as tall as its content, and no taller than the sheet can be: a fitted sheet gets
+/// the content's height, and a constrained one scrolls the content instead of clipping the footer.
+private struct OnboardingSheetScroll<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        OnboardingSheetScrollLayout {
+            ScrollView {
+                content()
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+    }
+}
+
+/// Sizes its one subview to the subview's ideal height, capped at the height offered. A
+/// `ScrollView`'s ideal height is its content's.
+private struct OnboardingSheetScrollLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let subview = subviews.first else { return .zero }
+        let ideal = subview.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        return CGSize(
+            width: proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? ideal.width,
+            height: proposal.height.map { min($0, ideal.height) } ?? ideal.height
+        )
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+    }
+}
+
+/// The pane's way out as a footer button: `Cancel` on the welcome pane, which is also the sheet's
+/// Escape, and `Back` on the panes behind it, whose Escape stays with the pane's own exit command.
+private struct OnboardingSheetExitButton: View {
+    let exit: OnboardingExitControl
+
+    var body: some View {
+        Button(L10n.string(exit.helpKey), action: exit.action)
+            .wnSecondaryButtonStyle()
+            .keyboardShortcut(exit.isCancel ? .cancelAction : nil)
+            .accessibilityIdentifier(exit.accessibilityIdentifier)
+    }
+}
+
 /// The part of an onboarding pane under its header row, scrolling once it is taller than the
 /// window when `isEnabled`.
 ///
@@ -244,4 +365,28 @@ struct OnboardingShortWindowScroll<Content: View>: View {
         }
     }
     .frame(width: 400, height: 160)
+}
+
+#Preview("Sheet") {
+    OnboardingSheetColumn(
+        exit: .cancel {},
+        showsHero: false,
+        hero: EmptyView(),
+        content: OnboardingMessageLine(message: nil),
+        actions: Group {
+            OnboardingActionButton(title: "Sign In", tier: .secondary) {}
+            OnboardingActionButton(title: "Sign Up", tier: .primary) {}
+        }
+    )
+    .environment(\.onboardingPresentation, .sheet)
+}
+
+#Preview("Sheet exit button") {
+    HStack {
+        OnboardingSheetExitButton(exit: .cancel {})
+        OnboardingSheetExitButton(exit: .back {})
+    }
+    .controlSize(.large)
+    .wnButtonShape(.capsule)
+    .padding()
 }

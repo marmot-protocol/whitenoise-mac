@@ -201,7 +201,8 @@ struct MessengerCommands: Commands {
                     !canUseMessenger || messenger?.workspace.isChatListVisible != true || sidebarSearchFocus == nil)
             }
         }
-        SidebarCommands()
+        // No SidebarCommands: the chat list can't be hidden for now (M-19), so View › Hide Sidebar
+        // would be a command with nothing to do.
         InspectorCommands()
         CommandMenu(L10n.string("Conversation", locale: locale)) {
             if let messenger, let conversation, conversation.accountID == messenger.accountID,
