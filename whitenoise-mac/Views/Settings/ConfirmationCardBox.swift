@@ -58,7 +58,8 @@ struct PillFieldNote: View {
 
 #Preview("Confirmation card box") {
     VStack(spacing: 12) {
-        ConfirmationWarningNote(text: "Removes this account and all of its local data from this Mac. This can’t be undone.")
+        ConfirmationWarningNote(
+            text: "Removes this account and all of its local data from this Mac. This can’t be undone.")
         PillFieldNote(text: "Type “Mara Vale” to confirm.")
     }
     .padding(20)

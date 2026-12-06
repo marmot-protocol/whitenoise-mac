@@ -54,15 +54,17 @@ struct DeleteProfileSettingsView: View {
             }
         }
         .onAppear { model.beginVisit() }
-        .sheet(isPresented: $isConfirming, onDismiss: { model.confirmation = "" }) {
-            DeleteProfileConfirmationCard(
-                model: model,
-                account: account,
-                challenge: challenge,
-                isAccountMutationInProgress: isAccountMutationInProgress,
-                onClose: { isConfirming = false }
-            )
-        }
+        .sheet(
+            isPresented: $isConfirming, onDismiss: { model.confirmation = "" },
+            content: {
+                DeleteProfileConfirmationCard(
+                    model: model,
+                    account: account,
+                    challenge: challenge,
+                    isAccountMutationInProgress: isAccountMutationInProgress,
+                    onClose: { isConfirming = false }
+                )
+            })
     }
 }
 
@@ -169,7 +171,8 @@ struct DeleteProfileConfirmationCard: View {
             VStack(alignment: .leading, spacing: 16) {
                 // What cannot be undone, in the gray warning box (M-146).
                 ConfirmationWarningNote(
-                    text: L10n.string("Removes this account and all of its local data from this Mac. This can’t be undone.")
+                    text: L10n.string(
+                        "Removes this account and all of its local data from this Mac. This can’t be undone.")
                 )
 
                 VStack(alignment: .leading, spacing: 12) {
