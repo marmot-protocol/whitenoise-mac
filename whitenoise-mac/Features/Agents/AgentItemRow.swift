@@ -181,9 +181,10 @@ private struct AgentItemBodyView: View {
         case .message:
             AgentPlainText(text: item.text)
         case .reasoning:
-            AgentCollapsedText(label: L10n.string("Reasoning"), text: item.text, monospaced: false)
+            AgentCollapsedText(
+                label: L10n.string("Reasoning"), text: item.text, monospaced: false, onCopy: actions.copyText)
         case .tool(let tool):
-            AgentToolBodyView(item: item, tool: tool)
+            AgentToolBodyView(item: item, tool: tool, actions: actions)
         case .approval(let approval):
             AgentApprovalBodyView(message: message, item: item, approval: approval, actions: actions)
         case .question(let question):
@@ -227,7 +228,11 @@ struct AgentCollapsedText: View {
     let text: String
     var monospaced = true
     var note: String?
+    /// Copies the full, untruncated `text` concealed from clipboard history.
+    var onCopy: (@MainActor (String) -> Void)?
     @State private var isExpanded = false
+    @State private var copyConfirmation = CopyConfirmation()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         if !text.isEmpty {
@@ -253,9 +258,38 @@ struct AgentCollapsedText: View {
                 }
                 .padding(.top, 4)
             } label: {
-                Text(verbatim: label)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(WNColor.backgroundContentSecondary)
+                HStack(spacing: 8) {
+                    Text(verbatim: label)
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(WNColor.backgroundContentSecondary)
+                        .lineLimit(1)
+                    if let onCopy {
+                        Spacer(minLength: 8)
+                        Button {
+                            onCopy(text)
+                            copyConfirmation.confirm(reduceMotion: reduceMotion)
+                            AccessibilityNotification.Announcement(L10n.string("Copied")).post()
+                        } label: {
+                            Label(
+                                copyConfirmation.isConfirming ? L10n.string("Copied") : L10n.string("Copy"),
+                                systemImage: copyConfirmation.isConfirming ? "checkmark" : "doc.on.doc"
+                            )
+                            .font(.caption)
+                            .foregroundStyle(
+                                copyConfirmation.isConfirming
+                                    ? WNColor.intentionSuccessContent : WNColor.backgroundContentSecondary
+                            )
+                            .contentTransition(.symbolEffect(.replace))
+                        }
+                        .buttonStyle(.borderless)
+                        .controlSize(.small)
+                        .help(L10n.string("Copy"))
+                        .accessibilityLabel(L10n.string("Copy"))
+                    }
+                }
+            }
+            .onDisappear {
+                copyConfirmation.reset()
             }
         }
     }
@@ -335,6 +369,7 @@ struct AgentStopButton: View {
 private struct AgentToolBodyView: View {
     let item: AgentItem
     let tool: AgentToolBody
+    let actions: AgentRowActions
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -367,14 +402,22 @@ private struct AgentToolBodyView: View {
             }
             if tool.kind == "edit", let diff = AgentItemPresentation.diff(tool) {
                 AgentCollapsedText(
-                    label: L10n.string("Diff"), text: diff, note: AgentItemPresentation.diffCutNote(item))
+                    label: L10n.string("Diff"),
+                    text: diff,
+                    note: AgentItemPresentation.diffCutNote(item),
+                    onCopy: actions.copyText
+                )
             }
             if let input = tool.input, !input.isEmpty, tool.kind != "command" {
-                AgentCollapsedText(label: L10n.string("Input"), text: input)
+                AgentCollapsedText(label: L10n.string("Input"), text: input, onCopy: actions.copyText)
             }
             if let output = tool.output, !output.isEmpty {
                 AgentCollapsedText(
-                    label: L10n.string("Output"), text: output, note: AgentItemPresentation.outputCutNote(item, tool))
+                    label: L10n.string("Output"),
+                    text: output,
+                    note: AgentItemPresentation.outputCutNote(item, tool),
+                    onCopy: actions.copyText
+                )
             } else if let note = AgentItemPresentation.outputCutNote(item, tool) {
                 AgentDetailLine(text: note)
             }
@@ -745,7 +788,8 @@ private struct AgentSessionBodyView: View {
             if let commands = session.commands, !commands.isEmpty {
                 AgentCollapsedText(
                     label: String(format: L10n.string("Slash commands: %@"), String(commands.count)),
-                    text: commands.map(AgentItemPresentation.commandLine).joined(separator: "\n")
+                    text: commands.map(AgentItemPresentation.commandLine).joined(separator: "\n"),
+                    onCopy: actions.copyText
                 )
             }
         }

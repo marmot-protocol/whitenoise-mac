@@ -2,7 +2,7 @@ import Foundation
 
 /// The words and symbols an agent row draws from its item. Pure, so tests can read them.
 nonisolated enum AgentItemPresentation {
-    /// The most of any one text a row lays out; the rest is left for Copy Text.
+    /// The most of any one text a row lays out; the disclosure’s Copy action still copies the full text.
     static let maxDisplayedCharacters = 20_000
 
     static func bounded(_ text: String) -> String {
