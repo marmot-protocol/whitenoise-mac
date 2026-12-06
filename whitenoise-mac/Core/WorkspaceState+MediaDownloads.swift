@@ -47,7 +47,11 @@ extension WorkspaceState {
         mediaDownloadingMessageIds.contains(message.id)
     }
 
-    /// Download `attachments` to where the user says and report the outcome as a toast.
+    /// Download `attachments` to where the user says and report the outcome.
+    ///
+    /// Returns whether every attachment was saved, for the control that started it to show; `nil`
+    /// when nothing ran — another gesture on this message is still going, or the user cancelled
+    /// the panel.
     ///
     /// Where is the default folder — Downloads, or the one picked in Storage settings (or by the
     /// panel when the default could not be opened) — unless the user has turned on "Always ask
@@ -57,14 +61,15 @@ extension WorkspaceState {
     /// download-everything button both target the same message, and a double click should not
     /// leave two copies of the same photo in that folder. Writes across *different* messages are
     /// serialized a level down, by `MediaDownloadWriter`.
-    func downloadMediaAttachments(_ attachments: [MessageMediaAttachment], for message: MessageItem) async {
-        guard !attachments.isEmpty, !mediaDownloadingMessageIds.contains(message.id) else { return }
+    @discardableResult
+    func downloadMediaAttachments(_ attachments: [MessageMediaAttachment], for message: MessageItem) async -> Bool? {
+        guard !attachments.isEmpty, !mediaDownloadingMessageIds.contains(message.id) else { return nil }
         mediaDownloadingMessageIds.insert(message.id)
         defer { mediaDownloadingMessageIds.remove(message.id) }
 
         // No destination means the user closed the panel without choosing. That is a cancelled
         // gesture, not a failure — no toast, nothing written.
-        guard let destination = resolveMediaDownloadDestination(for: attachments, of: message) else { return }
+        guard let destination = resolveMediaDownloadDestination(for: attachments, of: message) else { return nil }
         defer { if case .folder(let access) = destination { access.release() } }
 
         var savedFileURLs: [URL] = []
@@ -106,6 +111,7 @@ extension WorkspaceState {
         }
 
         presentMediaDownloadFeedback(savedFileURLs: savedFileURLs, failedCount: failedCount)
+        return failedCount == 0
     }
 
     /// Where one download gesture writes. `nil` means the user cancelled.

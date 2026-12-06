@@ -17,6 +17,9 @@ struct MessageMediaDownloadAction {
     /// click must not leave two copies of the same photo in the folder.
     let isInFlight: Bool
     let perform: @MainActor () -> Void
+    /// The same gesture, awaited: whether every file was saved, `nil` when nothing ran (another
+    /// download on this message, or a cancelled panel). The hover strip shows it briefly (E06).
+    let run: @MainActor () async -> Bool?
 
     /// Every attachment on the message — the hover strip and the right-click menu.
     init?(message: MessageItem, workspace: WorkspaceState) {
@@ -39,5 +42,6 @@ struct MessageMediaDownloadAction {
         perform = {
             Task { await workspace.downloadMediaAttachments(attachments, for: message) }
         }
+        run = { await workspace.downloadMediaAttachments(attachments, for: message) }
     }
 }

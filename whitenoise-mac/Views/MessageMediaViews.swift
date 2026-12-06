@@ -3872,12 +3872,7 @@ struct MessageInlineActions: View {
                 // this is the action people reach for, and burying it one popover deep is the same
                 // mistake the retry affordance made.
                 if let download, !foldsDownloadIntoMenu {
-                    Button(action: download.perform) {
-                        MessageInlineActionIcon(systemName: "square.and.arrow.down", label: download.title)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(download.isInFlight)
-                    .help(download.title)
+                    MessageInlineDownloadButton(download: download)
                 }
 
                 if message.supportsChatActions {
@@ -3948,6 +3943,68 @@ struct MessageInlineActionIcon: View {
             .accessibilityLabel(label)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.08), value: isHovering)
             .onHover { isHovering = $0 }
+    }
+}
+
+/// The hover strip's Download, which reports in place (E06): a spinner while the files are
+/// fetched and written, then a checkmark — or a cross when any failed — for two seconds before it
+/// is Download again. There is no notice elsewhere, so this is the whole of the feedback; once the
+/// pointer leaves the row the strip goes, and with it any outcome still showing.
+struct MessageInlineDownloadButton: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let download: MessageMediaDownloadAction
+    /// The finished gesture's outcome while it shows: true saved, false failed.
+    @State private var outcome: Bool?
+    @State private var isRunning = false
+    @State private var feedbackTask: Task<Void, Never>?
+
+    static let outcomeDuration: Duration = .seconds(2)
+
+    var body: some View {
+        let inFlight = isRunning || download.isInFlight
+        Button(action: start) {
+            Group {
+                if inFlight {
+                    ProgressView()
+                        .controlSize(.small)
+                        .frame(width: MessageInlineActionIcon.size, height: MessageInlineActionIcon.size)
+                        .background(Circle().fill(WNColor.fillTertiary))
+                        .accessibilityLabel(L10n.string("Downloading…"))
+                } else {
+                    switch outcome {
+                    case true?:
+                        MessageInlineActionIcon(systemName: "checkmark", label: download.title)
+                    case false?:
+                        MessageInlineActionIcon(systemName: "xmark", label: L10n.string("Couldn't download"))
+                    case nil:
+                        MessageInlineActionIcon(systemName: "square.and.arrow.down", label: download.title)
+                    }
+                }
+            }
+            .contentTransition(.symbolEffect(.replace))
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: inFlight)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: outcome)
+        }
+        .buttonStyle(.plain)
+        .disabled(inFlight)
+        .help(outcome == false ? L10n.string("Couldn't download") : download.title)
+        .onDisappear { feedbackTask?.cancel() }
+    }
+
+    private func start() {
+        feedbackTask?.cancel()
+        outcome = nil
+        isRunning = true
+        let run = download.run
+        feedbackTask = Task { @MainActor in
+            let result = await run()
+            isRunning = false
+            guard let result, !Task.isCancelled else { return }
+            outcome = result
+            try? await Task.sleep(for: Self.outcomeDuration)
+            guard !Task.isCancelled else { return }
+            outcome = nil
+        }
     }
 }
 
