@@ -8,6 +8,7 @@
 
 import Foundation
 import MarmotKit
+import SwiftUI
 import Testing
 import UniformTypeIdentifiers
 
@@ -425,12 +426,24 @@ struct ProfileKeysViewModelTests {
     @Test func leavingThePageConcealsARevealedKey() async {
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
         let model = makeModel(runtime: runtime)
+        var isShowingKeys = false
+        let page = ProfileKeysSettingsView(model: model)
+            .environment(WorkspaceState.preview())
+            .onAppear { isShowingKeys = true }
+        let host = HostedViewWindow(EmptyView(), size: CGSize(width: 600, height: 640))
+        defer { host.close() }
+        let content = NSHostingView(rootView: AnyView(page))
+        host.window.contentView = content
+        #expect(await host.settle { isShowingKeys })
+
+        model.request(.reveal)
         model.confirm(.reveal)
         await model.actionTask?.value
+        #expect(model.isRevealed)
 
-        model.reset()
-
-        #expect(!model.isRevealed)
+        // Leaving Settings removes this page while its account-scoped model stays alive.
+        content.rootView = AnyView(EmptyView())
+        #expect(await host.settle { !model.isRevealed })
     }
 }
 

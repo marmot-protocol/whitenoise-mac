@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import whitenoise_mac
@@ -70,6 +71,42 @@ struct WebImageSearchViewModelTests {
         #expect(model.results.isEmpty)
         #expect(model.answeredQuery == nil)
         #expect(model.phase == .idle)
+    }
+
+    @Test func clearingTheSearchFieldCancelsItsRequestAndKeepsTheHeldPicture() async throws {
+        let client = GatedImageSearchClient()
+        let model = WebImageSearchViewModel(client: client)
+        model.query = "mountain"
+        let initial = Task { await model.search() }
+        await client.waitForRequests(1)
+        await client.answer(query: "mountain", with: [Self.result("selected")])
+        await initial.value
+        let held = try #require(model.results.first)
+        model.select(held)
+
+        model.query = "marmot"
+        let search = Task { await model.search() }
+        await client.waitForRequests(2)
+        var isShowingSearch = false
+        let sheet = WebImageSearchSheet(model: model, onCancel: {}, onNext: { _ in }) {
+            EmptyView()
+        } sources: {
+            EmptyView()
+        }
+        .onAppear { isShowingSearch = true }
+        let host = HostedViewWindow(sheet, size: CGSize(width: 620, height: 600))
+        defer { host.close() }
+        #expect(await host.settle { isShowingSearch })
+
+        model.query = ""
+        #expect(await host.settle { model.phase == .idle })
+        await client.answer(query: "marmot", with: [])
+        await search.value
+
+        #expect(model.phase == .idle)
+        #expect(model.answeredQuery == nil)
+        #expect(model.selection == held)
+        #expect(await client.requestCount == 2)
     }
 
     /// Last request wins: a slow earlier search that resolves after a newer one must not replace
@@ -323,7 +360,7 @@ struct WebImageSearchViewModelTests {
 /// made to resolve in the opposite order to the one they were issued in.
 private actor GatedImageSearchClient: GroupImageSearchClient {
     private var pending: [(query: String, continuation: CheckedContinuation<GroupImageSearchPage, Never>)] = []
-    private var requestCount = 0
+    private(set) var requestCount = 0
     private var requestWaiters: [(count: Int, continuation: CheckedContinuation<Void, Never>)] = []
 
     func searchImages(query: String, page: Int) async throws -> GroupImageSearchPage {
