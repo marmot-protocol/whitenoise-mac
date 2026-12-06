@@ -34,11 +34,20 @@ struct WNToggle<Label: View>: View {
         Group {
             switch presentation {
             case .switch:
-                Toggle(isOn: $isOn) { label }
-                    .toggleStyle(.switch)
-                    // A setting may disable itself while its change saves. Keep its native
-                    // switch in place and dim the knob with the row (C01).
-                    .opacity(isEnabled ? 1 : 0.5)
+                // A setting can disable itself while saving. Keep the switch in place and dim
+                // only its knob. The system already dims the label (C01).
+                LabeledContent {
+                    Toggle(isOn: $isOn) { label }
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                        .opacity(isEnabled ? 1 : 0.5)
+                } label: {
+                    // Keep the label clickable. The switch owns the keyboard stop and name.
+                    Button { isOn.toggle() } label: { label }
+                        .buttonStyle(.plain)
+                        .focusable(false)
+                        .accessibilityHidden(true)
+                }
             case .checkbox:
                 Toggle(isOn: $isOn) { label }.toggleStyle(.checkbox)
             }
