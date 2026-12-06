@@ -2185,6 +2185,7 @@ struct MessageBubbleMedia {
 struct MessageImageGalleryPresentation: Identifiable, Equatable {
     let id: String
     let message: MessageItem
+    /// The message's photos, or for a video's Full Screen button that video alone.
     let imageAttachments: [MessageMediaAttachment]
     let initialIndex: Int
 
@@ -2195,6 +2196,15 @@ struct MessageImageGalleryPresentation: Identifiable, Equatable {
         self.message = message
         self.imageAttachments = imageAttachments
         self.initialIndex = imageAttachments.firstIndex(of: initialAttachment) ?? 0
+    }
+
+    /// A video's Full Screen button: the viewer opened on that video alone. The shell routes it
+    /// like a photo, so the chat's shared media opens positioned on the video.
+    init(message: MessageItem, video: MessageMediaAttachment) {
+        self.id = "\(message.id)-video-\(video.id)"
+        self.message = message
+        self.imageAttachments = [video]
+        self.initialIndex = 0
     }
 }
 
@@ -2388,6 +2398,16 @@ struct MessageVisualMediaTile: View {
         return own == .none && overflowImage != nil ? .openImageGallery : own
     }
 
+    /// Full Screen on a video. Nil while MDK holds no slot for it (an own send still going out):
+    /// the viewer pages through the chat's shared media and would not find it there.
+    private var openVideoViewer: (() -> Void)? {
+        guard attachment.localTarget(in: message) != nil else { return nil }
+        let message = message
+        let attachment = attachment
+        let open = onOpenImageGallery
+        return { open(MessageImageGalleryPresentation(message: message, video: attachment)) }
+    }
+
     private func performPrimaryAction() {
         switch tapAction {
         case .retryDownload:
@@ -2438,7 +2458,8 @@ struct MessageVisualMediaTile: View {
                     download: download,
                     attachment: attachment,
                     isOutgoing: isOutgoing,
-                    size: size
+                    size: size,
+                    onOpenViewer: openVideoViewer
                 )
             case .audio, .file:
                 placeholder(systemImage: attachment.kind.systemImageName, isLoading: false)
@@ -3277,10 +3298,13 @@ struct MessageAudioAttachmentPlayer: View {
 }
 
 struct MessageVideoAttachmentPlayer: View {
+    @Environment(\.displayScale) private var displayScale
     let download: MessageMediaDownload
     let attachment: MessageMediaAttachment
     let isOutgoing: Bool
     let size: CGSize
+    /// Opens the video in the full-window viewer. Nil draws no Full Screen button.
+    var onOpenViewer: (() -> Void)? = nil
 
     @State private var player: AVPlayer?
     @State private var playbackURL: URL?
@@ -3289,9 +3313,20 @@ struct MessageVideoAttachmentPlayer: View {
     @State private var playbackPreparationID: UUID?
     @State private var playbackTask: Task<Void, Never>?
     @State private var endOfPlaybackObserver: NSObjectProtocol?
+    /// The video's first frame, drawn under the play disc until playback starts.
+    @State private var poster: NSImage?
+    @State private var isVisible = false
+    @State private var isHovering = false
 
     private var isPreparingPlayback: Bool {
         playbackPreparationID != nil
+    }
+
+    /// What the poster is read for: nil while the tile is off screen, so an eager transcript does
+    /// not decrypt every video it has loaded to a scratch file just to draw a frame nobody sees.
+    private var posterRequest: String? {
+        guard isVisible, poster == nil else { return nil }
+        return "\(attachment.id)|\(download.payload.id)"
     }
 
     var body: some View {
@@ -3300,6 +3335,7 @@ struct MessageVideoAttachmentPlayer: View {
                 VideoPlayer(player: player)
                     .frame(width: size.width, height: size.height)
                     .background(WNColor.shadow)
+                VideoHoverPlayPauseButton(player: player, isHovering: isHovering)
             } else {
                 Button(action: activatePlayback) {
                     playbackPlaceholder
@@ -3315,13 +3351,31 @@ struct MessageVideoAttachmentPlayer: View {
             }
         }
         .frame(width: size.width, height: size.height)
+        // Top-right, opposite where AVKit's own buttons start, and shown with them on hover.
+        .overlay(alignment: .topTrailing) {
+            if let onOpenViewer {
+                MessageVideoFullScreenButton {
+                    player?.pause()
+                    onOpenViewer()
+                }
+                .padding(8)
+                .opacity(isHovering ? 1 : 0)
+                .allowsHitTesting(isHovering)
+                .animation(.easeOut(duration: 0.12), value: isHovering)
+            }
+        }
         .contentShape(Rectangle())
+        .onHover { isHovering = $0 }
         // Transcript rows are intentionally eager, so scrolling this tile out of the viewport
         // does not trigger onDisappear. Tear down here as well to release the player and delete
         // its decrypted playback scratch file as soon as the tile is no longer visible.
         .onTranscriptVisibilityChange(threshold: 0.01) { isVisible in
+            self.isVisible = isVisible
             guard !isVisible else { return }
             tearDownPlayback()
+        }
+        .task(id: posterRequest) {
+            await loadPoster()
         }
         .onDisappear {
             tearDownPlayback()
@@ -3339,19 +3393,21 @@ struct MessageVideoAttachmentPlayer: View {
     }
 
     // Chrome that sits over a video frame, so it follows the other clients' media pairing rather
-    // than the app surface's: `overlayTertiary` for the scrim (black at 50% in both appearances,
-    // since a video frame is not light or dark in a way the palette can know) and
-    // `fillContentQuaternary` for everything drawn on it. The play disc is iOS's transcript tile
-    // (`VideoPreviewPlayOverlay(diameter: 34, style: .transcriptTile)`): a 17 pt semibold glyph
-    // on black at 0.4.
+    // than the app surface's: the first frame where it has been read, else `overlayTertiary` for
+    // the scrim (black at 50% in both appearances, since a video frame is not light or dark in a
+    // way the palette can know), and `fillContentQuaternary` for everything drawn on it.
     private var playbackPlaceholder: some View {
         ZStack {
-            WNColor.overlayTertiary
-            Image(systemName: didFail ? "arrow.clockwise" : "play.fill")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(WNColor.fillContentQuaternary)
-                .frame(width: 34, height: 34)
-                .background(Color.black.opacity(0.4), in: Circle())
+            if let poster {
+                Image(nsImage: poster)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: size.width, height: size.height)
+                    .clipped()
+            } else {
+                WNColor.overlayTertiary
+            }
+            VideoPlaybackDisc(systemName: didFail ? "arrow.clockwise" : "play.fill")
 
             if isLoading {
                 ProgressView()
@@ -3363,6 +3419,20 @@ struct MessageVideoAttachmentPlayer: View {
         }
         .frame(width: size.width, height: size.height)
         .contentShape(Rectangle())
+    }
+
+    /// Reads the first frame from a scratch copy of the video made for it alone, deleted as soon
+    /// as the frame is read (or the read is cancelled), so the poster leaves no plaintext behind.
+    private func loadPoster() async {
+        guard posterRequest != nil else { return }
+        guard let url = await MessageMediaPlaybackFileStore.fileURL(attachment: attachment, download: download)
+        else { return }
+        defer { MessageMediaPlaybackFileStore.remove(at: url) }
+        guard !Task.isCancelled else { return }
+        let maxPixelSize = max(size.width, size.height) * max(1, displayScale) * mediaThumbnailOversample
+        let frame = await RetainedVideoPoster.firstFrame(of: url, maxPixelSize: maxPixelSize)
+        guard !Task.isCancelled else { return }
+        poster = frame
     }
 
     private func activatePlayback() {
@@ -3382,6 +3452,7 @@ struct MessageVideoAttachmentPlayer: View {
 
     private func resetForAttachmentChange() {
         didFail = false
+        poster = nil
         tearDownPlayback()
     }
 
@@ -3435,7 +3506,7 @@ struct MessageVideoAttachmentPlayer: View {
             return
         }
         playbackURL = url
-        let next = AVPlayer(url: url)
+        let next = AVPlayer.attachmentPlayer(url: url)
         player = next
         observeEndOfPlayback(for: next)
         next.play()
@@ -3475,6 +3546,33 @@ struct MessageVideoAttachmentPlayer: View {
             playbackURL = nil
         }
     }
+}
+
+/// A bubble video's Full Screen button: opens the video in the full-window viewer, not the
+/// window's native full screen. A small dark glass disc like AVKit's own inline buttons.
+struct MessageVideoFullScreenButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "arrow.up.left.and.arrow.down.right")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(WNColor.fillContentQuaternary)
+                .frame(width: 28, height: 28)
+                .contentShape(Circle())
+                .wnFloatingGlass(in: Circle(), interactive: true)
+        }
+        .buttonStyle(.plain)
+        .environment(\.colorScheme, .dark)
+        .help(L10n.string("Full Screen"))
+        .accessibilityLabel(L10n.string("Full Screen"))
+    }
+}
+
+#Preview("Video Full Screen button") {
+    MessageVideoFullScreenButton {}
+        .padding(24)
+        .background(Color.gray)
 }
 
 enum MessageMediaPlaybackFileStore {
@@ -3729,7 +3827,11 @@ struct MessageImageGalleryContent: View {
                 }
                 .foregroundStyle(WNColor.fillContentQuaternary)
             case .loaded(let download):
-                DownsampledMessageGalleryImage(download: download, attachment: attachment, zoom: $zoom)
+                if attachment.kind == .video {
+                    MessageGalleryVideoPlayer(download: download, attachment: attachment)
+                } else {
+                    DownsampledMessageGalleryImage(download: download, attachment: attachment, zoom: $zoom)
+                }
             }
         }
         .autoDownloadMediaAttachment(
@@ -3739,6 +3841,88 @@ struct MessageImageGalleryContent: View {
             requiresScrollVisibility: false
         )
     }
+}
+
+/// A video opened from its bubble's Full Screen button when the gallery is the viewer that shows
+/// it: AVKit's controls over a scratch copy, playing because opening it was the request, with the
+/// hover play/pause disc. The copy is deleted when the video leaves, after the player lets go.
+struct MessageGalleryVideoPlayer: View {
+    let download: MessageMediaDownload
+    let attachment: MessageMediaAttachment
+    @State private var player: AVPlayer?
+    @State private var playbackURL: URL?
+    @State private var didFail = false
+    @State private var isHovering = false
+
+    var body: some View {
+        ZStack {
+            if let player {
+                VideoPlayer(player: player)
+                VideoHoverPlayPauseButton(player: player, isHovering: isHovering)
+            } else if didFail {
+                Text(L10n.string("Couldn't open this video."))
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(WNColor.fillContentQuaternary)
+            } else {
+                ProgressView()
+                    .controlSize(.regular)
+                    .tint(WNColor.fillContentQuaternary)
+            }
+        }
+        .onHover { isHovering = $0 }
+        .task(id: download.payload.id) {
+            await load()
+        }
+        .onDisappear(perform: release)
+    }
+
+    private func load() async {
+        release()
+        didFail = false
+        guard let url = await MessageMediaPlaybackFileStore.fileURL(attachment: attachment, download: download)
+        else {
+            didFail = true
+            return
+        }
+        guard !Task.isCancelled else {
+            // Not held by the view yet, so nothing else would ever remove it.
+            MessageMediaPlaybackFileStore.remove(at: url)
+            return
+        }
+        playbackURL = url
+        let next = AVPlayer.attachmentPlayer(url: url)
+        player = next
+        next.play()
+    }
+
+    private func release() {
+        player?.pause()
+        player = nil
+        if let playbackURL {
+            MessageMediaPlaybackFileStore.remove(at: playbackURL)
+        }
+        playbackURL = nil
+    }
+}
+
+#Preview("Gallery video that cannot be read") {
+    let video = MessageMediaAttachment(
+        id: "video",
+        reference: MediaAttachmentReferenceFfi(
+            locators: [], ciphertextSha256: "", plaintextSha256: "", nonceHex: "", fileName: "clip.mov",
+            mediaType: "video/quicktime", version: .v2, sourceEpoch: 0, dim: "640x360", thumbhash: nil)
+    )
+    MessageGalleryVideoPlayer(
+        download: MessageMediaDownload(
+            payload: DownloadedMediaPayload(id: "preview", data: Data()),
+            fileName: "clip.mov",
+            mediaType: "video/quicktime",
+            sizeBytes: 0
+        ),
+        attachment: video
+    )
+    .frame(width: 480, height: 270)
+    .background(Color.black)
 }
 
 struct DownsampledMessageGalleryImage: View {
