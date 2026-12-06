@@ -83,6 +83,34 @@ struct PendingOutgoingMessageBubble: View {
                     isFailed: message.state == .failed,
                     onRetry: { workspace.retryPendingOutgoingMediaMessage(message.id) }
                 )
+            } else if isFilesOnly {
+                // Files alone, as the committed row: the shell hugs the widest file name or the
+                // caption, between the card's minimum and the album's width.
+                MessageBubbleColumn(
+                    spacing: MessageReplyMediaLayout.outerInset, maxWidth: MessageVisualMediaGrid.width
+                ) {
+                    ForEach(message.nonvisualAttachments) { attachment in
+                        PendingOutgoingMediaAttachmentRow(attachment: attachment)
+                            .frame(minWidth: MessageBubbleMedia.fileCardMinWidth, maxWidth: .infinity, alignment: .leading)
+                            .opacity(dimsForSend ? 0.55 : 1)
+                            .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
+                    }
+                    if !message.caption.isEmpty {
+                        PendingOutgoingMessageCaption(caption: message.caption)
+                            .opacity(dimsForSend ? 0.55 : 1)
+                            .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
+                    }
+                }
+                .overlay(alignment: .center) {
+                    if dimsForSend {
+                        PendingOutgoingUploadIndicator()
+                    }
+                }
+                .padding(MessageReplyMediaLayout.outerInset)
+                .background {
+                    MessageBubbleShape()
+                        .fill(MessagesPalette.sentBubble)
+                }
             } else {
                 // The committed row's media shell (M-197): media, then the caption on the text
                 // column, 6 pt in from the sent bubble's edge.
@@ -150,6 +178,12 @@ struct PendingOutgoingMessageBubble: View {
     /// Photos and videos, as the committed row's album.
     private var album: [PendingMediaAttachment] {
         message.visualAttachments.filter { !($0.kind == .image && AttachmentGIF.isGIF(mediaType: $0.mediaType)) }
+    }
+
+    /// Files and nothing visual, as the committed row's `MessageBubbleMedia.isFilesOnly`.
+    private var isFilesOnly: Bool {
+        message.visualAttachments.isEmpty && !message.nonvisualAttachments.isEmpty
+            && message.nonvisualAttachments.allSatisfy { $0.kind == .file }
     }
 
     /// The shell's content width, as the committed row's `MessageBubbleMedia.shellWidth`.

@@ -1367,7 +1367,9 @@ struct MessageBubble: View {
     }
 
     private var standardBubbleContent: some View {
-        MessageBubbleColumn(spacing: usesInsetShell ? MessageReplyMediaLayout.outerInset : 8) {
+        MessageBubbleColumn(
+            spacing: usesInsetShell ? MessageReplyMediaLayout.outerInset : 8, maxWidth: media.fileShellMaxWidth
+        ) {
             if showsDebugMetadata {
                 MessageDebugMetadataView(message: message, isOutgoing: message.isOutgoing)
             }
@@ -1412,10 +1414,16 @@ struct MessageBubble: View {
                         attachment: attachment,
                         isOutgoing: message.isOutgoing
                     )
-                    // Natural width is the shell's, so the column, which takes its widest part's
-                    // natural width, spans the shell instead of shrinking to a file name or to a
-                    // waveform's minimum and leaving the bubble's fill empty beside it.
-                    .frame(idealWidth: MessageVisualMediaGrid.width, maxWidth: .infinity, alignment: .leading)
+                    // Under photos or a GIF the card spans the shell they set. A bubble of files
+                    // alone hugs its widest part instead — the file name, the caption or the quote —
+                    // between `fileCardMinWidth` and the album's width, so no empty fill sits beside
+                    // a short name.
+                    .frame(
+                        minWidth: media.isFilesOnly ? MessageBubbleMedia.fileCardMinWidth : nil,
+                        idealWidth: media.isFilesOnly ? nil : MessageVisualMediaGrid.width,
+                        maxWidth: .infinity,
+                        alignment: .leading
+                    )
                     .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
                 }
             }
@@ -1994,11 +2002,15 @@ private struct BubbleBackground: View {
 /// like `MessageRowContentStack` (whitenoise-mac#205).
 struct MessageBubbleColumn: Layout {
     let spacing: CGFloat
+    /// Caps the width the column hands its parts, so a shell that follows its content (files
+    /// alone) still stops at the album's width. Nil leaves the offer as it is.
+    var maxWidth: CGFloat? = nil
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = Self.columnWidth(of: subviews, offeredWidth: proposal.width)
+        let offered = cappedWidth(proposal.width)
+        let width = Self.columnWidth(of: subviews, offeredWidth: offered)
         let height = subviews.map {
-            $0.sizeThatFits(Self.proposal(for: $0, columnWidth: width, offeredWidth: proposal.width)).height
+            $0.sizeThatFits(Self.proposal(for: $0, columnWidth: width, offeredWidth: offered)).height
         }
         .reduce(0, +)
         return CGSize(width: width, height: height + spacing * CGFloat(max(0, subviews.count - 1)))
@@ -2006,11 +2018,17 @@ struct MessageBubbleColumn: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var y = bounds.minY
+        let offered = cappedWidth(proposal.width)
         for subview in subviews {
-            let offer = Self.proposal(for: subview, columnWidth: bounds.width, offeredWidth: proposal.width)
+            let offer = Self.proposal(for: subview, columnWidth: bounds.width, offeredWidth: offered)
             subview.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading, proposal: offer)
             y += subview.sizeThatFits(offer).height + spacing
         }
+    }
+
+    private func cappedWidth(_ offered: CGFloat?) -> CGFloat? {
+        guard let maxWidth else { return offered }
+        return offered.map { min($0, maxWidth) } ?? maxWidth
     }
 
     /// A stretched part is offered the column's width; every other part the width the column was.
@@ -2087,11 +2105,24 @@ struct MessageBubbleMedia {
         !album.isEmpty || !inline.isEmpty
     }
 
+    /// Files and nothing visual: the shell follows its widest part rather than the album's width.
+    var isFilesOnly: Bool {
+        album.isEmpty && !inline.isEmpty && !inline.contains(where: isGIF)
+    }
+
+    /// The narrowest a file card gets, so a short name still reads as a card, not a chip.
+    static let fileCardMinWidth: CGFloat = 200
+
+    /// The widest a files-only shell's content grows: the album's width, as every other shell.
+    var fileShellMaxWidth: CGFloat? {
+        isFilesOnly ? MessageVisualMediaGrid.width : nil
+    }
+
     /// The shell's content width: a lone photo or video at its own width, as iOS's
     /// `MessageVisualMediaBubblePresentation.contentWidth`, else the album's full width. Nil for a
     /// bubble with no media, which hugs its text.
     var shellWidth: CGFloat? {
-        guard fillsShell else { return nil }
+        guard fillsShell, !isFilesOnly else { return nil }
         // A GIF or file under a lone photo spans the album's width, so the photo does not narrow it.
         if album.count == 1, inline.isEmpty {
             return MessageVisualMediaGrid.layout(for: album).size.width
@@ -2328,7 +2359,7 @@ struct MessageVisualMediaTile: View {
         case .idle, .loading:
             placeholder(systemImage: attachment.kind == .video ? "play.rectangle" : "photo", isLoading: true)
         case .failed:
-            placeholder(systemImage: "arrow.clockwise", isLoading: false, label: L10n.string("Retry"))
+            MessageMediaDownloadFailedPlaceholder(isVideo: attachment.kind == .video)
         case .loaded(let download):
             switch attachment.kind {
             case .image:
@@ -2385,6 +2416,40 @@ struct MessageVisualMediaTile: View {
             }
         }
     }
+}
+
+/// A photo or video that would not download: what went wrong, then Retry, on the tile's own
+/// placeholder fill and in its fixed frame, so the row keeps its height. The whole tile retries
+/// (`MessageVisualMediaTileTapAction.retryDownload`); the small Retry capsule says where to click
+/// without being a second target.
+struct MessageMediaDownloadFailedPlaceholder: View {
+    let isVideo: Bool
+
+    var body: some View {
+        ZStack {
+            WNColor.backgroundTertiary
+            VStack(spacing: 8) {
+                Text(isVideo ? L10n.string("Couldn't download video") : L10n.string("Couldn't download photo"))
+                    .font(.subheadline)
+                    .foregroundStyle(WNColor.messageReceivedSecondaryContent)
+                    .multilineTextAlignment(.center)
+                Label(L10n.string("Retry"), systemImage: "arrow.clockwise")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(WNColor.textPrimary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(WNColor.fillTertiary, in: .capsule)
+            }
+            .padding(12)
+        }
+    }
+}
+
+#Preview("Media download failed") {
+    MessageMediaDownloadFailedPlaceholder(isVideo: false)
+        .frame(width: 360, height: 240)
+        .clipShape(.rect(cornerRadius: 10))
+        .padding()
 }
 
 /// The "GIF" label at a loaded GIF's bottom-leading corner: iOS's 12 pt caption (the Mac's
