@@ -7,7 +7,8 @@ import SwiftUI
 /// 372 pt with a 140 pt minimum and no maximum), so the item's own thickness limits are set here.
 /// M-19.
 struct SplitColumnThicknessPin: NSViewRepresentable {
-    let width: CGFloat
+    /// The sidebar needs an explicit width. Chat Info owns its own width and only locks its divider.
+    var width: CGFloat?
 
     func makeNSView(context: Context) -> PinView { PinView(frame: .zero) }
 
@@ -19,7 +20,7 @@ struct SplitColumnThicknessPin: NSViewRepresentable {
     /// Pins again whenever it joins a window, so a split view AppKit attaches after the first
     /// SwiftUI update is still found.
     final class PinView: NSView {
-        var width: CGFloat = 0
+        var width: CGFloat?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -27,26 +28,24 @@ struct SplitColumnThicknessPin: NSViewRepresentable {
         }
 
         func pin() {
-            guard width > 0 else { return }
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.window != nil else { return }
                 var ancestor = self.superview
                 while let current = ancestor {
                     if let split = current as? NSSplitView,
-                        let controller = split.delegate as? NSSplitViewController,
-                        let item = controller.splitViewItems.first
+                        let controller = split.delegate as? NSSplitViewController
                     {
                         SplitDividerLock.lock(controller, splitView: split)
-                        if item.minimumThickness != self.width || item.maximumThickness != self.width {
-                            item.minimumThickness = self.width
-                            item.maximumThickness = self.width
+                        guard let width = self.width, let item = controller.splitViewItems.first else { return }
+                        if item.isCollapsed { item.isCollapsed = false }
+                        if item.canCollapse { item.canCollapse = false }
+                        if item.minimumThickness != width || item.maximumThickness != width {
+                            item.minimumThickness = width
+                            item.maximumThickness = width
                             if split.arrangedSubviews.count > 1 {
-                                split.setPosition(self.width, ofDividerAt: 0)
+                                split.setPosition(width, ofDividerAt: 0)
                             }
                         }
-                        // Chat info's inspector is a split view of its own, inside the detail
-                        // column: lock every one in the window.
-                        if let root = self.window?.contentView { SplitDividerLock.lockAll(in: root) }
                         return
                     }
                     ancestor = current.superview
@@ -77,15 +76,6 @@ enum SplitDividerLock {
         guard let locked = lockedClass(for: base, named: prefix + baseName) else { return }
         object_setClass(controller, locked)
         splitView.window?.invalidateCursorRects(for: splitView)
-    }
-
-    /// Locks every split view controller in `root`'s tree.
-    @MainActor
-    static func lockAll(in root: NSView) {
-        if let split = root as? NSSplitView, let controller = split.delegate as? NSSplitViewController {
-            lock(controller, splitView: split)
-        }
-        for subview in root.subviews { lockAll(in: subview) }
     }
 
     private static func lockedClass(for base: AnyClass, named name: String) -> AnyClass? {

@@ -1248,6 +1248,7 @@ private struct ConversationView: View {
                     )
                 }
             }
+            .background(SplitColumnThicknessPin())
             .inspectorColumnWidth(min: 280, ideal: 320, max: 420)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSTextView.didChangeSelectionNotification)) { _ in
