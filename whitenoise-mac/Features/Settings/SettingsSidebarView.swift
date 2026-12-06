@@ -161,13 +161,15 @@ struct SettingsSidebarView: View {
 
     private func openSwitcher() {
         // The mouse-up of the click that just closed the panel from outside it.
-        if let event = NSApp.currentEvent, event.timestamp - switcherClosedAt < 0.5 { return }
+        if ProcessInfo.processInfo.systemUptime - switcherClosedAt < 0.5 { return }
         switcherOpenedByKeyboard = NSApp.currentEvent?.type == .keyDown
         setSwitcherOpen(true)
     }
 
     private func dismissSwitcher() {
-        if let event = NSApp.currentEvent, event.type != .keyDown { switcherClosedAt = event.timestamp }
+        // The outside-click monitor runs before the click becomes the current event, so the clock,
+        // not the event, says when.
+        if NSApp.currentEvent?.type != .keyDown { switcherClosedAt = ProcessInfo.processInfo.systemUptime }
         setSwitcherOpen(false)
     }
 
