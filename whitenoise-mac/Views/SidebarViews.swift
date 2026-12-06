@@ -508,14 +508,6 @@ private struct SidebarFootModifier<Foot: View>: ViewModifier {
     @State private var panelHeight: CGFloat = 0
     /// How far above the foot the rows fade out.
     private let fadeHeight: CGFloat = 24
-    /// Under the toolbar, once the list is scrolled: rows fade in over the conversation's 18 pt ramp
-    /// (`TranscriptPinnedDateView.restingRampHeight`), which starts `topRampLift` above the
-    /// toolbar's lower edge, and are hidden above it.
-    private let topRampHeight: CGFloat = 18
-    private let topRampLift: CGFloat = 10
-    /// Whether the list is scrolled off its top. At the top nothing is under the toolbar, so the
-    /// first row shows in full.
-    @State private var isScrolled = false
 
     func body(content: Content) -> some View {
         // Rows are fully gone across the whole foot, the glass's transparent margins included, and
@@ -529,34 +521,13 @@ private struct SidebarFootModifier<Foot: View>: ViewModifier {
                 Color.clear.frame(height: footHeight + fadeHeight)
             }
             .sidebarBottomEdgeEffectHiddenIfAvailable()
-            .onScrollGeometryChange(for: Bool.self) { geometry in
-                geometry.contentOffset.y + geometry.contentInsets.top > 0.5
-            } action: { _, scrolled in
-                isScrolled = scrolled
-            }
             .mask {
-                // Laid out in the safe area, so rows are hidden under the toolbar. Once scrolled,
-                // they fade in the way the conversation's rows do under its header
-                // (`TranscriptEdgeFadeContainer`), on a ramp reaching a little up under the toolbar.
                 VStack(spacing: 0) {
-                    LinearGradient(
-                        stops: [
-                            .init(color: .clear, location: 0),
-                            .init(color: .black.opacity(0.35), location: 0.5),
-                            .init(color: .black, location: 1),
-                        ],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                    .overlay(Color.black.opacity(isScrolled ? 0 : 1))
-                    .frame(height: topRampHeight)
                     Color.black
                     LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
                         .frame(height: fadeHeight)
                     Color.clear.frame(height: covered)
                 }
-                .padding(.top, -topRampLift)
-                .animation(.easeOut(duration: 0.15), value: isScrolled)
             }
             .overlay(alignment: .bottom) {
                 foot.onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { footHeight = $0 }
