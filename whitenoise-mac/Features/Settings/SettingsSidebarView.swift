@@ -126,11 +126,13 @@ struct SettingsSidebarView: View {
                     highlightsFirstRow: switcherOpenedByKeyboard,
                     maxHeight: max(0, listFrame.height - top - Self.switcherPanelGap),
                     showsSettings: false,
+                    // The card's corners, so the two read as one family rather than stitched.
+                    cornerRadius: SettingsSidebarProfileCardMetrics.cornerRadius,
                     onChoose: chooseInSwitcher,
                     onDismiss: dismissSwitcher,
                     onResign: { setSwitcherOpen(false) }
                 )
-                .sidebarFootGlass()
+                .sidebarFootGlass(cornerRadius: SettingsSidebarProfileCardMetrics.cornerRadius)
                 .fixedSize(horizontal: false, vertical: true)
                 .shadow(color: Color(nsColor: .shadowColor).opacity(0.18), radius: 16, y: 4)
                 .frame(width: cardFrame.width)
@@ -169,7 +171,7 @@ struct SettingsSidebarView: View {
     private func dismissSwitcher() {
         // The outside-click monitor runs before the click becomes the current event, so the clock,
         // not the event, says when.
-        if NSApp.currentEvent?.type != .keyDown { switcherClosedAt = ProcessInfo.processInfo.systemUptime }
+        switcherClosedAt = ProcessInfo.processInfo.systemUptime
         setSwitcherOpen(false)
     }
 
