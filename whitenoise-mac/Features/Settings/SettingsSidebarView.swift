@@ -117,33 +117,38 @@ struct SettingsSidebarView: View {
             listFrame = $0
         }
         .overlay(alignment: .topLeading) {
-            if isSwitcherOpen {
-                let top = cardFrame.maxY - listFrame.minY + Self.switcherPanelGap
-                SidebarProfileSwitcherPanel(
-                    entries: switcherEntries,
-                    activeAccountId: account.id,
-                    isAccountMutationInProgress: isAccountMutationInProgress,
-                    highlightsFirstRow: switcherOpenedByKeyboard,
-                    maxHeight: max(0, listFrame.height - top - Self.switcherPanelGap),
-                    showsSettings: false,
-                    // The card's corners, so the two read as one family rather than stitched.
-                    cornerRadius: SettingsSidebarProfileCardMetrics.cornerRadius,
-                    onChoose: chooseInSwitcher,
-                    onDismiss: dismissSwitcher,
-                    onResign: { setSwitcherOpen(false) }
-                )
-                // The profile card's own surface, so the panel reads as part of it.
-                .background(
-                    Color(nsColor: .controlBackgroundColor),
-                    in: RoundedRectangle(cornerRadius: SettingsSidebarProfileCardMetrics.cornerRadius, style: .continuous)
-                )
-                .fixedSize(horizontal: false, vertical: true)
-                .shadow(color: Color(nsColor: .shadowColor).opacity(0.18), radius: 16, y: 4)
-                .frame(width: cardFrame.width)
-                .offset(x: cardFrame.minX - listFrame.minX, y: top)
-                // Drops down from under the card, as a pop-up menu opens from its control.
-                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+            // Only the panel animates: a transaction over the whole sidebar would also animate
+            // the card's row as the list updates, and its avatars blinked.
+            ZStack(alignment: .topLeading) {
+                if isSwitcherOpen {
+                    let top = cardFrame.maxY - listFrame.minY + Self.switcherPanelGap
+                    SidebarProfileSwitcherPanel(
+                        entries: switcherEntries,
+                        activeAccountId: account.id,
+                        isAccountMutationInProgress: isAccountMutationInProgress,
+                        highlightsFirstRow: switcherOpenedByKeyboard,
+                        maxHeight: max(0, listFrame.height - top - Self.switcherPanelGap),
+                        showsSettings: false,
+                        // The card's corners, so the two read as one family rather than stitched.
+                        cornerRadius: SettingsSidebarProfileCardMetrics.cornerRadius,
+                        onChoose: chooseInSwitcher,
+                        onDismiss: dismissSwitcher,
+                        onResign: { setSwitcherOpen(false) }
+                    )
+                    // The profile card's own surface, so the panel reads as part of it.
+                    .background(
+                        Color(nsColor: .controlBackgroundColor),
+                        in: RoundedRectangle(cornerRadius: SettingsSidebarProfileCardMetrics.cornerRadius, style: .continuous)
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+                    .shadow(color: Color(nsColor: .shadowColor).opacity(0.18), radius: 16, y: 4)
+                    .frame(width: cardFrame.width)
+                    .offset(x: cardFrame.minX - listFrame.minX, y: top)
+                    // Drops down from under the card, as a pop-up menu opens from its control.
+                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+                }
             }
+            .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: isSwitcherOpen)
         }
         .sheet(isPresented: $isSigningOut) {
             SignOutSheet(account: account)
@@ -184,7 +189,7 @@ struct SettingsSidebarView: View {
 
     private func setSwitcherOpen(_ open: Bool) {
         guard open != isSwitcherOpen else { return }
-        withAnimation(reduceMotion ? nil : .smooth(duration: 0.25)) { isSwitcherOpen = open }
+        isSwitcherOpen = open
     }
 
     private func chooseInSwitcher(_ item: SidebarProfileSwitcherPanel.Item) {
@@ -377,8 +382,16 @@ private struct SettingsSidebarSwitchProfileRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        // No pressed dimming: the row opens a panel, as a pop-up button does, and stays still.
+        .buttonStyle(SettingsSidebarStillButtonStyle())
         .accessibilityIdentifier("settings.sidebar.switch-profile")
+    }
+}
+
+/// A plain button that does not dim while pressed.
+private struct SettingsSidebarStillButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
     }
 }
 
