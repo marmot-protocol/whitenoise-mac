@@ -30,17 +30,35 @@ struct ChatRowSelectionBackground: View {
         case .unselected:
             Color.clear
         case .selected:
-            // The system's own quiet selection gray, which is already neutral.
             RoundedRectangle(cornerRadius: MessagesLayout.chatRowSelectionCornerRadius, style: .continuous)
-                .fill(Color(nsColor: .unemphasizedSelectedContentBackgroundColor))
+                .fill(Color(nsColor: Self.fill))
         case .contextMenuTarget:
             RoundedRectangle(cornerRadius: MessagesLayout.chatRowSelectionCornerRadius, style: .continuous)
-                .fill(Color(nsColor: .unemphasizedSelectedContentBackgroundColor).opacity(Self.contextMenuTargetOpacity))
+                .fill(Color(nsColor: Self.fill).opacity(Self.contextMenuTargetOpacity))
         }
     }
 
     /// Half the selection's gray, as the owner asked for the row a menu is open on.
     static let contextMenuTargetOpacity: Double = 0.5
+
+    /// A translucent tint rather than a solid gray, so the sidebar's glass and the rows scrolling
+    /// under the toolbar show through it. On the sidebar it reads as the system's quiet selection
+    /// gray (`unemphasizedSelectedContentBackgroundColor`): black at 7% in Light, white at 12% in
+    /// Dark, where that gray is lighter than the sidebar.
+    static let fill = NSColor(name: "ChatRowSelectionFill") { appearance in
+        appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            ? NSColor.white.withAlphaComponent(0.12)
+            : NSColor.black.withAlphaComponent(0.07)
+    }
+}
+
+/// A chat row's button: the label as it is, with no pressed state. The plain style dims the whole
+/// label while the mouse is down, so a click made the row's title, preview, avatar and time blink;
+/// the selection fill is the click's only feedback.
+struct ChatRowButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+    }
 }
 
 /// Turns off the sidebar list's own selection drawing for the row it sits in, so the system

@@ -713,7 +713,8 @@ private struct ChatSidebarRow: View {
             // row reached Accessibility as an unnamed "button": name, preview and time are read as one.
             .accessibilityElement(children: .combine)
         }
-        .buttonStyle(.plain)
+        // Not `.plain`, which dims the row's content while the mouse is down.
+        .buttonStyle(ChatRowButtonStyle())
         .accessibilityIdentifier(isArchived ? "chat.archived.row.\(chat.id)" : "chat.row.\(chat.id)")
         .contextMenu {
             // A selected row's menu acts on the whole selection, as in Finder; any other row's on
