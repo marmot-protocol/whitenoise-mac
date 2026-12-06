@@ -88,7 +88,9 @@ private struct ConversationSelectionActions: View {
         let messages = workspace.selectedTimelineMessagesForAction
         let canForward = messages.contains(where: \.canForward)
         let deletion = SelectedMessagesDeletion(workspace: workspace, chat: chat)
-        let canDelete = deletion.hasEligibleMessages && !isDeletingSelection
+        // Delete acts on the whole selection or not at all: one message the user cannot delete
+        // for everyone disables it.
+        let canDelete = deletion.hasEligibleMessages && deletion.skippedCount == 0 && !isDeletingSelection
 
         HStack(spacing: 8) {
             Button {
