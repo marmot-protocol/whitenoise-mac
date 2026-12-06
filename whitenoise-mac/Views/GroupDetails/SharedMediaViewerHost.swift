@@ -64,16 +64,35 @@ extension SharedMediaViewerPresentation {
             guard let item = items.first(where: { $0.target == target }) else { return nil }
             return SharedMediaViewerPresentation(items: items, initial: item)
         }
+        // A read already under way (Chat Info just opened, or an earlier click's search) would
+        // make `refreshHistory` and `loadMore` return at once, so each waits that read out first.
+        await waitWhileLoading(model)
         if let presentation = found() { return presentation }
+        guard !Task.isCancelled else { return nil }
         await model.refreshHistory()
         var pages = 0
         while !Task.isCancelled {
+            await waitWhileLoading(model)
             if let presentation = found() { return presentation }
             guard model.hasMore, pages < maxPagesSearched else { return nil }
             await model.loadMore()
             pages += 1
         }
         return nil
+    }
+
+    /// Returns once `model` has no history read in flight. Every read clears `isLoading` when it
+    /// ends, cancelled or not, so this cannot outlast the read it waits for.
+    private static func waitWhileLoading(_ model: AttachmentViewModel) async {
+        while model.isLoading, !Task.isCancelled {
+            await withCheckedContinuation { continuation in
+                withObservationTracking {
+                    _ = model.isLoading
+                } onChange: {
+                    continuation.resume()
+                }
+            }
+        }
     }
 }
 
