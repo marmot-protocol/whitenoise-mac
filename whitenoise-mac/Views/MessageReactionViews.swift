@@ -588,8 +588,6 @@ struct MessageReactionDetailsView: View {
         // As tall as what it lists, up to a cap past which the reactor list scrolls
         // (`MessageReactionReactorList`), so one reaction does not open a mostly empty page.
         .frame(width: MessageReactionDetailsLayout.width, alignment: .top)
-        // An opaque page, as the pickers have, so the bubbles under the popover never read through.
-        .messagePopoverPageBackground()
         .task(id: model.reactorAccountIds) {
             dependencies.requestProfiles(model.reactorAccountIds)
         }
@@ -695,8 +693,10 @@ private struct MessageReactionAddButton: View {
         .onHover { isHovering = $0 }
         .accessibilityLabel(L10n.string("React"))
         .help(L10n.string("React"))
-        // Above, as the hover React control's picker opens.
-        .popover(isPresented: $isPickerPresented, arrowEdge: .top) {
+        // Above, in the same tail-less glass as the details around it.
+        .messageGlassPanel(
+            isPresented: isPickerPresented, placement: .above, onClose: { isPickerPresented = false }
+        ) {
             QuickReactionPicker(
                 emojis: quickReactions, selectedEmojis: selectedEmojis, customEmoji: customEmoji
             ) { emoji in
@@ -997,33 +997,3 @@ private struct MessageReactionReactorRowContent: View {
         )
     }
 #endif
-
-extension View {
-    /// An opaque system page behind a message popover's content (the quick reactions, reaction
-    /// details), so the transcript's high-contrast bubbles never read through it.
-    ///
-    /// The page sits inside the popover, inset from its rounded edge, so the system popover keeps
-    /// its own material, rim and shadow around it. A presentation background is deliberately not
-    /// used: it replaces the popover's chrome, which left a white page with no visible boundary
-    /// over a white transcript.
-    func messagePopoverPageBackground() -> some View {
-        background {
-            RoundedRectangle(cornerRadius: MessagePopoverPageMetrics.cornerRadius, style: .continuous)
-                .inset(by: MessagePopoverPageMetrics.inset)
-                .fill(Color(nsColor: .windowBackgroundColor))
-        }
-    }
-}
-
-private enum MessagePopoverPageMetrics {
-    /// Roughly the popover's own corner radius, so the inset page follows its outline instead of
-    /// drawing a tighter corner inside it. macOS 26 popovers are rounder than earlier ones.
-    static var cornerRadius: CGFloat {
-        if #available(macOS 26.0, *) {
-            return 22
-        }
-        return 16
-    }
-    /// Keeps the page off the popover's rim.
-    static let inset: CGFloat = 1
-}

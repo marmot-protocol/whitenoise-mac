@@ -1389,7 +1389,7 @@ private struct ConversationView: View {
                             && workspace.stagedVoiceMessage == nil
                             && ConversationFooterLayout.showsComposer(for: chat, isBlockedDirectPeer: isBlockedDirectPeer),
                         pageOpacity: 0.9,
-                        onOutsideClick: closeComposerEmojiPicker
+                        onClose: closeComposerEmojiPicker
                     ) {
                         ChatEmojiPicker(
                             custom: workspace.editingMessageContext == nil

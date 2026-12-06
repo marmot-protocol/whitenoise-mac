@@ -766,8 +766,10 @@ struct MessageBubble: View {
                 // (`MessageRowContentStack`, M-195).
                 // Sideways into the open transcript, as every other reaction popover opens, so it
                 // covers neither the message nor the ones around it.
-                .popover(
-                    isPresented: $isReactionViewerPresented, arrowEdge: message.isOutgoing ? .leading : .trailing
+                .messageGlassPanel(
+                    isPresented: isReactionViewerPresented,
+                    isOutgoing: message.isOutgoing,
+                    onClose: { isReactionViewerPresented = false }
                 ) {
                     MessageReactionDetailsPopoverContent(
                         conversationModel: conversationModel,
@@ -780,6 +782,10 @@ struct MessageBubble: View {
                     if !isPresented {
                         conversationModel.dismissReactionDetails(messageIdHex: message.id)
                     }
+                }
+                // Selection mode takes the message's other pickers away too.
+                .onChange(of: workspace.isTimelineSelectionMode) { _, isSelecting in
+                    if isSelecting { isReactionViewerPresented = false }
                 }
                 // A transcript cell can be recycled or torn down with its popover up, and then no
                 // `false` is ever observed; the model would keep re-reading on every revision.
@@ -815,13 +821,15 @@ struct MessageBubble: View {
         // the message — past a received bubble's trailing edge, a sent one's leading edge — because
         // the picker is taller than most rows: above or below, it covers the neighbouring messages,
         // and from a received bubble it reaches back across the sidebar.
-        .popover(
-            isPresented: isFullEmojiPickerPresented,
-            arrowEdge: message.isOutgoing ? .leading : .trailing
+        .messageGlassPanel(
+            isPresented: inlineActionPresentation.isPresented(.fullEmojiPicker, for: message.id),
+            isOutgoing: message.isOutgoing,
+            onClose: closeFullEmojiPicker
         ) {
             // Opened from the menu's quick reactions, so Recently Used leaves those out.
             ChatEmojiPicker(
-                custom: .conversation(conversationModel), recentExclusions: Set(workspace.quickReactions)
+                custom: .conversation(conversationModel), recentExclusions: Set(workspace.quickReactions),
+                onDismiss: closeFullEmojiPicker
             ) { [message] emoji in
                 guard inlineActionPresentation.acceptsReactionPick(for: message.id) else { return }
                 inlineActionPresentation.setPresented(false, .fullEmojiPicker, for: message.id)
@@ -1083,14 +1091,9 @@ struct MessageBubble: View {
         return author == viewer
     }
 
-    /// The full emoji picker's `isPresented`, read from and written to this row's presentation.
-    private var isFullEmojiPickerPresented: Binding<Bool> {
-        let presentation = $inlineActionPresentation
-        let messageID = message.id
-        return Binding(
-            get: { presentation.wrappedValue.isPresented(.fullEmojiPicker, for: messageID) },
-            set: { presentation.wrappedValue.setPresented($0, .fullEmojiPicker, for: messageID) }
-        )
+    /// Closes this row's full emoji picker, and only that one.
+    private func closeFullEmojiPicker() {
+        inlineActionPresentation.setPresented(false, .fullEmojiPicker, for: message.id)
     }
 
     /// The message a menu or a reaction picker is acting on.
@@ -3555,11 +3558,12 @@ struct MessageInlineActions: View {
                 .buttonStyle(.plain)
                 // Sideways into the open transcript, as the full picker opens: past a received
                 // message's trailing edge, a sent one's leading edge. Above, it would cover the
-                // previous message and this one's sender name. AppKit moves it to another edge
-                // only when that side lacks the room.
-                .popover(
-                    isPresented: isPresented(.reactionPicker),
-                    arrowEdge: message.isOutgoing ? .leading : .trailing
+                // previous message and this one's sender name. Kept inside the window where that
+                // side lacks the room.
+                .messageGlassPanel(
+                    isPresented: presentation.isPresented(.reactionPicker, for: message.id),
+                    isOutgoing: message.isOutgoing,
+                    onClose: { [message] in presentation.setPresented(false, .reactionPicker, for: message.id) }
                 ) {
                     MessageEmojiPickerPopover(
                         selectedEmojis: MessageReactionPick.selectedEmojis(in: message.reactions),
@@ -3625,17 +3629,6 @@ struct MessageInlineActions: View {
         .onHover { presentation.isHoveringStrip = $0 }
         // Only the hover flag: an open popover belongs to the bubble and survives the strip.
         .onDisappear { presentation.isHoveringStrip = false }
-    }
-
-    /// A popover's `isPresented`, read from and written to the bubble's presentation for this
-    /// message only.
-    private func isPresented(_ popover: MessageInlineActionPresentation.Popover) -> Binding<Bool> {
-        let presentation = $presentation
-        let messageID = message.id
-        return Binding(
-            get: { presentation.wrappedValue.isPresented(popover, for: messageID) },
-            set: { presentation.wrappedValue.setPresented($0, popover, for: messageID) }
-        )
     }
 }
 
@@ -3810,7 +3803,11 @@ struct MessageReactionHoldModifier: ViewModifier {
             }
             // Sideways from the bubble, as the hover strip's picker and the full picker open, so
             // the bar covers neither the previous message nor this one's sender name.
-            .popover(isPresented: isBarPresented, arrowEdge: message.isOutgoing ? .leading : .trailing) {
+            .messageGlassPanel(
+                isPresented: presentation.isPresented(.reactionBar, for: message.id),
+                isOutgoing: message.isOutgoing,
+                onClose: { [message] in presentation.setPresented(false, .reactionBar, for: message.id) }
+            ) {
                 MessageEmojiPickerPopover(
                     selectedEmojis: MessageReactionPick.selectedEmojis(in: message.reactions),
                     customEmoji: customEmoji,
@@ -3824,15 +3821,6 @@ struct MessageReactionHoldModifier: ViewModifier {
                     onReactionPick(emoji)
                 }
             }
-    }
-
-    private var isBarPresented: Binding<Bool> {
-        let presentation = $presentation
-        let messageID = message.id
-        return Binding(
-            get: { presentation.wrappedValue.isPresented(.reactionBar, for: messageID) },
-            set: { presentation.wrappedValue.setPresented($0, .reactionBar, for: messageID) }
-        )
     }
 }
 
@@ -3867,7 +3855,6 @@ struct MessageReactionHoldGesture: ViewModifier {
 /// value so a view that cannot read the workspace — the reaction details popover — can offer the
 /// same picker the hover React control does.
 struct QuickReactionPicker: View {
-    @Environment(\.dismiss) private var dismiss
     @State private var isFullPickerPresented = false
     @State private var isMoreHovering = false
     let emojis: [String]
@@ -3909,9 +3896,14 @@ struct QuickReactionPicker: View {
             .accessibilityLabel(L10n.string("More Emoji"))
             // Used where the strip has no message to hand the picker to (the reaction details):
             // above, as that strip opens, so the full picker never drops over the messages below.
-            .popover(isPresented: $isFullPickerPresented, arrowEdge: .top) {
+            .messageGlassPanel(
+                isPresented: isFullPickerPresented, placement: .above, onClose: { isFullPickerPresented = false }
+            ) {
                 // Recently Used leaves out the quick reactions this strip already shows.
-                ChatEmojiPicker(custom: customEmoji, recentExclusions: Set(emojis)) { emoji in
+                ChatEmojiPicker(
+                    custom: customEmoji, recentExclusions: Set(emojis),
+                    onDismiss: { isFullPickerPresented = false }
+                ) { emoji in
                     isFullPickerPresented = false
                     onPick(emoji)
                 }
@@ -3919,12 +3911,8 @@ struct QuickReactionPicker: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 6)
-        // An opaque page, as the full picker has, so the message under the popover never reads
-        // through the emoji.
-        .messagePopoverPageBackground()
-        // Escape closes this strip; the full picker above it, when open, takes Escape first in its
-        // own popover window.
-        .pickerEscapeHandler { dismiss() }
+        // Escape closes the glass window it stands in (`ComposerGlassWindow`); the full picker
+        // above it, when open, takes Escape first in its own window.
     }
 }
 

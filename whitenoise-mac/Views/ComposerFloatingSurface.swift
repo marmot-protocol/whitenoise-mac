@@ -3,9 +3,9 @@
 //  whitenoise-mac
 //
 //  The pieces the composer's floating surfaces share: the `+` menu's panel above its circle
-//  and the emoji panel above the field. Both are drawn in the conversation's own view tree, over
-//  the transcript, instead of in a popover: a popover always draws a tail, and the owner wants
-//  none (M-178).
+//  and the emoji panel above the field. Both stand over the transcript instead of in a popover:
+//  a popover always draws a tail, and the owner wants none (M-178). A message's reaction pickers
+//  and reaction details open in the same glass window (`messageGlassPanel`).
 //
 
 import AppKit
@@ -161,17 +161,22 @@ extension View {
 /// bubbles showed as jagged dark lines along the panel's edge; a window's glass blends with what
 /// is behind the window instead. Before macOS 26, the menu material.
 ///
-/// Put it where the surface's bottom trailing corner goes, at zero size. The window opens while
-/// `isPresented`, takes key so the surface's own field types, closes on a click outside it (the
-/// click still lands) or when the conversation's window stops being key, and hands key back to the
-/// conversation's window when it closes, so the composer types on.
+/// Put it where the surface's bottom trailing corner goes, at zero size, or behind the view it
+/// opens beside (`placement`). The window opens while `isPresented`, takes key so the surface's own
+/// field types, asks to close (`onClose`) on a click outside it (the click still lands), on Escape
+/// the content leaves unhandled, or when the conversation's window stops being key, and hands key
+/// back to the conversation's window when it closes, so the composer types on.
 struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
     let isPresented: Bool
+    var placement: ComposerGlassPlacement = .aboveTrailingCorner
     /// A near-opaque page of the window's background under the content, inside the glass, for a
     /// dense surface (the emoji grid): dark bubbles behind it would otherwise show through as bands
     /// between the rows. The glass keeps its rim and shadow around it.
     var pageOpacity: Double = 0
-    let onOutsideClick: () -> Void
+    /// Scrolling anywhere in the conversation's window asks to close it too: a surface opened from
+    /// a message, which the scroll carries away.
+    var closesOnScroll = false
+    let onClose: () -> Void
     @ViewBuilder let content: () -> Content
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -184,7 +189,9 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
 
     func updateNSView(_ view: AnchorView, context: Context) {
         let coordinator = context.coordinator
-        coordinator.onOutsideClick = onOutsideClick
+        coordinator.onClose = onClose
+        coordinator.placement = placement
+        coordinator.closesOnScroll = closesOnScroll
         if isPresented {
             let shape = RoundedRectangle(cornerRadius: ComposerGlassPanel.cornerRadius, style: .continuous)
             coordinator.show(
@@ -229,9 +236,11 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
 
     @MainActor
     final class Coordinator {
-        var onOutsideClick: () -> Void = {}
-        private var panel: NSPanel?
-        private var hosting: NSHostingView<AnyView>?
+        var onClose: () -> Void = {}
+        var placement = ComposerGlassPlacement.aboveTrailingCorner
+        var closesOnScroll = false
+        private var panel: ComposerGlassPanelWindow?
+        private var hosting: ComposerGlassHostingView?
         private weak var anchor: NSView?
         private var monitor: Any?
         private var observers: [NSObjectProtocol] = []
@@ -244,12 +253,17 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
                 return
             }
             guard let parent = anchor.window else { return }
-            let hosting = NSHostingView(rootView: root)
+            let hosting = ComposerGlassHostingView(rootView: root)
             hosting.frame = NSRect(origin: .zero, size: hosting.fittingSize)
             hosting.autoresizingMask = [.width, .height]
+            // Content that changes size once open (a list that finishes loading) resizes the window.
+            hosting.onIntrinsicSizeChange = { [weak self] in
+                DispatchQueue.main.async { self?.reposition() }
+            }
 
             let panel = ComposerGlassPanelWindow(contentRect: hosting.frame)
             panel.appearance = parent.effectiveAppearance
+            panel.onCancel = { [weak self] in self?.onClose() }
             if #available(macOS 26.0, *) {
                 let glass = NSGlassEffectView(frame: hosting.frame)
                 glass.cornerRadius = ComposerGlassPanel.cornerRadius
@@ -290,13 +304,20 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
                 panel?.invalidateShadow()
             }
 
-            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) {
-                [weak self] event in
+            var events: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+            if closesOnScroll { events.insert(.scrollWheel) }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: events) { [weak self] event in
                 MainActor.assumeIsolated {
-                    guard let self, let panel = self.panel, event.window !== panel else { return }
+                    guard let self, let panel = self.panel else { return }
+                    // A surface opened from inside this one (a picker's own picker) is inside it.
+                    var window = event.window
+                    while let inner = window {
+                        if inner === panel { return }
+                        window = inner.parent
+                    }
                     // After the event, so a click on the control that opened the surface is not
                     // read as a second open.
-                    DispatchQueue.main.async { self.onOutsideClick() }
+                    DispatchQueue.main.async { self.onClose() }
                 }
                 return event
             }
@@ -307,7 +328,7 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
                         MainActor.assumeIsolated {
                             // The surface taking key from its window is not a reason to close.
                             guard let self, NSApp.keyWindow !== self.panel else { return }
-                            self.onOutsideClick()
+                            self.onClose()
                         }
                     })
             }
@@ -317,14 +338,38 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
                 ) { [weak self] _ in
                     MainActor.assumeIsolated { self?.reposition() }
                 })
+            // A message the surface opened from moves when the transcript scrolls under it.
+            if let clip = anchor.enclosingScrollView?.contentView {
+                observers.append(
+                    NotificationCenter.default.addObserver(
+                        forName: NSView.boundsDidChangeNotification, object: clip, queue: .main
+                    ) { [weak self] _ in
+                        MainActor.assumeIsolated { self?.reposition() }
+                    })
+            }
         }
 
-        /// Keeps the window's bottom trailing corner on the anchor.
+        /// Keeps the window where `placement` puts it against the anchor.
         func reposition() {
             guard let panel, let hosting, let anchor, let parent = anchor.window else { return }
             let size = hosting.fittingSize
-            let point = parent.convertPoint(toScreen: anchor.convert(NSPoint(x: anchor.bounds.maxX, y: anchor.bounds.maxY), to: nil))
-            let frame = NSRect(x: point.x - size.width, y: point.y, width: size.width, height: size.height).integral
+            let anchorRect = anchor.convert(anchor.bounds, to: nil)
+            let frame: NSRect
+            switch placement {
+            case .aboveTrailingCorner:
+                let point = parent.convertPoint(toScreen: NSPoint(x: anchorRect.maxX, y: anchorRect.maxY))
+                frame = NSRect(x: point.x - size.width, y: point.y, width: size.width, height: size.height).integral
+            case .beside, .above:
+                // The outermost window's content area, so a surface opened from another one is kept
+                // inside the conversation's window rather than inside its opener.
+                let root = sequence(first: parent, next: { $0.parent }).reduce(parent) { $1 }
+                frame = placement.clampedFrame(
+                    size: size,
+                    anchor: parent.convertToScreen(anchorRect),
+                    isLeftToRight: anchor.userInterfaceLayoutDirection == .leftToRight,
+                    bounds: root.convertToScreen(root.contentLayoutRect)
+                )
+            }
             if panel.frame != frame {
                 panel.setFrame(frame, display: true)
                 panel.invalidateShadow()
@@ -362,8 +407,97 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
     }
 }
 
+/// Where `ComposerGlassWindow` stands against the view that anchors it.
+enum ComposerGlassPlacement: Equatable {
+    /// The window's bottom trailing corner on the anchor's top trailing corner: the composer's
+    /// panels, above the field.
+    case aboveTrailingCorner
+    /// Beside the anchor on `edge`, centred on it vertically, and kept inside the window's content
+    /// area: a message's pickers, opening toward the middle of the transcript.
+    case beside(HorizontalEdge)
+    /// Above the anchor, centred on it, and kept inside the window's content area: a picker opened
+    /// from a control inside another surface.
+    case above
+
+    static let anchorGap: CGFloat = 8
+    static let windowMargin: CGFloat = 8
+
+    /// The frame, in screen coordinates, of a window of `size` placed against `anchor` and kept
+    /// inside `bounds`.
+    func clampedFrame(size: NSSize, anchor: NSRect, isLeftToRight: Bool, bounds: NSRect) -> NSRect {
+        let gap = Self.anchorGap
+        let inner = bounds.insetBy(dx: Self.windowMargin, dy: Self.windowMargin)
+        let x: CGFloat
+        let y: CGFloat
+        switch self {
+        case .beside(let edge):
+            let leftward = (edge == .leading) == isLeftToRight
+            x = leftward ? anchor.minX - gap - size.width : anchor.maxX + gap
+            y = anchor.midY - size.height / 2
+        case .above, .aboveTrailingCorner:
+            x = anchor.midX - size.width / 2
+            y = anchor.maxY + gap
+        }
+        return NSRect(
+            x: min(max(x, inner.minX), max(inner.minX, inner.maxX - size.width)),
+            y: min(max(y, inner.minY), max(inner.minY, inner.maxY - size.height)),
+            width: size.width,
+            height: size.height
+        ).integral
+    }
+}
+
+extension View {
+    /// Opens `content` beside this view in a tail-less glass window, toward the middle of the
+    /// transcript: before a sent message's leading edge, past a received one's trailing edge. For a
+    /// message's reaction pickers and reaction details (no popover tail, M-178).
+    func messageGlassPanel<Panel: View>(
+        isPresented: Bool,
+        isOutgoing: Bool,
+        onClose: @escaping () -> Void,
+        @ViewBuilder content: @escaping () -> Panel
+    ) -> some View {
+        messageGlassPanel(
+            isPresented: isPresented, placement: .beside(isOutgoing ? .leading : .trailing),
+            onClose: onClose, content: content)
+    }
+
+    /// `messageGlassPanel` at another placement: a picker opened from inside one of those surfaces.
+    /// Scrolling the conversation closes it, as it closes the surface it came from.
+    func messageGlassPanel<Panel: View>(
+        isPresented: Bool,
+        placement: ComposerGlassPlacement,
+        onClose: @escaping () -> Void,
+        @ViewBuilder content: @escaping () -> Panel
+    ) -> some View {
+        background {
+            ComposerGlassWindow(
+                isPresented: isPresented,
+                placement: placement,
+                pageOpacity: 0.9,
+                closesOnScroll: true,
+                onClose: onClose,
+                content: content
+            )
+        }
+    }
+}
+
+/// Tells `ComposerGlassWindow` when its content asks for another size.
+private final class ComposerGlassHostingView: NSHostingView<AnyView> {
+    var onIntrinsicSizeChange: () -> Void = {}
+
+    override func invalidateIntrinsicContentSize() {
+        super.invalidateIntrinsicContentSize()
+        onIntrinsicSizeChange()
+    }
+}
+
 /// A borderless window that can take key, for `ComposerGlassWindow`.
 private final class ComposerGlassPanelWindow: NSPanel {
+    /// Escape that nothing in the content handled.
+    var onCancel: () -> Void = {}
+
     init(contentRect: NSRect) {
         super.init(contentRect: contentRect, styleMask: [.borderless], backing: .buffered, defer: false)
         isOpaque = false
@@ -376,6 +510,13 @@ private final class ComposerGlassPanelWindow: NSPanel {
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    override func cancelOperation(_ sender: Any?) { onCancel() }
+
+    // With no control focused, Escape reaches the window as a plain key press.
+    override func keyDown(with event: NSEvent) {
+        if event.keyCode == ComposerSurfaceKey.escape { onCancel() } else { super.keyDown(with: event) }
+    }
 }
 
 /// Key codes the floating surfaces read.
