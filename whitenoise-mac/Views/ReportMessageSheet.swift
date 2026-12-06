@@ -4,9 +4,9 @@ import SwiftUI
 /// Reports one message: to the group's members, privately to the White Noise team, or both.
 /// What goes where is `ReportMessageViewModel`'s; this view only lays it out.
 ///
-/// One grouped form, written in the Settings vocabulary: the reason is the menu row Settings ›
-/// Appearance › Language uses, the explanation is Profile's About box, and each disclosure is the
-/// note under its group (M-81, M-142).
+/// Laid straight on the sheet in the Settings vocabulary: the reason is a name with the native
+/// pop-up trailing, the explanation is Profile's About box, and each disclosure is the note under
+/// what it describes (M-81, M-142).
 struct ReportMessageSheet: View {
     let model: ReportMessageViewModel
     let dismiss: () -> Void
@@ -21,44 +21,49 @@ struct ReportMessageSheet: View {
                 .foregroundStyle(WNColor.textPrimary)
                 .accessibilityAddTraits(.isHeader)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                // The grouped form's own leading margin, so the title sits on the groups' edge.
+                // The fields' leading margin, so the title sits on their edge.
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
 
-            Form {
-                SettingsSection(footer: firstGroupFootnote) {
+            // The fields sit straight on the sheet, with no grouped box around them: the
+            // explanation is already a bordered field, and a box around it read as a box in a box.
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 8) {
                     ReportReasonPicker(reason: $chosenReason)
                         .disabled(model.isLocked)
                         .onChange(of: chosenReason) { _, reason in
                             if let reason { model.reason = reason }
                         }
-
                     ReportExplanationField(text: $model.explanation, isEnabled: !model.isLocked)
+                    if let firstGroupFootnote {
+                        SettingsFooterText(firstGroupFootnote)
+                    }
                 }
 
                 // The team copy is a choice only where the group also gets the report; in a
-                // direct chat it is the only destination, so its note sits under the first group.
+                // direct chat it is the only destination, so its note sits under the fields.
                 if model.reportsToGroup && model.canReportToTeam {
-                    SettingsSection(footer: model.reportsToTeam ? Self.teamFootnote : nil) {
+                    VStack(alignment: .leading, spacing: 8) {
                         WNToggle(
                             L10n.string("Send to White Noise"),
                             isOn: $model.sendsToTeam,
                             presentation: .checkbox
                         )
                         .disabled(model.isLocked)
+                        if model.reportsToTeam {
+                            SettingsFooterText(Self.teamFootnote)
+                        }
                     }
                 }
 
                 if model.error != nil {
-                    Section {
-                        SettingsErrorView(error: model.error)
-                    }
+                    SettingsErrorView(error: model.error)
                 }
             }
-            .formStyle(.grouped)
-            .scrollContentBackground(.hidden)
-            // Fitted: the form is as tall as its groups, never a scroll view inside a sheet.
-            .scrollDisabled(true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.top, 16)
+            .padding(.bottom, 4)
 
             HStack {
                 Spacer()
@@ -115,19 +120,28 @@ struct ReportMessageSheet: View {
     }
 }
 
-/// The reason as a Settings menu row: its name leading, the native pop-up trailing, as
-/// Settings › Appearance › Language draws it.
+/// The reason: its name leading, the native pop-up trailing, as Settings › Appearance › Language
+/// draws it.
 private struct ReportReasonPicker: View {
     @Binding var reason: ReportReasonFfi?
 
     var body: some View {
-        Picker(L10n.string("Reason"), selection: $reason) {
-            Text(L10n.string("Choose a Reason")).tag(ReportReasonFfi?.none)
-            ForEach(ReportPresentation.reasons, id: \.self) { reason in
-                Text(ReportPresentation.title(reason)).tag(ReportReasonFfi?.some(reason))
+        // Outside a form a menu picker puts its pop-up right after the label, so the row is laid
+        // out by hand: the name leading, the pop-up trailing.
+        HStack {
+            Text(L10n.string("Reason"))
+                .accessibilityHidden(true)
+            Spacer(minLength: 12)
+            Picker(L10n.string("Reason"), selection: $reason) {
+                Text(L10n.string("Choose a Reason")).tag(ReportReasonFfi?.none)
+                ForEach(ReportPresentation.reasons, id: \.self) { reason in
+                    Text(ReportPresentation.title(reason)).tag(ReportReasonFfi?.some(reason))
+                }
             }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .fixedSize()
         }
-        .pickerStyle(.menu)
     }
 }
 
@@ -187,11 +201,7 @@ private struct ReportExplanationField: View {
 
 #Preview("Reason row") {
     @Previewable @State var reason: ReportReasonFfi? = nil
-    Form {
-        Section {
-            ReportReasonPicker(reason: $reason)
-        }
-    }
-    .formStyle(.grouped)
-    .frame(width: 460, height: 120)
+    ReportReasonPicker(reason: $reason)
+        .padding(20)
+        .frame(width: 460)
 }
