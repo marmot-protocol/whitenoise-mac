@@ -16,9 +16,8 @@ import Testing
 /// tint — so an untinted prominent button would fall back to the system accent and draw **blue**,
 /// the one hue the palette reserves for links and search hits.
 ///
-/// Every render below is deliberately given **no** tint, because that is the condition a sheet
-/// actually presents under. A harness that helpfully supplied one is how the defect shipped
-/// looking correct.
+/// Exercise both an inherited blue tint and a presentation with no ambient tint. The app's
+/// monochrome AccentColor can otherwise hide a missing local tint on a Multicolor Mac.
 ///
 /// `.serialized` and `@MainActor` because these switch `NSAppearance` to rasterize:
 /// `performAsCurrentDrawingAppearance` off the main thread takes the test host down with it.
@@ -30,7 +29,7 @@ import Testing
     /// is chroma: every value `fillPrimary` resolves to is a neutral, and the accent it used to
     /// fall back to is saturated blue.
     @Test(arguments: [NSAppearance.Name.aqua, NSAppearance.Name.darkAqua])
-    func thePrimaryDrawsFillPrimaryWithNoAmbientTint(appearance: NSAppearance.Name) throws {
+    func thePrimaryStaysMonochromeWithAnInheritedBlueTint(appearance: NSAppearance.Name) throws {
         let fill = try Self.fillOfButton(appearance: appearance) {
             WNPrimaryButton(size: .large) {
                 // Nothing to do: these tests measure the chrome, never the action.
@@ -38,16 +37,10 @@ import Testing
                 Text("Done").frame(minWidth: 96)
             }
             .wnButtonShape(.capsule)
+            .tint(.blue)
         }
 
         #expect(Self.chroma(fill) < 0.06)
-
-        // The specific regression: an untinted `.borderedProminent` falls back to the control
-        // accent. Under Multicolor that is now the app's own black/white AccentColor, so the live
-        // accent can't tell tinted from untinted on such a host; a coloured system accent (Blue
-        // stands in for any of them) is the case an untinted button gets wrong.
-        let colouredAccent = try #require(NSColor.systemBlue.usingColorSpace(.sRGB))
-        #expect(Self.distance(fill, colouredAccent) > 0.3)
 
         // …and on the correct side of the ramp for the appearance: near-black in Light, white in
         // Dark. A neutral alone would still pass if the tier inverted.

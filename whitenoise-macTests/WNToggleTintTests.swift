@@ -48,12 +48,6 @@ import Testing
 
         #expect(Self.distance(track, expected) < 0.01)
 
-        // …and specifically not a coloured system accent, which is what an untinted switch takes.
-        // Under Multicolor the live accent is now the app's own black/white AccentColor, so it
-        // can't tell tinted from untinted on such a host; Blue stands in for any coloured accent.
-        let colouredAccent = try #require(Self.resolve(.systemBlue, in: appearance))
-        #expect(Self.distance(track, colouredAccent) > 0.3)
-
         // In Dark appearance the track must stay distinct from the white switch thumb; pure white
         // (`fillPrimary`) would erase the thumb on the track.
         if appearance == .darkAqua {

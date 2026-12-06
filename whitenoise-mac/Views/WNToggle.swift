@@ -33,10 +33,12 @@ struct WNToggle<Label: View>: View {
     var body: some View {
         Group {
             switch presentation {
-            case .switch where isEnabled:
-                Toggle(isOn: $isOn) { label }.toggleStyle(.switch)
             case .switch:
-                Toggle(isOn: $isOn) { label }.toggleStyle(WNDisabledSwitchToggleStyle())
+                Toggle(isOn: $isOn) { label }
+                    .toggleStyle(.switch)
+                    // A setting may disable itself while its change saves. Keep its native
+                    // switch in place and dim the knob with the row (C01).
+                    .opacity(isEnabled ? 1 : 0.5)
             case .checkbox:
                 Toggle(isOn: $isOn) { label }.toggleStyle(.checkbox)
             }
@@ -46,26 +48,6 @@ struct WNToggle<Label: View>: View {
         // switch's label became a selectable field — an I-beam beside the switch — and a selectable
         // field that is disabled or replaced mid-click hangs AppKit's selection tracking loop.
         .textSelection(.disabled)
-    }
-}
-
-/// A disabled switch that dims as a whole.
-///
-/// The native switch keeps its thumb full white when disabled in Dark appearance, so a disabled
-/// row read as dimmed text beside a stark knob. This lays the row out as the grouped form lays out
-/// a switch (label leading, control trailing) and draws the native switch at half opacity. Only a
-/// disabled `WNToggle` uses it; an enabled one stays the plain native switch.
-private struct WNDisabledSwitchToggleStyle: ToggleStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        LabeledContent {
-            Toggle(isOn: configuration.$isOn) { configuration.label }
-                .toggleStyle(.switch)
-                .labelsHidden()
-                .opacity(0.5)
-        } label: {
-            configuration.label
-                .accessibilityHidden(true)
-        }
     }
 }
 
