@@ -329,9 +329,10 @@ private struct SharedMediaLoadMoreButton: View {
 }
 
 #Preview("Chrome") {
+    @Previewable @FocusState var backHasFocus: Bool
     @Previewable @State var category = SharedMediaLibraryCategory.media
     VStack(alignment: .leading, spacing: 0) {
-        SharedMediaLibraryHeader(category: $category, isLoading: false, onBack: {})
+        SharedMediaLibraryHeader(category: $category, isLoading: false, onBack: {}, backFocus: $backHasFocus)
         VStack(alignment: .leading, spacing: 8) {
             SharedMediaMonthHeader(title: "September 2026")
             LazyVGrid(columns: SharedMediaGridLayout.columns(for: 520), spacing: SharedMediaGridLayout.gap) {
