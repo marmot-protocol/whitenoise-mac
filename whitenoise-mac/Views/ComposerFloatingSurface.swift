@@ -179,6 +179,9 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
     /// A hairline in the separator color around the glass, for a light surface opened over the
     /// transcript, whose rim alone is too faint against the white page.
     var drawsHairline = false
+    /// The window's corner radius. A one-row surface (the quick reactions) passes half its height,
+    /// for a true capsule; the window, its glass and its mask all take it.
+    var cornerRadius: CGFloat = ComposerGlassPanel.cornerRadius
     let onClose: () -> Void
     @ViewBuilder let content: () -> Content
 
@@ -196,7 +199,8 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
         coordinator.placement = placement
         coordinator.closesOnScroll = closesOnScroll
         if isPresented {
-            let shape = RoundedRectangle(cornerRadius: ComposerGlassPanel.cornerRadius, style: .continuous)
+            let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+            coordinator.cornerRadius = cornerRadius
             coordinator.show(
                 AnyView(
                     content()
@@ -247,6 +251,7 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
         var onClose: () -> Void = {}
         var placement = ComposerGlassPlacement.aboveTrailingCorner
         var closesOnScroll = false
+        var cornerRadius = ComposerGlassPanel.cornerRadius
         private var panel: ComposerGlassPanelWindow?
         private var hosting: ComposerGlassHostingView?
         private weak var anchor: NSView?
@@ -274,14 +279,14 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
             panel.onCancel = { [weak self] in self?.onClose() }
             if #available(macOS 26.0, *) {
                 let glass = NSGlassEffectView(frame: hosting.frame)
-                glass.cornerRadius = ComposerGlassPanel.cornerRadius
+                glass.cornerRadius = cornerRadius
                 glass.contentView = hosting
                 glass.autoresizingMask = [.width, .height]
                 // Clipped to the panel's shape: unclipped, the glass left a faint square in the
                 // window's corners, which the window's shadow then outlined.
                 let container = NSView(frame: hosting.frame)
                 container.wantsLayer = true
-                container.layer?.cornerRadius = ComposerGlassPanel.cornerRadius
+                container.layer?.cornerRadius = cornerRadius
                 container.layer?.cornerCurve = .continuous
                 container.layer?.masksToBounds = true
                 container.addSubview(glass)
@@ -291,7 +296,7 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
                 surface.material = .menu
                 surface.blendingMode = .behindWindow
                 surface.state = .active
-                surface.maskImage = Self.roundedMask(radius: ComposerGlassPanel.cornerRadius)
+                surface.maskImage = Self.roundedMask(radius: cornerRadius)
                 surface.addSubview(hosting)
                 panel.contentView = surface
             }
@@ -403,7 +408,7 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
             case .aboveTrailingCorner:
                 let point = parent.convertPoint(toScreen: NSPoint(x: anchorRect.maxX, y: anchorRect.maxY))
                 frame = NSRect(x: point.x - size.width, y: point.y, width: size.width, height: size.height).integral
-            case .beside, .above:
+            case .beside, .above, .aboveAligned:
                 // The outermost window's content area, so a surface opened from another one is kept
                 // inside the conversation's window rather than inside its opener.
                 let root = sequence(first: parent, next: { $0.parent }).reduce(parent) { $1 }
@@ -468,6 +473,10 @@ enum ComposerGlassPlacement: Equatable {
     /// Above the anchor, centred on it, and kept inside the window's content area: a picker opened
     /// from a control inside another surface.
     case above
+    /// Above the anchor with its `edge` side flush with the anchor's, flipping below when the
+    /// readable area above is too short, and kept inside it: a message's quick reactions, held over
+    /// the message's open side as Signal holds them.
+    case aboveAligned(HorizontalEdge)
 
     static let anchorGap: CGFloat = 8
     static let windowMargin: CGFloat = 8
@@ -487,6 +496,20 @@ enum ComposerGlassPlacement: Equatable {
         case .above, .aboveTrailingCorner:
             x = anchor.midX - size.width / 2
             y = anchor.maxY + gap
+        case .aboveAligned(let edge):
+            let alignsLeft = (edge == .leading) == isLeftToRight
+            x = alignsLeft ? anchor.minX : anchor.maxX - size.width
+            let above = anchor.maxY + gap
+            let below = anchor.minY - gap - size.height
+            if above + size.height <= inner.maxY {
+                y = above
+            } else if below >= inner.minY {
+                y = below
+            } else {
+                // Neither side has the room (a bubble taller than the view): the roomier side,
+                // clamped into view below.
+                y = inner.maxY - anchor.maxY >= anchor.minY - inner.minY ? above : below
+            }
         }
         return NSRect(
             x: min(max(x, inner.minX), max(inner.minX, inner.maxX - size.width)),
@@ -522,6 +545,7 @@ extension View {
         isPresented: Bool,
         placement: ComposerGlassPlacement,
         isDense: Bool = true,
+        cornerRadius: CGFloat = ComposerGlassPanel.cornerRadius,
         onClose: @escaping () -> Void,
         @ViewBuilder content: @escaping () -> Panel
     ) -> some View {
@@ -532,6 +556,7 @@ extension View {
                 pageOpacity: isDense ? 0.9 : 0,
                 closesOnScroll: true,
                 drawsHairline: true,
+                cornerRadius: cornerRadius,
                 onClose: onClose,
                 content: content
             )

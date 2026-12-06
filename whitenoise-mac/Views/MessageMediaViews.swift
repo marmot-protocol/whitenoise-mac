@@ -3611,14 +3611,14 @@ struct MessageInlineActions: View {
             }
         }
         .fixedSize(horizontal: true, vertical: true)
-        // Sideways into the open transcript from the whole strip, not the React button: past a
-        // received message's trailing edge, a sent one's leading edge, so it never lands on Reply
-        // or More. Above, it would cover the previous message and this one's sender name. Kept
-        // inside the transcript where that side lacks the room.
+        // Above the whole strip, as Signal holds it: flush with the strip's outer end and reaching
+        // back over the message's open side, so it covers neither Reply nor More. Below, when the
+        // message sits too near the top of the transcript; kept inside the transcript either way.
         .messageGlassPanel(
             isPresented: presentation.isPresented(.reactionPicker, for: message.id),
-            isOutgoing: message.isOutgoing,
+            placement: .aboveAligned(message.isOutgoing ? .leading : .trailing),
             isDense: false,
+            cornerRadius: QuickReactionPicker.capsuleRadius,
             onClose: { [message] in presentation.setPresented(false, .reactionPicker, for: message.id) }
         ) {
             MessageEmojiPickerPopover(
@@ -3810,12 +3810,13 @@ struct MessageReactionHoldModifier: ViewModifier {
                         including: isEnabled ? .all : []
                     )
             }
-            // Sideways from the bubble, as the hover strip's picker and the full picker open, so
-            // the bar covers neither the previous message nor this one's sender name.
+            // Above the bubble, flush with its open side, as the hover strip's bar opens; below when
+            // the bubble sits too near the top of the transcript.
             .messageGlassPanel(
                 isPresented: presentation.isPresented(.reactionBar, for: message.id),
-                isOutgoing: message.isOutgoing,
+                placement: .aboveAligned(message.isOutgoing ? .leading : .trailing),
                 isDense: false,
+                cornerRadius: QuickReactionPicker.capsuleRadius,
                 onClose: { [message] in presentation.setPresented(false, .reactionBar, for: message.id) }
             ) {
                 MessageEmojiPickerPopover(
@@ -3878,6 +3879,13 @@ struct QuickReactionPicker: View {
     var onMoreEmoji: (() -> Void)?
     let onPick: (String) -> Void
 
+    /// Every control's target: an emoji, its selection circle, and More Emoji.
+    static let targetSize: CGFloat = 36
+    /// The same on all four sides, between the bar's rim and its controls.
+    static let inset: CGFloat = 6
+    /// Half the bar's height: the glass window it opens in is a true capsule.
+    static let capsuleRadius: CGFloat = (targetSize + 2 * inset) / 2
+
     var body: some View {
         HStack(spacing: 4) {
             QuickReactionButtons(emojis: emojis, selectedEmojis: selectedEmojis, onPick: onPick) { emoji, isSelected in
@@ -3895,9 +3903,10 @@ struct QuickReactionPicker: View {
                 Image(systemName: "plus")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(WNColor.fillContentSecondary)
-                    .frame(width: 32, height: 32)
+                    // The whole 36 pt target, as an emoji's selection circle, so the rim is 6 pt
+                    // from every control on all four sides.
+                    .frame(width: Self.targetSize, height: Self.targetSize)
                     .background(isMoreHovering ? WNColor.fillSecondaryHover : WNColor.fillSecondary, in: Circle())
-                    .frame(width: 36, height: 36)
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
@@ -3919,8 +3928,7 @@ struct QuickReactionPicker: View {
                 }
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
+        .padding(Self.inset)
         // Escape closes the glass window it stands in (`ComposerGlassWindow`); the full picker
         // above it, when open, takes Escape first in its own window.
     }
@@ -3934,7 +3942,7 @@ private struct QuickReactionButtonLabel: View {
     var body: some View {
         Text(emoji)
             .font(.title2)
-            .frame(width: 36, height: 36)
+            .frame(width: QuickReactionPicker.targetSize, height: QuickReactionPicker.targetSize)
             .background {
                 if isSelected {
                     // The quiet fill your own reaction chip under the bubble takes, with no
