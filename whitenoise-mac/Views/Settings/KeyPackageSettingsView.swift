@@ -20,7 +20,7 @@ struct KeyPackageSettingsView: View {
             // One group per package, named by its state, so the state reads as the heading it is
             // and each package's rows are divided like any other settings group. Without packages
             // a single headerless group says why: the window title already names the list.
-            if model.isLoading && model.inventory.isEmpty {
+            if model.inventory.isEmpty && (model.isLoading || (!model.hasLoadedInventory && model.error == nil)) {
                 SettingsSection {
                     ProgressView()
                         .controlSize(.small)

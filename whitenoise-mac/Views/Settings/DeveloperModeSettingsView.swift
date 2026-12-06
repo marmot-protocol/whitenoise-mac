@@ -120,7 +120,7 @@ struct AuditLogFilesSection: View {
                 if model.hasLoadedAuditLogs {
                     Text(L10n.string("No audit logs"))
                         .foregroundStyle(WNColor.backgroundContentSecondary)
-                } else if model.isLoadingAuditLogs {
+                } else if model.isLoadingAuditLogs || model.error == nil {
                     ProgressView()
                         .controlSize(.small)
                         .frame(maxWidth: .infinity)
@@ -158,6 +158,7 @@ struct AuditLogFilesSection: View {
             // The list's actions trail under its note (M-33), as text: the busy label's glyph is
             // for its spinner, not for the button at rest.
             Button {
+                exportError = nil
                 Task { await model.loadAuditLogs() }
             } label: {
                 SettingsBusyLabel(

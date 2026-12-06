@@ -5,7 +5,7 @@ struct QuarantinedGroupsSettingsView: View {
     let model: QuarantinedGroupsViewModel
     /// Set once the first read has finished, so the page never claims an empty list it has not
     /// read yet.
-    @State private var hasFinishedFirstLoad = false
+    @State private var loadedModel: ObjectIdentifier?
 
     var body: some View {
         SettingsScaffold(
@@ -39,7 +39,7 @@ struct QuarantinedGroupsSettingsView: View {
                 QuarantinedGroupsLoadFailedSection(message: error.message) {
                     Task { await model.load() }
                 }
-            } else if model.isLoading || !hasFinishedFirstLoad {
+            } else if model.isLoading || loadedModel != ObjectIdentifier(model) {
                 SettingsSection(footer: QuarantinedGroupReason.explanation) {
                     ManageStorageLoadingRow()
                 }
@@ -53,7 +53,7 @@ struct QuarantinedGroupsSettingsView: View {
         }
         .task(id: ObjectIdentifier(model)) {
             await model.load()
-            hasFinishedFirstLoad = true
+            if !Task.isCancelled { loadedModel = ObjectIdentifier(model) }
         }
     }
 }

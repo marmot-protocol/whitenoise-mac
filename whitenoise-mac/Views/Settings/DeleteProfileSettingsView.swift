@@ -211,7 +211,7 @@ struct DeleteProfileConfirmationCard: View {
                     // ground, so the armed button would look as dim as the disarmed one. The red
                     // fill is the warning. It stays red with its spinner while the deletion runs;
                     // `submit` ignores clicks then.
-                    Button(action: submit) {
+                    Button(role: .destructive, action: submit) {
                         HStack(spacing: 8) {
                             if model.isDeleting {
                                 ProgressView().controlSize(.small)

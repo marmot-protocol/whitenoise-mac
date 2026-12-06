@@ -21,6 +21,7 @@ final class KeyPackageSettingsViewModel {
     /// refresh, so an empty list means "not read yet" until one succeeds and "none" after. It
     /// lives here, beside the events, so leaving the page and coming back keeps the answer.
     private(set) var hasReadRelays = false
+    private(set) var hasLoadedInventory = false
     private(set) var isLoading = false
     private(set) var isRefreshing = false
     private(set) var error: KeyPackageSettingsError?
@@ -43,6 +44,7 @@ final class KeyPackageSettingsViewModel {
             }
             guard !Task.isCancelled else { return }
             inventory = loaded
+            hasLoadedInventory = true
             error = nil
         } catch is CancellationError {
             return
@@ -71,6 +73,7 @@ final class KeyPackageSettingsViewModel {
             )
             let (loadedInventory, loadedEvents) = try await (inventory, relayEvents)
             guard !Task.isCancelled else { return }
+            hasLoadedInventory = true
             self.inventory = loadedInventory
             self.relayEvents = loadedEvents
             hasReadRelays = true

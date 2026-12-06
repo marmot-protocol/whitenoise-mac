@@ -193,35 +193,16 @@ struct PublicIdentityQRCodeSheet: View {
                 .foregroundStyle(WNColor.backgroundContentTertiary)
                 .multilineTextAlignment(.center)
                 .padding(.top, 6)
-
-            // One trailing Done, the sheet's only action, so Return closes it like any other
-            // finished sheet. Escape closes it too, through the invisible cancel button behind it.
-            HStack {
-                Spacer()
-                Button {
-                    dismiss()
-                } label: {
-                    Text(L10n.string("Done"))
-                        .frame(minWidth: 72)
-                }
-                .wnPrimaryButtonStyle()
-                .keyboardShortcut(.defaultAction)
-            }
-            .modifier(QRCodeSheetFooterChrome())
-            .padding(.top, 24)
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 22)
         .padding(.top, 22)
-        .padding(.bottom, 20)
-        .background {
-            Button(L10n.string("Done")) {
-                dismiss()
-            }
-            .keyboardShortcut(.cancelAction)
-            .opacity(0)
-            .frame(width: 0, height: 0)
-            .accessibilityHidden(true)
+        .padding(.bottom, 28)
+        // Nothing to commit, so no Done: the clear glass ✕ at the top leading corner closes it,
+        // and Escape presses it (M-136).
+        .overlay(alignment: .topLeading) {
+            ClearGlassCircleButton { dismiss() }
+                .padding(20)
         }
         .frame(width: 420)
         // Flat, not `LiquidGlassBackground()`. The prototype draws this screen on the grouped

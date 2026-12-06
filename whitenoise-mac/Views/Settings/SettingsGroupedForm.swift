@@ -228,6 +228,7 @@ struct SettingsNavigationRow: View {
 /// `SettingsNavigationRow` for a step inside the current page rather than another page — Manage
 /// Storage's Largest Attachments, say. The same row: the name, an optional value, the chevron.
 struct SettingsActionNavigationRow: View {
+    @Environment(\.isEnabled) private var isEnabled
     let title: String
     /// Already-localized text — a count ("3") or a summary ("On") — shown before the chevron.
     var value: String?
@@ -237,6 +238,7 @@ struct SettingsActionNavigationRow: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Text(title)
+                    .foregroundStyle(isEnabled ? WNColor.backgroundContentPrimary : WNColor.backgroundContentTertiary)
 
                 Spacer(minLength: 0)
 

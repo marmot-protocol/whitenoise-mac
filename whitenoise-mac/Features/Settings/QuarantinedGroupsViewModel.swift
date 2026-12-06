@@ -23,7 +23,7 @@ final class QuarantinedGroupsViewModel {
     /// The last recovery that failed, apart from read failures: reading the list again does not
     /// retry a group, so it neither answers nor clears this.
     private(set) var recoveryError: QuarantinedGroupsError?
-    /// The group `recoveryError` is about: only retrying that group clears it.
+    /// The group `recoveryError` is about: a successful list read also clears it once the group leaves quarantine.
     @ObservationIgnored private var recoveryErrorGroupID: String?
 
     @ObservationIgnored private let accountRef: String
@@ -41,8 +41,7 @@ final class QuarantinedGroupsViewModel {
         do {
             let loaded = try await runtime.quarantinedGroups(accountRef: accountRef)
             guard !Task.isCancelled else { return }
-            groups = loaded
-            error = nil
+            applyLoadedGroups(loaded)
         } catch is CancellationError {
             return
         } catch {
@@ -80,12 +79,20 @@ final class QuarantinedGroupsViewModel {
         do {
             let loaded = try await runtime.quarantinedGroups(accountRef: accountRef)
             guard !Task.isCancelled else { return }
-            groups = loaded
-            error = nil
+            applyLoadedGroups(loaded)
         } catch is CancellationError {
             return
         } catch {
             self.error = .unavailable(UserFacingError.message(for: error))
+        }
+    }
+
+    private func applyLoadedGroups(_ loaded: [AppQuarantinedGroupFfi]) {
+        groups = loaded
+        error = nil
+        if let recoveryErrorGroupID, !loaded.contains(where: { $0.groupIdHex == recoveryErrorGroupID }) {
+            recoveryError = nil
+            self.recoveryErrorGroupID = nil
         }
     }
 
