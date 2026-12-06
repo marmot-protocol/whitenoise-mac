@@ -153,27 +153,23 @@ struct WebImageSearchHeader<Avatar: View>: View {
     }
 }
 
-/// The query field: the biggest glass search field, searching as you type (M-137). A search starts
-/// half a second after typing stops, from two characters, so a word in progress is not sent to
-/// Openverse at every keystroke; Return searches at once. There is no Search button.
+/// A web search starts when the person presses Return or clicks the magnifying glass.
 private struct WebImageSearchField: View {
     @Bindable var model: WebImageSearchViewModel
     var focus: FocusState<WebImageSearchFocus?>.Binding
     let isDisabled: Bool
 
-    /// How long typing has to pause before the query is sent.
-    static let typingPause: Duration = .milliseconds(500)
-    /// The shortest query sent while typing. Return sends any non-empty one.
-    static let minimumTypedLength = 2
-
-    /// The query Return last sent, so the pause after it does not send it again.
-    @State private var submittedQuery: String?
-
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(WNColor.backgroundContentSecondary)
-                .accessibilityHidden(true)
+            Button(action: search) {
+                Label(L10n.string("Search"), systemImage: "magnifyingglass")
+                    .labelStyle(.iconOnly)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(WNColor.backgroundContentSecondary)
+            .focusable(false)
+            .disabled(!model.canSearch)
+            .help(L10n.string("Search"))
 
             TextField(L10n.string("Search images"), text: $model.query)
                 .textFieldStyle(.plain)
@@ -193,29 +189,10 @@ private struct WebImageSearchField: View {
         .wnFloatingGlass(in: Capsule(style: .continuous))
         .wnFocusHalo(focus.wrappedValue == .search)
         .disabled(isDisabled)
-        // Restarted on every edit, which cancels the pause still running for the previous one.
-        .task(id: model.trimmedQuery) {
-            await searchAfterTypingPause()
-        }
-    }
-
-    private func searchAfterTypingPause() async {
-        let query = model.trimmedQuery
-        guard query != model.answeredQuery, query != submittedQuery else { return }
-        // An emptied field clears the results at once; nothing is sent.
-        guard !query.isEmpty else {
-            await model.search()
-            return
-        }
-        guard query.count >= Self.minimumTypedLength else { return }
-        try? await Task.sleep(for: Self.typingPause)
-        guard !Task.isCancelled else { return }
-        await model.search()
     }
 
     private func search() {
         guard model.canSearch else { return }
-        submittedQuery = model.trimmedQuery
         Task { await model.search() }
     }
 }

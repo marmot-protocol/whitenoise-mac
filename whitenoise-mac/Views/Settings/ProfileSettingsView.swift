@@ -38,6 +38,7 @@ struct ProfileSettingsView: View {
                         prompt: Text(L10n.string("Enter your name"))
                     )
                     .labelsHidden()
+                    .wnRoundedField()
                     .multilineTextAlignment(.leading)
                     .disabled(!workspace.isProfileFormEnabled)
                     .accessibilityIdentifier("settings.profile.name")
