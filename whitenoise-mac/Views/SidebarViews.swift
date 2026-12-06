@@ -519,7 +519,8 @@ private struct SidebarFootModifier<Foot: View>: ViewModifier {
                 Color.clear.frame(height: footHeight + fadeHeight)
             }
             .sidebarBottomEdgeEffectHiddenIfAvailable()
-            // On the rows only, so the system's top edge effect under the toolbar keeps its blur.
+            // On the rows only: hidden under the toolbar, where the system's top edge effect keeps its
+            // blur just below the controls, and fading out above the foot.
             .sidebarRowFade(fadeHeight: fadeHeight, coveredHeight: covered)
             .overlay(alignment: .bottom) {
                 foot.onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { footHeight = $0 }
