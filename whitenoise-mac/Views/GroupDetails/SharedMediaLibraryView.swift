@@ -15,10 +15,10 @@ enum SharedMediaLibraryCategory: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    var label: String {
+    func label(locale: Locale) -> String {
         switch self {
-        case .media: L10n.string("Media")
-        case .files: L10n.string("Files")
+        case .media: L10n.string("Media", locale: locale)
+        case .files: L10n.string("Files", locale: locale)
         }
     }
 }
@@ -28,9 +28,8 @@ enum SharedMediaLibraryCategory: String, CaseIterable, Identifiable {
 struct SharedMediaLibraryView: View {
     let model: AttachmentViewModel
     @Binding var category: SharedMediaLibraryCategory
-    /// The media viewer opens over the library as a sibling, so the library gives up Escape while
-    /// it shows: the first Escape closes the viewer, the next one leaves the library.
-    let isCoveredByViewer: Bool
+    /// The focused library handles Back once the viewer, composer and chat selection have yielded.
+    let handlesEscape: Bool
     let onBack: () -> Void
     let onOpenMedia: (SharedMediaViewerPresentation) -> Void
     @Environment(\.locale) private var locale
@@ -73,7 +72,8 @@ struct SharedMediaLibraryView: View {
                     let fileItems = model.items.filter { !$0.isVisualMedia }
                     if fileItems.isEmpty {
                         // Centred in the pane like the Media empty state, not drawn as a form card.
-                        SharedMediaLibraryEmptyState(title: L10n.string("No files"), systemImage: "doc") {
+                        SharedMediaLibraryEmptyState(title: L10n.string("No files", locale: locale), systemImage: "doc")
+                        {
                             SharedMediaLoadMoreButton(model: model)
                         }
                     } else {
@@ -97,11 +97,11 @@ struct SharedMediaLibraryView: View {
             SharedMediaLibraryHeader(
                 category: $category,
                 isLoading: model.isLoading && !model.items.isEmpty,
-                handlesEscape: !isCoveredByViewer,
                 onBack: onBack
             )
             .sharedMediaHeaderFallbackBackground()
         }
+        .onExitCommand(perform: handlesEscape ? onBack : nil)
         .sharedMediaTopScrollEdgeEffect()
         .task(id: model.groupIdHex) {
             // Group info has normally loaded the first page already; picking it up again only
@@ -120,29 +120,27 @@ struct SharedMediaLibraryView: View {
 /// two sides take equal flexible widths so the switch stays centred; a narrow pane truncates the
 /// title rather than pushing the switch off centre.
 private struct SharedMediaLibraryHeader: View {
+    @Environment(\.locale) private var locale
     @Binding var category: SharedMediaLibraryCategory
     let isLoading: Bool
-    /// Escape steps back to the conversation, as Back does, wherever keyboard focus is.
-    let handlesEscape: Bool
     let onBack: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
             HStack(spacing: 8) {
                 Button(action: onBack) {
-                    Label(L10n.string("Back"), systemImage: "chevron.backward")
+                    Label(L10n.string("Back", locale: locale), systemImage: "chevron.backward")
                         .labelStyle(.iconOnly)
                         .font(.body.weight(.medium))
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
-                .keyboardShortcut(handlesEscape ? .cancelAction : nil)
-                .help(L10n.string("Back"))
-                .accessibilityLabel(L10n.string("Back"))
+                .help(L10n.string("Back", locale: locale))
+                .accessibilityLabel(L10n.string("Back", locale: locale))
                 .accessibilityIdentifier("details.topbar.back")
 
-                Text(L10n.string("Shared Media"))
+                Text(L10n.string("Shared Media", locale: locale))
                     .font(.headline)
                     .lineLimit(1)
                     .accessibilityAddTraits(.isHeader)
@@ -189,12 +187,13 @@ extension View {
 }
 
 private struct SharedMediaCategoryPicker: View {
+    @Environment(\.locale) private var locale
     @Binding var category: SharedMediaLibraryCategory
 
     var body: some View {
-        Picker(L10n.string("Shared media type"), selection: $category) {
+        Picker(L10n.string("Shared media type", locale: locale), selection: $category) {
             ForEach(SharedMediaLibraryCategory.allCases) { category in
-                Text(category.label).tag(category)
+                Text(category.label(locale: locale)).tag(category)
             }
         }
         .pickerStyle(.segmented)
@@ -204,6 +203,7 @@ private struct SharedMediaCategoryPicker: View {
 
 /// Photos and videos as a square grid, a month header over each run.
 private struct SharedMediaLibraryGrid: View {
+    @Environment(\.locale) private var locale
     let sections: [SharedMediaMonthSection<RetainedAttachmentItem>]
     let model: AttachmentViewModel
     let onOpen: (RetainedAttachmentItem) -> Void
@@ -211,7 +211,7 @@ private struct SharedMediaLibraryGrid: View {
     var body: some View {
         if sections.isEmpty {
             SharedMediaLibraryEmptyState(
-                title: L10n.string("No photos or videos"),
+                title: L10n.string("No photos or videos", locale: locale),
                 systemImage: "photo.on.rectangle.angled"
             ) {
                 SharedMediaLoadMoreButton(model: model)
@@ -300,12 +300,13 @@ private struct SharedMediaMonthHeader: View {
 
 /// Pages in older history. Absent once the core says there is nothing older.
 private struct SharedMediaLoadMoreButton: View {
+    @Environment(\.locale) private var locale
     let model: AttachmentViewModel
 
     var body: some View {
         if model.hasMore {
             HStack(spacing: 8) {
-                Button(L10n.string("Load More")) {
+                Button(L10n.string("Load More", locale: locale)) {
                     Task { await model.loadMore() }
                 }
                 .wnSecondaryButtonStyle()
@@ -323,7 +324,7 @@ private struct SharedMediaLoadMoreButton: View {
 #Preview("Chrome") {
     @Previewable @State var category = SharedMediaLibraryCategory.media
     VStack(alignment: .leading, spacing: 0) {
-        SharedMediaLibraryHeader(category: $category, isLoading: false, handlesEscape: true, onBack: {})
+        SharedMediaLibraryHeader(category: $category, isLoading: false, onBack: {})
         VStack(alignment: .leading, spacing: 8) {
             SharedMediaMonthHeader(title: "September 2026")
             LazyVGrid(columns: SharedMediaGridLayout.columns(for: 520), spacing: SharedMediaGridLayout.gap) {

@@ -1189,7 +1189,9 @@ private struct ConversationView: View {
                 SharedMediaLibraryView(
                     model: attachmentModel,
                     category: $sharedMediaCategory,
-                    isCoveredByViewer: sharedMediaViewer != nil,
+                    handlesEscape: sharedMediaViewer == nil && session.accountScope?.chatListSelection.isActive != true
+                        && workspace.editingMessageContext == nil && workspace.replyDraftContext == nil
+                        && !workspace.isRecordingVoiceMessage,
                     onBack: { isSharedMediaLibraryPresented = false },
                     onOpenMedia: { sharedMediaViewer = $0 }
                 )
