@@ -204,6 +204,8 @@ struct MessageEditHistoryContentView: View {
                     .foregroundStyle(WNColor.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 MessageEditHistorySenderHeader(sender: sender)
+                    // On the sender's side, as the versions below are.
+                    .frame(maxWidth: .infinity, alignment: sender.isOutgoing ? .trailing : .leading)
             }
             .padding(.horizontal, 20)
             .padding(.top, 20)
@@ -261,22 +263,45 @@ private struct MessageEditHistorySenderHeader: View {
     let sender: MessageEditHistorySender
 
     var body: some View {
+        // The avatar sits on the outer edge: "You" then the avatar for your own message, the avatar
+        // then the name for someone else's.
         HStack(spacing: 8) {
-            ProfileImageAvatarView(
-                seed: sender.accountIdHex,
-                initials: sender.name,
-                sanitizedPictureURL: sender.sanitizedPictureURL,
-                localImagePayload: sender.imagePayload,
-                size: 28,
-                isSelected: false
-            )
-            .accessibilityHidden(true)
-            Text(sender.isOutgoing ? L10n.string("You") : PeerDisplayText.strippingBidiControls(sender.name))
-                .font(MessageTypography.senderName)
-                .foregroundStyle(WNColor.textPrimary)
-                .lineLimit(1)
-                .truncationMode(.tail)
+            if sender.isOutgoing {
+                MessageEditHistorySenderName(sender: sender)
+                MessageEditHistorySenderAvatar(sender: sender)
+            } else {
+                MessageEditHistorySenderAvatar(sender: sender)
+                MessageEditHistorySenderName(sender: sender)
+            }
         }
+    }
+}
+
+private struct MessageEditHistorySenderAvatar: View {
+    let sender: MessageEditHistorySender
+
+    var body: some View {
+        ProfileImageAvatarView(
+            seed: sender.accountIdHex,
+            initials: sender.name,
+            sanitizedPictureURL: sender.sanitizedPictureURL,
+            localImagePayload: sender.imagePayload,
+            size: 28,
+            isSelected: false
+        )
+        .accessibilityHidden(true)
+    }
+}
+
+private struct MessageEditHistorySenderName: View {
+    let sender: MessageEditHistorySender
+
+    var body: some View {
+        Text(sender.isOutgoing ? L10n.string("You") : PeerDisplayText.strippingBidiControls(sender.name))
+            .font(MessageTypography.senderName)
+            .foregroundStyle(WNColor.textPrimary)
+            .lineLimit(1)
+            .truncationMode(.tail)
     }
 }
 
@@ -290,6 +315,7 @@ private struct MessageEditHistoryVersionRow: View {
     private var polarity: MessageBubblePolarity { MessageBubblePolarity(isOutgoing: isOutgoing) }
     private var alignment: HorizontalAlignment { isOutgoing ? .trailing : .leading }
     private var frameAlignment: Alignment { isOutgoing ? .trailing : .leading }
+    static let earlierVersionOpacity: Double = 0.6
 
     var body: some View {
         VStack(alignment: alignment, spacing: 4) {
@@ -315,6 +341,10 @@ private struct MessageEditHistoryVersionRow: View {
                 .padding(.vertical, 8)
                 .background { BubbleBackground(polarity: polarity) }
                 .environment(\.messageBubblePolarity, polarity)
+                // Earlier versions are muted as a whole, fill and text together, so the current
+                // text is the one that reads at full strength in either direction and appearance.
+                .compositingGroup()
+                .opacity(kind == .current ? 1 : Self.earlierVersionOpacity)
         }
         // The opposite side keeps a margin, as the transcript does, so the bubble reads as sent or
         // received rather than as a full-width card.
