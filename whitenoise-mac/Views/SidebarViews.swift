@@ -207,10 +207,8 @@ struct ChatListDrawerView: View {
                     }
                 }
                 .listStyle(.sidebar)
-                .onKeyPress(.return, phases: .down) { press in
-                    guard press.modifiers == .control, case .chat(let id) = workspace.selection else { return .ignored }
-                    rowMenus.show(for: id)
-                    return .handled
+                .chatRowMenuShortcut {
+                    if case .chat(let id) = workspace.selection { rowMenus.show(for: id) }
                 }
                 .textSelection(.disabled)
                 .toolbar {

@@ -59,7 +59,7 @@ final class ChatRowMenus {
     @discardableResult
     func show(for id: String?, event: NSEvent? = nil) -> Bool {
         guard let id, let view = anchors.object(forKey: id as NSString), view.chatID == id,
-            view.window != nil, targetID == nil, let menu = view.makeMenu?()
+            view.window != nil, !view.visibleRect.isEmpty, targetID == nil, let menu = view.makeMenu?()
         else { return false }
 
         targetID = id
@@ -71,7 +71,8 @@ final class ChatRowMenus {
         if let event {
             NSMenu.popUpContextMenu(menu, with: event, for: view)
         } else {
-            menu.popUp(positioning: nil, at: NSPoint(x: view.bounds.midX, y: view.bounds.midY), in: view)
+            let visible = view.visibleRect
+            menu.popUp(positioning: nil, at: NSPoint(x: visible.midX, y: visible.midY), in: view)
         }
         return true
     }
@@ -93,6 +94,11 @@ final class ChatRowMenuView: NSView {
             event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
         else { return nil }
         return super.hitTest(point)
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        guard let event else { return false }
+        return event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
     }
 
     override func rightMouseDown(with event: NSEvent) {
@@ -178,9 +184,22 @@ extension View {
         overlay {
             ChatRowMenuAnchor(id: id, menus: menus, enabled: enabled, items: items())
                 .id(accountID)
+                .padding(.horizontal, -MessagesLayout.chatRowFillOutset)
                 .accessibilityHidden(true)
         }
         .accessibilityAction(.showMenu) { menus.show(for: id) }
+        .chatRowMenuShortcut { menus.show(for: id) }
+    }
+
+    /// A focused row handles the shortcut itself. With focus on the List, its handler uses
+    /// the selected row. Caps Lock and keypad state do not change the shortcut.
+    func chatRowMenuShortcut(_ showMenu: @escaping () -> Void) -> some View {
+        onKeyPress(.return, phases: .down) { press in
+            let shortcuts: EventModifiers = [.command, .option, .control, .shift]
+            guard press.modifiers.intersection(shortcuts) == .control else { return .ignored }
+            showMenu()
+            return .handled
+        }
     }
 
     /// Keep the native list's selection and keyboard focus while drawing the row's own fill.
@@ -217,9 +236,7 @@ private struct ChatRowSelectionPreviewList: View {
             }
         }
         .listStyle(.sidebar)
-        .onKeyPress(.return, phases: .down) { press in
-            press.modifiers == .control && menus.show(for: openChatId) ? .handled : .ignored
-        }
+        .chatRowMenuShortcut { menus.show(for: openChatId) }
     }
 }
 
