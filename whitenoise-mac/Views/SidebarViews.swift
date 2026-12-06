@@ -533,15 +533,21 @@ private struct SidebarFootModifier<Foot: View>: ViewModifier {
     }
 }
 
+/// The gap between the toolbar's frosted band and the first row at rest: the 8 pt the toolbar's
+/// glass controls keep above the band's lower edge.
+private let sidebarTopEdgeGap: CGFloat = 8
+
 extension View {
     /// The list's scroll edges on macOS 26: the hard style under the toolbar, a frosted band with a
     /// defined lower edge that the controls sit on, and none at the bottom, where the row fade above
-    /// the foot takes its place.
+    /// the foot takes its place. At rest the first row keeps the same gap below the band's edge as
+    /// the toolbar's controls keep above it, so the band never touches it.
     @ViewBuilder
     fileprivate func sidebarScrollEdgeEffectsIfAvailable() -> some View {
         if #available(macOS 26.0, *) {
             scrollEdgeEffectStyle(.hard, for: .top)
                 .scrollEdgeEffectHidden(true, for: .bottom)
+                .contentMargins(.top, sidebarTopEdgeGap, for: .scrollContent)
         } else {
             self
         }
