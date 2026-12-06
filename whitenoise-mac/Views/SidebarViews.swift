@@ -526,6 +526,9 @@ private struct SidebarFootModifier<Foot: View>: ViewModifier {
                         .frame(height: fadeHeight)
                     Color.clear.frame(height: covered)
                 }
+                // Under the toolbar too: a mask that stops at the safe area hides the system's soft
+                // top edge, and rows ran sharp under the toolbar.
+                .ignoresSafeArea()
             }
             .overlay(alignment: .bottom) {
                 foot.onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { footHeight = $0 }
