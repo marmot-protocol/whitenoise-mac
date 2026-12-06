@@ -15,8 +15,8 @@ A screen never mixes two answers for the same role.
 | Secondary action | `.wnSecondaryButtonStyle()` (C02) |
 | Confirmed destructive action | `.wnDestructiveButtonStyle()` with `role: .destructive` (C04) |
 | Button pair shape | `.wnButtonShape(_:)` on the container |
-| Copy | `CopyToClipboardButton`; public identifiers: `WNCopyCard` |
-| Text input | Native `.textFieldStyle(.roundedBorder)` for regular fields (C15). Use `WNInput` for onboarding’s large fields (C15). |
+| Copy | `CopyToClipboardButton`. Public identifiers use regular text in the rounded field with a copy icon (C15, S02). |
+| Text input | On develop, use native `.textFieldStyle(.roundedBorder)` for regular fields. Redesign branches that supply `.wnRoundedField()` use its 1 pt focus line (C15, M-142). `WNInput` serves onboarding’s large fields. |
 | Search | sidebar and sheets: `MessagesSearchField`; pickers: `PickerSearchField` (N08, C13) |
 | On/off | `WNToggle`: `.switch` for independent rows, `.checkbox` for option lists (C06) |
 | Pick one value | `Picker(.menu)`, `.radioGroup` or `.segmented`, as C07–C09 say |
@@ -63,7 +63,7 @@ A screen never mixes two answers for the same role.
 | `SettingsSection` | One question per group, title above, footer note outside the card. | Instead of `Section` plus a bare `Text`. | `Views/Settings/SettingsGroupedForm.swift` |
 | `SettingsPanelView` | The settings router, one case per `SettingsPage`. | Add new pages here. | `Views/Settings/SettingsPanelView.swift` |
 | `WNCallout` / `WNCalloutIntent` | An inline notice with title and detail. | Neutral unless the state is an error. Not for transient feedback. | `Views/WNCallout.swift` |
-| `WNCopyCard` (`.card` / `.pill`) | A public identifier (npub) that copies on click. | Built on `CopyToClipboardButton`. | `Views/WNCopyCard.swift` |
+| `WNCopyCard` (`.card` / `.pill`) | Legacy copyable identifier on develop. | For redesigned fields, follow C15 and M-133. S05/S06 cover the hero key pill. | `Views/WNCopyCard.swift` |
 | `ProfilePrivacyNote` | The public-profile note below About (S04, S08). | Sign Up, setup and Settings › Profile. | `Views/ProfilePrivacyNote.swift` |
 | `GlassCapsuleBackground` | The flat pill behind reaction chips. | Not behind day headers or system messages (T12). | `Views/MessengerDesign.swift` |
 | `.wnFloatingGlass(in:)` | Floating chrome: glass on macOS 26, material on 15.6. | Not for content surfaces. | `Views/MessengerDesign.swift` |

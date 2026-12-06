@@ -104,7 +104,7 @@ say so; never invent one.
 - [ ] Keyboard route, default and cancel buttons, menu/toolbar/context-menu parity, hover, focus after
       dismissal.
 - [ ] Copy follows the guide's copy rules (F08) and goes through the localization catalog.
-- [ ] Every new view has a `#Preview` with sample data. When you choose to run the app, the DEBUG
+- [ ] Every new view has a `#Preview` with sample data. When the requester authorizes an app launch, the DEBUG
       fixture `-uiFixture heavy-chat` gives one large chat.
 - [ ] Existing actions, consent and behavior unchanged.
 
