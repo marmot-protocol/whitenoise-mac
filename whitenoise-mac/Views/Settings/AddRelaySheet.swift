@@ -116,7 +116,8 @@ private struct AddRelaySheetForm: View {
         Form {
             SettingsSection(
                 title: L10n.string("Relay URL"),
-                footer: validationError == nil ? L10n.string("Enter a relay URL beginning with wss://.") : nil
+                footer: validationError == nil ? L10n.string("Enter a relay URL beginning with wss://.") : nil,
+                keepsFooterBelowControls: true
             ) {
                 TextField(
                     L10n.string("Relay URL"),
