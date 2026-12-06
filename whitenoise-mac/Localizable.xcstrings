@@ -459,71 +459,6 @@
         }
       }
     },
-    "Relay events appear after Refresh." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Relay-Ereignisse erscheinen nach „Aktualisieren“."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Los eventos de los relés aparecen al pulsar Actualizar."
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Relejen tapahtumat näkyvät, kun valitset Päivitä."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les événements des relais apparaissent après Actualiser."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gli eventi dei relay compaiono dopo Aggiorna."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Os eventos dos relays aparecem após Atualizar."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "События ретрансляторов появятся после нажатия «Обновить»."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aktarıcı olayları Yenile’den sonra görünür."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "点按“刷新”后会显示中继事件。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "按下「重新整理」後會顯示中繼事件。"
-          }
-        }
-      }
-    },
     "Sign Out and Erase Data" : {
       "comment" : "Settings > Sign Out sheet: destructive confirm button when the option to erase this Mac's data is on.",
       "extractionState" : "manual",
@@ -127139,121 +127074,121 @@
         }
       }
     },
-    "You can sign in again with a saved secret key and keep the same Nostr identity. Linking this device to one of your other devices brings back the chats that device is in." : {
+    "You can sign in again with a saved private key and keep the same Nostr identity. Linking this Mac to one of your other devices brings back the chats that device is in." : {
       "comment" : "Delete Profile page, “If you sign in again” consequence, shown when the profile has other linked devices that keep its chats.",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Du kannst dich mit einem gespeicherten geheimen Schlüssel erneut anmelden und dieselbe Nostr-Identität behalten. Wenn du dieses Gerät mit einem deiner anderen Geräte verknüpfst, kommen die Chats zurück, in denen jenes Gerät ist."
+            "value" : "Du kannst dich mit einem gespeicherten privaten Schlüssel erneut anmelden und dieselbe Nostr-Identität behalten. Wenn du diesen Mac mit einem deiner anderen Geräte verknüpfst, kommen die Chats zurück, in denen jenes Gerät ist."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Puedes volver a iniciar sesión con una llave secreta guardada y conservar la misma identidad de Nostr. Si vinculas este dispositivo con otro de tus dispositivos, recuperarás los chats en los que está ese dispositivo."
+            "value" : "Puedes volver a iniciar sesión con una llave privada guardada y conservar la misma identidad de Nostr. Si vinculas este Mac con otro de tus dispositivos, recuperarás los chats en los que está ese dispositivo."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Voit kirjautua uudelleen tallennetulla salaisella avaimella ja säilyttää saman Nostr-identiteetin. Kun linkität tämän laitteen johonkin muista laitteistasi, saat takaisin ne keskustelut, joissa se laite on mukana."
+            "value" : "Voit kirjautua uudelleen tallennetulla yksityisellä avaimella ja säilyttää saman Nostr-identiteetin. Kun linkität tämän Macin johonkin muista laitteistasi, saat takaisin ne keskustelut, joissa se laite on mukana."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vous pouvez vous reconnecter avec une clé secrète sauvegardée et conserver la même identité Nostr. Associer cet appareil à l’un de vos autres appareils récupère les discussions dont cet appareil fait partie."
+            "value" : "Vous pouvez vous reconnecter avec une clé privée sauvegardée et conserver la même identité Nostr. Associer ce Mac à l’un de vos autres appareils récupère les discussions dont cet appareil fait partie."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Puoi accedere di nuovo con una chiave segreta salvata e mantenere la stessa identità Nostr. Collegando questo dispositivo a uno dei tuoi altri dispositivi, ritrovi le chat di cui quel dispositivo fa parte."
+            "value" : "Puoi accedere di nuovo con una chiave privata salvata e mantenere la stessa identità Nostr. Collegando questo Mac a uno dei tuoi altri dispositivi, ritrovi le chat di cui quel dispositivo fa parte."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Você pode entrar novamente com uma chave secreta salva e manter a mesma identidade Nostr. Vincular este dispositivo a um dos seus outros dispositivos traz de volta as conversas de que aquele dispositivo participa."
+            "value" : "Você pode entrar novamente com uma chave privada salva e manter a mesma identidade Nostr. Vincular este Mac a um dos seus outros dispositivos traz de volta as conversas de que aquele dispositivo participa."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Вы можете снова войти с сохранённым секретным ключом и сохранить ту же идентичность Nostr. Если привязать это устройство к одному из других ваших устройств, вернутся чаты, в которых состоит то устройство."
+            "value" : "Вы можете снова войти с сохранённым закрытым ключом и сохранить ту же идентичность Nostr. Если привязать этот Mac к одному из других ваших устройств, вернутся чаты, в которых состоит то устройство."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kaydedilmiş bir gizli anahtarla tekrar giriş yapabilir ve aynı Nostr kimliğini kullanmaya devam edebilirsiniz. Bu cihazı diğer cihazlarınızdan birine bağlamak, o cihazın bulunduğu sohbetleri geri getirir."
+            "value" : "Kaydedilmiş bir özel anahtarla tekrar giriş yapabilir ve aynı Nostr kimliğini kullanmaya devam edebilirsiniz. Bu Mac’i diğer cihazlarınızdan birine bağlamak, o cihazın bulunduğu sohbetleri geri getirir."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你可以使用已保存的私钥再次登录，并保留同一个 Nostr 身份。将此设备关联到你的另一台设备后，那台设备所在的聊天会回来。"
+            "value" : "你可以使用已保存的私钥再次登录，并保留同一个 Nostr 身份。将这台 Mac关联到你的另一台设备后，那台设备所在的聊天会回来。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你可以使用已儲存的私鑰再次登入，並保留同一個 Nostr 身分。將此裝置連結到你的另一台裝置後，那台裝置所在的聊天會回來。"
+            "value" : "你可以使用已儲存的私鑰再次登入，並保留同一個 Nostr 身分。將這部 Mac連結到你的另一台裝置後，那台裝置所在的聊天會回來。"
           }
         }
       }
     },
-    "You can sign in again with a saved secret key and keep the same Nostr identity. Your deleted chats and media won’t be restored, and you’ll need new invitations to rejoin groups." : {
+    "You can sign in again with a saved private key and keep the same Nostr identity. Your deleted chats and media won’t be restored, and you’ll need new invitations to rejoin groups." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Du kannst dich mit einem gespeicherten geheimen Schlüssel erneut anmelden und dieselbe Nostr-Identität behalten. Deine gelöschten Chats und Medien werden nicht wiederhergestellt. Um Gruppen erneut beizutreten, brauchst du neue Einladungen."
+            "value" : "Du kannst dich mit einem gespeicherten privaten Schlüssel erneut anmelden und dieselbe Nostr-Identität behalten. Deine gelöschten Chats und Medien werden nicht wiederhergestellt. Um Gruppen erneut beizutreten, brauchst du neue Einladungen."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Puedes volver a iniciar sesión con una llave secreta guardada y conservar la misma identidad de Nostr. Tus chats y archivos multimedia eliminados no se restaurarán, y necesitarás nuevas invitaciones para volver a unirte a los grupos."
+            "value" : "Puedes volver a iniciar sesión con una llave privada guardada y conservar la misma identidad de Nostr. Tus chats y archivos multimedia eliminados no se restaurarán, y necesitarás nuevas invitaciones para volver a unirte a los grupos."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Voit kirjautua uudelleen tallennetulla salaisella avaimella ja säilyttää saman Nostr-identiteetin. Poistettuja keskusteluja ja mediaa ei palauteta, ja tarvitset uudet kutsut liittyäksesi ryhmiin uudelleen."
+            "value" : "Voit kirjautua uudelleen tallennetulla yksityisellä avaimella ja säilyttää saman Nostr-identiteetin. Poistettuja keskusteluja ja mediaa ei palauteta, ja tarvitset uudet kutsut liittyäksesi ryhmiin uudelleen."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vous pouvez vous reconnecter avec une clé secrète sauvegardée et conserver la même identité Nostr. Vos discussions et médias supprimés ne seront pas restaurés, et vous aurez besoin de nouvelles invitations pour rejoindre les groupes."
+            "value" : "Vous pouvez vous reconnecter avec une clé privée sauvegardée et conserver la même identité Nostr. Vos discussions et médias supprimés ne seront pas restaurés, et vous aurez besoin de nouvelles invitations pour rejoindre les groupes."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Puoi accedere di nuovo con una chiave segreta salvata e mantenere la stessa identità Nostr. Le chat e i contenuti multimediali eliminati non verranno ripristinati e avrai bisogno di nuovi inviti per rientrare nei gruppi."
+            "value" : "Puoi accedere di nuovo con una chiave privata salvata e mantenere la stessa identità Nostr. Le chat e i contenuti multimediali eliminati non verranno ripristinati e avrai bisogno di nuovi inviti per rientrare nei gruppi."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Você pode entrar novamente com uma chave secreta salva e manter a mesma identidade Nostr. Suas conversas e mídias excluídas não serão restauradas, e você precisará de novos convites para voltar aos grupos."
+            "value" : "Você pode entrar novamente com uma chave privada salva e manter a mesma identidade Nostr. Suas conversas e mídias excluídas não serão restauradas, e você precisará de novos convites para voltar aos grupos."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Вы можете войти снова с сохранённым секретным ключом и сохранить ту же идентичность Nostr. Удалённые чаты и медиафайлы не восстановятся, а для возвращения в группы потребуются новые приглашения."
+            "value" : "Вы можете войти снова с сохранённым закрытым ключом и сохранить ту же идентичность Nostr. Удалённые чаты и медиафайлы не восстановятся, а для возвращения в группы потребуются новые приглашения."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kaydedilmiş bir gizli anahtarla tekrar giriş yapabilir ve aynı Nostr kimliğini kullanmaya devam edebilirsiniz. Silinen sohbetleriniz ve medyanız geri yüklenmez; gruplara yeniden katılmak için yeni davetlere ihtiyacınız olur."
+            "value" : "Kaydedilmiş bir özel anahtarla tekrar giriş yapabilir ve aynı Nostr kimliğini kullanmaya devam edebilirsiniz. Silinen sohbetleriniz ve medyanız geri yüklenmez; gruplara yeniden katılmak için yeni davetlere ihtiyacınız olur."
           }
         },
         "zh-Hans" : {
@@ -133271,67 +133206,67 @@
         }
       }
     },
-    "Your secret key will be removed from this device. You’ll need a saved copy to sign in again." : {
+    "Your private key will be removed from this Mac. You’ll need a saved copy to sign in again." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dein privater Schlüssel wird von diesem Gerät entfernt. Zum erneuten Anmelden benötigst du eine gesicherte Kopie."
+            "value" : "Dein privater Schlüssel wird von diesem Mac entfernt. Zum erneuten Anmelden benötigst du eine gesicherte Kopie."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tu llave privada se eliminará de este dispositivo. Necesitarás una copia guardada para volver a iniciar sesión."
+            "value" : "Tu llave privada se eliminará de este Mac. Necesitarás una copia guardada para volver a iniciar sesión."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Salainen avaimesi poistetaan tästä laitteesta. Tarvitset tallennetun kopion kirjautuaksesi uudelleen."
+            "value" : "Yksityinen avaimesi poistetaan tältä Macilta. Tarvitset tallennetun kopion kirjautuaksesi uudelleen."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Votre clé privée sera supprimée de cet appareil. Vous aurez besoin d’une copie sauvegardée pour vous reconnecter."
+            "value" : "Votre clé privée sera supprimée de ce Mac. Vous aurez besoin d’une copie sauvegardée pour vous reconnecter."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La tua chiave privata verrà rimossa da questo dispositivo. Avrai bisogno di una copia salvata per accedere di nuovo."
+            "value" : "La tua chiave privata verrà rimossa da questo Mac. Avrai bisogno di una copia salvata per accedere di nuovo."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A sua chave privada será removida deste dispositivo. Precisará de uma cópia guardada para voltar a iniciar sessão."
+            "value" : "A sua chave privada será removida deste Mac. Precisará de uma cópia guardada para voltar a iniciar sessão."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ваш секретный ключ будет удалён с этого устройства. Для повторного входа понадобится сохранённая копия."
+            "value" : "Ваш закрытый ключ будет удалён с этого Mac. Для повторного входа понадобится сохранённая копия."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gizli anahtarınız bu cihazdan kaldırılacak. Tekrar giriş yapmak için kaydedilmiş bir kopyaya ihtiyacınız olacak."
+            "value" : "Özel anahtarınız bu Mac’ten kaldırılacak. Tekrar giriş yapmak için kaydedilmiş bir kopyaya ihtiyacınız olacak."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你的私钥将从此设备移除。你需要已保存的副本才能重新登录。"
+            "value" : "你的私钥将从这台 Mac移除。你需要已保存的副本才能重新登录。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你的私鑰將從此裝置移除。你需要已儲存的副本才能重新登入。"
+            "value" : "你的私鑰將從這部 Mac移除。你需要已儲存的副本才能重新登入。"
           }
         }
       }

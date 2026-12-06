@@ -207,10 +207,7 @@ struct DeleteProfileConfirmationCard: View {
                         SettingsErrorView(error: model.error)
                     }
 
-                    // No `role: .destructive`: over this style it draws red text on a pale red
-                    // ground, so the armed button would look as dim as the disarmed one. The red
-                    // fill is the warning. It stays red with its spinner while the deletion runs;
-                    // `submit` ignores clicks then.
+                    // Keep the destructive role and use the destructive button style for its red fill.
                     Button(role: .destructive, action: submit) {
                         HStack(spacing: 8) {
                             if model.isDeleting {
