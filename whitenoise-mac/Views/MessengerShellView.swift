@@ -1420,7 +1420,7 @@ private struct ConversationView: View {
     private func openBubbleMedia(_ gallery: MessageImageGalleryPresentation) {
         let attachment = gallery.imageAttachments[gallery.initialIndex]
         guard attachment.localTarget(in: gallery.message) != nil else {
-            imageGallery = gallery
+            openTranscriptGallery(gallery)
             return
         }
         pendingBubbleMedia = gallery
@@ -1435,8 +1435,15 @@ private struct ConversationView: View {
         if let presentation {
             openSharedMediaViewer(presentation, clickedIn: gallery.message)
         } else {
-            imageGallery = gallery
+            openTranscriptGallery(gallery)
         }
+    }
+
+    /// The fallback when the viewer can't open the item: the transcript's gallery, for photos
+    /// only. A video it can't find stays playable in its bubble; the gallery shows no video.
+    private func openTranscriptGallery(_ gallery: MessageImageGalleryPresentation) {
+        guard gallery.imageAttachments[gallery.initialIndex].kind != .video else { return }
+        imageGallery = gallery
     }
 
     /// Opens the viewer over the whole window, naming each item's sender as the transcript does
