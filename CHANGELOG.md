@@ -2,6 +2,18 @@
 
 All notable changes to White Noise for macOS are documented here.
 
+## 2026.12.06
+
+### Added
+- Edit a group's image, name, and description together in one sheet.
+- Collapse long message bubbles behind a Read more expander.
+- Upgraded to Stable MarmotKit 0.22.0 with durable invite plans, improved preview sharing, and updated storage migrations.
+
+### Fixed
+- Mint a fresh client token when retrying a send that was refused for new members.
+- Keep selectable text and Back navigation enabled in Manage Storage while an operation is running.
+- Create separate direct chats with both peers as initial admins.
+
 ## 2026.12.04
 
 ### Added
