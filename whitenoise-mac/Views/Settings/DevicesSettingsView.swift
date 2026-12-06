@@ -434,7 +434,7 @@ private struct LinkedDeviceRow: View {
                             Text(DeviceLinkPresentation.name(of: device))
                                 .font(.body)
                             if device.isThisDevice {
-                                ThisMacTag()
+                                WNBadge(text: L10n.string("This Mac"), emphasis: .neutral)
                             }
                         }
                         if let detail {
@@ -485,19 +485,6 @@ private struct LinkedDeviceRow: View {
         if device.isThisDevice { parts.append(L10n.string("This Mac")) }
         if let detail { parts.append(detail) }
         return parts.joined(separator: ", ")
-    }
-}
-
-/// "This Mac" beside a device's name: a neutral word tag, secondary text on a quiet fill.
-/// Move to `WNBadge(text:emphasis: .neutral)` once the Mac `WNBadge` lands (M-24).
-private struct ThisMacTag: View {
-    var body: some View {
-        Text(L10n.string("This Mac"))
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(WNColor.backgroundContentSecondary)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(WNColor.fillSecondary, in: Capsule())
     }
 }
 
@@ -903,7 +890,7 @@ private struct LinkedDeviceSheetHeader: View {
                     .foregroundStyle(WNColor.textPrimary)
                     .accessibilityAddTraits(.isHeader)
                 if device.isThisDevice {
-                    ThisMacTag()
+                    WNBadge(text: L10n.string("This Mac"), emphasis: .neutral)
                 }
             }
         }
@@ -1114,7 +1101,7 @@ private let previewDevices: [LinkedDeviceFfi] = [
         Section {
             HStack(spacing: 8) {
                 Text(verbatim: "Studio Mac")
-                ThisMacTag()
+                WNBadge(text: L10n.string("This Mac"), emphasis: .neutral)
             }
             DeviceWarningRow(
                 title: "Key Package Refresh Overdue",
