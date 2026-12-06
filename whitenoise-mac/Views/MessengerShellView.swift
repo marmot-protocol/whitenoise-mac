@@ -822,6 +822,20 @@ private struct ConversationView: View {
         chat.canUseComposer && !isBlockedDirectPeer
     }
 
+    private var messengerContext: MessengerCommandContext {
+        MessengerCommandContext(
+            workspace: workspace,
+            accountID: workspace.activeAccountId ?? "",
+            selectedConversation: { model },
+            isMessengerWindowTarget: { true }
+        )
+    }
+
+    /// Escape ends message selection unless the sidebar's chat selection is the one Escape ends.
+    private var escapeEndsMessageSelection: Bool {
+        session.accountScope?.chatListSelection.isActive != true
+    }
+
     var body: some View {
         @Bindable var workspace = workspace
         // Agent items in a loaded subagent thread go to that thread, and every agent row carries
@@ -858,7 +872,7 @@ private struct ConversationView: View {
             searchMatchMessageId: searchMatchMessageId,
             searchHighlight: searchHighlight,
             context: rowContext,
-            footerHeight: workspace.isTimelineSelectionMode ? 28 : max(28, floatingComposerHeight + 10)
+            footerHeight: max(28, floatingComposerHeight + 10)
         )
         let threadRows = openThreadId.map { id in
             TranscriptRow.threadRows(
@@ -866,7 +880,7 @@ private struct ConversationView: View {
                 searchMatchMessageId: searchMatchMessageId,
                 searchHighlight: searchHighlight,
                 context: rowContext,
-                footerHeight: workspace.isTimelineSelectionMode ? 28 : max(28, floatingComposerHeight + 10)
+                footerHeight: max(28, floatingComposerHeight + 10)
             )
         }
 
@@ -1058,7 +1072,7 @@ private struct ConversationView: View {
                         .buttonStyle(.plain)
                         .help(L10n.string("Jump to latest message"))
                         .padding(.trailing, 18)
-                        .padding(.bottom, workspace.isTimelineSelectionMode ? 18 : floatingComposerHeight + 12)
+                        .padding(.bottom, floatingComposerHeight + 12)
                         .transition(.opacity.combined(with: .scale(scale: 0.9)))
                     }
                 }
@@ -1067,7 +1081,17 @@ private struct ConversationView: View {
                         ChatHistoryReceivingNotice(model: deviceLinking, groupIdHex: chat.id)
                             .padding(.horizontal, 16)
 
-                        if !workspace.isTimelineSelectionMode {
+                        if workspace.isTimelineSelectionMode {
+                            // Selection's bar takes the composer's place and margins (M-20).
+                            ConversationSelectionBar(
+                                messenger: messengerContext,
+                                chatId: chat.id,
+                                conversationModel: model,
+                                escapeEndsMessageSelection: escapeEndsMessageSelection
+                            )
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 14)
+                        } else {
                             VStack(spacing: 8) {
                                 // The core rejects sends to a group the local account left or was
                                 // removed from (`invalid_transition`), so the whole composer —
@@ -1187,12 +1211,7 @@ private struct ConversationView: View {
         }
         .animation(.smooth(duration: 0.18), value: sharedMediaViewer?.id)
         .conversationToolbar(
-            messenger: MessengerCommandContext(
-                workspace: workspace,
-                accountID: workspace.activeAccountId ?? "",
-                selectedConversation: { model },
-                isMessengerWindowTarget: { true }
-            ),
+            messenger: messengerContext,
             chat: chat,
             model: model,
             metadata: workspace.conversationMetadataByChat[chat.id],
@@ -1204,8 +1223,8 @@ private struct ConversationView: View {
             isGroupImagePickerPresented: $workspace.isGroupImagePickerPresented,
             onSearch: openSearch,
             onCloseSearch: closeSearch,
-            canSearch: hasTranscriptMessages,
-            escapeEndsMessageSelection: session.accountScope?.chatListSelection.isActive != true
+            // Find is off while selecting; the two never stack (see `searchCommand` above).
+            canSearch: hasTranscriptMessages && !workspace.isTimelineSelectionMode
         )
         // Native trailing inspector beside the selected conversation (N06, #1042). Attached after
         // `.conversationToolbar` so the conversation toolbar stays cleanly scoped to the chat pane
