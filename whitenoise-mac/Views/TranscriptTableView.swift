@@ -116,7 +116,9 @@ where Row.ID == String {
     func makeNSViewController(context: Context) -> NSViewController {
         let host = context.coordinator
         host.contentID = contentID
+        host.scrollerTopInset = topObscuredHeight
         let scrollView = makeTable(for: host.table)
+        host.scrollView = scrollView
         let tableController = NSViewController()
         if #available(macOS 26, *), let bottomBar {
             // The scroll view sits in a container so each chat can get its own while the
@@ -141,10 +143,19 @@ where Row.ID == String {
                 accessory.preferredScrollEdgeEffectStyle = .soft
             }
             host.bottomBarHost = footerHost
+            // The scroll knob ends above the footer, which grows and shrinks with it.
+            footerHost.postsFrameChangedNotifications = true
+            host.footerFrameObserver = NotificationCenter.default.addObserver(
+                forName: NSView.frameDidChangeNotification, object: footerHost, queue: .main
+            ) { [weak host] _ in
+                MainActor.assumeIsolated { host?.updateScrollerBand() }
+            }
             item.addBottomAlignedAccessoryViewController(accessory)
+            host.updateScrollerBand()
             return controller
         }
         tableController.view = scrollView
+        host.updateScrollerBand()
         return tableController
     }
 
@@ -153,6 +164,7 @@ where Row.ID == String {
         if let bottomBar, let footerHost = host.bottomBarHost {
             footerHost.rootView = Self.footer(bottomBar, environment: context.environment)
         }
+        host.scrollerTopInset = topObscuredHeight
         // Where the table also hosts the footer it outlives a chat, and stands behind an empty
         // one. The transcript inside it still lives as it did when it was mounted per chat and
         // only with rows: another chat, or the last row going, replaces the scroll view, table
@@ -165,20 +177,24 @@ where Row.ID == String {
             host.contentID = contentID
             host.table = TranscriptTableCoordinator()
             let scrollView = makeTable(for: host.table)
+            host.scrollView = scrollView
             container.subviews.forEach { $0.removeFromSuperview() }
             Self.install(scrollView, in: container)
+            host.updateScrollerBand()
             return
         }
+        host.updateScrollerBand()
         host.table.configuration = self
         host.table.apply(rows: rows, followsBottom: followsBottom, scrollRequest: scrollRequest)
     }
 
     static func dismantleNSViewController(_ controller: NSViewController, coordinator: TranscriptTableHost<Row, Cell>) {
+        coordinator.stopObservingFooter()
         coordinator.table.detach()
     }
 
     /// A fresh scroll view and table driven by `coordinator`, with this update's rows applied.
-    private func makeTable(for coordinator: TranscriptTableCoordinator<Row, Cell>) -> NSScrollView {
+    private func makeTable(for coordinator: TranscriptTableCoordinator<Row, Cell>) -> TranscriptScrollView {
         coordinator.configuration = self
         let tableView = TranscriptNSTableView()
         // The table is not the representable's own view once it sits in a split item, so it
@@ -202,7 +218,8 @@ where Row.ID == String {
         tableView.delegate = coordinator
         tableView.onLiveResizeEnded = { [weak coordinator] in coordinator?.liveResizeEnded() }
 
-        let scrollView = NSScrollView()
+        // Always the thin overlay knob, kept between the toolbar and the footer (`TranscriptScroller`).
+        let scrollView = TranscriptScrollView()
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
         scrollView.hasHorizontalScroller = false
@@ -217,7 +234,7 @@ where Row.ID == String {
     /// Fills `container` with `scrollView`. The table places every row against the clip view's
     /// bounds with no insets, and its foot row already reserves the footer's height, so AppKit
     /// must not add an inset for the accessory on top of that.
-    private static func install(_ scrollView: NSScrollView, in container: NSView) {
+    private static func install(_ scrollView: TranscriptScrollView, in container: NSView) {
         scrollView.automaticallyAdjustsContentInsets = false
         scrollView.contentInsets = NSEdgeInsetsZero
         scrollView.frame = container.bounds
@@ -246,6 +263,30 @@ final class TranscriptTableHost<Row: Identifiable & Equatable, Cell: View> where
     var contentID: String?
     weak var container: NSView?
     weak var bottomBarHost: NSHostingView<AnyView>?
+    /// The current table's scroll view, whose knob keeps to the readable band.
+    weak var scrollView: TranscriptScrollView?
+    /// The band at the top the knob keeps out of: the toolbar's overlap (`topObscuredHeight`).
+    var scrollerTopInset: CGFloat = 0
+    var footerFrameObserver: NSObjectProtocol?
+
+    /// Keeps the scroll knob's travel between the toolbar and the footer, clear of the bands where
+    /// rows pass under them.
+    func updateScrollerBand() {
+        let footerHeight = bottomBarHost.map {
+            max(0, $0.frame.height - TranscriptTableView<Row, Cell>.footerShadowAllowance)
+        } ?? 0
+        scrollView?.setKnobBand(
+            top: scrollerTopInset,
+            bottom: footerHeight > 0 ? footerHeight + TranscriptScroller.footerClearance : 0
+        )
+    }
+
+    func stopObservingFooter() {
+        if let footerFrameObserver {
+            NotificationCenter.default.removeObserver(footerFrameObserver)
+        }
+        footerFrameObserver = nil
+    }
 }
 
 /// The one-pane split that hosts the footer accessory on macOS 26 and later.
