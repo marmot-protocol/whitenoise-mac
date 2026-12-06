@@ -491,7 +491,7 @@ private struct ChatListFilterMenu: View {
             {
                 return
             }
-            anchor.popUp(current: workspace.chatListFilter) { workspace.chatListFilter = $0 }
+            anchor.popUp(current: workspace.chatListFilter, locale: locale) { workspace.chatListFilter = $0 }
         } label: {
             ChatListFilterLabel(filter: workspace.chatListFilter)
         }
@@ -501,7 +501,8 @@ private struct ChatListFilterMenu: View {
         .background(ChatListFilterMenuAnchorView(anchor: anchor))
         .help(L10n.string("Filter chats", locale: locale))
         .accessibilityLabel(L10n.string("Filter chats", locale: locale))
-        .accessibilityValue(workspace.chatListFilter.title)
+        .accessibilityValue(workspace.chatListFilter.title(locale: locale))
+        .onDisappear { morph.dismissImmediately() }
         .accessibilityIdentifier("chat.list.filter")
     }
 }
@@ -514,14 +515,14 @@ private final class ChatListFilterMenuAnchor {
     /// The gap between the control's bottom edge and the menu, as a toolbar pull-down leaves.
     private static let gap: CGFloat = 4
 
-    func popUp(current: ChatListFilter, onSelect: @escaping (ChatListFilter) -> Void) {
+    func popUp(current: ChatListFilter, locale: Locale, onSelect: @escaping (ChatListFilter) -> Void) {
         guard let view else { return }
         let target = ChatListFilterMenuTarget(onSelect: onSelect)
         let menu = NSMenu()
         menu.autoenablesItems = false
         for filter in ChatListFilter.allCases {
             let item = NSMenuItem(
-                title: filter.title,
+                title: filter.title(locale: locale),
                 action: #selector(ChatListFilterMenuTarget.choose(_:)),
                 keyEquivalent: ""
             )
@@ -531,7 +532,9 @@ private final class ChatListFilterMenuAnchor {
             item.image = NSImage(systemSymbolName: filter.systemImage, accessibilityDescription: nil)
             // macOS 27 hides menu item images unless an item asks for them (M-105: every row keeps
             // its iOS symbol).
-            if #available(macOS 27, *) { item.preferredImageVisibility = .visible }
+            #if compiler(>=6.4)
+                if #available(macOS 27, *) { item.preferredImageVisibility = .visible }
+            #endif
             item.state = filter == current ? .on : .off
             menu.addItem(item)
             // Chats, Unread and Invites narrow the main list; Archived and Left Chats are buckets
@@ -588,7 +591,7 @@ struct ChatListFilterLabel: View {
                 Image(systemName: "line.3.horizontal.decrease")
                     .imageScale(.medium)
                     .accessibilityHidden(true)
-                Text(filter.title)
+                Text(filter.title(locale: locale))
                     .lineLimit(1)
             }
             // Callout keeps the longest English name ("Left Chats") inside the 300 pt column beside

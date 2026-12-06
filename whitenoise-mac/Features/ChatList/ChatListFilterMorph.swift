@@ -20,6 +20,7 @@ final class ChatListFilterMorphPresenter {
     private weak var host: SidebarToolbarMorphHost?
     private weak var parent: NSWindow?
     private var onSelect: ((ChatListFilter) -> Void)?
+    private var locale = AppLanguage.currentLocale
     private var reduceMotion = false
     private var monitor: Any?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
@@ -76,7 +77,8 @@ final class ChatListFilterMorphPresenter {
         let hosting = NSHostingView(
             rootView: ChatListFilterMorphView(
                 model: model,
-                reduceMotion: reduceMotion
+                reduceMotion: reduceMotion,
+                onSelect: { [weak self] filter in self?.choose(filter) }
             )
             .environment(\.locale, locale)
             .frame(width: frame.width, height: frame.height, alignment: .topLeading)
@@ -90,6 +92,7 @@ final class ChatListFilterMorphPresenter {
         self.host = host
         self.parent = parent
         self.onSelect = onSelect
+        self.locale = locale
         self.reduceMotion = reduceMotion
 
         // The stand-ins are drawn before the toolbar hides, so the swap shows no gap.
@@ -109,13 +112,14 @@ final class ChatListFilterMorphPresenter {
     }
 
     private func choose(_ filter: ChatListFilter) {
-        guard let model, !isClosing else { return }
+        guard let model, let select = onSelect, !isClosing else { return }
+        onSelect = nil
         model.selection = filter
-        onSelect?(filter)
+        select(filter)
         // A filter other than Chats names itself on the control, which changes the capsule's width:
         // let the hidden toolbar lay out, then fold the glass back to where the capsule now is.
-        DispatchQueue.main.async { [weak self] in
-            guard let self, let model = self.model, let panel = self.panel else { return }
+        DispatchQueue.main.async { [weak self, weak model] in
+            guard let self, let model, self.model === model, let panel = self.panel else { return }
             if let capsule = SidebarToolbarMorphHost.screenFrame(of: self.host?.capsuleView) {
                 model.capsule = Self.local(capsule, in: panel.frame)
             }
@@ -137,9 +141,20 @@ final class ChatListFilterMorphPresenter {
         let closing: Animation = reduceMotion ? .easeInOut(duration: 0.15) : .easeInOut(duration: 0.25)
         withAnimation(closing, completionCriteria: .removed) {
             model.isExpanded = false
-        } completion: { [weak self] in
-            self?.teardown()
+        } completion: { [weak self, weak model] in
+            guard let self, let model, self.model === model else { return }
+            self.teardown()
         }
+    }
+
+    func dismissImmediately() {
+        removeMonitors()
+        if let panel {
+            parent?.removeChildWindow(panel)
+            panel.orderOut(nil)
+        }
+        panel = nil
+        teardown()
     }
 
     private func teardown() {
@@ -255,7 +270,7 @@ final class ChatListFilterMorphPresenter {
         case 53: close()  // Escape
         default:
             if let characters = event.charactersIgnoringModifiers, !characters.isEmpty {
-                model.typeSelect(characters, locale: Locale.current)
+                model.typeSelect(characters, locale: locale)
             }
         }
         return true
@@ -306,7 +321,7 @@ final class ChatListFilterMorphModel {
         let start = highlighted.flatMap { filters.firstIndex(of: $0) }.map { $0 + 1 } ?? 0
         let ordered = Array(filters[start...]) + Array(filters[..<start])
         let match = ordered.first { filter in
-            filter.title.range(
+            filter.title(locale: locale).range(
                 of: characters,
                 options: [.anchored, .caseInsensitive, .diacriticInsensitive],
                 locale: locale
@@ -368,6 +383,7 @@ private final class ChatListFilterMorphPanel: NSPanel {
 private struct ChatListFilterMorphView: View {
     let model: ChatListFilterMorphModel
     let reduceMotion: Bool
+    let onSelect: (ChatListFilter) -> Void
 
     var body: some View {
         let expanded = model.isExpanded
@@ -409,6 +425,7 @@ private struct ChatListFilterMorphView: View {
                 ChatListFilterMorphRows(
                     selection: model.selection,
                     highlighted: model.highlighted,
+                    onSelect: onSelect,
                     // In the rows' own space, whose origin is the menu's top left.
                     onRowFrame: { filter, frame in
                         model.rowFrames[filter] = frame.offsetBy(dx: model.menu.minX, dy: model.menu.minY)
@@ -482,6 +499,7 @@ private struct ChatListFilterMorphNewChatStandIn: View {
 private struct ChatListFilterMorphRows: View {
     let selection: ChatListFilter
     let highlighted: ChatListFilter?
+    var onSelect: (ChatListFilter) -> Void = { _ in }
     /// Each row's frame in the rows' own space (origin at their top left), from which the presenter
     /// finds the row under the pointer.
     let onRowFrame: (ChatListFilter, CGRect) -> Void
@@ -492,6 +510,7 @@ private struct ChatListFilterMorphRows: View {
                 ChatListFilterMorphRow(
                     filter: filter, isSelected: filter == selection, isHighlighted: filter == highlighted
                 )
+                .accessibilityAction { onSelect(filter) }
                 .onGeometryChange(for: CGRect.self) {
                     $0.frame(in: .named(ChatListFilterMorphMetrics.coordinateSpace))
                 } action: {
@@ -512,6 +531,7 @@ private struct ChatListFilterMorphRows: View {
 /// One filter: a checkmark column (the filter in use), the filter's monochrome symbol, its name, and
 /// the profile switcher rows' quiet fill while the pointer or the arrow keys are on it.
 private struct ChatListFilterMorphRow: View {
+    @Environment(\.locale) private var locale
     let filter: ChatListFilter
     let isSelected: Bool
     let isHighlighted: Bool
@@ -529,7 +549,7 @@ private struct ChatListFilterMorphRow: View {
                 .symbolRenderingMode(.monochrome)
                 .frame(width: ChatListFilterMorphMetrics.symbolColumnWidth)
                 .accessibilityHidden(true)
-            Text(filter.title)
+            Text(filter.title(locale: locale))
                 .lineLimit(1)
             Spacer(minLength: 0)
         }
@@ -554,7 +574,7 @@ private struct ChatListFilterMorphRow: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
-        .accessibilityLabel(filter.title)
+        .accessibilityLabel(filter.title(locale: locale))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

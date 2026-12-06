@@ -4473,18 +4473,20 @@ enum ChatListFilter: String, CaseIterable {
     case archived
     case left
 
-    var title: String {
+    var title: String { title(locale: AppLanguage.currentLocale) }
+
+    func title(locale: Locale) -> String {
         switch self {
         case .active:
-            return L10n.string("Chats")
+            return L10n.string("Chats", locale: locale)
         case .unread:
-            return L10n.string("Unread")
+            return L10n.string("Unread", locale: locale)
         case .invites:
-            return L10n.string("Invites")
+            return L10n.string("Invites", locale: locale)
         case .archived:
-            return L10n.string("Archived")
+            return L10n.string("Archived", locale: locale)
         case .left:
-            return L10n.string("Left Chats")
+            return L10n.string("Left Chats", locale: locale)
         }
     }
 

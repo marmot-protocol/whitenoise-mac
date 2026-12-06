@@ -216,9 +216,9 @@ struct MessengerCommands: Commands {
                     endingGroupIDs: endingGroupIDs
                 )
             } else {
+                Button(L10n.string("Mark as Unread", locale: locale)) {}.disabled(true)
                 Button(L10n.string("Mute", locale: locale)) {}.disabled(true)
                 Button(L10n.string("Archive", locale: locale)) {}.disabled(true)
-                Button(L10n.string("Mark as Unread", locale: locale)) {}.disabled(true)
                 Button(L10n.string("Show Chat Info", locale: locale)) {}.disabled(true)
             }
         }
