@@ -206,7 +206,8 @@ struct MessageLinkText: View {
             appendingTrailing(to: .markingLinks(styled, glyphs: glyphs))
                 .textRenderer(
                     MessageLinkRegionRecorder(
-                        layoutID: layoutID, regions: regions, mentionFill: mentionFill, signature: signature))
+                        layoutID: layoutID, regions: regions, mentionFill: mentionFill, signature: signature)
+                )
                 .background {
                     if isSelectable {
                         MessageMentionPillBackdrop(

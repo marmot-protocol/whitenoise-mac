@@ -26,24 +26,24 @@ struct PendingOutgoingMessageBubble: View {
 
     var body: some View {
         content
-        .overlay(alignment: .leading) { retryControl }
-        .contextMenu {
-            if message.state == .failed, !workspace.isTimelineSelectionMode {
-                MessageOverflowMenu(actions: MessageRowAction.all(for: message, workspace: workspace))
+            .overlay(alignment: .leading) { retryControl }
+            .contextMenu {
+                if message.state == .failed, !workspace.isTimelineSelectionMode {
+                    MessageOverflowMenu(actions: MessageRowAction.all(for: message, workspace: workspace))
+                }
             }
-        }
-        .animation(.smooth(duration: 0.12), value: showsOverflowControl)
-        .frame(maxWidth: maxContentWidth, alignment: .trailing)
-        .frame(maxWidth: .infinity, alignment: .trailing)
-        .padding(.leading, bubbleGutter)
-        // The committed row's trailing edge, so nothing moves sideways when the send lands.
-        .padding(.trailing, MessageSelectionMark.contentClearance(isSelecting: workspace.isTimelineSelectionMode))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(accessibilityLabel)
-        // The whole row is the hover target, matching `MessageBubble`: the ⋯ appears when the
-        // pointer is anywhere on the message, not only over the media itself.
-        .contentShape(.rect)
-        .onHover { isHovering = $0 }
+            .animation(.smooth(duration: 0.12), value: showsOverflowControl)
+            .frame(maxWidth: maxContentWidth, alignment: .trailing)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.leading, bubbleGutter)
+            // The committed row's trailing edge, so nothing moves sideways when the send lands.
+            .padding(.trailing, MessageSelectionMark.contentClearance(isSelecting: workspace.isTimelineSelectionMode))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(accessibilityLabel)
+            // The whole row is the hover target, matching `MessageBubble`: the ⋯ appears when the
+            // pointer is anywhere on the message, not only over the media itself.
+            .contentShape(.rect)
+            .onHover { isHovering = $0 }
     }
 
     /// Retry on hover for a send that never reached the core, as a committed failed row has it;
@@ -99,9 +99,9 @@ struct PendingOutgoingMessageBubble: View {
             // what happened; Retry is on the hover strip and first in the right-click menu.
             metadata
                 .opacity(dimsForSend ? 0.55 : 1)
-            .font(MessageTypography.footer)
-            .padding(.trailing, MessageRowContentStack.sideInset)
-            .padding(.top, MessageRowContentStack.footerGap - 6)
+                .font(MessageTypography.footer)
+                .padding(.trailing, MessageRowContentStack.sideInset)
+                .padding(.top, MessageRowContentStack.footerGap - 6)
         }
     }
 
@@ -153,15 +153,15 @@ private struct PendingOutgoingMessageCaption: View {
             .foregroundStyle(MessagesPalette.sentBubbleContent)
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background {
-            // The bubble's own shape, not a copy of it: the invariant this surface exists for is
-            // that a pending row and the committed message that replaces it are the same shape.
-            MessageBubbleShape()
-                .fill(MessagesPalette.sentBubble)
-        }
-        .frame(maxWidth: 540, alignment: .trailing)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background {
+                // The bubble's own shape, not a copy of it: the invariant this surface exists for is
+                // that a pending row and the committed message that replaces it are the same shape.
+                MessageBubbleShape()
+                    .fill(MessagesPalette.sentBubble)
+            }
+            .frame(maxWidth: 540, alignment: .trailing)
     }
 }
 
@@ -452,18 +452,18 @@ struct PendingOutgoingTextBubble: View {
             .foregroundStyle(MessagesPalette.sentBubbleContent)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background {
-            // The bubble's own shape, not a copy of it: a pending row and the committed message
-            // that replaces it have to be the same shape.
-            MessageBubbleShape()
-                .fill(MessagesPalette.sentBubble)
-        }
-        // On the painted bubble, not the row: a short text's footer is wider than its bubble, and
-        // Retry belongs 8 pt off the bubble's open side, as a committed row's hover strip is.
-        .overlay(alignment: .leading) { retryControl }
-        .frame(maxWidth: 540, alignment: .trailing)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background {
+                // The bubble's own shape, not a copy of it: a pending row and the committed message
+                // that replaces it have to be the same shape.
+                MessageBubbleShape()
+                    .fill(MessagesPalette.sentBubble)
+            }
+            // On the painted bubble, not the row: a short text's footer is wider than its bubble, and
+            // Retry belongs 8 pt off the bubble's open side, as a committed row's hover strip is.
+            .overlay(alignment: .leading) { retryControl }
+            .frame(maxWidth: 540, alignment: .trailing)
     }
 
     private var retryControl: some View {

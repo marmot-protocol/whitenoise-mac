@@ -1480,27 +1480,27 @@ struct MessageBubble: View {
                     }
 
                     MarkdownMessageView(message: message, excerpt: collapsedBody)
-                    .font(MessageTypography.body)
-                    .foregroundStyle(bodyColor)
-                    // A mention is a link run without a color, so the tint is what it draws in: the
-                    // bubble's own content, as on iOS. Real links take the bubble's link role per run
-                    // (`MessageLinkStyle`).
-                    .tint(bodyColor)
-                    .multilineTextAlignment(.leading)
-                    // The text is most of what a bubble shows, so a hold on it opens the bar too.
-                    .modifier(
-                        MessageReactionHoldGesture(
-                            presentation: $inlineActionPresentation,
-                            messageID: message.id,
-                            isEnabled: reactionHold.isEnabled
+                        .font(MessageTypography.body)
+                        .foregroundStyle(bodyColor)
+                        // A mention is a link run without a color, so the tint is what it draws in: the
+                        // bubble's own content, as on iOS. Real links take the bubble's link role per run
+                        // (`MessageLinkStyle`).
+                        .tint(bodyColor)
+                        .multilineTextAlignment(.leading)
+                        // The text is most of what a bubble shows, so a hold on it opens the bar too.
+                        .modifier(
+                            MessageReactionHoldGesture(
+                                presentation: $inlineActionPresentation,
+                                messageID: message.id,
+                                isEnabled: reactionHold.isEnabled
+                            )
                         )
-                    )
-                    // The hover-gated selection gate sits on the text alone (and on the quote
-                    // above): the switch between selectable and not rebuilds what it wraps, so
-                    // around the bubble it reloaded photos, link and event previews and GIFs on
-                    // every pass of the pointer and they blinked. Only the active bubble
-                    // (`isSelectable`) is backed by a selection NSView. See whitenoise-mac#205.
-                    .textSelectable(isSelectable)
+                        // The hover-gated selection gate sits on the text alone (and on the quote
+                        // above): the switch between selectable and not rebuilds what it wraps, so
+                        // around the bubble it reloaded photos, link and event previews and GIFs on
+                        // every pass of the pointer and they blinked. Only the active bubble
+                        // (`isSelectable`) is backed by a selection NSView. See whitenoise-mac#205.
+                        .textSelectable(isSelectable)
 
                     if collapsedBody != nil {
                         MessageReadMoreButton(polarity: bubblePolarity) {

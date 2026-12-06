@@ -172,7 +172,10 @@ struct TimelineTests: WorkspaceTestSupport {
         // An outgoing 200 × 40 bubble in a 300 pt row, 80 pt of pills, then the footer.
         func layout(footerWidth: CGFloat) -> MessageRowContentStack.Frames {
             MessageRowContentStack.frames(
-                sizes: [CGSize(width: 200, height: 40), CGSize(width: 80, height: 22), CGSize(width: footerWidth, height: 16)],
+                sizes: [
+                    CGSize(width: 200, height: 40), CGSize(width: 80, height: 22),
+                    CGSize(width: footerWidth, height: 16),
+                ],
                 roles: [.content, .reactions, .footer],
                 in: CGRect(x: 0, y: 0, width: 300, height: 0), isOutgoing: true, spacing: 8)
         }
@@ -7651,7 +7654,8 @@ struct TimelineTests: WorkspaceTestSupport {
         let source = try SourceContract.source(of: .pendingOutgoingMessage)
 
         #expect(source.contains("MessageInlineActionIcon(systemName: \"arrow.clockwise\""))
-        #expect(source.contains("MessageOverflowMenu(actions: MessageRowAction.all(for: message, workspace: workspace))"))
+        #expect(
+            source.contains("MessageOverflowMenu(actions: MessageRowAction.all(for: message, workspace: workspace))"))
         // Remove belongs in the menu with the other destructive actions, never as a control of its
         // own on the bubble.
         #expect(!source.contains("discardPendingOutgoingMediaMessage"))

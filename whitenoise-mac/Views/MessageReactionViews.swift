@@ -91,8 +91,10 @@ private struct MessageReactionChipPill<Label: View>: View {
             }
             .font(.system(size: MessageReactionChips.emojiSize))
             .padding(.horizontal, MessageReactionChips.horizontalInset)
-            .frame(minWidth: MessageReactionChips.pillMinWidth, minHeight: MessageReactionChips.pillHeight,
-                   maxHeight: MessageReactionChips.pillHeight)
+            .frame(
+                minWidth: MessageReactionChips.pillMinWidth, minHeight: MessageReactionChips.pillHeight,
+                maxHeight: MessageReactionChips.pillHeight
+            )
             .background {
                 // iOS's pill: your own reaction is the deeper fill, both keep the system hairline.
                 GlassCapsuleBackground(

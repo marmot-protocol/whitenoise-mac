@@ -1062,7 +1062,8 @@ private struct ConversationView: View {
                                     topObscuredHeight: nativeScrollEdges
                                         ? (transcriptToolbarOverlap ?? proxy.safeAreaInsets.top)
                                             + transcriptTopGap + TranscriptPinnedDateView.restingRampHeight : 0,
-                                    topFadeRampHeight: nativeScrollEdges ? TranscriptPinnedDateView.restingRampHeight : 0,
+                                    topFadeRampHeight: nativeScrollEdges
+                                        ? TranscriptPinnedDateView.restingRampHeight : 0,
                                     // Rows fade out before the footer's top edge, so none shows
                                     // through its glass. The footer is measured in every mode, so
                                     // selection's own bar in the composer's place is cleared too.
@@ -1088,7 +1089,8 @@ private struct ConversationView: View {
                                     anchorsPosition: \.anchorsPosition,
                                     onTopRowChanged: { row, startsAbove in
                                         pinnedDate.label = row?.pinnedDayLabel(
-                                            startsAboveViewport: startsAbove, now: timestampReferenceDate, locale: locale)
+                                            startsAboveViewport: startsAbove, now: timestampReferenceDate,
+                                            locale: locale)
                                     },
                                     holdsTop: TranscriptRow.holdsTop(from:to:),
                                     cell: { row in

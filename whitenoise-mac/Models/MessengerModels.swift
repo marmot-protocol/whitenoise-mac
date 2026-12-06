@@ -4628,13 +4628,11 @@ nonisolated enum DisplayText {
     /// the day's ordinal in the era: the era starts on the zone's historical local mean time,
     /// minutes off today's offset in many zones, which puts 23:50 and 00:10 on one "day".
     private static func civilDayNumber(of instant: Date, in calendar: Calendar) -> Int? {
-        let day = calendar.dateComponents([.era, .year, .month, .day], from: instant)
+        var day = calendar.dateComponents([.era, .year, .month, .day, .isLeapMonth], from: instant)
+        day.hour = 12
         var fixed = Calendar(identifier: calendar.identifier)
         fixed.timeZone = .gmt
-        guard
-            let noon = fixed.date(
-                from: DateComponents(era: day.era, year: day.year, month: day.month, day: day.day, hour: 12))
-        else { return nil }
+        guard let noon = fixed.date(from: day) else { return nil }
         return Int((noon.timeIntervalSinceReferenceDate / 86_400).rounded(.down))
     }
 

@@ -1345,7 +1345,8 @@ where Row.ID == String {
             guard let self, let configuration = self.configuration else { return }
             let current: Row?
             if let id = topRow.id {
-                current = self.rows.indices.contains(index) && self.rows[index].id == id
+                current =
+                    self.rows.indices.contains(index) && self.rows[index].id == id
                     ? self.rows[index] : self.rows.first { $0.id == id }
             } else {
                 current = nil

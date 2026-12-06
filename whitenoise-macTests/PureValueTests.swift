@@ -20,6 +20,19 @@ import UserNotifications
 @Suite(.serialized)
 struct PureValueTests {
     @MainActor
+    @Test func transcriptLabelsYesterdayAtTheStartOfALeapMonth() throws {
+        var chinese = Calendar(identifier: .chinese)
+        chinese.timeZone = .gmt
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = .gmt
+        // The leap sixth month of 2025 began on July 25, immediately after the regular sixth month.
+        let previous = try #require(gregorian.date(from: DateComponents(year: 2025, month: 7, day: 24, hour: 12)))
+        let today = try #require(gregorian.date(from: DateComponents(year: 2025, month: 7, day: 25, hour: 12)))
+        #expect(
+            DisplayText.timelineDayLabel(for: previous, now: today, calendar: chinese, locale: Locale(identifier: "en"))
+                == "Yesterday")
+    }
+
     @Test func senderIdentityShowsOnlyOnIncomingGroupMessages() throws {
         // A DM has one possible sender, so naming them above every bubble is noise; a group needs
         // the name (and avatar) to tell members apart. Own messages never carry either.
