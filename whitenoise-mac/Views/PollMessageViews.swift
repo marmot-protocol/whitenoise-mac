@@ -38,8 +38,9 @@ struct PollMessageRow: View {
     /// Opens the "View Votes" sheet from the card's right-click menu. Nil while nobody has voted,
     /// which leaves the item out.
     var onViewVotes: (() -> Void)? = nil
-    /// Opens Message Info from the card's right-click menu, where a poll's expiry is shown.
-    var onShowInfo: (() -> Void)? = nil
+    /// The message's own actions (Message Info, Select, Delete…), built when the card's right-click
+    /// menu opens, as a bubble's menu builds them.
+    var menuActions: () -> [MessageRowAction] = { [] }
     /// The own poll's delivery mark (`MessageItem.pollDeliveryIndicator`); `.none` draws nothing.
     var deliveryIndicator: MessageDeliveryIndicator = .none
     /// The send time's full date, for hover help (`MessageItem.timestampHelp`).
@@ -64,17 +65,17 @@ struct PollMessageRow: View {
                 pendingSelection: pendingSelection,
                 onVote: onVote
             )
-            // The voter list and Message Info are on the card's right-click menu, as a bubble's
-            // actions are, so the card itself carries only the poll.
+            // The card's right-click menu is the message menu every row has, led by the voter list,
+            // so the card itself carries only the poll.
             .contextMenu {
                 if let onViewVotes {
-                    Button(action: onViewVotes) {
-                        Label(L10n.string("View Votes…"), systemImage: "person.2")
+                    Section {
+                        Button(action: onViewVotes) {
+                            Label(L10n.string("View Votes…"), systemImage: "person.2")
+                        }
                     }
                 }
-                if let onShowInfo {
-                    Button(L10n.string("Message Info…"), action: onShowInfo)
-                }
+                MessageOverflowMenu(actions: menuActions())
             }
             .layoutValue(key: MessageRowBodyKey.self, value: true)
             // Under the card on its outer side, as every message's footer (M-196).

@@ -359,7 +359,7 @@ struct ConversationMessageRow: View {
                 pendingSelection: conversationModel.pendingPollSelections[message.id],
                 onVote: canVoteInPolls && message.invalidationStatus == nil ? vote(for: poll) : nil,
                 onViewVotes: poll.participants > 0 ? viewVotes(for: poll) : nil,
-                onShowInfo: { [workspace, message] in workspace.showMessageInfo(message) },
+                menuActions: { [workspace, message] in MessageRowAction.all(for: message, workspace: workspace) },
                 deliveryIndicator: message.pollDeliveryIndicator,
                 timeHelp: message.timestampHelp(locale: timestampLocale),
                 senderAvatar: pollSenderAvatar,
