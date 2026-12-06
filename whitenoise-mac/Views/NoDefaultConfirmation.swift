@@ -36,7 +36,8 @@ extension View {
     ) -> some View {
         background {
             if let pending = item.wrappedValue {
-                NoDefaultConfirmationHost(item: pending, content: content) { ended in
+                NoDefaultConfirmationHost(item: pending, isCurrent: { item.wrappedValue == pending }, content: content)
+                { ended in
                     if item.wrappedValue == ended { item.wrappedValue = nil }
                 }
             }
@@ -47,6 +48,7 @@ extension View {
 /// Lives only while an item is pending, so the alert's lifetime follows the item's.
 private struct NoDefaultConfirmationHost<Item: Equatable>: NSViewRepresentable {
     let item: Item
+    let isCurrent: () -> Bool
     let content: (Item) -> NoDefaultConfirmationContent
     let onEnd: (Item) -> Void
 
@@ -63,7 +65,8 @@ private struct NoDefaultConfirmationHost<Item: Equatable>: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NoDefaultConfirmationWindowView, context: Context) {
-        context.coordinator.update(item: item, content: content(item), onEnd: onEnd, window: nsView.window)
+        context.coordinator.update(
+            item: item, isCurrent: isCurrent, content: content(item), onEnd: onEnd, window: nsView.window)
     }
 
     static func dismantleNSView(_ nsView: NoDefaultConfirmationWindowView, coordinator: Presenter) {
@@ -74,6 +77,7 @@ private struct NoDefaultConfirmationHost<Item: Equatable>: NSViewRepresentable {
     final class Presenter {
         private struct Request {
             let item: Item
+            let isCurrent: () -> Bool
             let content: NoDefaultConfirmationContent
             let onEnd: (Item) -> Void
         }
@@ -83,6 +87,7 @@ private struct NoDefaultConfirmationHost<Item: Equatable>: NSViewRepresentable {
         /// The item last put on screen. Kept after the alert ends, so the update that follows the
         /// answer does not show the same item again.
         private var presentedItem: Item?
+        private weak var presentingWindow: NSWindow?
         private var alert: NSAlert?
         /// The open alert's actions as of the latest update. The item stays the same while what an
         /// action should act on can move on (a message's reactions changing under the alert), so
@@ -91,6 +96,7 @@ private struct NoDefaultConfirmationHost<Item: Equatable>: NSViewRepresentable {
 
         func update(
             item: Item,
+            isCurrent: @escaping () -> Bool,
             content: NoDefaultConfirmationContent,
             onEnd: @escaping (Item) -> Void,
             window: NSWindow?
@@ -104,7 +110,7 @@ private struct NoDefaultConfirmationHost<Item: Equatable>: NSViewRepresentable {
                 }
                 return
             }
-            request = Request(item: item, content: content, onEnd: onEnd)
+            request = Request(item: item, isCurrent: isCurrent, content: content, onEnd: onEnd)
             presentIfPossible()
         }
 
@@ -130,25 +136,33 @@ private struct NoDefaultConfirmationHost<Item: Equatable>: NSViewRepresentable {
             }
             let cancel = alert.addButton(withTitle: content.cancelTitle)
             cancel.keyEquivalent = "\u{1b}"
+            presentingWindow = window
             self.alert = alert
             currentChoices = content.choices
             alert.beginSheetModal(for: window) { [weak self] response in
-                var choices = content.choices
-                if let self, self.alert === alert {
-                    choices = self.currentChoices
-                    self.alert = nil
-                }
+                guard let self, self.alert === alert else { return }
+                let choices = self.currentChoices
+                self.alert = nil
+                self.presentingWindow = nil
+                self.currentChoices = []
+                guard request.isCurrent() else { return }
                 let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
                 if choices.indices.contains(index) { choices[index].action() }
                 request.onEnd(request.item)
             }
         }
 
-        /// Takes the alert down unanswered; its handler then runs as a Cancel.
+        /// End the sheet on its original window, including when another sheet is ahead of it.
         func dismiss() {
+            request = nil
             guard let alert else { return }
             self.alert = nil
-            alert.window.sheetParent?.endSheet(alert.window, returnCode: .cancel)
+            currentChoices = []
+            let parent = presentingWindow
+            presentingWindow = nil
+            if let parent, parent.sheets.contains(alert.window) {
+                parent.endSheet(alert.window, returnCode: .cancel)
+            }
         }
     }
 }
