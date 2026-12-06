@@ -861,4 +861,3 @@ private struct ChatEmojiRailButton: View {
         onPick: { _ in }
     )
 }
-
