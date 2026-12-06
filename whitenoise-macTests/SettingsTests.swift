@@ -495,7 +495,84 @@ struct SettingsTests: WorkspaceTestSupport {
         router.navigate(to: .deleteProfile)
         closeWindow()
         router.open(show: {})
-        #expect(router.page == .overview)
+        #expect(router.title(in: Locale(identifier: "en")) == "Profile")
+        router.navigate(to: .profile)
+        #expect(!router.canGoBack)
+    }
+
+    @MainActor
+    @Test func addProfileLeavesAnExistingMainWindowPromptInFront() {
+        let state = WorkspaceState.preview()
+        let router = SettingsWindowCoordinator(workspace: state)
+        var mainRequests = 0
+        router.installPresentationActions(showSettings: {}, showMain: { mainRequests += 1 })
+        router.open(at: .relays)
+        state.isImprovementsPromptPresented = true
+
+        router.beginAddProfile()
+
+        #expect(mainRequests == 1)
+        #expect(router.page == .relays)
+        #expect(router.isPresented)
+        #expect(state.isImprovementsPromptPresented)
+        #expect(state.phase == .ready)
+    }
+
+    @MainActor
+    @Test(arguments: [false, true])
+    func addProfileKeepsTheSheetThroughSetup(returnsToSignedOutProfile: Bool) async throws {
+        let state = WorkspaceState.preview()
+        let nextAccount: AccountItem
+        if returnsToSignedOutProfile {
+            nextAccount = try #require(state.activeAccount)
+            state.accountRoster.markSignedOut(accountId: nextAccount.id)
+        } else {
+            nextAccount = try #require(state.signedInAccounts.first { $0.id != state.activeAccountId })
+        }
+        let sheet = AddProfileSheetModel()
+        sheet.begin(in: state)
+        #expect(!sheet.showsNewProfileSetup(in: state))
+
+        // Sign-in installs the identity before its account-scoped checkpoint arrives.
+        if returnsToSignedOutProfile {
+            try await state.accountRoster.reload(from: FakeMarmotRuntime(accounts: []), including: nextAccount)
+        }
+        state.activeAccountId = nextAccount.id
+        sheet.synchronize(with: state)
+        #expect(sheet.isPresented(in: state))
+        // The same identity change could come from an unlink or a partially completed Sign Up.
+        #expect(!sheet.showsNewProfileSetup(in: state))
+        let presentationID = try #require(sheet.presentationID)
+        sheet.didFinishSignIn(in: state, presentationID: presentationID)
+        #expect(sheet.showsNewProfileSetup(in: state))
+
+        state.phase = .ready
+        sheet.synchronize(with: state)
+        #expect(!sheet.isPresented(in: state))
+    }
+
+    @MainActor
+    @Test func addProfileRejectsAnOlderSheetAndAProfileSignedOutDuringSetup() throws {
+        let state = WorkspaceState.preview()
+        let sheet = AddProfileSheetModel()
+        sheet.begin(in: state)
+        let oldPresentation = try #require(sheet.presentationID)
+        state.leaveAccountOnboarding(returningToSettings: false)
+        sheet.synchronize(with: state)
+
+        sheet.begin(in: state)
+        sheet.didFinishSignIn(in: state, presentationID: oldPresentation)
+        #expect(!sheet.showsNewProfileSetup(in: state))
+        #expect(sheet.coversOrigin(in: state))
+
+        let other = try #require(state.signedInAccounts.first { $0.id != state.activeAccountId })
+        let currentPresentation = try #require(sheet.presentationID)
+        state.activeAccountId = other.id
+        sheet.didFinishSignIn(in: state, presentationID: currentPresentation)
+        #expect(sheet.showsNewProfileSetup(in: state))
+        state.accountRoster.markSignedOut(accountId: other.id)
+        #expect(sheet.isPresented(in: state))
+        #expect(!sheet.showsNewProfileSetup(in: state))
     }
 
     @MainActor
@@ -521,7 +598,7 @@ struct SettingsTests: WorkspaceTestSupport {
         #expect(state.phase == .onboarding)
         // Settings' Add Profile opens the sheet over the main window, not the full-window welcome,
         // even though the window actions were reinstalled after the add-profile action.
-        #expect(addProfile.isPresented(in: state, onboarding: nil))
+        #expect(addProfile.isPresented(in: state))
         #expect(router.accountID == nil)
         #expect(mainWindowRequests == 1)
         router.open(at: .profile)
@@ -628,18 +705,25 @@ struct SettingsTests: WorkspaceTestSupport {
         let state = WorkspaceState.preview()
         let router = SettingsWindowCoordinator(workspace: state)
         state.developerMode = true
-        router.open(at: .keyPackages)
+        router.open(at: .developerMode)
+        router.navigate(to: .keyPackages)
         #expect(router.page == .keyPackages)
+        #expect(router.canGoBack)
 
         state.developerMode = false
         router.synchronize()
         #expect(router.page == .developerMode)
+        #expect(!router.canGoBack)
 
         state.developerMode = true
         router.navigate(to: .quarantinedGroups)
+        router.goBack()
+        #expect(router.page == .developerMode)
+        #expect(router.canGoForward)
         state.developerMode = false
         router.synchronize()
         #expect(router.page == .developerMode)
+        #expect(!router.canGoForward)
 
         router.navigate(to: .relays)
         state.developerMode = true
@@ -684,7 +768,7 @@ struct SettingsTests: WorkspaceTestSupport {
         if case .settings = state.selection {
             Issue.record("Settings handoff must not take over the main window selection")
         }
-        #expect(router.page == .overview)
+        #expect(router.page == .profile)
         #expect(router.accountID == secondary.label)
     }
 

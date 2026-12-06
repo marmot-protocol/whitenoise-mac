@@ -97,13 +97,19 @@ struct SettingsWindowView: View {
         // forward when one appears while Settings is open; a notice already pending when Settings
         // opens waits in the main window rather than pulling it in front of Settings.
         .onChange(of: session.wipeReportToShow) {
-            if session.wipeReportToShow != nil { coordinator.focusMainWindow() }
+            if coordinator.isPresented, SettingsWindowIdentity.isKey, session.wipeReportToShow != nil {
+                coordinator.focusMainWindow()
+            }
         }
         .onChange(of: session.deviceUnlinks.notice) {
-            if session.deviceUnlinks.notice != nil { coordinator.focusMainWindow() }
+            if coordinator.isPresented, SettingsWindowIdentity.isKey, session.deviceUnlinks.notice != nil {
+                coordinator.focusMainWindow()
+            }
         }
         .onChange(of: session.linkRequests.alert) {
-            if session.linkRequests.alert != nil { coordinator.focusMainWindow() }
+            if coordinator.isPresented, SettingsWindowIdentity.isKey, session.linkRequests.alert != nil {
+                coordinator.focusMainWindow()
+            }
         }
     }
 }
