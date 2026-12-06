@@ -3,6 +3,10 @@ import SwiftUI
 
 /// Reports one message: to the group's members, privately to the White Noise team, or both.
 /// What goes where is `ReportMessageViewModel`'s; this view only lays it out.
+///
+/// One grouped form, written in the Settings vocabulary: the reason is the menu row Settings ›
+/// Appearance › Language uses, the explanation is Profile's About box, and each disclosure is the
+/// note under its group (M-81, M-142).
 struct ReportMessageSheet: View {
     let model: ReportMessageViewModel
     let dismiss: () -> Void
@@ -12,62 +16,49 @@ struct ReportMessageSheet: View {
     var body: some View {
         @Bindable var model = model
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 16) {
-                Text(L10n.string("Report Message"))
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(WNColor.textPrimary)
+            Text(L10n.string("Report Message"))
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(WNColor.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // The grouped form's own leading margin, so the title sits on the groups' edge.
+                .padding(.horizontal, 20)
+                .padding(.top, 20)
 
-                ReportReasonPicker(reason: $chosenReason)
-                    .disabled(model.isLocked)
-                    .onChange(of: chosenReason) { _, reason in
-                        if let reason { model.reason = reason }
-                    }
+            Form {
+                SettingsSection(footer: firstGroupFootnote) {
+                    ReportReasonPicker(reason: $chosenReason)
+                        .disabled(model.isLocked)
+                        .onChange(of: chosenReason) { _, reason in
+                            if let reason { model.reason = reason }
+                        }
 
-                // The app's filled input with its label above, as the other sheets' fields are,
-                // rather than a white bordered box with its label as a placeholder.
-                WNInput(
-                    label: L10n.string("Explanation (optional)"),
-                    prompt: "",
-                    text: $model.explanation,
-                    lineLimit: 3,
-                    isEnabled: !model.isLocked
-                )
-                // Ink caret instead of the system accent.
-                .tint(WNColor.fillPrimary)
+                    ReportExplanationField(text: $model.explanation, isEnabled: !model.isLocked)
+                }
 
-                if model.reportsToGroup {
-                    ReportSheetFootnote(
-                        text: L10n.string(
-                            "Reports are shared inside this encrypted group. Group members can read your report and explanation."
+                // The team copy is a choice only where the group also gets the report; in a
+                // direct chat it is the only destination, so its note sits under the first group.
+                if model.reportsToGroup && model.canReportToTeam {
+                    SettingsSection(footer: model.reportsToTeam ? Self.teamFootnote : nil) {
+                        WNToggle(
+                            L10n.string("Send to White Noise"),
+                            isOn: $model.sendsToTeam,
+                            presentation: .checkbox
                         )
-                    )
-                }
-
-                if model.canReportToTeam {
-                    VStack(alignment: .leading, spacing: 6) {
-                        if model.reportsToGroup {
-                            WNToggle(
-                                L10n.string("Send to White Noise"),
-                                isOn: $model.sendsToTeam,
-                                presentation: .checkbox
-                            )
-                            .disabled(model.isLocked)
-                        }
-                        if model.reportsToTeam {
-                            ReportSheetFootnote(
-                                text: L10n.string(
-                                    "Your report and the sender’s public key are sent privately to the White Noise team. The message itself isn’t shared, and the sender isn’t notified."
-                                )
-                            )
-                        }
+                        .disabled(model.isLocked)
                     }
                 }
 
-                if let error = model.error {
-                    ReportSheetErrorText(message: error)
+                if model.error != nil {
+                    Section {
+                        SettingsErrorView(error: model.error)
+                    }
                 }
             }
-            .padding(20)
+            .formStyle(.grouped)
+            .scrollContentBackground(.hidden)
+            // Fitted: the form is as tall as its groups, never a scroll view inside a sheet.
+            .scrollDisabled(true)
 
             HStack {
                 Spacer()
@@ -96,8 +87,6 @@ struct ReportMessageSheet: View {
                 .disabled(!model.canSubmit || chosenReason == nil)
             }
             .wnSheetFooterButtons()
-            // The form above ends in its own 20 pt padding, so the buttons sit 20 pt from it and
-            // from the sheet's bottom edge, as they do from the sides.
             .padding(.horizontal, 20)
             .padding(.bottom, 20)
         }
@@ -108,27 +97,27 @@ struct ReportMessageSheet: View {
             model.cancelSubmissionTask()
         }
     }
-}
 
-/// The reason with its label above a native pop-up at its own width, leading in the column.
-/// The label repeats `WNInput`'s own label (font, colour and spacing), so the sheet's two fields
-/// read as one column.
-private struct ReportReasonPicker: View {
-    @Binding var reason: ReportReasonFfi?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: WNInputMetrics.labelSpacing) {
-            Text(L10n.string("Reason"))
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(WNColor.textPrimary)
-                .accessibilityHidden(true)
-            ReportReasonPopUp(reason: $reason)
+    /// The note under the reason and explanation: who can read them.
+    private var firstGroupFootnote: String? {
+        if model.reportsToGroup {
+            return L10n.string(
+                "Reports are shared inside this encrypted group. Group members can read your report and explanation."
+            )
         }
+        return model.reportsToTeam ? Self.teamFootnote : nil
+    }
+
+    private static var teamFootnote: String {
+        L10n.string(
+            "Your report and the sender’s public key are sent privately to the White Noise team. The message itself isn’t shared, and the sender isn’t notified."
+        )
     }
 }
 
-/// The reason pop-up at its native width, hugging its title (C15).
-private struct ReportReasonPopUp: View {
+/// The reason as a Settings menu row: its name leading, the native pop-up trailing, as
+/// Settings › Appearance › Language draws it.
+private struct ReportReasonPicker: View {
     @Binding var reason: ReportReasonFfi?
 
     var body: some View {
@@ -139,30 +128,30 @@ private struct ReportReasonPopUp: View {
             }
         }
         .pickerStyle(.menu)
-        .labelsHidden()
     }
 }
 
-private struct ReportSheetFootnote: View {
-    let text: String
+/// The explanation as Profile's About box: its name above and Apple's rounded field below,
+/// three lines at rest and growing to six. Return inserts a newline.
+private struct ReportExplanationField: View {
+    @Binding var text: String
+    let isEnabled: Bool
 
     var body: some View {
-        Text(text)
-            .font(.caption)
-            .foregroundStyle(WNColor.messageReceivedSecondaryContent)
-            .fixedSize(horizontal: false, vertical: true)
-    }
-}
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L10n.string("Explanation (optional)"))
+                .accessibilityHidden(true)
 
-private struct ReportSheetErrorText: View {
-    let message: String
-
-    var body: some View {
-        Text(message)
-            .font(.subheadline)
-            .foregroundStyle(WNColor.intentionErrorContent)
-            .textSelection(.enabled)
-            .fixedSize(horizontal: false, vertical: true)
+            TextField(L10n.string("Explanation (optional)"), text: $text, axis: .vertical)
+                .labelsHidden()
+                .multilineTextAlignment(.leading)
+                .lineLimit(3...6)
+                .wnRoundedField()
+                // Ink caret instead of the system accent.
+                .tint(WNColor.fillPrimary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .disabled(!isEnabled)
+        }
     }
 }
 
@@ -196,9 +185,13 @@ private struct ReportSheetErrorText: View {
     )
 }
 
-#Preview("Reason pop-up") {
+#Preview("Reason row") {
     @Previewable @State var reason: ReportReasonFfi? = nil
-    ReportReasonPicker(reason: $reason)
-        .padding(20)
-        .frame(width: 460)
+    Form {
+        Section {
+            ReportReasonPicker(reason: $reason)
+        }
+    }
+    .formStyle(.grouped)
+    .frame(width: 460, height: 120)
 }
