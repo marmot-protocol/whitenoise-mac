@@ -35,7 +35,8 @@ struct ChatRowSelectionBackground: View {
                 .fill(Color(nsColor: .unemphasizedSelectedContentBackgroundColor))
         case .contextMenuTarget:
             RoundedRectangle(cornerRadius: MessagesLayout.chatRowSelectionCornerRadius, style: .continuous)
-                .fill(Color(nsColor: .unemphasizedSelectedContentBackgroundColor).opacity(Self.contextMenuTargetOpacity))
+                .fill(
+                    Color(nsColor: .unemphasizedSelectedContentBackgroundColor).opacity(Self.contextMenuTargetOpacity))
         }
     }
 
@@ -218,7 +219,8 @@ private enum TableContextMenuOutline {
         let classSelector = NSSelectorFromString("class")
         if let classMethod = class_getInstanceMethod(base, classSelector) {
             let reportBase: @convention(block) (AnyObject) -> AnyClass = { _ in base }
-            class_addMethod(made, classSelector, imp_implementationWithBlock(reportBase), method_getTypeEncoding(classMethod))
+            class_addMethod(
+                made, classSelector, imp_implementationWithBlock(reportBase), method_getTypeEncoding(classMethod))
         }
         objc_registerClassPair(made)
         return made

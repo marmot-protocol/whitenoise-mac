@@ -132,11 +132,13 @@ nonisolated enum AvatarPalette {
     /// its own: white in Light, and in Dark two steps up from the sidebar's neutral 800, the
     /// lightness of the accents' deep fills.
     static let neutral = AvatarColorSet(
-        fill: Color(nsColor: .wnDynamic(
-            "wn.avatarNeutralFill", light: WNColorRamp.white, dark: WNColorRamp.neutral650)),
+        fill: Color(
+            nsColor: .wnDynamic(
+                "wn.avatarNeutralFill", light: WNColorRamp.white, dark: WNColorRamp.neutral650)),
         // The selection ring, kept well off the fill in both appearances (`AvatarPaletteTests`).
-        border: Color(nsColor: .wnDynamic(
-            "wn.avatarNeutralBorder", light: WNColorRamp.neutral200, dark: WNColorRamp.neutral400)),
+        border: Color(
+            nsColor: .wnDynamic(
+                "wn.avatarNeutralBorder", light: WNColorRamp.neutral200, dark: WNColorRamp.neutral400)),
         content: WNColor.fillContentSecondary)
 
     static var accentCount: Int { accents.count }

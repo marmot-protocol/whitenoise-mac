@@ -898,10 +898,14 @@ struct ChatRowContent: View {
             }
             return Self.attributedPreview(for: chat)
         }
-        // A direct chat's title already names the sender.
-        let prefix: Text =
-            !chat.isDirect
-            ? Text(verbatim: "\(searchResult.senderName): ").font(.callout.weight(.semibold)) : Text(verbatim: "")
+        let prefix: Text
+        if chat.isDirect && searchResult.isOutgoing {
+            prefix = Text(verbatim: String(format: L10n.string("You: %@", locale: locale), ""))
+        } else if chat.isDirect {
+            prefix = Text(verbatim: "")
+        } else {
+            prefix = Text(verbatim: "\(searchResult.senderName): ").font(.callout.weight(.semibold))
+        }
         return prefix + SearchMatchHighlightStyle.text(searchResult.snippet)
     }
 
