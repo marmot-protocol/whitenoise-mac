@@ -16,7 +16,7 @@ A screen never mixes two answers for the same role.
 | Confirmed destructive action | `.wnDestructiveButtonStyle()` with `role: .destructive` (C04) |
 | Button pair shape | `.wnButtonShape(_:)` on the container |
 | Copy | `CopyToClipboardButton`; public identifiers: `WNCopyCard` |
-| Text input | The rounded field (`.roundedBorder` / `.wnRoundedField()`, C15); `WNInput` only for onboarding's large fields |
+| Text input | Native `.textFieldStyle(.roundedBorder)` for regular fields (C15). Use `WNInput` for large card fields (C10). |
 | Search | sidebar and sheets: `MessagesSearchField`; pickers: `PickerSearchField` (N08, C13) |
 | On/off | `WNToggle`: `.switch` for independent rows, `.checkbox` for option lists (C06) |
 | Pick one value | `Picker(.menu)`, `.radioGroup` or `.segmented`, as C07–C09 say |
@@ -25,7 +25,7 @@ A screen never mixes two answers for the same role.
 | Chat info row / destructive row | `DetailsDisclosureRow` / `DetailsDestructiveRow` (S05, S07) |
 | Inline notice | `WNCallout`; above the composer: `ComposerNotice` (E07) |
 | Empty, no results | `ContentUnavailableView` in the sidebar and detail (N08, E01); `WNEmptyStateView` in other small panes |
-| Avatar | `AvatarView`, sizes from `MessagesLayout` |
+| Avatar | `ProfileImageAvatarView` for photos with initials as a fallback, `AvatarView` for initials alone. Sizes come from `MessagesLayout`. |
 | Shared sizes | `MessagesLayout`; never parallel constants |
 
 ## Buttons
@@ -64,7 +64,7 @@ A screen never mixes two answers for the same role.
 | `SettingsPanelView` | The settings router, one case per `SettingsPage`. | Add new pages here. | `Views/Settings/SettingsPanelView.swift` |
 | `WNCallout` / `WNCalloutIntent` | An inline notice with title and detail. | Neutral unless the state is an error. Not for transient feedback. | `Views/WNCallout.swift` |
 | `WNCopyCard` (`.card` / `.pill`) | A public identifier (npub) that copies on click. | Built on `CopyToClipboardButton`. | `Views/WNCopyCard.swift` |
-| `ProfilePrivacyNote` | The "profile is public" note above the Name field. | Sign Up, setup and Settings › Profile. | `Views/ProfilePrivacyNote.swift` |
+| `ProfilePrivacyNote` | The public-profile note below About (S04, S08). | Sign Up, setup and Settings › Profile. | `Views/ProfilePrivacyNote.swift` |
 | `GlassCapsuleBackground` | The flat pill behind reaction chips. | Not behind day headers or system messages (T12). | `Views/MessengerDesign.swift` |
 | `.wnFloatingGlass(in:)` | Floating chrome: glass on macOS 26, material on 15.6. | Not for content surfaces. | `Views/MessengerDesign.swift` |
 | `Messages*Background` / `LiquidGlassBackground` / `GlassFill` | Window, transcript, header and composer surfaces. | Shell chrome only. | `Views/MessengerDesign.swift` |
@@ -79,7 +79,8 @@ A screen never mixes two answers for the same role.
 | `SettingsFooterText` / `SettingsVersionFooter` | The note under a group; the closing version line. | | `Views/Settings/SettingsGroupedForm.swift` |
 | `DetailsDisclosureRow` | A chat info row with name, current value and chevron; `action: nil` is read-only. | Navigation or chooser rows, not expanders (G04). | `Views/GroupDetails/DetailsDisclosureRow.swift` |
 | `DetailsDestructiveRow` | A terminal red row (Leave, Delete Local). Supports `isInProgress`. | Keep the confirmation flow. | `Views/GroupDetails/DetailsDestructiveRow.swift` |
-| `AvatarView` / `AvatarChromeModifier` | Initials or photo avatar; colors from `AvatarPalette`. | Don't recolor: the hashing matches the other clients. | `Views/MessengerDesign.swift` |
+| `AvatarView` / `AvatarChromeModifier` | Initials avatar with colors from `AvatarPalette`. | Don't recolor: the hashing matches the other clients. | `Views/MessengerDesign.swift` |
+| `ProfileImageAvatarView` | A profile image with an initials fallback. | Accepts a local image or a sanitized picture URL. | `Views/ComposerViews.swift` |
 | `ChatAvatarPinBadge` | The pin mark on a pinned chat's avatar. | | `Views/MessengerDesign.swift` |
 | `ChatListSelectionMark` / `ChatListSelectionIndicator` | The chat-row check of the old selection mode. | Legacy: don't adopt. Chats have no checkmarks and no selection mode (K10, M-109). | `Views/ChatListSelectionIndicator.swift` |
 | `UnreadMessagesDivider` | The "New messages" rule in the transcript. | Placed by the transcript. | `Views/UnreadMessagesDivider.swift` |
