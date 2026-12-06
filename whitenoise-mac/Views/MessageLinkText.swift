@@ -16,6 +16,20 @@ import Synchronization
 /// split out and marked with this before the text is laid out.
 nonisolated struct MessageLinkRunAttribute: TextAttribute {}
 
+/// Tags the link runs that are mentions, which draw on a rounded pill (iOS
+/// `MarkdownLinkText`): the run's own rect, 2 pt wider on each side, 4 pt radius.
+nonisolated struct MessageMentionRunAttribute: TextAttribute {}
+
+/// The pill behind a mention run, shared by the renderer and the selectable fallback.
+nonisolated enum MessageMentionPill {
+    static let horizontalOutset: CGFloat = 2
+    static let cornerRadius: CGFloat = 4
+
+    static func path(around rect: CGRect) -> Path {
+        Path(roundedRect: rect.insetBy(dx: -horizontalOutset, dy: 0), cornerRadius: cornerRadius, style: .continuous)
+    }
+}
+
 /// Where the link runs of a bubble's texts were last laid out, in each text's own coordinates,
 /// keyed by each text's `layoutID`.
 ///
@@ -33,9 +47,19 @@ nonisolated struct MessageLinkRunAttribute: TextAttribute {}
 /// Written from the renderer, which SwiftUI may run off the main thread, hence the lock.
 nonisolated final class MessageLinkRegions: Sendable {
     private let regions = Mutex<[String: [CGRect]]>([:])
+    private let mentions = Mutex<[String: [CGRect]]>([:])
 
     func record(_ rects: [CGRect], layoutID: String) {
         regions.withLock { $0[layoutID] = rects }
+    }
+
+    func recordMentions(_ rects: [CGRect], layoutID: String) {
+        mentions.withLock { $0[layoutID] = rects }
+    }
+
+    /// Where the text's mention pills were last drawn, for the selectable state's backdrop.
+    func mentionRects(layoutID: String) -> [CGRect] {
+        mentions.withLock { $0[layoutID] ?? [] }
     }
 
     func linkRects(layoutID: String) -> [CGRect] {
@@ -50,22 +74,49 @@ nonisolated final class MessageLinkRegions: Sendable {
 extension EnvironmentValues {
     /// Set by `MessageBubble` outside its selection gate; see `MessageLinkRegions`.
     @Entry var messageLinkRegions: MessageLinkRegions? = nil
+    /// Whether the bubble's selection gate is open, so its text is the AppKit selection field
+    /// that skips `TextRenderer`; mention pills are then drawn behind it from recorded rects.
+    @Entry var messageTextSelectable: Bool = false
 }
 
-/// Records each line's link runs as it draws them, unchanged.
+/// Records each line's link runs as it draws them, and draws a pill behind each mention run.
 nonisolated struct MessageLinkRegionRecorder: TextRenderer {
     let layoutID: String
     let regions: MessageLinkRegions
+    var mentionFill: Color = .clear
 
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
         var rects: [CGRect] = []
+        var mentionRects: [CGRect] = []
         for line in layout {
             for run in line where run[MessageLinkRunAttribute.self] != nil {
-                rects.append(run.typographicBounds.rect)
+                let rect = run.typographicBounds.rect
+                rects.append(rect)
+                if run[MessageMentionRunAttribute.self] != nil {
+                    mentionRects.append(rect)
+                    context.fill(MessageMentionPill.path(around: rect), with: .color(mentionFill))
+                }
             }
             context.draw(line)
         }
         regions.record(rects, layoutID: layoutID)
+        regions.recordMentions(mentionRects, layoutID: layoutID)
+    }
+}
+
+/// The mention pills behind a selectable text, which AppKit draws without the renderer. The
+/// rects are the ones the renderer recorded for the same text at the same width.
+struct MessageMentionPillBackdrop: View {
+    let rects: [CGRect]
+    let fill: Color
+
+    var body: some View {
+        Canvas { context, _ in
+            for rect in rects {
+                context.fill(MessageMentionPill.path(around: rect), with: .color(fill))
+            }
+        }
+        .allowsHitTesting(false)
     }
 }
 
@@ -100,6 +151,11 @@ extension Text {
             var segment = CustomEmojiTextBuilder.text(AttributedString(text[range]), glyphs: glyphs)
             if link != nil {
                 segment = segment.customAttribute(MessageLinkRunAttribute())
+                // A mention is the one link with no underline of its own (the display model
+                // underlines every other link): semibold, on a pill.
+                if text[range].underlineStyle == nil {
+                    segment = segment.fontWeight(.semibold).customAttribute(MessageMentionRunAttribute())
+                }
             }
             result = result.map { $0 + segment } ?? segment
         }
@@ -121,6 +177,7 @@ struct MessageLinkText: View {
 
     @Environment(\.messageLinkRegions) private var sharedRegions
     @Environment(\.messageBubblePolarity) private var bubblePolarity
+    @Environment(\.messageTextSelectable) private var isSelectable
     @State private var localRegions = MessageLinkRegions()
     @State private var cursor = MessageLinkCursor()
 
@@ -129,8 +186,14 @@ struct MessageLinkText: View {
             let regions = sharedRegions ?? localRegions
             // Color only: the runs, and so the line breaks the row was measured with, are unchanged.
             let styled = MessageLinkStyle.recoloring(text, to: bubblePolarity?.link)
+            let mentionFill = (bubblePolarity ?? .received).mentionFill
             appendingTrailing(to: .markingLinks(styled, glyphs: glyphs))
-                .textRenderer(MessageLinkRegionRecorder(layoutID: layoutID, regions: regions))
+                .textRenderer(MessageLinkRegionRecorder(layoutID: layoutID, regions: regions, mentionFill: mentionFill))
+                .background {
+                    if isSelectable {
+                        MessageMentionPillBackdrop(rects: regions.mentionRects(layoutID: layoutID), fill: mentionFill)
+                    }
+                }
                 .onContinuousHover(coordinateSpace: .local) { phase in
                     cursor.sync(isOverLink: Self.isOverLink(phase, in: regions, layoutID: layoutID))
                 }

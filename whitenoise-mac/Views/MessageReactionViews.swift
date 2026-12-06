@@ -29,10 +29,11 @@ struct MessageReactionChips: View {
                 MessageReactionChipPill(isSelected: reaction.isOwn) {
                     onOpenViewer(reaction.emoji)
                 } label: {
-                    ReactionEmojiGlyph(emoji: reaction.emoji, image: emojiImages[reaction.emoji])
+                    ReactionEmojiGlyph(
+                        emoji: reaction.emoji, image: emojiImages[reaction.emoji], size: Self.customEmojiSize)
                     if reaction.count > 1 {
                         Text(verbatim: MessageReactionChipRow.countLabel(for: reaction.count))
-                            .font(.caption2.weight(.semibold).monospacedDigit())
+                            .font(Self.countFont)
                             .foregroundStyle(WNColor.textPrimary)
                     }
                 }
@@ -42,7 +43,7 @@ struct MessageReactionChips: View {
                     onOpenViewer(nil)
                 } label: {
                     Text(verbatim: "+\(row.hiddenGroupCount)")
-                        .font(.caption2.weight(.semibold).monospacedDigit())
+                        .font(Self.countFont)
                         .foregroundStyle(WNColor.textPrimary)
                 }
                 // "+2" alone says nothing out loud, and the pill's job is to open the full list.
@@ -59,7 +60,14 @@ struct MessageReactionChips: View {
 extension MessageReactionChips {
     /// The visible pill, sized as iOS sizes it.
     static let pillHeight: CGFloat = 22
+    /// A lone emoji's pill stays round-ended rather than shrinking to a circle (iOS: 34).
+    static let pillMinWidth: CGFloat = 34
     static let horizontalInset: CGFloat = 7
+    /// iOS's 14 pt emoji and 12 pt bold count, in points: the pill is a fixed 22 pt.
+    static let emojiSize: CGFloat = 14
+    static let countFont = Font.system(size: 12, weight: .bold).monospacedDigit()
+    /// A custom emoji's image, a little larger than the text emoji, as iOS caps it (20).
+    static let customEmojiSize: CGFloat = 18
     /// Gap between adjacent pills. Tight enough that the row still reads as one attachment to the
     /// bubble rather than as separate buttons.
     static let pillSpacing: CGFloat = 3
@@ -80,9 +88,10 @@ private struct MessageReactionChipPill<Label: View>: View {
             HStack(spacing: 2) {
                 label
             }
-            .font(.caption)
+            .font(.system(size: MessageReactionChips.emojiSize))
             .padding(.horizontal, MessageReactionChips.horizontalInset)
-            .frame(height: MessageReactionChips.pillHeight)
+            .frame(minWidth: MessageReactionChips.pillMinWidth, minHeight: MessageReactionChips.pillHeight,
+                   maxHeight: MessageReactionChips.pillHeight)
             .background {
                 // iOS's pill: your own reaction is the deeper fill, both keep the system hairline.
                 GlassCapsuleBackground(
@@ -135,54 +144,63 @@ nonisolated struct MessageReactionChipRow: Equatable {
     }
 }
 
-/// The stacked parts of a message row (sender name, media, bubble, reactions, metadata), each
-/// pinned to the message's own side, with the reaction pills under the content toward the middle
-/// of the transcript, as on iOS: under an outgoing bubble they start at its leading edge, under an
-/// incoming one they end at its trailing edge.
+/// The stacked parts of a message row (sender name, media, bubble, reactions, footer), each pinned
+/// to the message's own side, laid out as iOS lays out a message (M-195):
+///
+/// - The reaction pills hang from the message's bottom edge, `reactionOverlap` over it, on the side
+///   facing the middle of the transcript, `sideInset` in from the message's edge: under an outgoing
+///   bubble from its leading edge, under an incoming one to its trailing edge.
+/// - The footer (status, time, Edited) sits under the message on its outer side, `sideInset` in. It
+///   shares the pills' line when the two keep `footerClearance` apart and drops under the pills
+///   when they don't.
 ///
 /// A `VStack` can only align every part to one edge, and the pills' edge depends on the content's
 /// width, which a sibling cannot read. One deterministic pass with no measured state keeps the
-/// transcript's row measurement stable (whitenoise-mac#205).
+/// transcript's row measurement stable (whitenoise-mac#205): `sizeThatFits` and `placeSubviews`
+/// share `frames`, so the measured row height is exactly what is drawn.
 ///
 /// A part marked with `MessageRowMaxWidthKey` is offered no more than that width here rather than
 /// capping itself with a flexible frame: a `frame(maxWidth:)` reports the whole width it is
 /// offered, so a bubble behind one measured as wide as its cap and the pills under a sent bubble
 /// started left of it.
 ///
-/// `VerticalAlignment.messageRowContentBottom` is the bottom of the content above the reactions,
-/// so the sender's avatar lines up with the message and not with the pills under it.
+/// `VerticalAlignment.messageRowContentBottom` is the bottom of the message itself, above the pills
+/// and the footer, so the sender's avatar lines up with the message and not with what hangs under it.
 struct MessageRowContentStack: Layout {
     let isOutgoing: Bool
     let spacing: CGFloat
 
+    /// How far the pills reach up over the message's bottom edge (iOS: 7 of the 22 pt pill).
+    static let reactionOverlap: CGFloat = 7
+    /// The pills' and the footer's inset from the message's edge (iOS's bubble side inset).
+    static let sideInset: CGFloat = 12
+    /// The footer's gap under the message.
+    static let footerGap: CGFloat = 3
+    /// The least room between the pills and a footer sharing their line.
+    static let footerClearance: CGFloat = 8
+    /// The footer's gap under the pills when it drops to its own line.
+    static let footerWrapGap: CGFloat = 2
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let sizes = Self.sizes(of: subviews, width: proposal.width)
-        let width = sizes.map(\.width).max() ?? 0
-        let height = sizes.map(\.height).reduce(0, +) + spacing * CGFloat(max(0, sizes.count - 1))
-        return CGSize(width: width, height: height)
+        let roles = subviews.map(Self.role(of:))
+        let natural = Self.naturalWidth(sizes: sizes, roles: roles)
+        let width = proposal.width.map { min($0, natural) } ?? natural
+        let layout = Self.frames(
+            sizes: sizes, roles: roles, in: CGRect(x: 0, y: 0, width: width, height: 0),
+            isOutgoing: isOutgoing, spacing: spacing)
+        return CGSize(width: width, height: layout.height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let sizes = Self.sizes(of: subviews, width: bounds.width)
-        let contentWidth =
-            zip(subviews, sizes)
-            .filter { !$0.0[MessageRowReactionsKey.self] }
-            .map(\.1.width)
-            .max() ?? 0
-        var y = bounds.minY
-        for (subview, size) in zip(subviews, sizes) {
-            let x: CGFloat
-            if subview[MessageRowReactionsKey.self] {
-                x = Self.reactionsMinX(
-                    in: bounds.minX...bounds.maxX, contentWidth: contentWidth,
-                    reactionsWidth: size.width, isOutgoing: isOutgoing)
-            } else {
-                x = isOutgoing ? bounds.maxX - size.width : bounds.minX
-            }
+        let layout = Self.frames(
+            sizes: sizes, roles: subviews.map(Self.role(of:)), in: bounds, isOutgoing: isOutgoing,
+            spacing: spacing)
+        for (subview, frame) in zip(subviews, layout.frames) {
             subview.place(
-                at: CGPoint(x: x, y: y), anchor: .topLeading,
+                at: frame.origin, anchor: .topLeading,
                 proposal: Self.proposal(for: subview, width: bounds.width))
-            y += size.height + spacing
         }
     }
 
@@ -190,55 +208,121 @@ struct MessageRowContentStack: Layout {
         of guide: VerticalAlignment, in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews,
         cache: inout ()
     ) -> CGFloat? {
-        if guide == .messageRowBodyCenter {
-            return bodyCenter(in: bounds, subviews: subviews)
-        }
-        guard guide == .messageRowContentBottom,
-            let reactionsIndex = subviews.firstIndex(where: { $0[MessageRowReactionsKey.self] }),
-            reactionsIndex > subviews.startIndex
-        else { return nil }
+        guard guide == .messageRowBodyCenter || guide == .messageRowContentBottom else { return nil }
         let sizes = Self.sizes(of: subviews, width: bounds.width)
-        let above = sizes[..<reactionsIndex]
-        return bounds.minY + above.map(\.height).reduce(0, +) + spacing * CGFloat(above.count - 1)
-    }
-
-    /// The middle of the parts marked `MessageRowBodyKey`, from the top of the first to the bottom
-    /// of the last; nil, the row's own middle, when none is marked.
-    private func bodyCenter(in bounds: CGRect, subviews: Subviews) -> CGFloat? {
-        guard let first = subviews.firstIndex(where: { $0[MessageRowBodyKey.self] }),
-            let last = subviews.lastIndex(where: { $0[MessageRowBodyKey.self] })
-        else { return nil }
-        let sizes = Self.sizes(of: subviews, width: bounds.width)
-        var y = bounds.minY
-        var top = bounds.minY
-        var bottom = bounds.minY
-        for index in sizes.indices {
-            if index == first { top = y }
-            y += sizes[index].height
-            if index == last {
-                bottom = y
-                break
-            }
-            y += spacing
+        let layout = Self.frames(
+            sizes: sizes, roles: subviews.map(Self.role(of:)), in: bounds, isOutgoing: isOutgoing,
+            spacing: spacing)
+        if guide == .messageRowContentBottom {
+            return layout.bodyBottom
         }
+        // The middle of the parts marked `MessageRowBodyKey`, from the top of the first to the
+        // bottom of the last; nil, the row's own middle, when none is marked.
+        let body = zip(subviews, layout.frames).filter { $0.0[MessageRowBodyKey.self] }.map(\.1)
+        guard let top = body.map(\.minY).min(), let bottom = body.map(\.maxY).max() else { return nil }
         return (top + bottom) / 2
     }
 
-    /// Where the pills start: on the content's inner edge (the side facing the middle of the
-    /// transcript), and kept inside the row when they are wider than the content.
+    enum Role: Equatable {
+        case content
+        case reactions
+        case footer
+    }
+
+    struct Frames: Equatable {
+        var frames: [CGRect]
+        /// The bottom of the message itself, before the pills and the footer.
+        var bodyBottom: CGFloat?
+        var height: CGFloat
+    }
+
+    /// Every part's frame. Pure, so the row's geometry is testable without rendering.
+    nonisolated static func frames(
+        sizes: [CGSize], roles: [Role], in bounds: CGRect, isOutgoing: Bool, spacing: CGFloat
+    ) -> Frames {
+        let contentWidth = zip(sizes, roles).filter { $0.1 == .content }.map(\.0.width).max() ?? 0
+        let contentMinX = isOutgoing ? bounds.maxX - contentWidth : bounds.minX
+        let contentMaxX = contentMinX + contentWidth
+        var frames: [CGRect] = []
+        var bottom = bounds.minY
+        var placedContent = false
+        var placedHanging = false
+        var bodyBottom: CGFloat?
+        var reactionsFrame: CGRect?
+        for (size, role) in zip(sizes, roles) {
+            var frame: CGRect
+            switch role {
+            case .content:
+                let y = frames.isEmpty ? bounds.minY : bottom + spacing
+                let x = isOutgoing ? bounds.maxX - size.width : bounds.minX
+                frame = CGRect(origin: CGPoint(x: x, y: y), size: size)
+                placedContent = true
+                if !placedHanging {
+                    bodyBottom = frame.maxY
+                }
+            case .reactions:
+                let anchor = bodyBottom ?? bottom
+                let x = reactionsMinX(
+                    in: bounds.minX...bounds.maxX, contentWidth: contentWidth, reactionsWidth: size.width,
+                    isOutgoing: isOutgoing, inset: sideInset)
+                frame = CGRect(
+                    origin: CGPoint(x: x, y: placedContent ? anchor - reactionOverlap : anchor), size: size)
+                reactionsFrame = frame
+                placedHanging = true
+            case .footer:
+                let anchor = bodyBottom ?? bottom
+                let x =
+                    isOutgoing
+                    ? max(bounds.minX, contentMaxX - sideInset - size.width)
+                    : min(bounds.maxX - size.width, contentMinX + sideInset)
+                frame = CGRect(origin: CGPoint(x: x, y: anchor + footerGap), size: size)
+                if let reactions = reactionsFrame {
+                    let gap = isOutgoing ? frame.minX - reactions.maxX : reactions.minX - frame.maxX
+                    if gap < footerClearance {
+                        frame.origin.y = reactions.maxY + footerWrapGap
+                    }
+                }
+                placedHanging = true
+            }
+            frames.append(frame)
+            bottom = max(bottom, frame.maxY)
+        }
+        return Frames(frames: frames, bodyBottom: bodyBottom, height: bottom - bounds.minY)
+    }
+
+    /// Where the pills start: `inset` in from the content's inner edge (the side facing the middle
+    /// of the transcript), and kept inside the row when they are wider than the content.
     nonisolated static func reactionsMinX(
         in horizontal: ClosedRange<CGFloat>,
         contentWidth: CGFloat,
         reactionsWidth: CGFloat,
-        isOutgoing: Bool
+        isOutgoing: Bool,
+        inset: CGFloat = 0
     ) -> CGFloat {
         if isOutgoing {
             return max(
-                horizontal.lowerBound, min(horizontal.upperBound - contentWidth, horizontal.upperBound - reactionsWidth)
-            )
+                horizontal.lowerBound,
+                min(horizontal.upperBound - contentWidth + inset, horizontal.upperBound - reactionsWidth))
         }
-        let contentMaxX = horizontal.lowerBound + contentWidth
+        let contentMaxX = horizontal.lowerBound + contentWidth - inset
         return min(horizontal.upperBound, max(contentMaxX, horizontal.lowerBound + reactionsWidth)) - reactionsWidth
+    }
+
+    /// The row's width before any cap: the widest part, with the pills and the footer counted at
+    /// their insets.
+    private static func naturalWidth(sizes: [CGSize], roles: [Role]) -> CGFloat {
+        zip(sizes, roles).map { size, role in
+            switch role {
+            case .content: size.width
+            case .reactions, .footer: size.width + sideInset
+            }
+        }.max() ?? 0
+    }
+
+    private static func role(of subview: LayoutSubview) -> Role {
+        if subview[MessageRowReactionsKey.self] { return .reactions }
+        if subview[MessageRowFooterKey.self] { return .footer }
+        return .content
     }
 
     private static func proposal(for subview: LayoutSubview, width: CGFloat?) -> ProposedViewSize {
@@ -251,6 +335,11 @@ struct MessageRowContentStack: Layout {
     private static func sizes(of subviews: Subviews, width: CGFloat?) -> [CGSize] {
         subviews.map { $0.sizeThatFits(proposal(for: $0, width: width)) }
     }
+}
+
+/// Marks the footer (status, time, Edited) inside a `MessageRowContentStack`.
+struct MessageRowFooterKey: LayoutValueKey {
+    static let defaultValue = false
 }
 
 /// Marks the reaction pills inside a `MessageRowContentStack`.

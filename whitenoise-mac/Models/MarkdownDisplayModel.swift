@@ -548,18 +548,15 @@ nonisolated enum MarkdownDisplayInlineBuilder {
             displayText = shortReference
             presentation = .underlined
         }
-        var attributed = styled(
+        let attributed = styled(
             displayText,
             intent: intent,
             link: MarkdownLinkPolicy.nostrURL(for: entity.bech32).map {
                 MarkdownDisplayLink(url: $0, presentation: presentation)
             }
         )
-        // A mention is set off by weight alone and carries no color of its own, so it draws in
-        // the bubble's content color as on iOS — an `nprofile` included.
-        if presentation == .mention {
-            attributed.inlinePresentationIntent = intent.union(.stronglyEmphasized)
-        }
+        // A mention carries no color or underline of its own: `MessageLinkText` sets it semibold
+        // on a pill in the bubble's content color, as on iOS — an `nprofile` included.
         return attributed
     }
 }

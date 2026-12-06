@@ -602,17 +602,27 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
 
     /// Room above and below the row's content. Rows in one run sit close together and a run keeps
     /// a wider gap from whatever comes next, as on iOS; every other row keeps the standard gap.
+    /// While selecting, a message keeps room for its selection band around it (M-199).
     var verticalInsets: (top: CGFloat, bottom: CGFloat) {
         let cluster: MessageClusterPosition
         switch self {
-        case .message(_, _, _, _, _, let position), .pending(_, let position):
+        case .message(_, _, _, let context, _, let position):
+            let insets = Self.clusterInsets(position)
+            guard context.isSelectionMode else { return insets }
+            let least = TranscriptRowHighlight.selectionRowInset
+            return (max(insets.top, least), max(insets.bottom, least))
+        case .pending(_, let position):
             cluster = position
         case .loadingOlder, .loadingNewer, .footer:
             return (Self.standardInset, Self.standardInset)
         }
-        return (
-            cluster.startsCluster ? Self.clusterEdgeInset : Self.withinClusterInset,
-            cluster.endsCluster ? Self.clusterEdgeInset : Self.withinClusterInset
+        return Self.clusterInsets(cluster)
+    }
+
+    private static func clusterInsets(_ cluster: MessageClusterPosition) -> (top: CGFloat, bottom: CGFloat) {
+        (
+            cluster.startsCluster ? clusterEdgeInset : withinClusterInset,
+            cluster.endsCluster ? clusterEdgeInset : withinClusterInset
         )
     }
 

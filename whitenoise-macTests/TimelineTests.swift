@@ -168,6 +168,30 @@ struct TimelineTests: WorkspaceTestSupport {
                 in: 0...300, contentWidth: 40, reactionsWidth: 120, isOutgoing: false) == 0)
     }
 
+    @Test func reactionPillsOverlapTheBubbleAndTheFooterDropsUnderThemOnlyWhenTheyCollide() {
+        // An outgoing 200 × 40 bubble in a 300 pt row, 80 pt of pills, then the footer.
+        func layout(footerWidth: CGFloat) -> MessageRowContentStack.Frames {
+            MessageRowContentStack.frames(
+                sizes: [CGSize(width: 200, height: 40), CGSize(width: 80, height: 22), CGSize(width: footerWidth, height: 16)],
+                roles: [.content, .reactions, .footer],
+                in: CGRect(x: 0, y: 0, width: 300, height: 0), isOutgoing: true, spacing: 8)
+        }
+        let roomy = layout(footerWidth: 60)
+        // The pills reach 7 pt up over the bubble, 12 pt in from its leading edge; the avatar
+        // guide stays on the bubble's own bottom.
+        #expect(roomy.frames[1] == CGRect(x: 112, y: 33, width: 80, height: 22))
+        #expect(roomy.bodyBottom == 40)
+        // The footer shares the pills' line, 3 pt under the bubble and 12 pt in from its trailing edge.
+        #expect(roomy.frames[2] == CGRect(x: 228, y: 43, width: 60, height: 16))
+        #expect(roomy.height == 59)
+
+        // A footer that would come within 8 pt of the pills drops 2 pt under them instead of
+        // drawing over them, and the row grows to hold it.
+        let crowded = layout(footerWidth: 100)
+        #expect(crowded.frames[2].minY == 57)
+        #expect(crowded.height == 73)
+    }
+
     @Test func reactionChipsDrawOnePillPerEmojiRatherThanOneMergedCluster() {
         // The tally arrives already grouped by emoji, and each group is its own pill: a row that
         // merges them (👍❤️😂 over a total of 4) says four people reacted without saying that two
@@ -246,17 +270,6 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(MessageReactionChipRow.countLabel(for: 2) == "2")
         #expect(MessageReactionChipRow.countLabel(for: 99) == "99")
         #expect(MessageReactionChipRow.countLabel(for: 100) == "99+")
-    }
-
-    @Test func mediaOnlyRowsDrawReactionsAboveTheStandaloneTimestamp() throws {
-        // On a message with no caption the compact timestamp closes the row, after the pills, so
-        // the reactions stay attached to the media they answer rather than below the time.
-        let bubbleSource = try SourceContract.declaration("MessageBubble")
-
-        let chips = try #require(bubbleSource.range(of: "MessageReactionChips("))
-        let standaloneMetadata = try #require(
-            bubbleSource.range(of: "if !message.hasBubbleContent, showsBubbleMetadata,"))
-        #expect(chips.lowerBound < standaloneMetadata.lowerBound)
     }
 
     @MainActor
@@ -5214,11 +5227,11 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.messageTimelineStores["group"]?.displayItemsBuildCount == buildsBefore + 1)
 
         // The mention keeps everything the projection gave it besides the label: it is still a
-        // tappable `nostr:` reference to the same person, still emphasized, still uncolored.
+        // tappable `nostr:` reference to the same person, still un-underlined, still uncolored.
         let relabeled = try #require((state.messagesByChat["group"] ?? []).first?.contentMarkdown?.inlineParagraph)
         let mentionRun = relabeled.runs.first { $0.link != nil }
         #expect(mentionRun?.link == MarkdownLinkPolicy.nostrURL(for: "npub1alyce"))
-        #expect(mentionRun?.inlinePresentationIntent?.contains(.stronglyEmphasized) == true)
+        #expect(mentionRun?.underlineStyle == nil)
         #expect(mentionRun?.foregroundColor == nil)
 
         // Renaming somebody this conversation neither mentions nor lists must not touch a row.

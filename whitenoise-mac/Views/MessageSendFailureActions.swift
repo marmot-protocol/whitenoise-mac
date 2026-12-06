@@ -7,7 +7,9 @@
 
 import SwiftUI
 
-/// Retry for an outgoing message that failed, rendered under the bubble it acts on.
+/// Retry for an outgoing message that failed, on the footer's line under the bubble, after the red
+/// "Not delivered" (M-196): a plain word in ink, not a blue link, so the failure reads as one quiet
+/// line with its remedy.
 ///
 /// Shared by the two kinds of failed own row so they read as one thing: the locally staged media
 /// message that never published (`PendingOutgoingMessageBubble`) and the core-committed message
@@ -28,9 +30,11 @@ struct MessageSendFailureActions: View {
 
     var body: some View {
         Button(L10n.string("Retry"), systemImage: "arrow.clockwise", action: onRetry)
-            .buttonStyle(.link)
-            .font(.caption)
+            .buttonStyle(.plain)
             .labelStyle(.titleOnly)
+            .font(MessageTypography.footer.weight(.semibold))
+            .foregroundStyle(WNColor.textPrimary)
+            .pointerStyle(.link)
     }
 }
 

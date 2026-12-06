@@ -4373,11 +4373,11 @@ struct PureValueTests {
         #expect(links(in: mention).map(\.absoluteString) == ["nostr:\(npub)"])
         #expect(underlineStyles(in: mention) == [nil])
 
-        // A mention is bold, carries no background chip, and no color of its own: it draws in the
-        // bubble's content color through the tint, as on iOS.
+        // A mention carries no background, weight or color of its own in the model: the bubble
+        // text draws it semibold on a pill in its content color (`MessageLinkText`), as on iOS.
+        // An attribute here would also make the selectable copy disagree with the drawn one.
         #expect(mention.runs.allSatisfy { $0.backgroundColor == nil })
-        #expect(
-            mention.runs.first?.inlinePresentationIntent?.contains(.stronglyEmphasized) == true)
+        #expect(mention.runs.first?.inlinePresentationIntent == nil)
         #expect(mention.runs.first?.foregroundColor == nil)
 
         // An `nprofile` is TLV-encoded rather than a bare key, so it identifies no one this side
@@ -4388,9 +4388,7 @@ struct PureValueTests {
             remainingDepth: 32
         )
         #expect(nprofileMention.runs.first?.foregroundColor == nil)
-        #expect(
-            nprofileMention.runs.first?.inlinePresentationIntent?.contains(.stronglyEmphasized)
-                == true)
+        #expect(underlineStyles(in: nprofileMention) == [nil])
 
         let note = "note1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq0l5v8"
         let noteReference = MarkdownDisplayInlineBuilder.attributedString(

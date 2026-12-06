@@ -242,6 +242,14 @@ nonisolated enum MessageBubblePolarity: Hashable, Sendable {
 
     var link: Color { Color(nsColor: nsLink) }
 
+    /// The pill behind a mention (iOS: the bubble's foreground at 0.2 sent, 0.1 received).
+    var mentionFill: Color {
+        switch self {
+        case .sent: content.opacity(0.2)
+        case .received: content.opacity(0.1)
+        }
+    }
+
     /// The single dynamic `NSColor` mapping for each bubble role, shared by both SwiftUI views
     /// (via `Color(nsColor:)`) and contrast tests.
     var nsFill: NSColor {
@@ -287,14 +295,13 @@ extension EnvironmentValues {
 }
 
 /// The native text styles of a chat message (F04, T02). Every caller that draws a message's text
-/// or reserves room for it reads its style from here, so the visible footer and the transparent
-/// copy that reserves its width on the last line use the same font. The transcript measures each
+/// reads its style from here. The footer under a bubble is iOS's medium caption (M-196). The transcript measures each
 /// row through SwiftUI at the column width, so these sizes and the cached row heights always agree.
 nonisolated enum MessageTypography {
     static let body: Font = .body
     static let bodySemibold: Font = .body.weight(.semibold)
     static let senderName: Font = .callout.weight(.medium)
-    static let footer: Font = .caption
+    static let footer: Font = .caption.weight(.medium)
     static let quoteSender: Font = .callout.weight(.semibold)
     static let quoteBody: Font = .callout
     static let dayDivider: Font = .footnote.weight(.medium)

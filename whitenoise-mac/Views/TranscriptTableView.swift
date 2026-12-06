@@ -1341,7 +1341,7 @@ where Row.ID == String {
     }
 
     /// Half the height of a row's hover actions, which float centred on the row.
-    private static var hoverActionHalfHeight: CGFloat { 14 }
+    private static var hoverActionHalfHeight: CGFloat { MessageInlineActionIcon.size / 2 }
 
     /// Whether any of the hover actions centred on a row at `rect` would sit in the faded band
     /// under the toolbar or above the composer.

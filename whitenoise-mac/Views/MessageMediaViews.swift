@@ -264,6 +264,7 @@ struct ConversationMessageRow: View {
             // the row's own width, and a click on the mark would land outside it.
             content
                 .allowsHitTesting(false)
+                .padding(.leading, TranscriptRowHighlight.contentStepIn)
                 .background {
                     TranscriptRowHighlight(isVisible: isSelected, isHovered: isSelectionHovering)
                 }
@@ -274,6 +275,7 @@ struct ConversationMessageRow: View {
                         .onHover { isSelectionHovering = $0 }
                         .onDisappear { isSelectionHovering = false }
                         .padding(.horizontal, -TranscriptRowHighlight.horizontalReach)
+                        .padding(.vertical, -TranscriptRowHighlight.selectionPadding)
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
@@ -283,9 +285,11 @@ struct ConversationMessageRow: View {
                 .accessibilityAction { workspace.toggleMessageSelection(message) }
         } else if workspace.isTimelineSelectionMode {
             // Rows selection mode skips (polls, notices, deleted messages) take no clicks until
-            // Done, so a click meant to select cannot vote or open anything.
+            // Done, so a click meant to select cannot vote or open anything. They step in with
+            // the rest, so every row keeps its line.
             content
                 .allowsHitTesting(false)
+                .padding(.leading, TranscriptRowHighlight.contentStepIn)
         } else {
             content
         }
@@ -524,12 +528,24 @@ struct TranscriptRowHighlight: View {
     /// chat and sent bubbles stand on the same lines as the header's avatar and the composer.
     static let transcriptSideMargin: CGFloat = 16
     /// How far the band stays in from the transcript's edges, so it reaches as far past the row's
-    /// content as the sidebar's selected row does past its own (`chatRowFillOutset`).
-    static let edgeInset: CGFloat = transcriptSideMargin - MessagesLayout.chatRowFillOutset
+    /// content as the sidebar's selected row does past its own (`MessagesLayout.chatRowFillOutset`,
+    /// 4 pt, on the chat-list branch).
+    static let edgeInset: CGFloat = transcriptSideMargin - 4
     /// How far the fill reaches past the row's content on each side.
     static let horizontalReach: CGFloat = transcriptSideMargin - edgeInset
     /// The rounded rectangle the system sidebar draws for its selected row (M-22).
     static let cornerRadius: CGFloat = 10
+    /// The band's padding around the message on all four sides, the selection mark's inset from
+    /// its trailing end included (M-199). Rows step in and gain height on entering selection mode
+    /// to make that room (`contentStepIn`, `TranscriptRow.verticalInsets`), so checking a row moves
+    /// nothing.
+    static let selectionPadding: CGFloat = 10
+    /// How far every row's content steps in from the leading side line while selecting, so the
+    /// band, which keeps its place, has `selectionPadding` before the avatar or bubble.
+    static let contentStepIn: CGFloat = selectionPadding - horizontalReach
+    /// The least room a row keeps above and below its content while selecting: the band's padding
+    /// and a hairline gap from the next row's band.
+    static let selectionRowInset: CGFloat = selectionPadding + 2
 
     private var fillColor: Color {
         if isVisible { return WNColor.fillSecondaryHover }
@@ -540,7 +556,7 @@ struct TranscriptRowHighlight: View {
         RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
             .fill(fillColor)
             .padding(.horizontal, -Self.horizontalReach)
-            .padding(.vertical, -2)
+            .padding(.vertical, -Self.selectionPadding)
             .allowsHitTesting(false)
     }
 }
@@ -559,7 +575,7 @@ struct MessageSelectionMark: View {
     static let columnWidth: CGFloat = size + gap
     /// The mark's inset from the band's trailing end, matching the band's own inset from the
     /// window edge.
-    static let bandInset: CGFloat = TranscriptRowHighlight.edgeInset
+    static let bandInset: CGFloat = TranscriptRowHighlight.selectionPadding
     /// How far past the row's trailing edge the mark's own trailing edge sits.
     static let trailingOffset: CGFloat = TranscriptRowHighlight.horizontalReach - bandInset
     /// How far a sent bubble stands in from the row's trailing edge: none at rest, so it ends on
@@ -700,15 +716,6 @@ struct MessageBubble: View {
                     isOutgoing: message.isOutgoing,
                     onOpenImageGallery: onOpenImageGallery
                 )
-                // A caption-less album carries its time and delivery mark on its own corner, as
-                // Messages does, rather than on a line of their own under the reactions.
-                .overlay(alignment: .bottomTrailing) {
-                    if pinsMetadataToMedia {
-                        MessageMetadataCapsule(isOverMedia: true) {
-                            compactMetadata(onBubble: false, isOverMedia: true)
-                        }
-                    }
-                }
                 .layoutValue(key: MessageRowBodyKey.self, value: true)
             }
 
@@ -719,17 +726,6 @@ struct MessageBubble: View {
                     attachment: attachment,
                     isOutgoing: message.isOutgoing
                 )
-                // A caption-less file carries its time and delivery mark inside its last card,
-                // beside the kind and size, rather than on a line of their own under it.
-                .environment(
-                    \.attachmentRowFooter,
-                    pinsMetadataToFile && attachment.id == message.nonvisualMediaAttachments.last?.id
-                        ? AnyView(
-                            compactMetadata(
-                                onBubble: true,
-                                tint: AttachmentRowPalette.detailContent(isOutgoing: message.isOutgoing)))
-                        : nil
-                )
                 .layoutValue(key: MessageRowBodyKey.self, value: true)
             }
 
@@ -739,12 +735,6 @@ struct MessageBubble: View {
                     library: stickers, loadingPreference: .shared, sticker: sticker,
                     isOutgoing: message.isOutgoing
                 )
-                // Like a caption-less album, a lone sticker carries its time on its own corner.
-                .overlay(alignment: .bottomTrailing) {
-                    if pinsMetadataToSticker {
-                        MessageMetadataCapsule { compactMetadata(onBubble: false) }
-                    }
-                }
                 .padding(.horizontal, 4)
                 .layoutValue(key: MessageRowBodyKey.self, value: true)
             }
@@ -772,9 +762,8 @@ struct MessageBubble: View {
                 .task(id: message.reactions) {
                     customEmojiImages.loadReactions(message.reactions)
                 }
-                // Their own row under the bubble, toward the middle of the transcript, as on iOS
-                // (`MessageRowContentStack`).
-                .padding(.horizontal, 10)
+                // Over the bubble's bottom edge, toward the middle of the transcript, as on iOS
+                // (`MessageRowContentStack`, M-195).
                 // Sideways into the open transcript, as every other reaction popover opens, so it
                 // covers neither the message nor the ones around it.
                 .popover(
@@ -801,16 +790,12 @@ struct MessageBubble: View {
                 .layoutValue(key: MessageRowReactionsKey.self, value: true)
             }
 
-            // A caption-less row's time comes after its reactions, closing the row, unless an
-            // album, a sticker or a file card already carries it.
-            if !message.hasBubbleContent, showsBubbleMetadata, !pinsMetadataToMedia, !pinsMetadataToSticker,
-                !pinsMetadataToFile
-            {
-                compactMetadata(onBubble: false)
-                    .padding(.horizontal, 5)
+            // Every kind of message carries its status, time and Edited on one line under it, on
+            // its outer side, as on iOS (M-196): never inside the bubble or on a photo's corner.
+            if showsBubbleMetadata || showsRetryAction {
+                compactMetadata()
+                    .layoutValue(key: MessageRowFooterKey.self, value: true)
             }
-
-            sendFailureActions
         }
         .onGeometryChange(for: CGFloat.self) { [measuresGutter = self.measuresGutter] proxy in
             measuresGutter ? proxy.size.width : 0
@@ -968,6 +953,9 @@ struct MessageBubble: View {
     }
 
     private var showsInlineActions: Bool {
+        // The row's context menu already offers every action the strip would, and the strip
+        // would sit beside the open menu as a second, unreachable set of controls.
+        if isMenuTarget { return false }
         // Not offered on a row faded out under the toolbar or above the composer, unless one of
         // its popovers is already open there.
         if cellVisibility?.isObscured == true, !inlineActionPresentation.isPresentingAny(for: message.id) {
@@ -1110,28 +1098,6 @@ struct MessageBubble: View {
         isMenuTarget || isReactionViewerPresented || inlineActionPresentation.isPresentingAny(for: message.id)
     }
 
-    /// A caption-less sticker with nothing else in the message pins its footer to its corner.
-    private var pinsMetadataToSticker: Bool {
-        !message.hasBubbleContent && showsBubbleMetadata && message.sticker != nil
-            && conversationModel.stickers != nil && message.visualMediaAttachments.isEmpty
-            && message.nonvisualMediaAttachments.isEmpty
-    }
-
-    /// A caption-less album with nothing else under it pins its footer to the album's corner.
-    private var pinsMetadataToMedia: Bool {
-        !message.hasBubbleContent && showsBubbleMetadata && !message.visualMediaAttachments.isEmpty
-            && !embedsVisualMediaInBubble && message.nonvisualMediaAttachments.isEmpty && message.sticker == nil
-    }
-
-    /// A caption-less message whose last card is a file (not a voice message) draws its footer in
-    /// that card, beside the kind and size. Nothing else follows the card but its reactions.
-    private var pinsMetadataToFile: Bool {
-        guard !message.hasBubbleContent, showsBubbleMetadata, message.sticker == nil,
-            let last = message.nonvisualMediaAttachments.last
-        else { return false }
-        return last.rejectionMessage != nil || last.kind == .file
-    }
-
     private var usesBubbleSurface: Bool {
         showsDebugMetadata || message.hasBubbleContent
     }
@@ -1150,15 +1116,20 @@ struct MessageBubble: View {
         )
     }
 
-    /// The bubble's padding. A bubble wrapping media hugs it at `MessageReplyMediaLayout.outerInset`
-    /// and moves the text back in by the difference, so captions and the metadata footer keep the
-    /// text bubble's insets.
+    /// A bubble holding a quote or media hugs it at `MessageReplyMediaLayout.outerInset` on every
+    /// side, as iOS's bubbles do (M-197), and moves its text back in by the difference, so the text
+    /// keeps the plain bubble's insets.
+    private var usesInsetShell: Bool {
+        embedsVisualMediaInBubble || message.replyContext != nil
+    }
+
+    /// The bubble's padding: the inset shell's, or the plain text bubble's.
     private var bubbleHorizontalInset: CGFloat {
-        embedsVisualMediaInBubble ? MessageReplyMediaLayout.outerInset : 12
+        usesInsetShell ? MessageReplyMediaLayout.outerInset : 12
     }
 
     private var bubbleVerticalInset: CGFloat {
-        embedsVisualMediaInBubble ? MessageReplyMediaLayout.outerInset : 8
+        usesInsetShell ? MessageReplyMediaLayout.outerInset : 8
     }
 
     private var textHorizontalInset: CGFloat {
@@ -1335,16 +1306,9 @@ struct MessageBubble: View {
     /// Gated on `deliveryIndicator`, which reads `.sending` again while a retry runs — so this
     /// stands down for that window and the bubble shows the same clock a first attempt shows,
     /// inside its own footer, instead of a progress line hanging underneath it.
-    @ViewBuilder
-    private var sendFailureActions: some View {
-        if message.canRetryDelivery(at: deliveryClock), deliveryIndicator == .failed,
-            !workspace.isTimelineSelectionMode
-        {
-            MessageSendFailureActions {
-                Task { await workspace.retryDelivery(of: message) }
-            }
-            .padding(.horizontal, 5)
-        }
+    private var showsRetryAction: Bool {
+        message.canRetryDelivery(at: deliveryClock) && deliveryIndicator == .failed
+            && !workspace.isTimelineSelectionMode
     }
 
     /// Breathing room between the hover strip and the bubble edge.
@@ -1385,15 +1349,8 @@ struct MessageBubble: View {
     }
 
     private func stickerContent(_ glyph: some View) -> some View {
-        // Like a sticker, the large emoji carries its time on its own corner rather than on a line
-        // of its own under it.
         glyph
             .padding(.horizontal, 4)
-            .overlay(alignment: .bottomTrailing) {
-                if showsBubbleMetadata {
-                    MessageMetadataCapsule { compactMetadata(onBubble: false) }
-                }
-            }
             .textSelectable(isSelectable)
             .overlay(alignment: message.isOutgoing ? .leading : .trailing) {
                 inlineActions
@@ -1414,7 +1371,7 @@ struct MessageBubble: View {
     }
 
     private var standardBubbleContent: some View {
-        MessageBubbleColumn(spacing: 8) {
+        MessageBubbleColumn(spacing: usesInsetShell ? MessageReplyMediaLayout.outerInset : 8) {
             if showsDebugMetadata {
                 MessageDebugMetadataView(message: message, isOutgoing: message.isOutgoing)
             }
@@ -1464,10 +1421,7 @@ struct MessageBubble: View {
                         .id(nostrEventReference)
                     }
 
-                    MarkdownMessageView(
-                        message: message,
-                        trailingMetadata: showsInlineMetadata ? inlineMetadataSpacer : nil
-                    )
+                    MarkdownMessageView(message: message)
                     .font(MessageTypography.body)
                     .foregroundStyle(bodyColor)
                     // A mention is a link run without a color, so the tint is what it draws in: the
@@ -1484,10 +1438,6 @@ struct MessageBubble: View {
                         )
                     )
                 }
-
-                if showsReservedMetadataRow {
-                    compactMetadata(onBubble: true, isPlaceholder: true).hidden()
-                }
             }
             .padding(.horizontal, textHorizontalInset)
             .padding(.bottom, textBottomInset)
@@ -1498,19 +1448,10 @@ struct MessageBubble: View {
         // through the environment to the body + reply-quote Text, so only the active bubble
         // (`isSelectable`) is backed by a selection NSView. See whitenoise-mac#205.
         .textSelectable(isSelectable)
+        .environment(\.messageTextSelectable, isSelectable)
         .environment(\.messageLinkRegions, linkRegions)
         // Quotes, links and Markdown's quieter runs take the bubble's own foreground set.
         .environment(\.messageBubblePolarity, bubblePolarity)
-        // Metadata is pinned to the bubble's bottom-trailing corner no matter how the text
-        // wraps. The inline spacer (flowing text) or hidden row (structured Markdown, empty
-        // body) above reserves the space this overlay occupies, so it never covers content.
-        .overlay(alignment: .bottomTrailing) {
-            if showsBubbleMetadata {
-                compactMetadata(onBubble: true)
-                    .padding(.trailing, textHorizontalInset)
-                    .padding(.bottom, textBottomInset)
-            }
-        }
         .padding(.horizontal, bubbleHorizontalInset)
         .padding(.vertical, bubbleVerticalInset)
         // Between the padding and the fill: the hold layer covers the whole bubble, in front of
@@ -1638,51 +1579,6 @@ struct MessageBubble: View {
         return NostrEventPreview.previewReference(in: message.contentMarkdown)
     }
 
-    private var showsInlineMetadata: Bool {
-        showsBubbleMetadata && !showsDebugMetadata && message.supportsInlineMetadata
-            && message.remoteGiphyMedia == nil
-    }
-
-    private var showsReservedMetadataRow: Bool {
-        showsBubbleMetadata && (!showsInlineMetadata || message.trimmedBody.isEmpty)
-    }
-
-    /// Transparent replica of `compactMetadata`, appended to the final text line so the
-    /// wrapped text reserves room under the pinned overlay. Same strings and fonts as the
-    /// visible copy so their widths track; interaction (the edit-history control) lives on
-    /// the overlay, so this carries no link.
-    private var inlineMetadataSpacer: Text {
-        let font = MessageTypography.footer
-        var parts: [Text] = []
-        if showsClusterFooter, let systemImage = MessageDeliveryMarker.systemImage(for: footerIndicator) {
-            parts.append(Text(Image(systemName: systemImage)).font(font))
-        }
-        if showsFailureNotice {
-            parts.append(Text(L10n.string("Not delivered")).font(font))
-        }
-        if showsFooterTime {
-            parts.append(
-                Text(message.timeLabel(at: timestampReferenceDate, locale: timestampLocale))
-                    .font(font)
-                    .monospacedDigit())
-        }
-        if retentionCountdown != nil {
-            // The countdown's frame is this same symbol; see `MessageRetentionPie`.
-            parts.append(Text(Image(systemName: "circle")).font(font))
-        }
-        if showsEditedLabel {
-            parts.append(Text(L10n.string("Edited")).font(font))
-        }
-        // No-break spaces throughout, so the reserved width wraps as one unit with the last word
-        // instead of breaking onto a line of its own.
-        var result = Text(verbatim: "\u{00A0}\u{00A0}")
-        for (index, part) in parts.enumerated() {
-            if index > 0 { result = result + Text(verbatim: "\u{00A0}") }
-            result = result + part
-        }
-        return result.foregroundColor(.clear)
-    }
-
     private static func deliveryMarkerColor(
         for indicator: MessageDeliveryIndicator,
         isOutgoing: Bool,
@@ -1713,22 +1609,26 @@ struct MessageBubble: View {
         return message.statusLabel(for: deliveryIndicator) ?? ""
     }
 
-    /// The timestamp/delivery footer's tint: the sent or received bubble's own secondary role
-    /// inside a bubble, and the native secondary label on the transcript surface beneath a sticker
-    /// or a caption-less media card.
-    private func metadataColor(onBubble: Bool) -> Color {
-        onBubble ? bubblePolarity.secondaryContent : WNColor.messageReceivedSecondaryContent
+    /// The footer under the message, in iOS's order (M-196): delivery marker, then the time (or the
+    /// failure notice), the message's own expiry countdown, the reported mark, then "· Edited", and
+    /// a failed send's Retry last. It always sits on the transcript, so it takes the transcript's
+    /// secondary ink whatever the bubble's polarity. The chat's timer setting stays in the
+    /// conversation header, and the exact expiry stays in the tooltip and the spoken label.
+    private func compactMetadata() -> some View {
+        let tint = WNColor.messageReceivedSecondaryContent
+        return HStack(spacing: 6) {
+            footerMetadata(tint: tint)
+            if showsRetryAction {
+                MessageSendFailureActions {
+                    Task { await workspace.retryDelivery(of: message) }
+                }
+            }
+        }
+        .font(MessageTypography.footer)
     }
 
-    /// The footer, in iOS's order: delivery marker, then the time (or the failure notice), then
-    /// Edited. A message with its own finite expiry shows its twelve-step countdown just after the
-    /// time, on every bubble, so it never takes the delivery marker's place on an incoming one. The chat's timer setting stays in the conversation header, and the exact expiry stays
-    /// in the tooltip and the spoken label.
-    private func compactMetadata(
-        onBubble: Bool, isOverMedia: Bool = false, isPlaceholder: Bool = false, tint: Color? = nil
-    ) -> some View {
-        let tint = tint ?? (isOverMedia ? MessageMediaMetadataPalette.content : metadataColor(onBubble: onBubble))
-        return HStack(spacing: 4) {
+    private func footerMetadata(tint: Color) -> some View {
+        HStack(spacing: 3) {
             if showsClusterFooter, MessageDeliveryMarker.systemImage(for: footerIndicator) != nil {
                 MessageDeliveryMarker(indicator: footerIndicator)
                     // Only a real failure earns the alarm color, and a message some members may lack
@@ -1736,7 +1636,7 @@ struct MessageBubble: View {
                     .foregroundStyle(
                         Self.deliveryMarkerColor(
                             for: footerIndicator,
-                            isOutgoing: message.isOutgoing,
+                            isOutgoing: false,
                             otherwise: tint
                         )
                     )
@@ -1745,7 +1645,7 @@ struct MessageBubble: View {
             if showsFailureNotice {
                 Text(L10n.string("Not delivered"))
                     .foregroundStyle(
-                        Self.deliveryMarkerColor(for: .failed, isOutgoing: message.isOutgoing, otherwise: tint)
+                        Self.deliveryMarkerColor(for: .failed, isOutgoing: false, otherwise: tint)
                     )
             }
             if showsFooterTime {
@@ -1754,18 +1654,20 @@ struct MessageBubble: View {
                     .help(message.timestampHelp(locale: timestampLocale))
             }
             if let retentionCountdown {
-                if isPlaceholder {
-                    // Reserves the indicator's exact symbol frame without scheduling a second timeline.
-                    Image(systemName: "circle")
-                } else {
-                    MessageRetentionIndicator(countdown: retentionCountdown)
-                        .help(message.retentionExpirationLabel(locale: timestampLocale) ?? "")
-                }
+                MessageRetentionIndicator(countdown: retentionCountdown)
+                    .help(message.retentionExpirationLabel(locale: timestampLocale) ?? "")
+            }
+            if showsClusterFooter, message.hasReports {
+                Image(systemName: "exclamationmark.bubble")
+                    .help(L10n.string("Report submitted"))
             }
             if showsEditedLabel {
+                if showsFooterTime || retentionCountdown != nil {
+                    Text(verbatim: "·")
+                }
                 MessageEditedLabel(
                     message: message,
-                    isInteractive: !isPlaceholder,
+                    isInteractive: true,
                     hasEarlierVersions: { [conversationModel, message] in
                         // The newest accepted version is the text the bubble already shows, so an
                         // earlier one exists only when the history holds a second.
@@ -1781,7 +1683,6 @@ struct MessageBubble: View {
                 .id(message.id)
             }
         }
-        .font(MessageTypography.footer)
         .foregroundStyle(tint)
         .accessibilityLabel(
             message.metadataLabel(
@@ -2077,59 +1978,6 @@ private struct BubbleBackground: View {
     }
 
     static let receivedHighlightWash = Color(nsColor: .labelColor).opacity(0.08)
-}
-
-/// The time and delivery mark on the corner of a caption-less album or sticker, on a material
-/// capsule so it reads over any image.
-struct MessageMetadataCapsule<Content: View>: View {
-    /// On a photo or a video rather than the transcript: a dark translucent capsule with light
-    /// text, which stays legible over any image, as in Photos and Messages. A sticker or a large
-    /// emoji sits on the transcript and keeps the material capsule.
-    var isOverMedia = false
-    @ViewBuilder let content: () -> Content
-
-    var body: some View {
-        content()
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background {
-                if isOverMedia {
-                    Capsule().fill(MessageMediaMetadataPalette.capsule)
-                } else {
-                    Capsule().fill(.regularMaterial)
-                }
-            }
-            .padding(6)
-    }
-}
-
-/// The colors of the time and delivery mark drawn on a photo's corner (`MessageMetadataCapsule`).
-/// Fixed rather than adaptive: the capsule sits on the image, not on the window, so light or dark
-/// appearance says nothing about what is under it.
-enum MessageMediaMetadataPalette {
-    static let content = Color.white
-    static let capsule = Color.black.opacity(0.5)
-}
-
-#Preview("Metadata capsule") {
-    HStack(spacing: 16) {
-        Color.gray
-            .frame(width: 200, height: 140)
-            .overlay(alignment: .bottomTrailing) {
-                MessageMetadataCapsule(isOverMedia: true) {
-                    Text(verbatim: "19:22").font(MessageTypography.footer)
-                        .foregroundStyle(MessageMediaMetadataPalette.content)
-                }
-            }
-        Color.clear
-            .frame(width: 120, height: 140)
-            .overlay(alignment: .bottomTrailing) {
-                MessageMetadataCapsule {
-                    Text(verbatim: "19:22").font(MessageTypography.footer).foregroundStyle(.secondary)
-                }
-            }
-    }
-    .padding()
 }
 
 /// A bubble's parts stacked at its leading edge, as a leading `VStack` would, except that a part
@@ -3797,11 +3645,13 @@ struct MessageInlineActionIcon: View {
     let systemName: String
     let label: String
 
-    static let size: CGFloat = 28
+    /// About a one-line bubble's height, so the strip centres on it (M-198); the reaction bar's More
+    /// circle is the same size.
+    static let size: CGFloat = 32
 
     var body: some View {
         Image(systemName: systemName)
-            .font(.body)
+            .font(.title3)
             .symbolRenderingMode(.monochrome)
             .foregroundStyle(
                 isHovering ? WNColor.textPrimary : WNColor.messageReceivedSecondaryContent
@@ -4595,13 +4445,16 @@ struct MessageReplyContextView: View {
         .buttonStyle(.plain)
         .pointerStyle(.link)
         .help(L10n.string("Show replied-to message"))
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
+        // iOS's quote card: its bar clear of the rounded corner, 6 pt elsewhere (M-197).
+        .padding(.leading, MessageReplyMediaLayout.innerCornerRadius)
+        .padding(.trailing, MessageReplyMediaLayout.outerInset)
+        .padding(.vertical, MessageReplyMediaLayout.outerInset)
         // An inset one step into the bubble it sits in, not a window-colored card: on the sent
         // bubble that is the opposite polarity from the window, so the quote's text takes the
-        // bubble's own pair rather than a generic label color (T02, T07).
+        // bubble's own pair rather than a generic label color (T02, T07). Concentric with the
+        // bubble around it.
         .background {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: MessageReplyMediaLayout.innerCornerRadius, style: .continuous)
                 .fill(polarity.quoteFill)
         }
     }
