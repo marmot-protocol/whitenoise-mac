@@ -127,7 +127,8 @@ struct ConversationToolbarModifier: ViewModifier {
                             disappearingSeconds: toolbarDisappearingSeconds
                         )
                     }
-                    .buttonStyle(.plain)
+                    // No pressed dimming: a click opens or closes Chat Info, and the header stays still.
+                    .buttonStyle(ConversationHeaderButtonStyle())
                     // While selecting, the header only names the chat: no link pointer, tooltip or
                     // hint promising the Chat Info it won't open.
                     .allowsHitTesting(!workspace.isTimelineSelectionMode)
@@ -643,6 +644,13 @@ struct SelectedMessagesDeletion: Equatable {
 enum ConversationHeaderSubtitle {
     static func text(chat: ChatItem, metadata: ConversationMetadata?) -> String {
         chat.isDirect ? "" : (metadata?.subtitle ?? chat.subtitle)
+    }
+}
+
+/// A plain button that does not dim while pressed, so the header does not blink on each click.
+private struct ConversationHeaderButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
     }
 }
 
