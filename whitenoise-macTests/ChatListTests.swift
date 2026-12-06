@@ -527,6 +527,17 @@ struct ChatListTests: WorkspaceTestSupport {
             DisplayText.relativeTimestamp(for: lateOnSaturday, now: earlyOnSunday, calendar: santiago, locale: locale)
                 == "Yesterday")
 
+        // The Chinese calendar's leap sixth month began on July 25, 2025, immediately after the
+        // regular sixth month. Both months have number six.
+        var chinese = Calendar(identifier: .chinese)
+        chinese.timeZone = .gmt
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = .gmt
+        let july24 = try #require(gregorian.date(from: DateComponents(year: 2025, month: 7, day: 24, hour: 12)))
+        let july25 = try #require(gregorian.date(from: DateComponents(year: 2025, month: 7, day: 25, hour: 12)))
+        #expect(
+            DisplayText.relativeTimestamp(for: july24, now: july25, calendar: chinese, locale: locale) == "Yesterday")
+
         // A later day (a skewed clock) is dated, never named as a weekday.
         let twoDaysAhead = try daysAgo(-2)
         #expect(

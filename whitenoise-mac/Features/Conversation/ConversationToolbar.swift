@@ -143,16 +143,17 @@ struct ConversationToolbarModifier: ViewModifier {
                         Toggle(
                             isOn: Binding(
                                 get: { isDetailsPanePresented },
-                                set: { _ in toggleChatInfo() }
+                                set: { presented in
+                                    if presented != isDetailsPanePresented { toggleChatInfo() }
+                                }
                             )
                         ) {
-                            Label(infoTitle, systemImage: "info.circle")
+                            Label(L10n.string("Info", locale: locale), systemImage: "info.circle")
                         }
                         .toggleStyle(.button)
                         // The "on" state in monochrome rather than the system accent (M-22).
                         .tint(WNColor.fillPrimary)
                         .help(infoTitle)
-                        .accessibilityLabel(infoTitle)
                         .accessibilityIdentifier("conversation.info.toggle")
 
                         Menu {
