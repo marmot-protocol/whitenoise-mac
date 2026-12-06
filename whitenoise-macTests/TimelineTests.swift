@@ -7645,18 +7645,15 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.pendingOutgoingMediaMessagesByConversation.isEmpty)
     }
 
-    @Test func failedOutgoingMediaBubbleCarriesTheSharedOverflowControl() throws {
-        // Source contract: the pending bubble's recovery is offered twice on purpose — the link row
-        // under the bubble, where the failure already is, and the ⋯ menu every other row uses. This
-        // guards both, since the bubble had only the first for as long as it existed.
+    @Test func failedOutgoingMediaBubbleCarriesRetryAndTheSharedMenu() throws {
+        // Source contract: a failed staged send answers like a committed failed row — Retry alone on
+        // hover, and Retry and Remove in the right-click menu built from the shared actions.
         let source = try SourceContract.source(of: .pendingOutgoingMessage)
 
-        #expect(source.contains("MessageInlineActionIcon(systemName: \"ellipsis\""))
-        #expect(source.contains("MessageOverflowMenu("))
-        #expect(source.contains("MessageRowAction.all(for: message, workspace: workspace)"))
-        #expect(source.contains("MessageSendFailureActions {"))
-        // Retry only under the bubble — Remove belongs in the menu with the other destructive
-        // actions, and reintroducing it here is the regression this guards.
+        #expect(source.contains("MessageInlineActionIcon(systemName: \"arrow.clockwise\""))
+        #expect(source.contains("MessageOverflowMenu(actions: MessageRowAction.all(for: message, workspace: workspace))"))
+        // Remove belongs in the menu with the other destructive actions, never as a control of its
+        // own on the bubble.
         #expect(!source.contains("discardPendingOutgoingMediaMessage"))
     }
 
@@ -7693,11 +7690,10 @@ struct TimelineTests: WorkspaceTestSupport {
 
         #expect(unpublished.supportsChatActions)
         #expect(unpublished.canRetryDelivery(at: .now))
-        let unpublishedKinds = MessageRowAction.all(for: unpublished, workspace: state).map(\.kind)
-        #expect(unpublishedKinds.first == .retry)
-        // Everything a delivered row offers, and nothing withheld: the only difference between the
-        // two lists is the retry a failure earns.
-        #expect(unpublishedKinds.filter { $0 != .retry } == liveKinds)
+        // Nobody received it, so it keeps only what still works: Copy Text and its delete. No
+        // Retry either — the core's convergence retry cannot revive a `local_publish_failed` row.
+        #expect(!unpublished.offersDeliveryRetry(at: .now))
+        #expect(MessageRowAction.all(for: unpublished, workspace: state).map(\.kind) == [.copy, .delete])
 
         #expect(invalidated.supportsChatActions)
         #expect(!invalidated.canRetryDelivery(at: .now))
@@ -7709,28 +7705,31 @@ struct TimelineTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func unpublishedRowRetryCallsGroupConvergence() async throws {
+    @Test func unconfirmedRowRetryCallsGroupConvergence() async throws {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.installGroup(messageGroup())
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
 
-        let unpublished = MessageItem(
-            id: "unpublished",
+        // Still pending past the grace window: the one failed row the core can re-drive.
+        let unconfirmed = MessageItem(
+            id: "unconfirmed",
             groupIdHex: "group",
             sourceMessageIdHex: nil,
             senderAccountIdHex: account.accountIdHex,
             senderName: "Desktop Account",
             body: "Meet at seven",
-            sentAt: .now,
-            invalidationStatus: "local_publish_failed",
+            sentAt: .now.addingTimeInterval(-(MessageItem.pendingDeliveryGrace + 1)),
             isOutgoing: true
         )
 
-        let retry = try #require(
-            MessageRowAction.all(for: unpublished, workspace: state).first { $0.kind == .retry }
-        )
+        let actions = MessageRowAction.all(for: unconfirmed, workspace: state)
+        // Retry leads, then only what works on a message nobody received.
+        #expect(actions.first?.kind == .retry)
+        #expect(actions.contains { $0.kind == .copy })
+        #expect(!actions.contains { [.forward, .edit, .info, .select].contains($0.kind) })
+        let retry = try #require(actions.first { $0.kind == .retry })
         retry.run()
         await Self.waitUntil { runtime.retryGroupConvergenceCallCount == 1 }
 

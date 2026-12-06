@@ -684,10 +684,6 @@ private struct TranscriptRowCell: View {
                         onNavigateToMessage: onNavigateToMessage
                     )
                     .environment(\.messageSearchHighlight, searchHighlight)
-                    // The header's overlap leaves 8 pt, less than the selection band reaches up;
-                    // while selecting, the row gives that back so the band clears the date.
-                    .padding(
-                        .top, context.isSelectionMode && item.dayLabel != nil ? TimelineDayHeaderView.trailingOverlap : 0)
                 }
             // While selecting, a pending or failed send's Retry and recovery menu stay visible but
             // take no clicks, like every other row's actions.
