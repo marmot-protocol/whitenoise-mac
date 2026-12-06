@@ -131,10 +131,13 @@ struct ConversationToolbarModifier: ViewModifier {
                         )
                     }
                     .buttonStyle(.plain)
-                    .pointerStyle(.link)
-                    .help(infoTitle)
+                    // While selecting, the header only names the chat: no link pointer, tooltip or
+                    // hint promising the Chat Info it won't open.
+                    .allowsHitTesting(!workspace.isTimelineSelectionMode)
+                    .pointerStyle(workspace.isTimelineSelectionMode ? .default : .link)
+                    .help(workspace.isTimelineSelectionMode ? "" : infoTitle)
                     .accessibilityLabel(chat.title)
-                    .accessibilityHint(infoTitle)
+                    .accessibilityHint(workspace.isTimelineSelectionMode ? "" : infoTitle)
                     .accessibilityIdentifier("conversation.info.open")
                     .modifier(ToolbarHuggingWidth(maxWidth: headerMaxWidth))
                 }
