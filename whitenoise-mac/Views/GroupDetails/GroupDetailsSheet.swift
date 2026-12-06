@@ -23,6 +23,8 @@ struct GroupDetailsSheet: View {
     /// A direct chat's groups in common. Kept apart from the contact profile's list, which a
     /// member's profile sliding in over this pane clears again when it closes.
     @State private var groupsInCommon = GroupsInCommonViewModel()
+    /// A returning profile reads the current memberships while the existing rows stay visible.
+    @State private var refreshingGroupsInCommon: GroupsInCommonViewModel?
     let chat: ChatItem
     let conversationModel: ConversationViewModel
     let attachmentModel: AttachmentViewModel
@@ -189,6 +191,7 @@ struct GroupDetailsSheet: View {
                         }
                     }
                     if let peerAccountIdHex = directPeerAccountIdHex(in: snapshot) {
+                        let lookup = refreshingGroupsInCommon ?? groupsInCommon
                         GroupsInCommonSection(
                             groups: groupsInCommon.groups,
                             isLoading: groupsInCommon.isLoading,
@@ -199,13 +202,17 @@ struct GroupDetailsSheet: View {
                         // behind (below) reads the chat list again.
                         .task(
                             id: GroupsInCommonLoadKey(
-                                peer: peerAccountIdHex, model: ObjectIdentifier(groupsInCommon))
+                                peer: peerAccountIdHex, model: ObjectIdentifier(lookup))
                         ) {
-                            await groupsInCommon.load(
+                            await lookup.load(
                                 contactIdHex: peerAccountIdHex,
                                 excludingGroupIdHex: chat.id,
                                 from: .workspace(workspace)
                             )
+                            if !Task.isCancelled, refreshingGroupsInCommon === lookup {
+                                groupsInCommon = lookup
+                                refreshingGroupsInCommon = nil
+                            }
                         }
                     }
 
@@ -290,7 +297,7 @@ struct GroupDetailsSheet: View {
         // group left or archived meanwhile is not still offered.
         .onChange(of: workspace.contactDetailsTarget == nil) { wasClosed, isClosed in
             if isClosed, !wasClosed, workspace.isGroupDetailsPresented {
-                groupsInCommon = GroupsInCommonViewModel()
+                refreshingGroupsInCommon = GroupsInCommonViewModel()
             }
         }
         .onChange(of: endingGroupIds, initial: true) { _, ids in

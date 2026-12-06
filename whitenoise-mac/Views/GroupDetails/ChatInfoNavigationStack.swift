@@ -11,7 +11,7 @@ import SwiftUI
 
 /// Switches the inspector between chat info and a member's profile from the workspace's existing
 /// inspector state, which stays the only source of truth: the profile is pushed exactly when chat
-/// info is open with a contact over it. The profile's own Back and Escape close the contact.
+/// info is open with a contact over it. The profile's Back button closes the contact.
 ///
 /// The push happens in place, inside the inspector column. A `NavigationStack` here would hand its
 /// destination to the window's split view, which then replaced the whole conversation with the

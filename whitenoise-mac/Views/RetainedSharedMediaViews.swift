@@ -204,10 +204,6 @@ struct RetainedMediaTile: View {
     let onOpen: (RetainedAttachmentItem) -> Void
     @State private var image: Image?
     @State private var actionError: String?
-    /// The automatic request already ran for the current absent state. Covering and uncovering
-    /// the strip restarts the task without anything changing, and must not ask the core again.
-    @State private var hasRequestedWhileAbsent = false
-
     /// Decode budget in points for a grid tile, whose side the column decides: a three-column
     /// grid on a wide pane draws tiles well past the strip's size.
     private static let gridPointSize: CGFloat = 320
@@ -248,18 +244,10 @@ struct RetainedMediaTile: View {
                 return
             case .absent:
                 clearPreview()
-                guard !hasRequestedWhileAbsent else { return }
-                // Marked before the request goes out: covering the tile cancels this task, and a
-                // repeat would move the same demand ahead of other automatic downloads.
-                hasRequestedWhileAbsent = true
                 await requestAutomatically()
             case .retained:
                 await loadPreviewIfAvailable()
             }
-        }
-        // Watched while covered too, so bytes that came and went off screen are asked for again.
-        .onChange(of: localAssetState) { _, state in
-            if state != .absent { hasRequestedWhileAbsent = false }
         }
         .contextMenu {
             RetainedAttachmentControlMenu(model: model, status: transferStatus)
