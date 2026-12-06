@@ -309,6 +309,10 @@ struct ComposerAttachmentPanel: View {
         case ComposerSurfaceKey.downArrow:
             moveHighlight(by: 1)
         case ComposerSurfaceKey.returnKey, ComposerSurfaceKey.enter:
+            if event.modifierFlags.contains(.shift) {
+                onClose()
+                return false
+            }
             guard let highlighted else { return true }
             onSelect(highlighted)
         default:
@@ -321,11 +325,16 @@ struct ComposerAttachmentPanel: View {
 
     private func moveHighlight(by step: Int) {
         guard !options.isEmpty else { return }
-        guard let highlighted, let index = options.firstIndex(of: highlighted) else {
-            self.highlighted = step > 0 ? options.first : options.last
-            return
+        let index: Int
+        if let highlighted, let current = options.firstIndex(of: highlighted) {
+            index = min(max(current + step, 0), options.count - 1)
+        } else {
+            index = step > 0 ? 0 : options.count - 1
         }
-        self.highlighted = options[min(max(index + step, 0), options.count - 1)]
+        let next = options[index]
+        guard highlighted != next else { return }
+        highlighted = next
+        AccessibilityNotification.Announcement(L10n.string(next.titleKey)).post()
     }
 }
 

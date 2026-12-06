@@ -247,7 +247,9 @@ private final class ChatEmojiRailTracker {
         let maxY: CGFloat
     }
 
-    private static let topLine: CGFloat = 1
+    /// The first section starts below the fade at rest. Track the first unobscured point.
+    static let topFade: CGFloat = 6
+    private static let topLine = topFade + 1
 
     private var entries: [String: Entry] = [:]
     private var viewportHeight: CGFloat = 0
@@ -580,7 +582,7 @@ private struct ChatEmojiGridContent: View {
                     .padding(.horizontal, ChatEmojiPickerMetrics.inset)
                 }
                 // Rows dissolve under the search field and above the rail rather than being cut.
-                .pickerScrollEdgeFade()
+                .pickerScrollEdgeFade(top: ChatEmojiRailTracker.topFade)
                 .coordinateSpace(.named(chatEmojiGridCoordinateSpace))
                 .onScrollGeometryChange(for: ChatEmojiGridScroll.self) { geometry in
                     ChatEmojiGridScroll(

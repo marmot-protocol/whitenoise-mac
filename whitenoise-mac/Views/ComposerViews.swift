@@ -16,6 +16,20 @@ import MarmotKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// AppKit ranges index UTF-16 code units. Canonically equivalent spellings can have different
+/// boundaries, so edits guarded by an NSRange need the exact representation of the draft.
+nonisolated struct ComposerEditorText: Equatable {
+    let string: String
+
+    init(_ string: String) {
+        self.string = string
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.string.utf16.elementsEqual(rhs.string.utf16)
+    }
+}
+
 /// Text the field inserts on its next update without moving the caret elsewhere: an emoji at the
 /// selection, or dictated words at the caret dictation started from (`range`). A `range` no longer
 /// inside the text falls back to the selection.
@@ -25,7 +39,7 @@ struct ComposerEmojiInsertion: Equatable {
     var range: NSRange?
     var draftKey: WorkspaceState.ComposerDraftKey?
     var editedMessageID: String?
-    var expectedText: String?
+    var expectedText: ComposerEditorText?
     /// An emoji pick returns to typing. A speech update respects the current first responder.
     var requestsFocus = true
     /// Escape reinstates selected identities together with the text it restores.
@@ -792,7 +806,7 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         configureHandlers(for: textView, coordinator: context.coordinator)
         // No `textView.font =` here: the setter re-fonts the whole storage, which strips a draft
         // mention's bold on every SwiftUI update. `makeNSView` sets the typing font once.
-        if textView.string != text {
+        if ComposerEditorText(textView.string) != ComposerEditorText(text) {
             textView.string = text
         }
         context.coordinator.scheduleMentionSynchronization(
@@ -1841,6 +1855,7 @@ struct VoiceRecordingComposerView: View {
         HStack(spacing: ComposerFieldLayout.columnSpacing) {
             HStack(spacing: VoiceComposerFieldMetrics.timerSpacing) {
                 VoiceRecordingMicIndicator()
+                    .accessibilityAction(named: Text(L10n.string("Finish recording")), onStop)
                 VoiceComposerDurationLabel(seconds: durationSeconds)
                 VoiceRecordingWaveformView(
                     levels: samples,

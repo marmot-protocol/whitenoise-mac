@@ -1922,7 +1922,7 @@ private struct ConversationView: View {
                 .onChange(of: model.dictation.transcript) { _, transcript in
                     writeDictation(transcript.text)
                 }
-                .onChange(of: workspace.draftText) { _, draft in
+                .onChange(of: dictationInsertion.map { _ in ComposerEditorText(workspace.draftText) }) { _, draft in
                     // The editor acknowledges each dictation write before this update. A different
                     // draft came from another edit, even if the recognizer has gone quiet.
                     if let insertion = dictationInsertion, draft != insertion.expectedDraft {
@@ -2021,7 +2021,7 @@ private struct ConversationView: View {
         ComposerEmojiInsertion(
             emoji: emoji, range: range, draftKey: workspace.selectedComposerDraftKey,
             editedMessageID: workspace.editingMessageContext?.targetMessageId,
-            expectedText: workspace.draftText, requestsFocus: range == nil
+            expectedText: ComposerEditorText(workspace.draftText), requestsFocus: range == nil
         )
     }
 
@@ -2031,7 +2031,8 @@ private struct ConversationView: View {
         guard composerEmojiInsertion?.id == insertion.id else { return false }
         guard let key = insertion.draftKey, key == workspace.selectedComposerDraftKey,
             insertion.editedMessageID == workspace.editingMessageContext?.targetMessageId,
-            insertion.expectedText == workspace.draftText, editorText == workspace.draftText
+            insertion.expectedText == ComposerEditorText(workspace.draftText),
+            insertion.expectedText == ComposerEditorText(editorText)
         else {
             composerEmojiInsertion = nil
             cancelDictation(restoringDraft: false)
@@ -2073,7 +2074,7 @@ private struct ConversationView: View {
         // Someone else changed the draft (typing, Send, an emoji): what is there stays, and
         // listening stops.
         guard workspace.selectedComposerDraftKey == insertion.draftKey,
-            workspace.draftText == insertion.expectedDraft
+            ComposerEditorText(workspace.draftText) == insertion.expectedDraft
         else {
             dictationInsertion = nil
             model.dictation.cancel()
@@ -2095,7 +2096,7 @@ private struct ConversationView: View {
         guard var insertion = dictationInsertion, insertion.pendingID == id else { return }
         insertion.pendingID = nil
         insertion.writtenLength = insertion.pendingLength
-        insertion.expectedDraft = workspace.draftText
+        insertion.expectedDraft = ComposerEditorText(workspace.draftText)
         let waiting = insertion.waitingText
         insertion.waitingText = nil
         dictationInsertion = insertion
@@ -2120,7 +2121,8 @@ private struct ConversationView: View {
         }
         guard restoringDraft,
             workspace.selectedComposerDraftKey == insertion.draftKey,
-            workspace.draftText == insertion.expectedDraft, insertion.writtenLength > 0 || insertion.range.length > 0
+            ComposerEditorText(workspace.draftText) == insertion.expectedDraft,
+            insertion.writtenLength > 0 || insertion.range.length > 0
         else { return }
         var restore = makeInsertion(
             emoji: (insertion.base as NSString).substring(with: insertion.range),
@@ -2707,7 +2709,7 @@ private struct ComposerDictationInsertion {
     /// How much of the field, from `range.location`, holds dictation's words (the selection, until
     /// the first write).
     var writtenLength: Int
-    var expectedDraft: String
+    var expectedDraft: ComposerEditorText
     var pendingID: UUID?
     var pendingLength = 0
     var waitingText: String?
@@ -2725,6 +2727,6 @@ private struct ComposerDictationInsertion {
         self.base = base
         self.range = range
         writtenLength = range.length
-        expectedDraft = base
+        expectedDraft = ComposerEditorText(base)
     }
 }
