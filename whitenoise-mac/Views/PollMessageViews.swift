@@ -77,6 +77,8 @@ struct PollMessageRow: View {
                 }
                 MessageOverflowMenu(actions: menuActions())
             }
+            // View Votes… shows its symbol as the rest of the menu does.
+            .menuLabelIcons()
             .layoutValue(key: MessageRowBodyKey.self, value: true)
             // Under the card on its outer side, as every message's footer (M-196).
             PollFooterTime(

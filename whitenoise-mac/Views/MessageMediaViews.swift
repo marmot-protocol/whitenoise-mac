@@ -359,7 +359,14 @@ struct ConversationMessageRow: View {
                 pendingSelection: conversationModel.pendingPollSelections[message.id],
                 onVote: canVoteInPolls && message.invalidationStatus == nil ? vote(for: poll) : nil,
                 onViewVotes: poll.participants > 0 ? viewVotes(for: poll) : nil,
-                menuActions: { [workspace, message] in MessageRowAction.all(for: message, workspace: workspace) },
+                menuActions: { [workspace, message, conversationModel] in
+                    // Remove for a poll that never went out, as a bubble's failed send offers it.
+                    let discard: (() -> Void)? =
+                        message.isLocalPublishFailure
+                        ? { Task { await FailedSendDiscard.run(message, model: conversationModel, workspace: workspace) } }
+                        : nil
+                    return MessageRowAction.all(for: message, workspace: workspace, discardFailedSend: discard)
+                },
                 deliveryIndicator: message.pollDeliveryIndicator,
                 timeHelp: message.timestampHelp(locale: timestampLocale),
                 senderAvatar: pollSenderAvatar,
