@@ -77,7 +77,9 @@ final class WindowDragBandView: NSView {
         let mouse = NSEvent.mouseLocation
         let top = NSPoint(x: mouse.x, y: window.frame.maxY - 1)
         let screens = NSScreen.screens
-        let screen = screens.first { $0.frame.contains(top) } ?? screens.first { $0.frame.contains(mouse) }
+        let screen =
+            screens.first { $0.frame.contains(top) }
+            ?? screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? window.screen
         if let screen, window.frame.maxY > screen.visibleFrame.maxY {
             window.setFrameTopLeftPoint(NSPoint(x: window.frame.minX, y: screen.visibleFrame.maxY))
         }
