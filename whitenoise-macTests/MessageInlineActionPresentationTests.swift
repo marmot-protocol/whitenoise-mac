@@ -144,8 +144,6 @@ import Testing
         #expect(!presentation.showsStrip(supportsChatActions: true, isSelectionMode: false))
     }
 
-    /// A message that can no longer take reactions, for example because it was deleted, loses
-    /// its open picker, so a late pick cannot be sent to it.
     @Test func aDeferredFullPickerCannotReopenAfterSelectionStarts() {
         var presentation = MessageInlineActionPresentation()
         presentation.setPresented(true, .reactionPicker, for: Self.message)
@@ -157,6 +155,8 @@ import Testing
         #expect(!presentation.isPresented(.fullEmojiPicker, for: Self.message))
     }
 
+    /// A message that can no longer take reactions, for example because it was deleted, loses
+    /// its open picker, so a late pick cannot be sent to it.
     @Test func losingReactionsClosesThePicker() {
         for popover in [MessageInlineActionPresentation.Popover.reactionPicker, .fullEmojiPicker, .reactionBar] {
             var presentation = MessageInlineActionPresentation()

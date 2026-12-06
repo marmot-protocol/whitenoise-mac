@@ -1707,11 +1707,8 @@ struct MessageBubble: View {
         return message.statusLabel(for: deliveryIndicator) ?? ""
     }
 
-    /// The footer under the message, in iOS's order (M-196): delivery marker, then the time (or the
-    /// failure notice), the reported mark, then "· Edited". A failed send's Retry is on the hover
-    /// strip and first in the menu, not here; the footer only says what happened. It always sits on the transcript, so it takes the transcript's
-    /// secondary ink whatever the bubble's polarity. The chat's timer setting stays in the
-    /// conversation header, and the exact expiry stays in the tooltip and the spoken label.
+    /// The transcript footer (T13/M-196) shows delivery, time or failure, expiry, reports and
+    /// edited status. An eligible failed send also offers Retry beside its status.
     private func compactMetadata() -> some View {
         let tint = WNColor.messageReceivedSecondaryContent
         return HStack(spacing: 6) {

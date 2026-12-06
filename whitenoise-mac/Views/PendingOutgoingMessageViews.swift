@@ -123,8 +123,7 @@ struct PendingOutgoingMessageBubble: View {
                     .opacity(dimsForSend ? 0.55 : 1)
             }
 
-            // Under the message on its outer side, as the committed row draws it (M-196). It says
-            // what happened; Retry is on the hover strip and first in the right-click menu.
+            // A failed send offers Retry beside its status, as the committed row does (M-196).
             metadata
                 .opacity(dimsForSend ? 0.55 : 1)
                 .font(MessageTypography.footer)
@@ -447,8 +446,7 @@ struct PendingOutgoingTextBubble: View {
         VStack(alignment: .trailing, spacing: MessageRowContentStack.footerGap) {
             bubble
 
-            // Below the bubble, on its outer side, as on every committed row (M-196): the marker,
-            // then "Not delivered" or the time. Retry is on the hover strip and in the menu.
+            // The marker, failure status and Retry share the same line as on a committed row.
             PendingOutgoingMessageMetadata(
                 createdAt: message.createdAt,
                 isFailed: message.state == .failed,
