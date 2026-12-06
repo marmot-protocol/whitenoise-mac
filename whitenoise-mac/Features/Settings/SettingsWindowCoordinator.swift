@@ -390,8 +390,11 @@ final class SettingsWindowCoordinator {
             clearHistory()
         }
         let resolved = availablePage(page, developerModeEnabled: workspace.developerMode)
-        if resolved != page { step = nil }
-        page = resolved
+        if resolved != page {
+            step = nil
+            page = resolved
+            trimHistory()
+        }
     }
 
     /// Reconciles a Settings window opened directly by AppKit (e.g. macOS window restoration)

@@ -747,6 +747,7 @@ private struct ConversationView: View {
     /// paging nor read marking acts on what is on screen.
     @State private var openingRequestId: UUID?
     @State private var hasLanded = false
+    @State private var coveredFindToRefresh: ObjectIdentifier?
     /// The model whose opening position has been applied; a new open gets its own.
     @State private var openedModel: ObjectIdentifier?
     @State private var isFileImporterPresented = false
@@ -1048,10 +1049,19 @@ private struct ConversationView: View {
                     revealSearchMatch(navigation)
                 }
                 .onChange(of: ConversationSearchHistoryKey(updatedAt: chat.updatedAt, preview: chat.preview)) {
-                    // Not while Add Profile covers the transcript: it would page the whole history
-                    // for a Find bar nobody can see, which the unmounted transcript never did.
-                    guard workspace.showsMessengerChrome else { return }
-                    model.search.historyDidChange()
+                    guard model.search.isActive else { return }
+                    if workspace.showsMessengerChrome {
+                        coveredFindToRefresh = nil
+                        model.search.historyDidChange()
+                    } else {
+                        // Keep only the identity of the Find whose history changed under Add Profile.
+                        coveredFindToRefresh = ObjectIdentifier(model.search)
+                    }
+                }
+                .onChange(of: workspace.showsMessengerChrome) { _, isVisible in
+                    guard isVisible, let pending = coveredFindToRefresh else { return }
+                    coveredFindToRefresh = nil
+                    if pending == ObjectIdentifier(model.search) { model.search.historyDidChange() }
                 }
                 .onChange(of: model.search.isActive ? searchExclusions : nil) { _, exclusions in
                     if let exclusions { model.search.exclusions = exclusions }

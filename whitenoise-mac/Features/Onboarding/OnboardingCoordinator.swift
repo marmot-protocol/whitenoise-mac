@@ -42,6 +42,7 @@ final class OnboardingCoordinator {
     @ObservationIgnored private let runtime: (any MarmotRuntime)?
     @ObservationIgnored private var observationTask: Task<Void, Never>?
     @ObservationIgnored private var operationTask: Task<Void, Never>?
+    @ObservationIgnored private var awaitsSignInAfterCancellation = false
     /// The revision an automatic follows action last ran against, so a core that answers it with
     /// the same snapshot stops the loop instead of spinning on it. Not a staleness token: it never
     /// guards a write, it only refuses to repeat one automatic command on an unchanged snapshot.
@@ -98,6 +99,21 @@ final class OnboardingCoordinator {
         // after an automatic acknowledgement threw would otherwise find it already spent.
         lastAutomaticRevision = nil
         observationTask = Task { [weak self] in await self?.restoreAndObserve() }
+    }
+
+    /// A successful cancel removes the old checkpoint. A new sign-in can reuse this account
+    /// scope, so read the new attempt and observe its updates as a fresh setup.
+    func resumeAfterCancelledSignIn() {
+        guard awaitsSignInAfterCancellation else { return }
+        awaitsSignInAfterCancellation = false
+        hasReadCheckpoint = false
+        snapshot = nil
+        recoveryRequired = false
+        error = nil
+        hasShownIncompleteSetup = false
+        hasConfirmedOpenChats = false
+        hasEnteredChats = false
+        start()
     }
 
     func stop() {
@@ -320,6 +336,7 @@ final class OnboardingCoordinator {
         isBusy = true
         do {
             try await runtime.cancelOnboarding(accountRef: accountRef)
+            awaitsSignInAfterCancellation = true
             isBusy = false
             start()
             return true
@@ -364,6 +381,7 @@ final class OnboardingCoordinator {
             let subscription = try await FFIExecutor.run { [runtime, accountRef] in
                 try runtime.subscribeOnboarding(accountRef: accountRef)
             }
+            try Task.checkCancellation()
             install(runtime.onboardingSubscriptionSnapshot(subscription: subscription))
             isObserving = true
             runAutomaticallyIfNeeded()
@@ -372,10 +390,12 @@ final class OnboardingCoordinator {
                 install(replacement)
                 runAutomaticallyIfNeeded()
             }
+            try Task.checkCancellation()
             isObserving = false
         } catch is CancellationError {
             return
         } catch {
+            guard !Task.isCancelled else { return }
             isObserving = false
             self.error = UserFacingError.message(for: error)
         }

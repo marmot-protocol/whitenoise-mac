@@ -705,12 +705,15 @@ struct SettingsTests: WorkspaceTestSupport {
         let state = WorkspaceState.preview()
         let router = SettingsWindowCoordinator(workspace: state)
         state.developerMode = true
-        router.open(at: .keyPackages)
+        router.open(at: .developerMode)
+        router.navigate(to: .keyPackages)
         #expect(router.page == .keyPackages)
+        #expect(router.canGoBack)
 
         state.developerMode = false
         router.synchronize()
         #expect(router.page == .developerMode)
+        #expect(!router.canGoBack)
 
         state.developerMode = true
         router.navigate(to: .quarantinedGroups)

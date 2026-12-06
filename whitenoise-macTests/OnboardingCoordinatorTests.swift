@@ -13,6 +13,77 @@ import Testing
 @Suite(.serialized) @MainActor struct OnboardingCoordinatorTests: WorkspaceTestSupport {
     private typealias F = OnboardingFixtures
 
+    @Test(arguments: [false, true])
+    func explicitSignInAfterCancellingSetupFollowsTheChosenAccount(choosesDifferentAccount: Bool) async throws {
+        func account(_ name: String, hex: String) -> AccountSummaryFfi {
+            AccountSummaryFfi(
+                label: name, accountIdHex: String(repeating: hex, count: 64), localSigning: true,
+                externalSigning: false, signedOut: false, running: true, unlinked: false)
+        }
+        func checkpoint(_ account: AccountSummaryFfi, revision: UInt64) -> OnboardingSnapshotFfi {
+            var state = F.snapshot(steps: [F.step(.profile, .needsInput, actions: [])], revision: revision)
+            state.accountIdHex = account.accountIdHex
+            return state
+        }
+
+        let a = account("A", hex: "a")
+        let b = account("B", hex: "b")
+        let selected = choosesDifferentAccount ? account("C", hex: "c") : b
+        let runtime = FakeMarmotRuntime(accounts: [a], createdAccount: b)
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        let session = SessionState()
+        let sheet = AddProfileSheetModel()
+        await workspace.bootstrap()
+        sheet.begin(in: workspace)
+        let presentationID = try #require(sheet.presentationID)
+
+        func signIn(_ chosen: AccountSummaryFfi, revision: UInt64) async {
+            runtime.createdAccount = chosen
+            runtime.onboardingState = checkpoint(chosen, revision: revision)
+            workspace.showLogin()
+            workspace.loginIdentity = "nsec1" + chosen.label.lowercased()
+            await sheet.signIn(in: workspace, session: session, presentationID: presentationID)
+            // The shell synchronizes the scope once activeAccountId changes. Repeating activate
+            // with the same identity must retain its coordinator.
+            await session.activate(account: workspace.activeAccount, runtime: runtime, connectivityAvailable: true)
+        }
+
+        await signIn(b, revision: 8)
+        let previous = try #require(session.accountScope?.onboarding)
+        #expect(await waitFor { previous.isObserving && previous.snapshot?.revision == 8 })
+        let previousSubscription = try #require(runtime.onboardingSubscription)
+        #expect(await previous.cancel())
+        #expect(await waitFor { previous.hasReadCheckpoint && previous.snapshot == nil && !previous.isObserving })
+
+        await signIn(selected, revision: 1)
+        let current = try #require(session.accountScope?.onboarding)
+        #expect((current === previous) == !choosesDifferentAccount)
+        #expect(await waitFor { current.isObserving && current.snapshot?.accountIdHex == selected.accountIdHex })
+        #expect(current.snapshot?.revision == 1)
+        #expect(OnboardingView.showsAccountSetup(current))
+        #expect(!current.canEnterChats)
+        #expect(workspace.phase == .onboarding)
+        #expect(!workspace.showsMessengerChrome)
+        #expect(sheet.showsNewProfileSetup(in: workspace))
+
+        let subscription = try #require(runtime.onboardingSubscription)
+        #expect(subscription !== previousSubscription)
+        subscription.deliver(checkpoint(selected, revision: 2))
+        #expect(await waitFor { current.snapshot?.revision == 2 })
+        #expect(!current.canEnterChats)
+        #expect(!workspace.showsMessengerChrome)
+        var ready = checkpoint(selected, revision: 3)
+        ready.ready = true
+        subscription.deliver(ready)
+        #expect(await waitFor { current.isDurablyReady })
+        #expect(!current.canEnterChats)
+        #expect(!workspace.showsMessengerChrome)
+        current.openChats()
+        #expect(current.canEnterChats)
+        if choosesDifferentAccount { #expect(previous.snapshot == nil) }
+        await session.deactivate()
+    }
+
     /// Every command that returns a checkpoint installs it: the fake answers each one by moving
     /// the revision on by one.
     @Test func eachCommandInstallsTheCheckpointItReturns() async {
