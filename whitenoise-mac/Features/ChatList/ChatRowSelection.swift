@@ -86,6 +86,7 @@ final class ChatRowMenuView: NSView {
     weak var menus: ChatRowMenus?
     weak var trackingMenu: NSMenu?
     var makeMenu: (() -> NSMenu)?
+    private let rowHitArea = ChatRowMenuHitArea()
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         // In batch selection a secondary click still belongs here. It must not reach the
@@ -115,7 +116,10 @@ final class ChatRowMenuView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if window == nil { trackingMenu?.cancelTrackingWithoutAnimation() }
+        if window == nil {
+            trackingMenu?.cancelTrackingWithoutAnimation()
+            removeRowHitArea()
+        }
         suppressNativeSelection()
     }
 
@@ -134,16 +138,55 @@ final class ChatRowMenuView: NSView {
         suppressNativeSelection()
     }
 
+    func removeRowHitArea() {
+        rowHitArea.removeFromSuperview()
+    }
+
     func suppressNativeSelection() {
         var ancestor = superview
         while let view = ancestor {
             if let row = view as? NSTableRowView {
+                // The selection extends beyond the hosting cell, so its edges must receive
+                // secondary clicks at row level before the cell clips hit testing to its bounds.
+                if window != nil, rowHitArea.superview !== row {
+                    rowHitArea.removeFromSuperview()
+                    rowHitArea.anchor = self
+                    rowHitArea.frame = row.bounds
+                    rowHitArea.autoresizingMask = [.width, .height]
+                    row.addSubview(rowHitArea, positioned: .above, relativeTo: nil)
+                }
                 if row.selectionHighlightStyle != .none { row.selectionHighlightStyle = .none }
                 return
             }
-            if view is NSTableView { return }
+            if view is NSTableView { break }
             ancestor = view.superview
         }
+        removeRowHitArea()
+    }
+}
+
+/// Routes only the painted part of this row, including what extends beyond its cell.
+private final class ChatRowMenuHitArea: NSView {
+    weak var anchor: ChatRowMenuView?
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let anchor, anchor.window != nil, anchor.window === window,
+            anchor.acceptsFirstMouse(for: NSApp.currentEvent),
+            anchor.bounds.contains(anchor.convert(point, from: superview))
+        else { return nil }
+        return self
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        anchor?.acceptsFirstMouse(for: event) == true
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        anchor?.rightMouseDown(with: event)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        anchor?.mouseDown(with: event)
     }
 }
 
@@ -170,6 +213,7 @@ private struct ChatRowMenuAnchor<Items: View>: NSViewRepresentable {
     static func dismantleNSView(_ view: ChatRowMenuView, coordinator: ()) {
         view.trackingMenu?.cancelTrackingWithoutAnimation()
         view.makeMenu = nil
+        view.removeRowHitArea()
     }
 }
 
