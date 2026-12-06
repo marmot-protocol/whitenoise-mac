@@ -184,7 +184,8 @@ private struct PollMessageCardContent: View {
             }
             .font(MessageTypography.body)
 
-            VStack(spacing: 0) {
+            // 4 pt between options, so a result bar sits nearer its own label than the next circle.
+            VStack(spacing: PollOptionRowContent.optionSpacing) {
                 ForEach(poll.options) { option in
                     PollOptionRow(
                         option: option,
@@ -234,16 +235,18 @@ private struct PollFooterStatus: View {
     let polarity: MessageBubblePolarity
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            if showsPendingProgress {
-                ProgressView()
-                    .controlSize(.mini)
-                    .tint(polarity.secondaryContent)
-                    .accessibilityLabel(L10n.string("Sending…"))
+        // The vote in flight shows at the line's end, so the text keeps its width and wrapping.
+        Text(PollFooter.text(poll: poll, isOpen: isOpen))
+            .help(PollFooter.deadlineHelp(poll: poll, isOpen: isOpen) ?? "")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overlay(alignment: .trailing) {
+                if showsPendingProgress {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .tint(polarity.secondaryContent)
+                        .accessibilityLabel(L10n.string("Sending…"))
+                }
             }
-            Text(PollFooter.text(poll: poll, isOpen: isOpen))
-                .help(PollFooter.deadlineHelp(poll: poll, isOpen: isOpen) ?? "")
-        }
     }
 }
 
@@ -264,13 +267,20 @@ private struct PollFooterTime: View {
     let retention: PollFooterRetention?
 
     var body: some View {
-        // The bubble footer's spacing between the delivery mark and the time.
-        HStack(alignment: .firstTextBaseline, spacing: 3) {
+        // The bubble footer's spacing and centring between the delivery mark and the time.
+        HStack(spacing: 3) {
             // On the transcript, so in the received side's inks whoever sent it.
             PollDeliveryMark(indicator: deliveryIndicator, polarity: .received)
-            Text(timeLabel)
-                .monospacedDigit()
-                .help(timeHelp ?? "")
+            // A failed send says so in the time's place, as a failed bubble does (M-196).
+            if deliveryIndicator == .failed {
+                Text(L10n.string("Not delivered"))
+                    .foregroundStyle(WNColor.backgroundContentDestructiveSecondary)
+                    .help(timeHelp ?? "")
+            } else {
+                Text(timeLabel)
+                    .monospacedDigit()
+                    .help(timeHelp ?? "")
+            }
             if let retention {
                 MessageRetentionIndicator(countdown: retention.countdown)
                     .help(retention.help ?? "")
@@ -344,7 +354,8 @@ private struct PollViewVotesButton: View {
                 .foregroundStyle(polarity.content)
                 // Pointing at it dims the label a step, as a link in the bubble does.
                 .opacity(isHovering ? PollHover.dimmedOpacity : 1)
-                .frame(maxWidth: .infinity, minHeight: PollOptionRowContent.minimumHeight, alignment: .leading)
+                // 28 pt rather than an option's 36, so the card's bottom margin matches its top.
+                .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -399,7 +410,8 @@ private struct PollOptionRow: View {
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                             .fill(polarity.content.opacity(isHovering ? PollHover.optionWashOpacity : 0))
                             .padding(.horizontal, -6)
-                            .padding(.vertical, -4)
+                            // Half the gap between options, so neighbouring washes never meet.
+                            .padding(.vertical, -PollOptionRowContent.optionSpacing / 2)
                     }
             }
             .buttonStyle(.plain)
@@ -424,6 +436,9 @@ private struct PollOptionRow: View {
 /// them; at least 36 pt tall.
 private struct PollOptionRowContent: View {
     static let minimumHeight: CGFloat = 36
+    static let optionSpacing: CGFloat = 4
+    /// Where a 17 pt circle's middle sits above the body text's baseline: the middle of its caps.
+    static let glyphCapCentre: CGFloat = 4.5
 
     let label: String
     let votes: UInt64
@@ -434,22 +449,28 @@ private struct PollOptionRowContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: visualState.isConfirmedSelection ? "checkmark.circle.fill" : "circle")
-                    .font(.system(size: 17))
-                    .foregroundStyle(
-                        visualState.isConfirmedSelection ? polarity.content : polarity.secondaryContent
-                    )
-                    .accessibilityHidden(true)
+                // The vote in flight replaces the circle in its own slot, so the label never moves.
+                Group {
+                    if visualState.isPendingChange {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .tint(polarity.content)
+                    } else {
+                        Image(systemName: visualState.isConfirmedSelection ? "checkmark.circle.fill" : "circle")
+                            .font(.system(size: 17))
+                            .foregroundStyle(
+                                visualState.isConfirmedSelection ? polarity.content : polarity.secondaryContent
+                            )
+                    }
+                }
+                .frame(width: 17, height: 17)
+                // Centred on the first line's caps rather than sitting on its baseline.
+                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + Self.glyphCapCentre }
+                .accessibilityHidden(true)
                 Text(label)
                     .foregroundStyle(polarity.content)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
-                if visualState.isPendingChange {
-                    ProgressView()
-                        .controlSize(.mini)
-                        .tint(polarity.content)
-                        .accessibilityHidden(true)
-                }
                 Text(votes, format: .number)
                     .monospacedDigit()
                     .foregroundStyle(polarity.secondaryContent)

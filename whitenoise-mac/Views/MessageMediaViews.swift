@@ -2781,6 +2781,9 @@ struct MessageAudioRow<Control: View, SpeedControl: View>: View {
 
             speedControl
         }
+        // The speed capsule 12 pt from the bubble's edge, level with the bubble's other insets
+        // rather than pressed into its corner.
+        .padding(.trailing, MessageReplyMediaLayout.outerInset)
         .foregroundStyle(AttachmentRowPalette.content(isOutgoing: isOutgoing))
         .frame(maxWidth: .infinity)
     }
