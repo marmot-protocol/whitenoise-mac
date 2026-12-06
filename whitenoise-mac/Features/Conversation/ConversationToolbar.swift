@@ -46,10 +46,6 @@ struct ConversationToolbarModifier: ViewModifier {
     let onCloseSearch: () -> Void
     /// Whether the transcript has anything to find; Find is disabled on an empty chat.
     let canSearch: Bool
-    /// Whether Escape ends message selection. Off while chat-list selection is active so only one
-    /// Escape target is installed: chat-list selection ends first, then message selection, then
-    /// in-conversation search.
-    let escapeEndsMessageSelection: Bool
 
     /// The conversation column's width, so the header can be held inside it (below).
     @State private var paneWidth: CGFloat = 0
@@ -67,16 +63,7 @@ struct ConversationToolbarModifier: ViewModifier {
         return max(0, paneWidth - reserved)
     }
 
-    private var toolbarTitle: String {
-        if messenger.workspace.isTimelineSelectionMode {
-            return L10n.plural(
-                "%lld selected", Int64(messenger.workspace.selectedTimelineMessageIds.count), locale: locale)
-        }
-        return chat.title
-    }
-
     private var toolbarSubtitle: String {
-        guard !messenger.workspace.isTimelineSelectionMode else { return "" }
         if isCatchingUp {
             return L10n.string("Catching up…", locale: locale)
         }
@@ -84,14 +71,16 @@ struct ConversationToolbarModifier: ViewModifier {
     }
 
     /// The disappearing-message timer shown after the subtitle, as the compact "⏱ 1d" rather than
-    /// a spelled-out sentence; none while selecting or catching up, which replace the subtitle.
+    /// a spelled-out sentence; none while catching up, which replaces the subtitle.
     private var toolbarDisappearingSeconds: UInt64? {
-        guard !messenger.workspace.isTimelineSelectionMode, !isCatchingUp else { return nil }
+        guard !isCatchingUp else { return nil }
         return metadata?.disappearingMessageSecs
     }
 
     private func toggleChatInfo() {
         let workspace = messenger.workspace
+        // Chat Info stays shut while selecting; the header keeps showing which chat this is.
+        guard !workspace.isTimelineSelectionMode else { return }
         guard let currentChat = messenger.activeChat(matching: chat.id) else { return }
         if isDetailsPanePresented {
             // At once, not sliding: the pane's content is gone on the first frame of a slide (M-148).
@@ -121,124 +110,93 @@ struct ConversationToolbarModifier: ViewModifier {
             // Keep window title updated for Window menu / Mission Control while hosting a clickable
             // avatar+title+subtitle in the leading toolbar slot (no pill chrome) and Search + More
             // on the far trailing right.
-            .navigationTitle(toolbarTitle)
+            .navigationTitle(chat.title)
             .toolbar(removing: .title)
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
             .toolbar {
-                if workspace.isTimelineSelectionMode {
-                    ToolbarItem(placement: .navigation) {
-                        ConversationSelectionToolbarTitle(count: workspace.selectedTimelineMessageIds.count)
-                    }
-                    .sharedBackgroundVisibilityIfAvailable(.hidden)
-
-                    if #available(macOS 26.0, *) {
-                        ToolbarSpacer(.flexible, placement: .primaryAction)
-                    }
-
-                    // Symbol actions in one group, the text completion action apart from them (M-20).
-                    ToolbarItemGroup(placement: .primaryAction) {
-                        ConversationSelectionToolbarActions(
-                            messenger: messenger,
-                            chatId: chat.id,
-                            conversationModel: model
+                ToolbarItem(placement: .navigation) {
+                    Button(action: toggleChatInfo) {
+                        // The header opens Chat Info and, clicked again, closes it (M-147).
+                        ConversationToolbarHeaderLabel(
+                            chat: chat,
+                            subtitle: toolbarSubtitle,
+                            disappearingSeconds: toolbarDisappearingSeconds
                         )
                     }
+                    .buttonStyle(.plain)
+                    .pointerStyle(.link)
+                    .help(infoTitle)
+                    .accessibilityLabel(chat.title)
+                    .accessibilityHint(infoTitle)
+                    .accessibilityIdentifier("conversation.info.open")
+                    .modifier(ToolbarHuggingWidth(maxWidth: headerMaxWidth))
+                }
+                .sharedBackgroundVisibilityIfAvailable(.hidden)
 
-                    if #available(macOS 26.0, *) {
-                        ToolbarSpacer(.fixed, placement: .primaryAction)
-                    }
+                if #available(macOS 26.0, *) {
+                    ToolbarSpacer(.flexible, placement: .primaryAction)
+                }
 
+                // While Chat Info is open, its ✕ leads the trailing cluster, which the toolbar
+                // sets over the pane: the ✕ at the pane's leading edge, Find and More at its
+                // trailing edge, on one line (M-147). The toolbar draws it, so it takes clicks
+                // in the toolbar band, which a view inside the pane cannot. While a page is
+                // pushed inside Chat Info, the same circle is its back chevron, and the gap
+                // after it carries the page's title (M-161).
+                if showsChatInfoClose {
                     ToolbarItem(placement: .primaryAction) {
-                        ConversationSelectionDoneButton(
-                            workspace: workspace,
-                            escapeEndsMessageSelection: escapeEndsMessageSelection
-                        )
-                    }
-                } else {
-                    ToolbarItem(placement: .navigation) {
-                        Button(action: toggleChatInfo) {
-                            // The header opens Chat Info and, clicked again, closes it (M-147).
-                            ConversationToolbarHeaderLabel(
-                                chat: chat,
-                                subtitle: toolbarSubtitle,
-                                disappearingSeconds: toolbarDisappearingSeconds
-                            )
+                        if let pushedChatInfoPage {
+                            Button(action: pushedChatInfoPage.onBack) {
+                                Label(L10n.string("Back", locale: locale), systemImage: "chevron.left")
+                            }
+                            .help(L10n.string("Back", locale: locale))
+                            .accessibilityIdentifier("conversation.info.back")
+                        } else {
+                            Button(action: toggleChatInfo) {
+                                Label(L10n.string("Hide Chat Info", locale: locale), systemImage: "xmark")
+                            }
+                            .help(L10n.string("Hide Chat Info", locale: locale))
+                            .accessibilityIdentifier("conversation.info.close")
                         }
-                        .buttonStyle(.plain)
-                        .pointerStyle(.link)
-                        .help(infoTitle)
-                        .accessibilityLabel(chat.title)
-                        .accessibilityHint(infoTitle)
-                        .accessibilityIdentifier("conversation.info.open")
-                        .modifier(ToolbarHuggingWidth(maxWidth: headerMaxWidth))
+                    }
+                    ToolbarItem(placement: .primaryAction) {
+                        ChatInfoToolbarPageTitle(title: pushedChatInfoPage?.title)
                     }
                     .sharedBackgroundVisibilityIfAvailable(.hidden)
+                }
 
-                    if #available(macOS 26.0, *) {
-                        ToolbarSpacer(.flexible, placement: .primaryAction)
+                // Find and More: one trailing group of unframed template symbols (M-20). No
+                // Info button: the header opens and closes Chat Info, the pane has its own ✕,
+                // and More and the Conversation menu name it (M-147).
+                ToolbarItemGroup(placement: .primaryAction) {
+                    // No "on" state: the open Find bar already shows it is open. Clicked while
+                    // the bar is open, it closes it, as Done and Escape do (M-147).
+                    Button {
+                        if model.search.isActive { onCloseSearch() } else { onSearch() }
+                    } label: {
+                        Label(L10n.string("Find", locale: locale), systemImage: "magnifyingglass")
                     }
+                    .help(L10n.string("Find in Conversation…", locale: locale))
+                    .disabled(!canSearch)
+                    .accessibilityIdentifier("conversation.search.open")
 
-                    // While Chat Info is open, its ✕ leads the trailing cluster, which the toolbar
-                    // sets over the pane: the ✕ at the pane's leading edge, Find and More at its
-                    // trailing edge, on one line (M-147). The toolbar draws it, so it takes clicks
-                    // in the toolbar band, which a view inside the pane cannot. While a page is
-                    // pushed inside Chat Info, the same circle is its back chevron, and the gap
-                    // after it carries the page's title (M-161).
-                    if showsChatInfoClose {
-                        ToolbarItem(placement: .primaryAction) {
-                            if let pushedChatInfoPage {
-                                Button(action: pushedChatInfoPage.onBack) {
-                                    Label(L10n.string("Back", locale: locale), systemImage: "chevron.left")
-                                }
-                                .help(L10n.string("Back", locale: locale))
-                                .accessibilityIdentifier("conversation.info.back")
-                            } else {
-                                Button(action: toggleChatInfo) {
-                                    Label(L10n.string("Hide Chat Info", locale: locale), systemImage: "xmark")
-                                }
-                                .help(L10n.string("Hide Chat Info", locale: locale))
-                                .accessibilityIdentifier("conversation.info.close")
+                    Menu {
+                        ConversationMenuItems(
+                            messenger: messenger,
+                            conversation: model,
+                            chat: chat,
+                            locale: locale,
+                            endingGroupIDs: endingGroupIds,
+                            onSetGroupImage: {
+                                workspace.showGroupImagePicker(for: chat)
                             }
-                        }
-                        ToolbarItem(placement: .primaryAction) {
-                            ChatInfoToolbarPageTitle(title: pushedChatInfoPage?.title)
-                        }
-                        .sharedBackgroundVisibilityIfAvailable(.hidden)
+                        )
+                    } label: {
+                        Label(L10n.string("More", locale: locale), systemImage: "ellipsis")
                     }
-
-                    // Find and More: one trailing group of unframed template symbols (M-20). No
-                    // Info button: the header opens and closes Chat Info, the pane has its own ✕,
-                    // and More and the Conversation menu name it (M-147).
-                    ToolbarItemGroup(placement: .primaryAction) {
-                        // No "on" state: the open Find bar already shows it is open. Clicked while
-                        // the bar is open, it closes it, as Done and Escape do (M-147).
-                        Button {
-                            if model.search.isActive { onCloseSearch() } else { onSearch() }
-                        } label: {
-                            Label(L10n.string("Find", locale: locale), systemImage: "magnifyingglass")
-                        }
-                        .help(L10n.string("Find in Conversation…", locale: locale))
-                        .disabled(!canSearch)
-                        .accessibilityIdentifier("conversation.search.open")
-
-                        Menu {
-                            ConversationMenuItems(
-                                messenger: messenger,
-                                conversation: model,
-                                chat: chat,
-                                locale: locale,
-                                endingGroupIDs: endingGroupIds,
-                                onSetGroupImage: {
-                                    workspace.showGroupImagePicker(for: chat)
-                                }
-                            )
-                        } label: {
-                            Label(L10n.string("More", locale: locale), systemImage: "ellipsis")
-                        }
-                        .menuIndicator(.hidden)
-                        .help(L10n.string("More", locale: locale))
-                        .accessibilityIdentifier("conversation.more.menu")
-                    }
+                    .menuIndicator(.hidden)
+                    .help(L10n.string("More", locale: locale))
+                    .accessibilityIdentifier("conversation.more.menu")
                 }
             }
             .messageDeletionConfirmation()
@@ -434,8 +392,7 @@ extension View {
         isGroupImagePickerPresented: Binding<Bool>,
         onSearch: @escaping () -> Void,
         onCloseSearch: @escaping () -> Void,
-        canSearch: Bool,
-        escapeEndsMessageSelection: Bool
+        canSearch: Bool
     ) -> some View {
         modifier(
             ConversationToolbarModifier(
@@ -452,8 +409,7 @@ extension View {
                 isGroupImagePickerPresented: isGroupImagePickerPresented,
                 onSearch: onSearch,
                 onCloseSearch: onCloseSearch,
-                canSearch: canSearch,
-                escapeEndsMessageSelection: escapeEndsMessageSelection
+                canSearch: canSearch
             )
         )
     }
@@ -510,82 +466,6 @@ struct ConversationToolbarIdentity: View {
     }
 }
 
-private struct ConversationSelectionToolbarTitle: View {
-    @Environment(\.locale) private var locale
-    let count: Int
-
-    var body: some View {
-        Text(L10n.plural("%lld selected", Int64(count), locale: locale))
-            .font(.headline)
-            .monospacedDigit()
-            .contentTransition(.numericText())
-            // On the conversation title's column, so the header does not jump sideways into the
-            // sidebar's edge when selection starts.
-            .padding(.leading, ConversationToolbarHeaderLabel.titleLeadingOffset)
-            .accessibilityIdentifier("conversation.selection.count")
-    }
-}
-
-private struct ConversationSelectionToolbarActions: View {
-    @Environment(\.locale) private var locale
-    let messenger: MessengerCommandContext
-    let chatId: String
-    let conversationModel: ConversationViewModel
-
-    var body: some View {
-        let workspace = messenger.workspace
-        let messages = workspace.selectedTimelineMessagesForAction
-        let canForward = messages.contains(where: \.canForward)
-        // Must match `WorkspaceState.deleteSelectedMessages`: bulk deletion acts only on messages
-        // the user may delete for everyone (never silently mixing in local hides).
-        let canDelete = messages.contains { workspace.messageDeletionCapability($0).canDeleteForEveryone }
-
-        Button {
-            guard messenger.activeChat(matching: chatId) != nil else { return }
-            workspace.startForwarding(messages)
-        } label: {
-            Label(L10n.string("Forward", locale: locale), systemImage: "arrowshape.turn.up.right")
-        }
-        .help(L10n.string("Forward", locale: locale))
-        .disabled(!canForward)
-        .accessibilityIdentifier("conversation.selection.forward")
-
-        Button(role: .destructive) {
-            Task {
-                guard messenger.activeChat(matching: chatId) != nil else { return }
-                await workspace.deleteSelectedMessages { message in
-                    await FailedSendDiscard.run(message, model: conversationModel, workspace: workspace)
-                }
-            }
-        } label: {
-            Label(L10n.string("Delete", locale: locale), systemImage: "trash")
-        }
-        .help(L10n.string("Delete", locale: locale))
-        .disabled(!canDelete)
-        .accessibilityIdentifier("conversation.selection.delete")
-    }
-}
-
-/// The one prominent completion action trailing message selection (M-20): ends selection, as
-/// Escape does, with the monochrome primary chrome.
-private struct ConversationSelectionDoneButton: View {
-    @Environment(\.locale) private var locale
-    let workspace: WorkspaceState
-    let escapeEndsMessageSelection: Bool
-
-    var body: some View {
-        Button(L10n.string("Done", locale: locale)) {
-            workspace.cancelMessageSelection()
-        }
-        .wnPrimaryButtonStyle()
-        // Toolbar buttons are capsules on macOS 26; the default rounded shape would square this one
-        // off beside them. macOS 15.6 keeps native push-button geometry either way.
-        .wnButtonShape(.capsule)
-        .keyboardShortcut(escapeEndsMessageSelection ? .cancelAction : nil)
-        .accessibilityIdentifier("conversation.selection.cancel")
-    }
-}
-
 #Preview("Conversation toolbar identity — timer") {
     ConversationToolbarIdentity(
         chat: ChatItem.samples[0],
@@ -618,16 +498,6 @@ private struct ConversationSelectionDoneButton: View {
 
 #Preview("Chat Info page title") {
     ChatInfoToolbarPageTitle(title: "Shared Media")
-        .padding()
-}
-
-#Preview("Selection toolbar title") {
-    ConversationSelectionToolbarTitle(count: 4)
-        .padding()
-}
-
-#Preview("Selection Done button") {
-    ConversationSelectionDoneButton(workspace: WorkspaceState.preview(), escapeEndsMessageSelection: true)
         .padding()
 }
 
