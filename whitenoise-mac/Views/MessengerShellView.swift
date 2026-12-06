@@ -1294,11 +1294,7 @@ private struct ConversationView: View {
                     // so it offers only the standard emoji: custom emoji go out with their images,
                     // which only a new message carries.
                     ComposerGlassWindow(
-                        isPresented: isComposerEmojiPickerPresented && composerOwnsEscape
-                            && !workspace.isRecordingVoiceMessage
-                            && workspace.stagedVoiceMessage == nil
-                            && ConversationFooterLayout.showsComposer(
-                                for: chat, isBlockedDirectPeer: isBlockedDirectPeer),
+                        isPresented: isComposerEmojiPickerPresented && canShowEmojiPicker,
                         pageOpacity: 0.9, opener: emojiButtonAnchor,
                         onOutsideClick: { isComposerEmojiPickerPresented = false }
                     ) {
@@ -1323,8 +1319,14 @@ private struct ConversationView: View {
                     .padding(.bottom, floatingComposerHeight + 6)
                 }
                 .animation(.snappy(duration: 0.2), value: isComposerEmojiPickerPresented)
-                .onChange(of: composerOwnsEscape) { _, ownsEscape in
-                    if !ownsEscape { isComposerEmojiPickerPresented = false }
+                .onChange(of: canShowEmojiPicker) { _, canShow in
+                    if !canShow { isComposerEmojiPickerPresented = false }
+                }
+                .onChange(of: model.search.isActive) { _, opened in
+                    if opened { isComposerEmojiPickerPresented = false }
+                }
+                .onChange(of: session.accountScope?.globalMessageSearch.isActive) { _, opened in
+                    if opened == true { isComposerEmojiPickerPresented = false }
                 }
                 .onChange(of: canShowAttachmentMenu) { _, canShow in
                     if !canShow { dismissAttachmentMenu() }
@@ -1511,7 +1513,10 @@ private struct ConversationView: View {
         // the compose flow) would lose to the selection's cancel shortcut, so the selection ends
         // as the user moves to the sidebar, the way chat-list selection ends when the list goes.
         .onChange(of: workspace.isNewChatComposerVisible) { _, isVisible in
-            if isVisible { workspace.cancelMessageSelection() }
+            if isVisible {
+                isComposerEmojiPickerPresented = false
+                workspace.cancelMessageSelection()
+            }
         }
         .onChange(
             of: EditBaseline.Key(
@@ -1539,8 +1544,13 @@ private struct ConversationView: View {
     }
 
     private var canShowAttachmentMenu: Bool {
-        !workspace.isTimelineSelectionMode && !workspace.isRecordingVoiceMessage
-            && workspace.stagedVoiceMessage == nil && workspace.editingMessageContext == nil
+        canShowEmojiPicker && workspace.editingMessageContext == nil
+    }
+
+    private var canShowEmojiPicker: Bool {
+        imageGallery == nil && !isSharedMediaLibraryPresented && sharedMediaViewer == nil
+            && !workspace.isTimelineSelectionMode && !workspace.isRecordingVoiceMessage
+            && workspace.stagedVoiceMessage == nil
             && ConversationFooterLayout.showsComposer(for: chat, isBlockedDirectPeer: isBlockedDirectPeer)
     }
 
@@ -1981,6 +1991,7 @@ private struct ConversationView: View {
 
     /// Opens the field's emoji panel above the composer, at the custom emoji when the + menu asked.
     private func openComposerEmojiPicker(atCustomEmoji: Bool) {
+        guard canShowEmojiPicker else { return }
         composerEmojiPickerStartsAtCustom = atCustomEmoji
         isComposerEmojiPickerPresented = true
     }
