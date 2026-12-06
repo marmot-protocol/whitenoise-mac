@@ -26,7 +26,9 @@ class ThinOverlayScroller: NSScroller {
             ? bounds.minX + Self.edgeInset
             : bounds.maxX - Self.edgeInset - Self.knobWidth
         let capsule = NSRect(x: x, y: knob.minY, width: Self.knobWidth, height: knob.height)
-        NSColor.labelColor.withAlphaComponent(0.25).setFill()
+        // The system overlay knob's contrast: black at half in Light, white at half in Dark, so it
+        // reads on the sidebar's gray as well as on the transcript's white.
+        NSColor.labelColor.withAlphaComponent(0.5).setFill()
         NSBezierPath(roundedRect: capsule, xRadius: Self.knobWidth / 2, yRadius: Self.knobWidth / 2).fill()
     }
 }
