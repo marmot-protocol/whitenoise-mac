@@ -286,7 +286,7 @@ struct ConversationMessageRow: View {
                         .onHover { isSelectionHovering = $0 }
                         .onDisappear { isSelectionHovering = false }
                         .padding(.horizontal, -TranscriptRowHighlight.horizontalReach)
-                        .padding(.vertical, -TranscriptRowHighlight.selectionPadding)
+                        .padding(.vertical, -TranscriptRowHighlight.verticalSelectionPadding)
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
@@ -510,11 +510,11 @@ struct AdminDeletedMessageRow: View {
         .frame(maxWidth: 520)
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 24)
-        // In the same column as a bubble's mark, inside the selection band's trailing end.
-        .overlay(alignment: .trailing) {
+        // In the same column as a bubble's mark, inside the selection band's leading end.
+        .overlay(alignment: .leading) {
             if showsSelectedMark {
                 MessageSelectionMark(isSelected: true)
-                    .offset(x: MessageSelectionMark.trailingOffset)
+                    .offset(x: MessageSelectionMark.leadingOffset)
             }
         }
         .contextMenu {
@@ -548,17 +548,20 @@ struct TranscriptRowHighlight: View {
     static let horizontalReach: CGFloat = transcriptSideMargin - edgeInset
     /// The rounded rectangle the system sidebar draws for its selected row (M-22).
     static let cornerRadius: CGFloat = 10
-    /// The band's padding around the message on all four sides, the selection mark's inset from
-    /// its trailing end included (M-199). Rows step in and gain height on entering selection mode
-    /// to make that room (`contentStepIn`, `TranscriptRow.verticalInsets`), so checking a row moves
-    /// nothing.
+    /// The band's padding at its sides: before the selection mark at its leading end, and after a
+    /// sent bubble at its trailing end (M-212). Rows step in on entering selection mode to make
+    /// that room (`contentStepIn`), so checking a row moves nothing.
     static let selectionPadding: CGFloat = 10
+    /// The band's padding above and below the message: tighter than at the sides, so a run of
+    /// selected messages reads as a list rather than as boxes (M-212).
+    static let verticalSelectionPadding: CGFloat = 4
     /// How far every row's content steps in from the leading side line while selecting, so the
-    /// band, which keeps its place, has `selectionPadding` before the avatar or bubble.
-    static let contentStepIn: CGFloat = selectionPadding - horizontalReach
+    /// band, which keeps its place, holds the mark column at its leading end before the avatar or
+    /// bubble.
+    static let contentStepIn: CGFloat = selectionPadding + MessageSelectionMark.columnWidth - horizontalReach
     /// The least room a row keeps above and below its content while selecting: the band's padding
     /// and a hairline gap from the next row's band.
-    static let selectionRowInset: CGFloat = selectionPadding + 2
+    static let selectionRowInset: CGFloat = verticalSelectionPadding + 2
 
     private var fillColor: Color {
         if isVisible { return WNColor.fillSecondaryHover }
@@ -569,32 +572,31 @@ struct TranscriptRowHighlight: View {
         RoundedRectangle(cornerRadius: Self.cornerRadius, style: .continuous)
             .fill(fillColor)
             .padding(.horizontal, -Self.horizontalReach)
-            .padding(.vertical, -Self.selectionPadding)
+            .padding(.vertical, -Self.verticalSelectionPadding)
             .allowsHitTesting(false)
     }
 }
 
-/// Selection mode's mark, drawn in one fixed column inside the selection band's trailing end, so
-/// every row's mark lines up, its trailing edge on the conversation's side line. Sent bubbles end on that line
-/// at rest and step in by `contentClearance` while selecting, as iOS Messages makes room for its
-/// marks; received ones already end far from it.
+/// Selection mode's mark, drawn in one fixed column inside the selection band's leading end, so
+/// every row's mark lines up at the window's left, sent and received alike (M-212). Every row
+/// steps in by `TranscriptRowHighlight.contentStepIn` to make room for the column; sent bubbles,
+/// which end on the trailing side line at rest, step in by `contentClearance` so the band keeps
+/// its padding after them.
 struct MessageSelectionMark: View {
     let isSelected: Bool
 
     static let size: CGFloat = 18
-    /// Breathing room between a sent bubble's edge and the mark.
+    /// Breathing room between the mark and the row's avatar or bubble.
     static let gap: CGFloat = 8
     /// The mark and its gap: the room the column takes beside its neighbours.
     static let columnWidth: CGFloat = size + gap
-    /// The mark's inset from the band's trailing end, matching the band's own inset from the
-    /// window edge.
-    static let bandInset: CGFloat = TranscriptRowHighlight.selectionPadding
-    /// How far past the row's trailing edge the mark's own trailing edge sits.
-    static let trailingOffset: CGFloat = TranscriptRowHighlight.horizontalReach - bandInset
+    /// Where the mark sits from the leading edge of the row's (stepped-in) content: one column
+    /// before it.
+    static let leadingOffset: CGFloat = -columnWidth
     /// How far a sent bubble stands in from the row's trailing edge: none at rest, so it ends on
-    /// the side line, and enough while selecting to keep `gap` from the mark.
+    /// the side line, and the band's side padding while selecting.
     static func contentClearance(isSelecting: Bool) -> CGFloat {
-        isSelecting ? size - trailingOffset + gap : 0
+        isSelecting ? TranscriptRowHighlight.selectionPadding - TranscriptRowHighlight.horizontalReach : 0
     }
 
     var body: some View {
@@ -875,12 +877,12 @@ struct MessageBubble: View {
         } action: { width in
             rowWidth = width
         }
-        // Selection mode's marks share one column inside the selection band's trailing end, level
+        // Selection mode's marks share one column inside the selection band's leading end, level
         // with the middle of the message itself rather than of its name and reactions.
-        .overlay(alignment: Alignment(horizontal: .trailing, vertical: .messageRowBodyCenter)) {
+        .overlay(alignment: Alignment(horizontal: .leading, vertical: .messageRowBodyCenter)) {
             if showsSelectionMark {
                 MessageSelectionMark(isSelected: workspace.selectedTimelineMessageIds.contains(message.id))
-                    .offset(x: MessageSelectionMark.trailingOffset)
+                    .offset(x: MessageSelectionMark.leadingOffset)
             }
         }
         // Level with the bottom of the message itself, not of the reactions hanging under it.
@@ -957,11 +959,16 @@ struct MessageBubble: View {
         }
         .onHover { hovering in
             inlineActionPresentation.isHoveringRow = hovering
-            // Make this the active (selectable) bubble on hover-enter; do NOT clear on
-            // exit, so the selection survives moving the cursor toward ⌘C / the menu bar.
-            if hovering {
-                hoverSelectionCoordinator.activate(messageID: message.id)
-            }
+        }
+        // Make this the active (selectable) bubble once the pointer rests on it, not as it passes
+        // over: turning selection on redraws the text, which blinked under a pointer crossing the
+        // transcript. Not cleared on exit, so the selection survives moving the cursor toward ⌘C
+        // or the menu bar.
+        .task(id: inlineActionPresentation.isHoveringRow) {
+            guard inlineActionPresentation.isHoveringRow else { return }
+            try? await Task.sleep(for: Self.selectionHoverDwell)
+            guard !Task.isCancelled, inlineActionPresentation.isHoveringRow else { return }
+            hoverSelectionCoordinator.activate(messageID: message.id)
         }
         // Keyed on the delivery-relevant fields only: a new reaction or a resolved sender name
         // must not restart a grace window that is already counting down.
@@ -1343,6 +1350,9 @@ struct MessageBubble: View {
 
     /// Breathing room between the hover strip and the bubble edge.
     private static let inlineActionBubbleGap: CGFloat = 8
+    /// How long the pointer rests on a bubble before its text becomes selectable: longer than a
+    /// pointer crossing the transcript takes, shorter than reaching for a word to select.
+    static let selectionHoverDwell: Duration = .milliseconds(250)
 
     /// The room a bubble leaves on its open side: the strip's three standing controls and their
     /// gap, less what the strip may borrow from the side margin.
@@ -1423,6 +1433,7 @@ struct MessageBubble: View {
                     fillsWidth: true,
                     onOpen: { onNavigateToMessage(replyContext.targetMessageId) }
                 )
+                .textSelectable(isSelectable)
                 .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
             }
 
@@ -1475,15 +1486,19 @@ struct MessageBubble: View {
                     )
                 }
             }
+            // The hover-gated selection gate sits on the text alone (and on the quote above): the
+            // switch between selectable and not rebuilds what it wraps, so wrapped around the whole
+            // bubble it reloaded the photos on every pass of the pointer and they blinked. Only the
+            // active bubble (`isSelectable`) is backed by a selection NSView. See whitenoise-mac#205.
+            .textSelectable(isSelectable)
             .padding(.horizontal, textHorizontalInset)
             .padding(.bottom, textBottomInset)
         }
         // Media sets the bubble's width: the quote stretches to it and the caption wraps inside it.
         .frame(width: embedsVisualMediaInBubble ? MessageVisualMediaGrid.width : nil, alignment: .leading)
-        // One hover-gated selection gate for the whole bubble: `.textSelection` propagates
-        // through the environment to the body + reply-quote Text, so only the active bubble
-        // (`isSelectable`) is backed by a selection NSView. See whitenoise-mac#205.
-        .textSelectable(isSelectable)
+        // Stated, not inherited: the app enables selection globally (ContentView), and the media
+        // must never carry a selection NSView (whitenoise-mac#205).
+        .textSelection(.disabled)
         .environment(\.messageTextSelectable, isSelectable)
         .environment(\.messageLinkRegions, linkRegions)
         // Quotes, links and Markdown's quieter runs take the bubble's own foreground set.
@@ -1973,23 +1988,20 @@ private struct BubbleBackground: View {
     var isHighlighted = false
 
     var body: some View {
-        switch (polarity, isHighlighted) {
-        case (.sent, true):
-            // Two steps up the ramp, not the hover step: a menu covers most of a short bubble, so
-            // the edge left showing has to read as marked at a glance.
-            MessageBubbleShape().fill(Self.sentHighlightFill)
-        case (.received, true):
-            // The system fill ladder's next step is too close to the resting gray to read as the
-            // target, so the received bubble takes a wash of the label color over its own fill:
-            // darker in light appearance, lighter in dark, on the bubble only.
-            MessageBubbleShape()
-                .fill(polarity.fill)
-                .overlay {
-                    MessageBubbleShape().fill(Self.receivedHighlightWash)
-                }
-        case (_, false):
-            MessageBubbleShape().fill(polarity.fill)
-        }
+        // One shape in every state, only its colors change: a switch between differently built
+        // fills swapped the view, and the swap faded the bubble out for a moment when it became
+        // the target (a reaction pill's click, a menu).
+        MessageBubbleShape()
+            // Sent: two steps up the ramp, not the hover step: a menu covers most of a short
+            // bubble, so the edge left showing has to read as marked at a glance.
+            .fill(isHighlighted && polarity == .sent ? Self.sentHighlightFill : polarity.fill)
+            .overlay {
+                // Received: the system fill ladder's next step is too close to the resting gray to
+                // read as the target, so the bubble takes a wash of the label color over its own
+                // fill: darker in light appearance, lighter in dark, on the bubble only.
+                MessageBubbleShape()
+                    .fill(isHighlighted && polarity == .received ? Self.receivedHighlightWash : Color.clear)
+            }
     }
 
     static let receivedHighlightWash = Color(nsColor: .labelColor).opacity(0.08)
@@ -3575,6 +3587,17 @@ struct MessageInlineActions: View {
                     .buttonStyle(.plain)
                     .help(L10n.string("Retry"))
                 }
+                // The menu's own Remove (or Delete…, which confirms first) one click away, so a send
+                // nobody received can be cleared from the row itself.
+                if let removal = MessageRowAction.all(
+                    for: message, workspace: workspace, moderation: moderation, discardFailedSend: discardFailedSend
+                ).first(where: { $0.kind == .delete }) {
+                    Button(action: removal.run) {
+                        MessageInlineActionIcon(systemName: "trash", label: removal.title)
+                    }
+                    .buttonStyle(.plain)
+                    .help(removal.title)
+                }
             } else {
                 if message.canReact {
                     Button {
@@ -4642,20 +4665,20 @@ struct TimelineDayHeaderView: View {
     #Preview("Selection mark and row fill") {
         VStack(spacing: 12) {
             HStack {
-                Spacer()
                 MessageSelectionMark(isSelected: false)
                 Text(verbatim: "Not selected")
+                Spacer()
             }
             HStack {
-                Spacer()
                 MessageSelectionMark(isSelected: false)
                 Text(verbatim: "Under the pointer")
+                Spacer()
             }
             .background { TranscriptRowHighlight(isVisible: false, isHovered: true) }
             HStack {
-                Spacer()
                 MessageSelectionMark(isSelected: true)
                 Text(verbatim: "Selected")
+                Spacer()
             }
             .background { TranscriptRowHighlight(isVisible: true) }
         }
