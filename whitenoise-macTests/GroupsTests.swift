@@ -2342,7 +2342,7 @@ struct GroupsTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func pendingInviteAvatarOpensTheInvitersProfileWithTheirNpub() async throws {
+    @Test func pendingInviteAvatarOpensTheInvitersProfileAndDecliningClosesIt() async throws {
         // End to end for the invite prompt's avatar: the roster read that names the inviter also
         // has to leave enough behind to *open* them — the npub above all, since checking the key
         // is why someone looks at a profile before accepting an invite from a name they may not
@@ -2369,6 +2369,7 @@ struct GroupsTests: WorkspaceTestSupport {
 
         await state.bootstrap()
         let groupChat = try #require(state.activeChats.first)
+        state.selectChat(groupChat)
         #expect(groupChat.pendingConfirmation)
 
         _ = await state.cachedGroupMembers(
@@ -2391,6 +2392,10 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(target.accountIdHex == aliceIdHex)
         #expect(target.npub == "npub1alyce")
         #expect(target.displayName == "Alice Inviter")
+
+        await state.declineGroupInvite(for: groupChat)
+        #expect(runtime.declinedInviteGroupIds == [groupChat.id])
+        #expect(state.contactDetailsTarget == nil)
     }
 
     @MainActor
