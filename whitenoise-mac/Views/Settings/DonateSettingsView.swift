@@ -93,28 +93,34 @@ private struct DonationCodeCard: View {
                 .accessibilityLabel(Text(method.qrCodeAccessibilityLabel))
 
             DonationAddressLine(method: method)
+                .id(method)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 12)
     }
 }
 
-/// The address as plain selectable text with its copy glyph. It shows `displayAddress` — the
-/// readable form — and copies `address`, the whole one the code also encodes.
+/// Keep the compact address width beside the copy glyph. The selectable text holds the same
+/// full address as the QR code, even when only the beginning and end fit on screen.
 private struct DonationAddressLine: View {
     let method: DonationMethod
 
     var body: some View {
         HStack(spacing: 4) {
             Text(verbatim: method.displayAddress)
-                // Every address in the regular font, the long ones too (M-133).
+                .lineLimit(1)
+                .hidden()
+                .accessibilityHidden(true)
+                .overlay {
+                    Text(verbatim: method.address)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                        .accessibilityLabel(Text(method.addressLabel))
+                        .accessibilityValue(Text(verbatim: method.address))
+                }
                 .font(.body)
                 .foregroundStyle(WNColor.backgroundContentSecondary)
-                .multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true)
-                .textSelection(.enabled)
-                .accessibilityLabel(Text(method.addressLabel))
-                .accessibilityValue(Text(verbatim: method.displayAddress))
 
             SettingsCopyIconButton(
                 value: method.address,

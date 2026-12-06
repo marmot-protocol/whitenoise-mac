@@ -99,8 +99,6 @@ private struct AIAgentConnectorSettingsRow: View {
             .disabled(npub == nil)
             .sheet(isPresented: $isShowingPrompt) {
                 AIAgentPromptSheet(title: connector.name, prompt: prompt)
-                    // The sheet inherits the settings scaffold's capsule; sheets keep their own shape.
-                    .wnButtonShape(.rounded)
             }
 
             SettingsCopyButton(
@@ -183,9 +181,9 @@ enum PromptLinks {
         let whole = NSRange(text.startIndex..., in: text)
         for match in detector.matches(in: text, range: whole) {
             guard let url = match.url,
-                  let range = Range(match.range, in: text),
-                  let lower = AttributedString.Index(range.lowerBound, within: result),
-                  let upper = AttributedString.Index(range.upperBound, within: result)
+                let range = Range(match.range, in: text),
+                let lower = AttributedString.Index(range.lowerBound, within: result),
+                let upper = AttributedString.Index(range.upperBound, within: result)
             else { continue }
             result[lower..<upper].link = url
         }
