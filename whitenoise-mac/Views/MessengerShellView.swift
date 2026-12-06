@@ -1102,7 +1102,7 @@ private struct ConversationView: View {
                                 requestDeletion: { pendingSelectionDeletion = $0 }
                             )
                             .padding(.horizontal, 16)
-                            .padding(.bottom, 14)
+                            .padding(.bottom, 16) // The composer's bottom inset once mac-composer lands (ConversationFooterLayout.bottomInset).
                         } else {
                             VStack(spacing: 8) {
                                 // The core rejects sends to a group the local account left or was
