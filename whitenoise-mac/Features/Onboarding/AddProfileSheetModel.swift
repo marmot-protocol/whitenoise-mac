@@ -1,3 +1,4 @@
+import Foundation
 import Observation
 
 /// Whether Add Profile, opened from a signed-in workspace, shows as a sheet over the main window
@@ -10,7 +11,7 @@ import Observation
 @MainActor
 @Observable
 final class AddProfileSheetModel {
-    private var isRequested = false
+    private(set) var presentationID: UUID?
     private var originAccountID: String?
     private var setupAccountID: String?
 
@@ -20,25 +21,27 @@ final class AddProfileSheetModel {
         // The chooser can still name a signed-out profile. Signing back into it starts setup too.
         originAccountID = workspace.activeAccount?.signedOut == false ? workspace.activeAccountId : nil
         setupAccountID = nil
-        isRequested = true
+        presentationID = UUID()
         workspace.showAccountOnboarding()
     }
 
     func isPresented(in workspace: WorkspaceState) -> Bool {
-        isRequested && workspace.canLeaveAccountOnboarding
+        presentationID != nil && workspace.canLeaveAccountOnboarding
     }
 
     /// Only a successful Sign In can hand its unfinished checkpoint to the sheet. The active
     /// identity can also change before Sign Up finishes, or when a different device signs out.
-    func didFinishSignIn(in workspace: WorkspaceState) {
-        guard isPresented(in: workspace), workspace.authenticationMode == .landing, workspace.lastError == nil,
+    func didFinishSignIn(in workspace: WorkspaceState, presentationID: UUID) {
+        guard self.presentationID == presentationID, isPresented(in: workspace),
+            workspace.authenticationMode == .landing, workspace.lastError == nil,
             workspace.activeAccount?.signedOut == false
         else { return }
         setupAccountID = workspace.activeAccountId
     }
 
     func showsNewProfileSetup(in workspace: WorkspaceState) -> Bool {
-        isPresented(in: workspace) && setupAccountID != nil && workspace.activeAccountId == setupAccountID
+        isPresented(in: workspace) && workspace.activeAccount?.signedOut == false
+            && setupAccountID != nil && workspace.activeAccountId == setupAccountID
     }
 
     func coversOrigin(in workspace: WorkspaceState) -> Bool {
@@ -48,7 +51,7 @@ final class AddProfileSheetModel {
 
     func synchronize(with workspace: WorkspaceState) {
         if !workspace.canLeaveAccountOnboarding {
-            isRequested = false
+            presentationID = nil
             originAccountID = nil
             setupAccountID = nil
         }

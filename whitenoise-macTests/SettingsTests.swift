@@ -542,12 +542,37 @@ struct SettingsTests: WorkspaceTestSupport {
         #expect(sheet.isPresented(in: state))
         // The same identity change could come from an unlink or a partially completed Sign Up.
         #expect(!sheet.showsNewProfileSetup(in: state))
-        sheet.didFinishSignIn(in: state)
+        let presentationID = try #require(sheet.presentationID)
+        sheet.didFinishSignIn(in: state, presentationID: presentationID)
         #expect(sheet.showsNewProfileSetup(in: state))
 
         state.phase = .ready
         sheet.synchronize(with: state)
         #expect(!sheet.isPresented(in: state))
+    }
+
+    @MainActor
+    @Test func addProfileRejectsAnOlderSheetAndAProfileSignedOutDuringSetup() throws {
+        let state = WorkspaceState.preview()
+        let sheet = AddProfileSheetModel()
+        sheet.begin(in: state)
+        let oldPresentation = try #require(sheet.presentationID)
+        state.leaveAccountOnboarding(returningToSettings: false)
+        sheet.synchronize(with: state)
+
+        sheet.begin(in: state)
+        sheet.didFinishSignIn(in: state, presentationID: oldPresentation)
+        #expect(!sheet.showsNewProfileSetup(in: state))
+        #expect(sheet.coversOrigin(in: state))
+
+        let other = try #require(state.signedInAccounts.first { $0.id != state.activeAccountId })
+        let currentPresentation = try #require(sheet.presentationID)
+        state.activeAccountId = other.id
+        sheet.didFinishSignIn(in: state, presentationID: currentPresentation)
+        #expect(sheet.showsNewProfileSetup(in: state))
+        state.accountRoster.markSignedOut(accountId: other.id)
+        #expect(sheet.isPresented(in: state))
+        #expect(!sheet.showsNewProfileSetup(in: state))
     }
 
     @MainActor
