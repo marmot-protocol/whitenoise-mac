@@ -83,31 +83,26 @@ final class WebImageSearchViewModel {
 
     // MARK: - Searching
 
+    /// Clears the result grid and cancels pending pages without submitting any text.
+    /// A held selection stays available for Next, just as it does across searches.
+    func clearResults() {
+        cancel()
+        results = []
+        answeredQuery = nil
+        hasMorePages = false
+        pagingError = nil
+        phase = .idle
+    }
+
     /// Runs the query in the field from its first page, replacing whatever was shown.
     ///
     /// Returns once this search has settled or been superseded. An empty field clears the results
     /// and goes back to asking for a search.
     func search() async {
-        searchTask?.cancel()
-        pageTask?.cancel()
-        pageTask = nil
-        isLoadingMorePages = false
-        pagingError = nil
-
+        clearResults()
         let query = trimmedQuery
-        guard !query.isEmpty else {
-            searchTask = nil
-            results = []
-            answeredQuery = nil
-            hasMorePages = false
-            phase = .idle
-            return
-        }
-
+        guard !query.isEmpty else { return }
         phase = .searching
-        results = []
-        answeredQuery = nil
-        hasMorePages = false
 
         let client = client
         let task = Task { [weak self] in

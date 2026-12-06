@@ -189,6 +189,9 @@ private struct WebImageSearchField: View {
         .wnFloatingGlass(in: Capsule(style: .continuous))
         .wnFocusHalo(focus.wrappedValue == .search)
         .disabled(isDisabled)
+        .onChange(of: model.trimmedQuery.isEmpty) { _, isEmpty in
+            if isEmpty { model.clearResults() }
+        }
     }
 
     private func search() {
