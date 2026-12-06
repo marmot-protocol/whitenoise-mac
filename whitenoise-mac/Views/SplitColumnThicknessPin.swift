@@ -94,9 +94,10 @@ enum SplitDividerLock {
         let block: @convention(block) (AnyObject, NSSplitView, NSRect, NSRect, Int) -> NSRect = { _, _, _, _, _ in
             .zero
         }
-        let types = class_getInstanceMethod(base, selector).flatMap { method_getTypeEncoding($0) }
+        let types =
+            class_getInstanceMethod(base, selector).flatMap { method_getTypeEncoding($0) }
             ?? ("{CGRect={CGPoint=dd}{CGSize=dd}}@:@{CGRect={CGPoint=dd}{CGSize=dd}}{CGRect={CGPoint=dd}{CGSize=dd}}q"
-                as NSString).utf8String
+            as NSString).utf8String
         class_addMethod(subclass, selector, imp_implementationWithBlock(block), types)
         objc_registerClassPair(subclass)
         return subclass
