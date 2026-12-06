@@ -33,36 +33,12 @@ final class TranscriptScrollView: NSScrollView {
     }
 }
 
-/// The transcript's scroll knob, drawn like the composer's (`ComposerScrollKnob`): a thin gray
-/// capsule 4 pt in from the edge, with no track. It stays that thin when the pointer is over it,
-/// where the system knob widens and shows a pale rail. AppKit still runs everything else: the
-/// knob appears while scrolling and fades after, and dragging it or clicking where it runs scrolls.
-final class TranscriptScroller: NSScroller {
-    static let knobWidth: CGFloat = 4
-    static let edgeInset: CGFloat = 4
+/// The transcript's scroll knob: the shared thin knob (`ThinOverlayScroller`), plus the band the
+/// transcript keeps it out of above the composer.
+final class TranscriptScroller: ThinOverlayScroller {
     /// The gap kept between the knob's lowest point and the footer: the band above the composer
     /// where rows fade out.
     static let footerClearance: CGFloat = 20
-
-    override class var isCompatibleWithOverlayScrollers: Bool { true }
-
-    override func draw(_ dirtyRect: NSRect) {
-        drawKnob()
-    }
-
-    override func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) {}
-
-    override func drawKnob() {
-        let knob = rect(for: .knob)
-        guard knob.height > 0 else { return }
-        let x =
-            userInterfaceLayoutDirection == .rightToLeft
-            ? bounds.minX + Self.edgeInset
-            : bounds.maxX - Self.edgeInset - Self.knobWidth
-        let capsule = NSRect(x: x, y: knob.minY, width: Self.knobWidth, height: knob.height)
-        NSColor.labelColor.withAlphaComponent(0.25).setFill()
-        NSBezierPath(roundedRect: capsule, xRadius: Self.knobWidth / 2, yRadius: Self.knobWidth / 2).fill()
-    }
 }
 
 #Preview("Transcript scroller") {
