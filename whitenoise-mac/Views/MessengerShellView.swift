@@ -767,7 +767,12 @@ private struct ConversationView: View {
     /// The picker row Tab or Return would take. Back to the top whenever the "@query" changes.
     @State private var mentionHighlightIndex = 0
     @State private var composerMentionInsertion: ComposerMentionInsertion?
+    /// The transcript's own photo gallery, for a photo the window-wide viewer cannot show: an
+    /// own send still going out, which MDK holds no slot for yet.
     @State private var imageGallery: MessageImageGalleryPresentation?
+    /// A photo clicked in a bubble, while the chat's shared media is read to open it in the
+    /// window-wide viewer. Leaving the chat drops it, which cancels the read.
+    @State private var pendingBubbleMedia: MessageImageGalleryPresentation?
     /// The Shared Media library is pushed over Chat Info in the inspector.
     @State private var isSharedMediaLibraryPresented = false
     @State private var sharedMediaCategory: SharedMediaLibraryCategory = .media
@@ -1007,7 +1012,7 @@ private struct ConversationView: View {
                                             hoverSelectionCoordinator: hoverSelectionCoordinator,
                                             composerFocusRequester: composerFocusRequester
                                         ) { gallery in
-                                            imageGallery = gallery
+                                            openBubbleMedia(gallery)
                                         } onNavigateToMessage: { targetMessageId in
                                             Task { await revealMessage(targetMessageId) }
                                         }
@@ -1163,6 +1168,10 @@ private struct ConversationView: View {
                     .zIndex(2)
                 }
             }
+            .task(id: pendingBubbleMedia) {
+                guard let gallery = pendingBubbleMedia else { return }
+                await resolveBubbleMedia(gallery)
+            }
             .fileImporter(
                 isPresented: $isFileImporterPresented,
                 allowedContentTypes: OutgoingMediaAttachmentPolicy.fileImporterAllowedTypes,
@@ -1247,7 +1256,7 @@ private struct ConversationView: View {
                         blockedUsersModel: blockedUsersModel,
                         isSharedMediaLibraryPresented: $isSharedMediaLibraryPresented,
                         sharedMediaCategory: $sharedMediaCategory,
-                        onOpenSharedMediaViewer: openSharedMediaViewer
+                        onOpenSharedMediaViewer: { openSharedMediaViewer($0) }
                     )
                 }
             }
@@ -1330,9 +1339,45 @@ private struct ConversationView: View {
         }
     }
 
-    /// Opens the viewer over the whole window, naming each item's sender from Chat Info's roster.
-    private func openSharedMediaViewer(_ presentation: SharedMediaViewerPresentation) {
+    /// A photo clicked in a bubble opens the same window-wide viewer as Chat Info's shared media,
+    /// paging through the chat's photos and videos.
+    private func openBubbleMedia(_ gallery: MessageImageGalleryPresentation) {
+        let attachment = gallery.imageAttachments[gallery.initialIndex]
+        guard attachment.localTarget(in: gallery.message) != nil else {
+            imageGallery = gallery
+            return
+        }
+        pendingBubbleMedia = gallery
+    }
+
+    private func resolveBubbleMedia(_ gallery: MessageImageGalleryPresentation) async {
+        let attachment = gallery.imageAttachments[gallery.initialIndex]
+        guard let target = attachment.localTarget(in: gallery.message) else { return }
+        let presentation = await SharedMediaViewerPresentation.opening(target, in: attachmentModel)
+        guard !Task.isCancelled, pendingBubbleMedia == gallery else { return }
+        pendingBubbleMedia = nil
+        if let presentation {
+            openSharedMediaViewer(presentation, clickedIn: gallery.message)
+        } else {
+            imageGallery = gallery
+        }
+    }
+
+    /// Opens the viewer over the whole window, naming each item's sender from Chat Info's roster,
+    /// and the sender of the message a photo was clicked in when the roster is not loaded.
+    private func openSharedMediaViewer(
+        _ presentation: SharedMediaViewerPresentation,
+        clickedIn message: MessageItem? = nil
+    ) {
         var senders: [String: SharedMediaViewerSender] = [:]
+        if let message {
+            let pictureURL =
+                message.isOutgoing
+                ? workspace.activeAccount?.sanitizedPictureURL
+                : RemoteImageURLPolicy.sanitizedURL(from: message.senderPictureURL)
+            senders[message.senderAccountIdHex.lowercased()] = SharedMediaViewerSender(
+                accountIdHex: message.senderAccountIdHex, displayName: message.senderName, pictureURL: pictureURL)
+        }
         if let snapshot = workspace.groupDetailsSnapshot, snapshot.groupIdHex == chat.id {
             for member in snapshot.members {
                 let pictureURL =
@@ -1350,6 +1395,7 @@ private struct ConversationView: View {
     private func invalidateConversationPresentation() {
         isPollComposerPresented = false
         imageGallery = nil
+        pendingBubbleMedia = nil
         isSharedMediaLibraryPresented = false
         sharedMediaCategory = .media
         mediaViewer?.dismiss()

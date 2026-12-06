@@ -8,6 +8,7 @@
 //
 
 import AppKit
+import MarmotKit
 import SwiftUI
 
 /// Who sent a photo or video, as the viewer's top bar names them.
@@ -43,6 +44,36 @@ final class SharedMediaViewerHost {
 
     func dismiss() {
         content = nil
+    }
+}
+
+extension SharedMediaViewerPresentation {
+    /// How many further history pages a bubble click reads looking for its attachment before it
+    /// gives up, so a very long chat cannot turn one click into an unbounded walk.
+    private static let maxPagesSearched = 20
+
+    /// The viewer for a photo or video clicked in a bubble: the chat's shared media, the same list
+    /// Chat Info pages through, opened at `target`. Reads the chat's attachment history when the
+    /// item is not loaded yet; `nil` when history has no such item (an own send still going out).
+    static func opening(
+        _ target: AttachmentLocalTargetFfi,
+        in model: AttachmentViewModel
+    ) async -> SharedMediaViewerPresentation? {
+        func found() -> SharedMediaViewerPresentation? {
+            let items = model.items
+            guard let item = items.first(where: { $0.target == target }) else { return nil }
+            return SharedMediaViewerPresentation(items: items, initial: item)
+        }
+        if let presentation = found() { return presentation }
+        await model.refreshHistory()
+        var pages = 0
+        while !Task.isCancelled {
+            if let presentation = found() { return presentation }
+            guard model.hasMore, pages < maxPagesSearched else { return nil }
+            await model.loadMore()
+            pages += 1
+        }
+        return nil
     }
 }
 
