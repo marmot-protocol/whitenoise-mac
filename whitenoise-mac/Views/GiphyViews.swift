@@ -208,7 +208,8 @@ nonisolated enum GiphyPlaybackState: Equatable, Sendable {
 /// session already has — a recycled cell, a table reload — starts out playing from
 /// `GiphyPlaybackCache`, so it never passes back through "Load GIF" or the spinner.
 struct RemoteGiphyMediaView: View {
-    static let width: CGFloat = 280
+    static let size = MessageGIFAttachmentTile.size
+    static let width: CGFloat = size.width
 
     let media: RemoteGiphyMedia
     let mayLoadAutomatically: Bool
@@ -272,6 +273,8 @@ struct RemoteGiphyMediaView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            // The attachment GIF's tile (M-206): one fixed frame from the first layout, so the row
+            // never changes height when the GIF decodes, filled and clipped to its 12 pt corners.
             ZStack {
                 Color.black
                 GiphyPlaybackContent(state: state, url: media.url, isAnimating: isVisible, cache: cache) {
@@ -279,17 +282,24 @@ struct RemoteGiphyMediaView: View {
                     if state == .failed { state = .idle }
                     retryRequests &+= 1
                 }
+                .aspectRatio(displayGeometry.aspectRatio, contentMode: .fill)
+                .frame(width: Self.size.width, height: Self.size.height)
+                if case .playing = state {
+                    MessageGIFBadge()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                }
             }
-            .aspectRatio(displayGeometry.aspectRatio, contentMode: .fit)
-            .frame(width: Self.width)
-            .clipShape(.rect(cornerRadius: 10, style: .continuous))
+            .frame(width: Self.size.width, height: Self.size.height)
+            .clipShape(.rect(cornerRadius: MessageReplyMediaLayout.innerCornerRadius, style: .continuous))
 
             Text(verbatim: media.creditLabel)
                 .wnFont(.medium10)
                 .foregroundStyle(WNColor.backgroundContentTertiary)
                 .lineLimit(1)
-                .frame(width: Self.width, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, MessageReplyMediaLayout.outerInset)
         }
+        .frame(width: Self.width)
         .onTranscriptVisibilityChange(threshold: 0.01) { isVisible = $0 }
         .task(id: PlaybackTaskID(url: media.url, isEligible: isVisible && shouldLoad, retryRequests: retryRequests)) {
             guard isVisible, shouldLoad else {

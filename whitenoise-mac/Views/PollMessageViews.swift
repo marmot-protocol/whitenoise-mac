@@ -75,7 +75,7 @@ struct PollMessageRow: View {
             .layoutValue(key: MessageRowFooterKey.self, value: true)
         }
         .frame(maxWidth: .infinity, alignment: isOutgoing ? .trailing : .leading)
-        .padding(isOutgoing ? .leading : .trailing, 72)
+        .padding(isOutgoing ? .leading : .trailing, MessageBubble.openSideReserve)
         // An own poll keeps the same trailing edge as a sent bubble.
         .padding(.trailing, isOutgoing ? MessageSelectionMark.contentClearance(isSelecting: isSelecting) : 0)
         // Every row of a run keeps the gutter so its cards line up with the run's bubbles; only the

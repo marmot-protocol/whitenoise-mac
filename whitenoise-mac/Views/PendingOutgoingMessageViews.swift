@@ -22,7 +22,7 @@ struct PendingOutgoingMessageBubble: View {
     let timestampLocale: Locale
 
     private let maxContentWidth: CGFloat = 660
-    private let bubbleGutter: CGFloat = 72
+    private let bubbleGutter = MessageBubble.openSideReserve
 
     var body: some View {
         content
@@ -141,8 +141,15 @@ struct PendingOutgoingMessageBubble: View {
     /// pending outgoing message exists only because it carries attachments.
     private var attachments: some View {
         VStack(alignment: .leading, spacing: MessageReplyMediaLayout.outerInset) {
-            if !message.visualAttachments.isEmpty {
-                PendingOutgoingMediaGrid(attachments: message.visualAttachments)
+            if !album.isEmpty {
+                PendingOutgoingMediaGrid(attachments: album)
+            }
+
+            // A GIF stages in the tile the committed row draws it in (`MessageGIFAttachmentTile`),
+            // so the row keeps its height when the send lands.
+            ForEach(gifs) { attachment in
+                PendingOutgoingMediaTile(attachment: attachment, size: MessageGIFAttachmentTile.size, hiddenCount: 0)
+                    .clipShape(.rect(cornerRadius: MessageReplyMediaLayout.innerCornerRadius, style: .continuous))
             }
 
             ForEach(message.nonvisualAttachments) { attachment in
@@ -151,13 +158,21 @@ struct PendingOutgoingMessageBubble: View {
         }
     }
 
+    private var gifs: [PendingMediaAttachment] {
+        message.visualAttachments.filter { $0.kind == .image && AttachmentGIF.isGIF(mediaType: $0.mediaType) }
+    }
+
+    /// Photos and videos, as the committed row's album.
+    private var album: [PendingMediaAttachment] {
+        message.visualAttachments.filter { !($0.kind == .image && AttachmentGIF.isGIF(mediaType: $0.mediaType)) }
+    }
+
     /// The shell's content width, as the committed row's `MessageBubbleMedia.shellWidth`.
     private var shellWidth: CGFloat {
-        let visual = message.visualAttachments
-        guard visual.count == 1, !message.nonvisualAttachments.contains(where: { $0.kind == .audio }) else {
-            return MessageVisualMediaGrid.width
-        }
-        return PendingOutgoingMediaGrid.layout(for: visual).size.width
+        let album = album
+        guard album.count == 1, gifs.isEmpty, message.nonvisualAttachments.isEmpty
+        else { return MessageVisualMediaGrid.width }
+        return PendingOutgoingMediaGrid.layout(for: album).size.width
     }
 
     private var metadata: some View {
@@ -384,7 +399,7 @@ struct PendingOutgoingTextBubble: View {
     let timestampLocale: Locale
 
     private let maxContentWidth: CGFloat = 660
-    private let bubbleGutter: CGFloat = 72
+    private let bubbleGutter = MessageBubble.openSideReserve
 
     var body: some View {
         VStack(alignment: .trailing, spacing: MessageRowContentStack.footerGap) {

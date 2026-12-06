@@ -680,7 +680,7 @@ struct MessageBubble: View {
         // `maxWidth` frames formed an underdetermined flexible-width system that SwiftUI
         // re-solved on every `sizeThatFits` — and the transcript's lazy stack issues dozens
         // of those per row while resolving the bottom scroll anchor. Frame-alignment is a
-        // single deterministic pass with the same result: bubble pinned to its side, ≥72pt
+        // single deterministic pass with the same result: bubble pinned to its side, the strip's reserve
         // gutter opposite. See whitenoise-mac#205 (scroll-layout hangs).
         MessageRowContentStack(isOutgoing: message.isOutgoing, spacing: Self.contentSpacing) {
             if showsSenderIdentity, cluster.startsCluster {
@@ -779,7 +779,10 @@ struct MessageBubble: View {
         } action: { width in
             contentWidth = width
         }
-        .overlay(alignment: message.isOutgoing ? .leading : .trailing) {
+        // Level with the sticker itself, not the middle of its name, reactions and footer.
+        .overlay(
+            alignment: Alignment(horizontal: message.isOutgoing ? .leading : .trailing, vertical: .messageRowBodyCenter)
+        ) {
             if !usesBubbleSurface {
                 inlineActions
             }
@@ -818,7 +821,9 @@ struct MessageBubble: View {
         }
         .frame(maxWidth: 660, alignment: message.isOutgoing ? .trailing : .leading)
         .frame(maxWidth: .infinity, alignment: message.isOutgoing ? .trailing : .leading)
-        .padding(message.isOutgoing ? .leading : .trailing, 72)
+        // The open side keeps room for the hover strip's React, Reply and More (reaching into the
+        // side margin), so a full-width bubble in a narrow pane never has the strip drawn over it.
+        .padding(message.isOutgoing ? .leading : .trailing, Self.openSideReserve)
         // A sent bubble ends on the side line at rest and steps in while selecting, clear of
         // selection mode's mark column.
         .padding(
@@ -1093,7 +1098,7 @@ struct MessageBubble: View {
     /// side, as iOS's bubbles do (M-197), and moves its text back in by the difference, so the text
     /// keeps the plain bubble's insets: a caption sits under the media on the text column.
     private var usesInsetShell: Bool {
-        media.fillsShell || message.replyContext != nil
+        media.fillsShell || message.replyContext != nil || message.remoteGiphyMedia != nil
     }
 
     /// The bubble's padding: the inset shell's, or the plain text bubble's.
@@ -1287,6 +1292,11 @@ struct MessageBubble: View {
     /// Breathing room between the hover strip and the bubble edge.
     private static let inlineActionBubbleGap: CGFloat = 8
 
+    /// The room a bubble leaves on its open side: the strip's three standing controls and their
+    /// gap, less what the strip may borrow from the side margin.
+    static let openSideReserve: CGFloat =
+        MessageInlineActions.width(controlCount: 3) + inlineActionBubbleGap - inlineActionMarginReach
+
     private var inlineActionOffset: CGFloat {
         inlineActionWidth + Self.inlineActionBubbleGap
     }
@@ -1438,7 +1448,9 @@ struct MessageBubble: View {
                         )
                     }
                 }
-                .padding(.horizontal, textHorizontalInset)
+                // A GIPHY tile sits at the shell's inset like any media; its credit line keeps
+                // the text column itself.
+                .padding(.horizontal, message.remoteGiphyMedia == nil ? textHorizontalInset : 0)
                 .padding(.bottom, textBottomInset)
             }
         }
@@ -2055,7 +2067,9 @@ struct MessageBubbleMedia {
     /// bubble with no media, which hugs its text.
     var shellWidth: CGFloat? {
         guard fillsShell else { return nil }
-        if album.count == 1, !inline.contains(where: { isGIF($0) || $0.kind == .audio }) {
+        // A GIF, file or voice note under a lone photo spans the album's width, so the photo does
+        // not narrow it.
+        if album.count == 1, inline.isEmpty {
             return MessageVisualMediaGrid.layout(for: album).size.width
         }
         return MessageVisualMediaGrid.width
@@ -2093,12 +2107,12 @@ enum MessageVisualMediaTileInteraction {
         return attachmentKind == .image ? .openImageGallery : .none
     }
 
-    static func accessibilityLabel(for action: MessageVisualMediaTileTapAction) -> String? {
+    static func accessibilityLabel(for action: MessageVisualMediaTileTapAction, isGIF: Bool = false) -> String? {
         switch action {
         case .retryDownload:
             return L10n.string("Retry download")
         case .openImageGallery:
-            return L10n.string("Open image")
+            return isGIF ? L10n.string("Open GIF") : L10n.string("Open image")
         case .none:
             return nil
         }
@@ -2137,6 +2151,9 @@ struct MessageVisualMediaGrid: View {
     var body: some View {
         let layout = Self.layout(for: attachments)
         let visible = Array(attachments.prefix(layout.frames.count))
+        // The "+N" tile opens the album at the first hidden photo when it is a video itself, so
+        // the count never promises photos its click cannot reach.
+        let firstHiddenImage = attachments.dropFirst(visible.count).first { $0.kind == .image }
         ZStack(alignment: .topLeading) {
             ForEach(Array(visible.enumerated()), id: \.element.id) { index, attachment in
                 let frame = layout.frames[index]
@@ -2147,6 +2164,7 @@ struct MessageVisualMediaGrid: View {
                     isOutgoing: isOutgoing,
                     size: frame.size,
                     hiddenCount: index == visible.count - 1 ? layout.overflowCount : 0,
+                    overflowImage: index == visible.count - 1 ? firstHiddenImage : nil,
                     onOpenImageGallery: onOpenImageGallery
                 )
                 .position(x: frame.midX, y: frame.midY)
@@ -2192,16 +2210,15 @@ struct MessageVisualMediaTile: View {
     let isOutgoing: Bool
     let size: CGSize
     let hiddenCount: Int
+    /// On the "+N" tile, the first photo it hides: where the album opens when this tile is a video.
+    var overflowImage: MessageMediaAttachment? = nil
     let onOpenImageGallery: (MessageImageGalleryPresentation) -> Void
 
     /// Only a GIF reads this: an off-screen tile stops animating.
     @State private var isVisible = false
 
     var body: some View {
-        let tapAction = MessageVisualMediaTileInteraction.tapAction(
-            downloadState: downloadState.state,
-            attachmentKind: attachment.kind
-        )
+        let tapAction = self.tapAction
         Group {
             if tapAction == .none {
                 tileBody
@@ -2212,8 +2229,10 @@ struct MessageVisualMediaTile: View {
                 .buttonStyle(.plain)
                 .pointerStyle(.link)
                 .accessibilityLabel(
-                    MessageVisualMediaTileInteraction.accessibilityLabel(for: tapAction) ?? ""
+                    MessageVisualMediaTileInteraction.accessibilityLabel(
+                        for: tapAction, isGIF: AttachmentGIF.isGIF(mediaType: attachment.mediaType)) ?? ""
                 )
+                .accessibilityValue(hiddenCount > 0 ? Text(verbatim: "+\(hiddenCount)") : Text(verbatim: ""))
             }
         }
         .accessibilityIdentifier("message.media.visualTile.\(attachment.id)")
@@ -2255,17 +2274,22 @@ struct MessageVisualMediaTile: View {
         return true
     }
 
-    private func performPrimaryAction() {
-        switch MessageVisualMediaTileInteraction.tapAction(
+    private var tapAction: MessageVisualMediaTileTapAction {
+        let own = MessageVisualMediaTileInteraction.tapAction(
             downloadState: downloadState.state,
             attachmentKind: attachment.kind
-        ) {
+        )
+        return own == .none && overflowImage != nil ? .openImageGallery : own
+    }
+
+    private func performPrimaryAction() {
+        switch tapAction {
         case .retryDownload:
             Task { await workspace.loadMediaAttachment(attachment, for: message) }
         case .openImageGallery:
             if let gallery = MessageImageGalleryPresentation(
                 message: message,
-                initialAttachment: attachment
+                initialAttachment: attachment.kind == .image ? attachment : (overflowImage ?? attachment)
             ) {
                 onOpenImageGallery(gallery)
             }
@@ -2700,7 +2724,9 @@ struct MessageAttachmentStatusRow: View {
             }
         }
         .foregroundStyle(AttachmentRowPalette.content(isOutgoing: isOutgoing))
-        .padding(6)
+        // Clear of the card's 12 pt corners on both sides.
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             MessageBubblePolarity(isOutgoing: isOutgoing).cardFill,
@@ -4527,9 +4553,10 @@ struct MessageReplyContextView: View {
         .buttonStyle(.plain)
         .pointerStyle(.link)
         .help(L10n.string("Show replied-to message"))
-        // iOS's quote card: its bar clear of the rounded corner, 6 pt elsewhere (M-197).
+        // iOS's quote card: its bar clear of the rounded corner, a two-line quote clear of the
+        // trailing one, 6 pt above and below (M-197).
         .padding(.leading, MessageReplyMediaLayout.innerCornerRadius)
-        .padding(.trailing, MessageReplyMediaLayout.outerInset)
+        .padding(.trailing, 10)
         .padding(.vertical, MessageReplyMediaLayout.outerInset)
         // An inset one step into the bubble it sits in, not a window-colored card: on the sent
         // bubble that is the opposite polarity from the window, so the quote's text takes the
