@@ -49,8 +49,8 @@ extension WorkspaceState {
     /// transcript around the one row the user is trying to rescue.
     func retryPendingOutgoingTextMessage(_ id: PendingOutgoingTextMessage.ID) {
         guard let draftKey = selectedComposerDraftKey,
-            let message = pendingOutgoingTextMessage(id, in: draftKey),
-            message.state == .failed,
+            let index = pendingOutgoingTextMessagesByConversation[draftKey]?.firstIndex(where: { $0.id == id }),
+            pendingOutgoingTextMessagesByConversation[draftKey]?[index].state == .failed,
             let account = activeAccount,
             account.id == draftKey.accountId,
             let client
@@ -59,7 +59,7 @@ extension WorkspaceState {
         // publishing task only reaches its own transition a main-actor hop later, and until then a
         // second Retry press reads the same failed row and starts another round-trip. The media
         // retry relights its bubble the same way.
-        setPendingOutgoingTextMessageState(.publishing, for: id, in: draftKey)
+        pendingOutgoingTextMessagesByConversation[draftKey]?[index].prepareRetry()
         pendingOutgoingTextSendTasks[id]?.cancel()
         pendingOutgoingTextSendTasks[id] = Task { [weak self] in
             // Checked before publishing, as in `beginPendingOutgoingTextSend`: the cancellation
@@ -145,6 +145,7 @@ extension WorkspaceState {
                 )
             }
         } catch {
+            var refusedNewMembers = false
             // An interrupted host await can race durable local admission. Resolve that ambiguity
             // with the same token instead of creating another semantic send on retry.
             if let status = try? client.localSendStatus(
@@ -160,12 +161,21 @@ extension WorkspaceState {
                         setPendingOutgoingTextMessageState(.admitted, for: id, in: draftKey)
                     }
                     return
-                case .rejected, .refusedNewMembers:
+                case .rejected:
                     break
+                case .refusedNewMembers:
+                    // MDK permanently refuses this token because the group gained a member account
+                    // before admission. Nothing was sent, so Retry must mint a fresh client token.
+                    refusedNewMembers = true
                 }
             }
             lastError = UserFacingError.message(for: error)
-            setPendingOutgoingTextMessageState(.failed, for: id, in: draftKey)
+            setPendingOutgoingTextMessageState(
+                .failed,
+                for: id,
+                in: draftKey,
+                needsFreshClientTokenOnRetry: refusedNewMembers
+            )
             return
         }
         // Durable local admission is success, but while this chat stays selected only a projected
@@ -188,11 +198,18 @@ extension WorkspaceState {
     private func setPendingOutgoingTextMessageState(
         _ state: PendingOutgoingTextMessageState,
         for id: PendingOutgoingTextMessage.ID,
-        in draftKey: ComposerDraftKey
+        in draftKey: ComposerDraftKey,
+        needsFreshClientTokenOnRetry: Bool = false
     ) {
         guard let index = pendingOutgoingTextMessagesByConversation[draftKey]?.firstIndex(where: { $0.id == id })
         else { return }
-        pendingOutgoingTextMessagesByConversation[draftKey]?[index].state = state
+        if state == .failed {
+            pendingOutgoingTextMessagesByConversation[draftKey]?[index].markFailed(
+                needsFreshClientTokenOnRetry: needsFreshClientTokenOnRetry
+            )
+        } else {
+            pendingOutgoingTextMessagesByConversation[draftKey]?[index].state = state
+        }
     }
 
     private func removePendingOutgoingTextMessage(
