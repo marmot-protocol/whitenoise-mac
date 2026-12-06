@@ -19,7 +19,6 @@ import UserNotifications
 
 @Suite(.serialized)
 struct PureValueTests {
-    @MainActor
     @Test func transcriptLabelsYesterdayAtTheStartOfALeapMonth() throws {
         var chinese = Calendar(identifier: .chinese)
         chinese.timeZone = .gmt
@@ -33,6 +32,7 @@ struct PureValueTests {
                 == "Yesterday")
     }
 
+    @MainActor
     @Test func senderIdentityShowsOnlyOnIncomingGroupMessages() throws {
         // A DM has one possible sender, so naming them above every bubble is noise; a group needs
         // the name (and avatar) to tell members apart. Own messages never carry either.
