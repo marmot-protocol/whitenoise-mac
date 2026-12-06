@@ -297,7 +297,7 @@ enum ChatInfoToolbarMetrics {
     static let pageTitleLeadingInset: CGFloat = 6
     /// Chat info's fixed width: `MessagesLayout.chatInfoColumnWidth`, which lives on the chat info
     /// branch this one does not build on. Converge on that one when both land.
-    static let chatInfoColumnWidth: CGFloat = 380
+    static let chatInfoColumnWidth: CGFloat = 340
     /// What the ✕, the Find and More pill, the toolbar's inset at each edge and its item spacing
     /// take of the pane's width, measured on macOS 26.
     static let occupiedWidth: CGFloat = 136

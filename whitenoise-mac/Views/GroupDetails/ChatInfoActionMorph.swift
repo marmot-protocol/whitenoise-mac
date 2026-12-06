@@ -16,8 +16,8 @@ enum ChatInfoActionMorphMetrics {
     /// A pill's height: what the large glass button draws around `glyphSize`, for the pills that
     /// draw their own glass (a menu's label, which `.buttonStyle(.glass)` leaves flat).
     static let pillHeight: CGFloat = 36
-    /// A pill is never narrower than twice its height; it fills its column beyond that (M-174).
-    static let pillMinimumWidth: CGFloat = 72
+    /// A pill is never narrower than 64 pt; it fills its column beyond that (M-174).
+    static let pillMinimumWidth: CGFloat = 64
     /// Between neighbouring quick actions' pills (M-174).
     static let actionSpacing: CGFloat = 8
     /// Between a pill and its caption (M-159).
