@@ -1415,8 +1415,8 @@ private struct ConversationView: View {
         }
     }
 
-    /// A photo clicked in a bubble opens the same window-wide viewer as Chat Info's shared media,
-    /// paging through the chat's photos and videos.
+    /// A photo clicked in a bubble, or a bubble video's Full Screen button, opens the same
+    /// window-wide viewer as Chat Info's shared media, paging through the chat's photos and videos.
     private func openBubbleMedia(_ gallery: MessageImageGalleryPresentation) {
         let attachment = gallery.imageAttachments[gallery.initialIndex]
         guard attachment.localTarget(in: gallery.message) != nil else {
