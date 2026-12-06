@@ -190,6 +190,10 @@ struct PendingOutgoingMessageBubble: View {
 
     /// The shell's content width, as the committed row's `MessageBubbleMedia.shellWidth`.
     private var shellWidth: CGFloat {
+        // A lone voice note keeps the compact player's width, as the committed row.
+        if message.inlineLoadingAudioAttachment != nil {
+            return MessageAudioRow<EmptyView, EmptyView>.shellContentWidth
+        }
         let album = album
         guard album.count == 1, gifs.isEmpty, message.nonvisualAttachments.isEmpty
         else { return MessageVisualMediaGrid.width }

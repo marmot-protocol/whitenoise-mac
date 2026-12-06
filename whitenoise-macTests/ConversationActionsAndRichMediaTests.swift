@@ -121,8 +121,7 @@ struct ConversationActionsAndRichMediaTests {
                 isOutgoing: false,
                 // A local vote for option 1 was still in flight when the poll closed.
                 pendingSelection: ["1"],
-                onVote: { votedOptions.append($0) },
-                onViewVotes: nil
+                onVote: { votedOptions.append($0) }
             )
             .padding(12),
             size: size
@@ -168,8 +167,7 @@ struct ConversationActionsAndRichMediaTests {
                 poll: openPoll,
                 isOutgoing: false,
                 pendingSelection: ["1"],
-                onVote: { _ in },
-                onViewVotes: nil
+                onVote: { _ in }
             )
             .padding(12),
             size: size

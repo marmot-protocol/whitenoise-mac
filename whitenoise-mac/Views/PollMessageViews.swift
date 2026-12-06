@@ -35,8 +35,11 @@ struct PollMessageRow: View {
     /// Nil when this account cannot vote here — the composer is closed, or the row never reached
     /// the group.
     let onVote: ((String) -> Void)?
-    /// Opens the "View Votes" sheet. Nil while nobody has voted, which hides the affordance.
+    /// Opens the "View Votes" sheet from the card's right-click menu. Nil while nobody has voted,
+    /// which leaves the item out.
     var onViewVotes: (() -> Void)? = nil
+    /// Opens Message Info from the card's right-click menu, where a poll's expiry is shown.
+    var onShowInfo: (() -> Void)? = nil
     /// The own poll's delivery mark (`MessageItem.pollDeliveryIndicator`); `.none` draws nothing.
     var deliveryIndicator: MessageDeliveryIndicator = .none
     /// The send time's full date, for hover help (`MessageItem.timestampHelp`).
@@ -46,8 +49,6 @@ struct PollMessageRow: View {
     var senderAvatar: PollSenderAvatar? = nil
     /// The transcript is in selection mode: an own poll steps in with the sent bubbles.
     var isSelecting = false
-    /// The poll's own disappearing countdown, drawn after its time as a bubble's is.
-    var retention: PollFooterRetention? = nil
 
     var body: some View {
         MessageRowContentStack(isOutgoing: isOutgoing, spacing: 6) {
@@ -61,16 +62,26 @@ struct PollMessageRow: View {
                 poll: poll,
                 isOutgoing: isOutgoing,
                 pendingSelection: pendingSelection,
-                onVote: onVote,
-                onViewVotes: onViewVotes
+                onVote: onVote
             )
+            // The voter list and Message Info are on the card's right-click menu, as a bubble's
+            // actions are, so the card itself carries only the poll.
+            .contextMenu {
+                if let onViewVotes {
+                    Button(action: onViewVotes) {
+                        Label(L10n.string("View Votes…"), systemImage: "person.2")
+                    }
+                }
+                if let onShowInfo {
+                    Button(L10n.string("Message Info…"), action: onShowInfo)
+                }
+            }
             .layoutValue(key: MessageRowBodyKey.self, value: true)
             // Under the card on its outer side, as every message's footer (M-196).
             PollFooterTime(
                 timeLabel: timeLabel,
                 timeHelp: timeHelp,
-                deliveryIndicator: deliveryIndicator,
-                retention: retention
+                deliveryIndicator: deliveryIndicator
             )
             .layoutValue(key: MessageRowFooterKey.self, value: true)
         }
@@ -134,7 +145,6 @@ struct PollMessageCard: View {
     let isOutgoing: Bool
     var pendingSelection: [String]? = nil
     let onVote: ((String) -> Void)?
-    var onViewVotes: (() -> Void)? = nil
 
     private var deadlineSchedule: [Date] {
         guard let endsAt = poll.endsAt, PollPresentation.isOpen(poll, now: .now) else { return [] }
@@ -149,15 +159,14 @@ struct PollMessageCard: View {
                 isOpen: PollPresentation.isOpen(poll, now: .now),
                 isOutgoing: isOutgoing,
                 pendingSelection: pendingSelection,
-                onVote: onVote,
-                onViewVotes: onViewVotes
+                onVote: onVote
             )
         }
     }
 }
 
 /// The poll as iOS's `PollMessageContent`: a chart glyph beside the question, the options with
-/// their tallies, then the vote count, how to vote and the deadline, and View Votes. As wide as an
+/// their tallies, then the vote count, how to vote and the deadline. As wide as an
 /// album (`MessageVisualMediaGrid.width`) inside the bubble's 6 pt shell, plus iOS's own 6 pt.
 private struct PollMessageCardContent: View {
     let poll: MessagePoll
@@ -165,7 +174,6 @@ private struct PollMessageCardContent: View {
     let isOutgoing: Bool
     let pendingSelection: [String]?
     let onVote: ((String) -> Void)?
-    let onViewVotes: (() -> Void)?
 
     private var polarity: MessageBubblePolarity { MessageBubblePolarity(isOutgoing: isOutgoing) }
 
@@ -184,7 +192,8 @@ private struct PollMessageCardContent: View {
             }
             .font(MessageTypography.body)
 
-            // 4 pt between options, so a result bar sits nearer its own label than the next circle.
+            // 10 pt between options, more than a bar's 6 pt to its own label, so each bar reads as
+            // its option's and the next circle stands clear of it.
             VStack(spacing: PollOptionRowContent.optionSpacing) {
                 ForEach(poll.options) { option in
                     PollOptionRow(
@@ -202,20 +211,14 @@ private struct PollMessageCardContent: View {
                 }
             }
 
-            VStack(alignment: .leading, spacing: 0) {
-                PollFooterStatus(
-                    poll: poll,
-                    isOpen: isOpen,
-                    showsPendingProgress: isOpen && pendingSelection != nil,
-                    polarity: polarity
-                )
-                .font(.subheadline)
-                .foregroundStyle(polarity.secondaryContent)
-
-                if let onViewVotes, poll.participants > 0 {
-                    PollViewVotesButton(polarity: polarity, action: onViewVotes)
-                }
-            }
+            PollFooterStatus(
+                poll: poll,
+                isOpen: isOpen,
+                showsPendingProgress: isOpen && pendingSelection != nil,
+                polarity: polarity
+            )
+            .font(.subheadline)
+            .foregroundStyle(polarity.secondaryContent)
         }
         .padding(2 * MessageReplyMediaLayout.outerInset)
         .frame(width: MessageVisualMediaGrid.width + 2 * MessageReplyMediaLayout.outerInset, alignment: .leading)
@@ -250,21 +253,13 @@ private struct PollFooterStatus: View {
     }
 }
 
-/// A poll's disappearing countdown and the expiry its hover help names.
-struct PollFooterRetention {
-    let countdown: MessageRetentionCountdown
-    /// The exact expiry (`MessageItem.retentionExpirationLabel`).
-    let help: String?
-}
-
-/// The poll's send time with its delivery mark, dated in the hover help like a bubble's time, and
-/// the poll's own disappearing countdown after it: the shared footer under the card, in a bubble
-/// footer's order, type and transcript ink.
+/// The poll's send time with its delivery mark, dated in the hover help like a bubble's time: the
+/// shared footer under the card, in a bubble footer's order, type and transcript ink. Its expiry is
+/// in Message Info, as a bubble's is.
 private struct PollFooterTime: View {
     let timeLabel: String
     let timeHelp: String?
     let deliveryIndicator: MessageDeliveryIndicator
-    let retention: PollFooterRetention?
 
     var body: some View {
         // The bubble footer's spacing and centring between the delivery mark and the time.
@@ -280,10 +275,6 @@ private struct PollFooterTime: View {
                 Text(timeLabel)
                     .monospacedDigit()
                     .help(timeHelp ?? "")
-            }
-            if let retention {
-                MessageRetentionIndicator(countdown: retention.countdown)
-                    .help(retention.help ?? "")
             }
         }
         .font(MessageTypography.footer)
@@ -341,33 +332,8 @@ extension MessageItem {
     }
 }
 
-/// The card's way into the voter list. Polls are not anonymous, so this shows who picked what.
-private struct PollViewVotesButton: View {
-    @State private var isHovering = false
-    let polarity: MessageBubblePolarity
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            Label(L10n.string("View Votes"), systemImage: "person.2")
-                .font(MessageTypography.bodySemibold)
-                .foregroundStyle(polarity.content)
-                // Pointing at it dims the label a step, as a link in the bubble does.
-                .opacity(isHovering ? PollHover.dimmedOpacity : 1)
-                // 28 pt rather than an option's 36, so the card's bottom margin matches its top.
-                .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .pointerStyle(.link)
-        .onHover { isHovering = $0 }
-    }
-}
-
 /// The quiet hover feedback of the card's clickable parts.
 private enum PollHover {
-    /// A text control under the pointer.
-    static let dimmedOpacity: Double = 0.7
     /// The wash behind an option row under the pointer, in the card's own ink.
     static let optionWashOpacity: Double = 0.06
 }
@@ -410,8 +376,8 @@ private struct PollOptionRow: View {
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
                             .fill(polarity.content.opacity(isHovering ? PollHover.optionWashOpacity : 0))
                             .padding(.horizontal, -6)
-                            // Half the gap between options, so neighbouring washes never meet.
-                            .padding(.vertical, -PollOptionRowContent.optionSpacing / 2)
+                            // A little past the row, well inside the gap between options.
+                            .padding(.vertical, -2)
                     }
             }
             .buttonStyle(.plain)
@@ -436,7 +402,7 @@ private struct PollOptionRow: View {
 /// them; at least 36 pt tall.
 private struct PollOptionRowContent: View {
     static let minimumHeight: CGFloat = 36
-    static let optionSpacing: CGFloat = 4
+    static let optionSpacing: CGFloat = 10
     /// Where a 17 pt circle's middle sits above the body text's baseline: the middle of its caps.
     static let glyphCapCentre: CGFloat = 4.5
 
@@ -767,11 +733,7 @@ nonisolated enum PollComposerCopy {
             senderName: nil,
             timeLabel: "12:05",
             onVote: nil,
-            deliveryIndicator: .delivered,
-            retention: MessageRetentionCountdown(
-                retentionSeconds: 3_600,
-                retentionExpiresAt: UInt64(Date.now.timeIntervalSince1970) + 1_800
-            ).map { PollFooterRetention(countdown: $0, help: nil) }
+            deliveryIndicator: .delivered
         )
     }
     .padding()
