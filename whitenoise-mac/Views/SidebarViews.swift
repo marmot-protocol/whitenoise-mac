@@ -508,6 +508,10 @@ private struct SidebarFootModifier<Foot: View>: ViewModifier {
     @State private var panelHeight: CGFloat = 0
     /// How far above the foot the rows fade out.
     private let fadeHeight: CGFloat = 24
+    /// Under the toolbar: the hidden gap below its lower edge and the ramp rows fade in over, the
+    /// conversation's values (`TranscriptPinnedDateView.toolbarGap` and `.restingRampHeight`).
+    private let topHiddenGap: CGFloat = 6
+    private let topRampHeight: CGFloat = 18
 
     func body(content: Content) -> some View {
         // Rows are fully gone across the whole foot, the glass's transparent margins included, and
@@ -522,15 +526,26 @@ private struct SidebarFootModifier<Foot: View>: ViewModifier {
             }
             .sidebarBottomEdgeEffectHiddenIfAvailable()
             .mask {
+                // Inside the safe area, so rows are hidden under the toolbar. Below it they fade in
+                // the way the conversation's rows do under its header: a short hidden gap, then
+                // the same ramp (`TranscriptEdgeFadeContainer`).
                 VStack(spacing: 0) {
+                    Color.clear.frame(height: topHiddenGap)
+                    LinearGradient(
+                        stops: [
+                            .init(color: .clear, location: 0),
+                            .init(color: .black.opacity(0.35), location: 0.5),
+                            .init(color: .black, location: 1),
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .frame(height: topRampHeight)
                     Color.black
                     LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
                         .frame(height: fadeHeight)
                     Color.clear.frame(height: covered)
                 }
-                // Under the toolbar too: a mask that stops at the safe area hides the system's soft
-                // top edge, and rows ran sharp under the toolbar.
-                .ignoresSafeArea()
             }
             .overlay(alignment: .bottom) {
                 foot.onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { footHeight = $0 }
