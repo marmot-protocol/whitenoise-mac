@@ -498,8 +498,8 @@ extension View {
 }
 
 /// Hosts the foot over the bottom of the list. A clear safe-area inset of the foot's resting height
-/// lets the last row scroll clear of it; a mask fades the rows out over the band just above the foot,
-/// so nothing is cut by a line. The system's own bottom scroll edge effect is turned off on macOS 26,
+/// lets the last row scroll clear of it; the rows fade out over the band just above the foot
+/// (`sidebarRowFade`), so nothing is cut by a line. The system's own bottom scroll edge effect is turned off on macOS 26,
 /// where it drew a hairline across the column above the foot.
 private struct SidebarFootModifier<Foot: View>: ViewModifier {
     let foot: Foot
@@ -524,14 +524,8 @@ private struct SidebarFootModifier<Foot: View>: ViewModifier {
                 Color.clear.frame(height: footHeight + fadeHeight)
             }
             .sidebarBottomEdgeEffectHiddenIfAvailable()
-            .mask {
-                VStack(spacing: 0) {
-                    Color.black
-                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                        .frame(height: fadeHeight)
-                    Color.clear.frame(height: covered)
-                }
-            }
+            // On the rows only, so the system's top edge effect under the toolbar keeps its blur.
+            .sidebarRowFade(fadeHeight: fadeHeight, coveredHeight: covered)
             .overlay(alignment: .bottom) {
                 foot.onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { footHeight = $0 }
             }
