@@ -1717,21 +1717,10 @@ struct MessageBubble: View {
                 if showsFooterTime {
                     Text(verbatim: "·")
                 }
-                MessageEditedLabel(
-                    message: message,
-                    isInteractive: true,
-                    hasEarlierVersions: { [conversationModel, message] in
-                        // The newest accepted version is the text the bubble already shows, so an
-                        // earlier one exists only when the history holds a second.
-                        try await conversationModel.editHistory(messageIdHex: message.id, before: nil, limit: 2)
-                            .versions.count > 1
-                    },
-                    onShowHistory: { [workspace, message] in
-                        // The read may finish after the reader has moved to another chat.
-                        guard workspace.selectedChat?.id == message.groupIdHex else { return }
-                        workspace.messagePendingEditHistory = message
-                    }
-                )
+                // The timeline counts the accepted versions held on this Mac, including the current one.
+                MessageEditedLabel(hasEarlierVersions: message.editCount > 1) {
+                    workspace.messagePendingEditHistory = message
+                }
                 .id(message.id)
             }
         }
@@ -1746,81 +1735,32 @@ struct MessageBubble: View {
     }
 }
 
-/// A footer's "Edited". It opens the edit history only when this Mac holds earlier versions: the
-/// first click reads the history's first page, and a message with none stays plain text that says
-/// why, instead of opening a sheet with nothing in it. A failed read still opens the sheet, which
-/// shows the error and offers Retry.
+/// A message with a previous version opens the existing history sheet; otherwise the footer
+/// explains why earlier versions are unavailable on this Mac.
 private struct MessageEditedLabel: View {
-    let message: MessageItem
-    /// False for the hidden copy that only reserves the footer's room.
-    let isInteractive: Bool
-    let hasEarlierVersions: @MainActor () async throws -> Bool
-    let onShowHistory: @MainActor () -> Void
-    /// The text the message had when its history turned out empty. A later edit changes the text,
-    /// and the history is read again on the next click.
-    @State private var emptyHistoryBody: String?
-    /// The history read a click started; cancelled when the row goes away (another chat, a
-    /// recycled row), so a late answer opens nothing.
-    @State private var checkTask: Task<Void, Never>?
+    let hasEarlierVersions: Bool
+    let onShowHistory: () -> Void
     @State private var isHovering = false
 
-    private var isKnownEmpty: Bool {
-        emptyHistoryBody == message.body
-    }
-
     var body: some View {
-        Group {
-            if isKnownEmpty || !isInteractive {
-                Text(L10n.string("Edited"))
-                    .help(isKnownEmpty ? L10n.string("Earlier versions aren’t available on this Mac.") : "")
-            } else {
-                Button(L10n.string("Edited"), action: check)
-                    .buttonStyle(.plain)
-                    // A link in the footer: the pointing hand, and an underline while pointed at.
-                    .underline(isHovering)
-                    .pointerStyle(.link)
-                    .onHover { isHovering = $0 }
-                    .help(L10n.string("View edit history"))
-            }
-        }
-        .onDisappear {
-            checkTask?.cancel()
-            checkTask = nil
-        }
-    }
-
-    private func check() {
-        guard checkTask == nil else { return }
-        let checkedText = message.body
-        checkTask = Task { @MainActor in
-            defer { checkTask = nil }
-            do {
-                let hasEarlier = try await hasEarlierVersions()
-                guard !Task.isCancelled else { return }
-                if hasEarlier {
-                    onShowHistory()
-                } else {
-                    emptyHistoryBody = checkedText
-                }
-            } catch is CancellationError {
-                return
-            } catch {
-                guard !Task.isCancelled else { return }
-                onShowHistory()
-            }
+        if hasEarlierVersions {
+            Button(L10n.string("Edited"), action: onShowHistory)
+                .buttonStyle(.plain)
+                .underline(isHovering)
+                .pointerStyle(.link)
+                .onHover { isHovering = $0 }
+                .help(L10n.string("View edit history"))
+        } else {
+            Text(L10n.string("Edited"))
+                .help(L10n.string("Earlier versions aren’t available on this Mac."))
         }
     }
 }
 
 #Preview("Edited label") {
     VStack(alignment: .trailing, spacing: 8) {
-        MessageEditedLabel(
-            message: MessageItem(
-                id: "edited", senderName: "Avery", body: "Moved to 3pm.", sentAt: Date(), isOutgoing: false),
-            isInteractive: true,
-            hasEarlierVersions: { false },
-            onShowHistory: {}
-        )
+        MessageEditedLabel(hasEarlierVersions: true, onShowHistory: {})
+        MessageEditedLabel(hasEarlierVersions: false, onShowHistory: {})
     }
     .font(MessageTypography.footer)
     .padding()
