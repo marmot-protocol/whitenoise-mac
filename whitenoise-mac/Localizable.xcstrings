@@ -46088,68 +46088,68 @@
         }
       }
     },
-    "Final results" : {
-      "comment" : "Footer on a poll whose voting has ended.",
+    "Poll closed" : {
+      "comment" : "Footer on a poll whose voting has ended, after its vote count.",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Endergebnis"
+            "value" : "Umfrage beendet"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Resultados finales"
+            "value" : "Encuesta cerrada"
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lopulliset tulokset"
+            "value" : "Kysely suljettu"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Résultats définitifs"
+            "value" : "Sondage clos"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Risultati finali"
+            "value" : "Sondaggio chiuso"
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Resultado final"
+            "value" : "Enquete encerrada"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Итоговые результаты"
+            "value" : "Опрос завершён"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nihai sonuçlar"
+            "value" : "Anket kapandı"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "最终结果"
+            "value" : "投票已结束"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "最終結果"
+            "value" : "投票已結束"
           }
         }
       }
@@ -80031,134 +80031,134 @@
         }
       }
     },
-    "Poll · Select one" : {
-      "comment" : "Subtitle on a single-choice poll bubble.",
+    "Select one" : {
+      "comment" : "Footer on an open single-choice poll, after its vote count.",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Umfrage · Eine Antwort wählen"
+            "value" : "Eine Antwort wählen"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Encuesta · Elige una"
+            "value" : "Elige una"
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kysely · Valitse yksi"
+            "value" : "Valitse yksi"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sondage · Choisissez une réponse"
+            "value" : "Choisissez une réponse"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sondaggio · Scegli una risposta"
+            "value" : "Scegli una risposta"
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enquete · Escolha uma"
+            "value" : "Escolha uma"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Опрос · Выберите один вариант"
+            "value" : "Выберите один вариант"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Anket · Birini seçin"
+            "value" : "Birini seçin"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "投票 · 选择一项"
+            "value" : "选择一项"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "投票 · 選擇一項"
+            "value" : "選擇一項"
           }
         }
       }
     },
-    "Poll · Select one or more" : {
-      "comment" : "Subtitle on a multiple-choice poll bubble.",
+    "Select one or more" : {
+      "comment" : "Footer on an open multiple-choice poll, after its vote count.",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Umfrage · Eine oder mehrere wählen"
+            "value" : "Eine oder mehrere wählen"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Encuesta · Elige una o más"
+            "value" : "Elige una o más"
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kysely · Valitse yksi tai useampi"
+            "value" : "Valitse yksi tai useampi"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sondage · Choisissez une ou plusieurs réponses"
+            "value" : "Choisissez une ou plusieurs réponses"
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sondaggio · Scegli una o più risposte"
+            "value" : "Scegli una o più risposte"
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enquete · Escolha uma ou mais"
+            "value" : "Escolha uma ou mais"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Опрос · Выберите один или несколько"
+            "value" : "Выберите один или несколько"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Anket · Bir veya daha fazlasını seçin"
+            "value" : "Bir veya daha fazlasını seçin"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "投票 · 选择一项或多项"
+            "value" : "选择一项或多项"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "投票 · 選擇一項或多項"
+            "value" : "選擇一項或多項"
           }
         }
       }

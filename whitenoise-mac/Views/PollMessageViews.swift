@@ -50,7 +50,7 @@ struct PollMessageRow: View {
     var retention: PollFooterRetention? = nil
 
     var body: some View {
-        VStack(alignment: isOutgoing ? .trailing : .leading, spacing: 6) {
+        MessageRowContentStack(isOutgoing: isOutgoing, spacing: 6) {
             if let senderName, !isOutgoing {
                 Text(senderName)
                     .font(MessageTypography.senderName)
@@ -60,14 +60,19 @@ struct PollMessageRow: View {
             PollMessageCard(
                 poll: poll,
                 isOutgoing: isOutgoing,
-                timeLabel: timeLabel,
                 pendingSelection: pendingSelection,
                 onVote: onVote,
-                onViewVotes: onViewVotes,
-                deliveryIndicator: deliveryIndicator,
+                onViewVotes: onViewVotes
+            )
+            .layoutValue(key: MessageRowBodyKey.self, value: true)
+            // Under the card on its outer side, as every message's footer (M-196).
+            PollFooterTime(
+                timeLabel: timeLabel,
                 timeHelp: timeHelp,
+                deliveryIndicator: deliveryIndicator,
                 retention: retention
             )
+            .layoutValue(key: MessageRowFooterKey.self, value: true)
         }
         .frame(maxWidth: .infinity, alignment: isOutgoing ? .trailing : .leading)
         .padding(isOutgoing ? .leading : .trailing, 72)
@@ -76,7 +81,7 @@ struct PollMessageRow: View {
         // Every row of a run keeps the gutter so its cards line up with the run's bubbles; only the
         // run's last row fills it, level with the card's bottom as a bubble's avatar is.
         .padding(.leading, senderAvatar == nil ? 0 : PollSenderAvatar.gutterWidth)
-        .overlay(alignment: .bottomLeading) {
+        .overlay(alignment: Alignment(horizontal: .leading, vertical: .messageRowContentBottom)) {
             if let senderAvatar, senderAvatar.isVisible {
                 PollSenderAvatarButton(sender: senderAvatar)
                     .padding(.bottom, 2)
@@ -127,13 +132,9 @@ private struct PollSenderAvatarButton: View {
 struct PollMessageCard: View {
     let poll: MessagePoll
     let isOutgoing: Bool
-    let timeLabel: String
     var pendingSelection: [String]? = nil
     let onVote: ((String) -> Void)?
     var onViewVotes: (() -> Void)? = nil
-    var deliveryIndicator: MessageDeliveryIndicator = .none
-    var timeHelp: String? = nil
-    var retention: PollFooterRetention? = nil
 
     private var deadlineSchedule: [Date] {
         guard let endsAt = poll.endsAt, PollPresentation.isOpen(poll, now: .now) else { return [] }
@@ -147,126 +148,76 @@ struct PollMessageCard: View {
                 poll: poll,
                 isOpen: PollPresentation.isOpen(poll, now: .now),
                 isOutgoing: isOutgoing,
-                timeLabel: timeLabel,
                 pendingSelection: pendingSelection,
                 onVote: onVote,
-                onViewVotes: onViewVotes,
-                deliveryIndicator: deliveryIndicator,
-                timeHelp: timeHelp,
-                retention: retention
+                onViewVotes: onViewVotes
             )
         }
     }
 }
 
+/// The poll as iOS's `PollMessageContent`: a chart glyph beside the question, the options with
+/// their tallies, then the vote count, how to vote and the deadline, and View Votes. As wide as an
+/// album (`MessageVisualMediaGrid.width`) inside the bubble's 6 pt shell, plus iOS's own 6 pt.
 private struct PollMessageCardContent: View {
     let poll: MessagePoll
     let isOpen: Bool
     let isOutgoing: Bool
-    let timeLabel: String
     let pendingSelection: [String]?
     let onVote: ((String) -> Void)?
     let onViewVotes: (() -> Void)?
-    let deliveryIndicator: MessageDeliveryIndicator
-    let timeHelp: String?
-    let retention: PollFooterRetention?
 
     private var polarity: MessageBubblePolarity { MessageBubblePolarity(isOutgoing: isOutgoing) }
 
-    /// Once this account has voted, or a vote is on its way, the card no longer says how to vote:
-    /// the marked option already shows the choice, and clicking another still changes it.
-    private var hasVoted: Bool {
-        !poll.localSelection.isEmpty || pendingSelection?.isEmpty == false
-    }
-
-    private var instruction: String {
-        guard isOpen, onVote != nil, !hasVoted else { return L10n.string("Poll") }
-        return poll.isMultipleChoice
-            ? L10n.string("Poll · Select one or more") : L10n.string("Poll · Select one")
-    }
-
     var body: some View {
         let confirmed = Set(poll.localSelection)
-        let showsPendingProgress = isOpen && pendingSelection != nil
-        VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "chart.bar.xaxis")
+                    .foregroundStyle(polarity.secondaryContent)
+                    .accessibilityLabel(L10n.string("Poll"))
                 Text(PeerDisplayText.strippingBidiControls(poll.question))
                     .font(MessageTypography.bodySemibold)
                     .foregroundStyle(polarity.content)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
-                // How to vote only while this account can; a closed or read-only poll is just a
-                // poll, and its footer says how it ended.
-                Label(instruction, systemImage: "chart.bar.xaxis")
-                    .font(.caption)
-                    .foregroundStyle(polarity.secondaryContent)
             }
+            .font(MessageTypography.body)
 
-            ForEach(poll.options) { option in
-                let visualState = PollOptionVisualState.resolve(
-                    optionID: option.id,
-                    confirmedSelection: confirmed,
-                    pendingSelection: pendingSelection,
-                    isOpen: isOpen
-                )
-                PollOptionRow(
-                    option: option,
-                    visualState: visualState,
-                    isMultipleChoice: poll.isMultipleChoice,
-                    fraction: PollPresentation.fraction(votes: option.votes, participants: poll.participants),
-                    polarity: polarity,
-                    onVote: isOpen ? onVote : nil
-                )
-            }
-
-            if let onViewVotes, poll.participants > 0 {
-                PollViewVotesButton(polarity: polarity, action: onViewVotes)
-            }
-
-            // One line while the status and the time both fit; otherwise the status keeps its own
-            // line and the time and delivery mark close the card on the next, never splitting a
-            // deadline across lines.
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    PollFooterStatus(
-                        poll: poll,
-                        isOpen: isOpen,
-                        showsPendingProgress: showsPendingProgress,
-                        polarity: polarity
-                    )
-                    .fixedSize()
-                    Spacer(minLength: 8)
-                    PollFooterTime(
-                        timeLabel: timeLabel,
-                        timeHelp: timeHelp,
-                        deliveryIndicator: deliveryIndicator,
-                        retention: retention,
-                        polarity: polarity
+            VStack(spacing: 0) {
+                ForEach(poll.options) { option in
+                    PollOptionRow(
+                        option: option,
+                        visualState: PollOptionVisualState.resolve(
+                            optionID: option.id,
+                            confirmedSelection: confirmed,
+                            pendingSelection: pendingSelection,
+                            isOpen: isOpen
+                        ),
+                        fraction: PollPresentation.fraction(votes: option.votes, participants: poll.participants),
+                        polarity: polarity,
+                        onVote: isOpen ? onVote : nil
                     )
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    PollFooterStatus(
-                        poll: poll,
-                        isOpen: isOpen,
-                        showsPendingProgress: showsPendingProgress,
-                        polarity: polarity
-                    )
-                    PollFooterTime(
-                        timeLabel: timeLabel,
-                        timeHelp: timeHelp,
-                        deliveryIndicator: deliveryIndicator,
-                        retention: retention,
-                        polarity: polarity
-                    )
-                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+
+            VStack(alignment: .leading, spacing: 0) {
+                PollFooterStatus(
+                    poll: poll,
+                    isOpen: isOpen,
+                    showsPendingProgress: isOpen && pendingSelection != nil,
+                    polarity: polarity
+                )
+                .font(.subheadline)
+                .foregroundStyle(polarity.secondaryContent)
+
+                if let onViewVotes, poll.participants > 0 {
+                    PollViewVotesButton(polarity: polarity, action: onViewVotes)
                 }
             }
-            .font(MessageTypography.footer)
-            .foregroundStyle(polarity.secondaryContent)
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .frame(width: 300, alignment: .leading)
+        .padding(2 * MessageReplyMediaLayout.outerInset)
+        .frame(width: MessageVisualMediaGrid.width + 2 * MessageReplyMediaLayout.outerInset, alignment: .leading)
         .background {
             RoundedRectangle(cornerRadius: MessageBubbleShape.cornerRadius, style: .continuous)
                 .fill(polarity.fill)
@@ -274,8 +225,8 @@ private struct PollMessageCardContent: View {
     }
 }
 
-/// The footer's vote count and deadline (or "Final results"), with the in-flight vote's progress.
-/// The deadline is the short form; its full date and time are the hover help.
+/// The footer's vote count, how to vote and deadline (or "Poll closed"), with the in-flight vote's
+/// progress. The deadline is the short form; its full date and time are the hover help.
 private struct PollFooterStatus: View {
     let poll: MessagePoll
     let isOpen: Bool
@@ -304,18 +255,19 @@ struct PollFooterRetention {
 }
 
 /// The poll's send time with its delivery mark, dated in the hover help like a bubble's time, and
-/// the poll's own disappearing countdown after it, in the same order as a bubble's footer.
+/// the poll's own disappearing countdown after it: the shared footer under the card, in a bubble
+/// footer's order, type and transcript ink.
 private struct PollFooterTime: View {
     let timeLabel: String
     let timeHelp: String?
     let deliveryIndicator: MessageDeliveryIndicator
     let retention: PollFooterRetention?
-    let polarity: MessageBubblePolarity
 
     var body: some View {
         // The bubble footer's spacing between the delivery mark and the time.
-        HStack(alignment: .firstTextBaseline, spacing: 4) {
-            PollDeliveryMark(indicator: deliveryIndicator, polarity: polarity)
+        HStack(alignment: .firstTextBaseline, spacing: 3) {
+            // On the transcript, so in the received side's inks whoever sent it.
+            PollDeliveryMark(indicator: deliveryIndicator, polarity: .received)
             Text(timeLabel)
                 .monospacedDigit()
                 .help(timeHelp ?? "")
@@ -324,6 +276,8 @@ private struct PollFooterTime: View {
                     .help(retention.help ?? "")
             }
         }
+        .font(MessageTypography.footer)
+        .foregroundStyle(WNColor.messageReceivedSecondaryContent)
     }
 }
 
@@ -386,10 +340,11 @@ private struct PollViewVotesButton: View {
     var body: some View {
         Button(action: action) {
             Label(L10n.string("View Votes"), systemImage: "person.2")
-                .font(.subheadline.weight(.semibold))
+                .font(MessageTypography.bodySemibold)
                 .foregroundStyle(polarity.content)
                 // Pointing at it dims the label a step, as a link in the bubble does.
                 .opacity(isHovering ? PollHover.dimmedOpacity : 1)
+                .frame(maxWidth: .infinity, minHeight: PollOptionRowContent.minimumHeight, alignment: .leading)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -410,7 +365,6 @@ private struct PollOptionRow: View {
     @State private var isHovering = false
     let option: MessagePoll.Option
     let visualState: PollOptionVisualState
-    let isMultipleChoice: Bool
     let fraction: Double
     let polarity: MessageBubblePolarity
     let onVote: ((String) -> Void)?
@@ -431,7 +385,6 @@ private struct PollOptionRow: View {
             label: labelText,
             votes: option.votes,
             visualState: visualState,
-            isMultipleChoice: isMultipleChoice,
             fraction: fraction,
             polarity: polarity
         )
@@ -466,27 +419,23 @@ private struct PollOptionRow: View {
     }
 }
 
+/// One option as iOS draws it, sized for the Mac: a 17 pt circle, filled with a check once chosen,
+/// for single and multiple choice alike; the label and its tally; a 10 pt result bar 6 pt under
+/// them; at least 36 pt tall.
 private struct PollOptionRowContent: View {
+    static let minimumHeight: CGFloat = 36
+
     let label: String
     let votes: UInt64
     let visualState: PollOptionVisualState
-    let isMultipleChoice: Bool
     let fraction: Double
     let polarity: MessageBubblePolarity
-
-    private var symbol: String {
-        switch (isMultipleChoice, visualState.isConfirmedSelection) {
-        case (true, true): "checkmark.square.fill"
-        case (true, false): "square"
-        case (false, true): "checkmark.circle.fill"
-        case (false, false): "circle"
-        }
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Image(systemName: symbol)
+                Image(systemName: visualState.isConfirmedSelection ? "checkmark.circle.fill" : "circle")
+                    .font(.system(size: 17))
                     .foregroundStyle(
                         visualState.isConfirmedSelection ? polarity.content : polarity.secondaryContent
                     )
@@ -506,24 +455,26 @@ private struct PollOptionRowContent: View {
                     .foregroundStyle(polarity.secondaryContent)
                     .accessibilityHidden(true)
             }
-            .font(.subheadline)
+            .font(MessageTypography.body)
 
             ProgressView(value: min(1, max(0, fraction)), total: 1)
                 .progressViewStyle(PollResultProgressStyle(polarity: polarity))
                 .accessibilityHidden(true)
         }
+        .frame(minHeight: Self.minimumHeight)
         .contentShape(Rectangle())
     }
 }
 
+/// iOS's result bar: 10 pt, the card's ink over a track of its secondary ink at 0.25.
 private struct PollResultProgressStyle: ProgressViewStyle {
     let polarity: MessageBubblePolarity
 
     func makeBody(configuration: Configuration) -> some View {
         let fraction = configuration.fractionCompleted ?? 0
         Capsule()
-            .fill(AttachmentRowPalette.controlFill(isOutgoing: polarity == .sent))
-            .frame(height: 4)
+            .fill(polarity.secondaryContent.opacity(0.25))
+            .frame(height: 10)
             .overlay(alignment: .leading) {
                 GeometryReader { proxy in
                     Capsule()
@@ -542,14 +493,15 @@ nonisolated enum PollFooter {
     static func text(poll: MessagePoll, isOpen: Bool, locale: Locale = AppLanguage.currentLocale) -> String {
         let votes = votes(poll.participants)
         if !isOpen {
-            return "\(votes) · \(L10n.string("Final results"))"
+            return "\(votes) · \(L10n.string("Poll closed", locale: locale))"
         }
-        if let endsAt = poll.endsAt {
-            let date = Date(timeIntervalSince1970: TimeInterval(endsAt))
-            let deadline = DisplayText.shortDeadline(for: date, locale: locale)
-            return "\(votes) · \(String(format: L10n.string("Ends %@", locale: locale), deadline))"
-        }
-        return votes
+        let instruction =
+            poll.isMultipleChoice
+            ? L10n.string("Select one or more", locale: locale) : L10n.string("Select one", locale: locale)
+        guard let endsAt = poll.endsAt else { return "\(votes) · \(instruction)" }
+        let date = Date(timeIntervalSince1970: TimeInterval(endsAt))
+        let deadline = DisplayText.shortDeadline(for: date, locale: locale)
+        return "\(votes) · \(instruction) · \(String(format: L10n.string("Ends %@", locale: locale), deadline))"
     }
 
     /// The deadline's full date and time, for hover help on the footer's short one. Nil when the

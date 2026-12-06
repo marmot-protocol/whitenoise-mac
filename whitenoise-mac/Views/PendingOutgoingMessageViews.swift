@@ -74,16 +74,16 @@ struct PendingOutgoingMessageBubble: View {
             // button lands in (`inlineLoadingAudioAttachment`), which is where a listener already
             // looks. A large spinner floated over that single short row on top of it would be the
             // same send announced twice, and the dim would fade the inline one along with the row.
-            if let audio = message.inlineLoadingAudioAttachment {
-                PendingOutgoingAudioRow(
-                    attachment: audio,
-                    isFailed: message.state == .failed,
-                    onRetry: { workspace.retryPendingOutgoingMediaMessage(message.id) }
-                )
-            } else {
-                // The committed row's media shell (M-197): media, then the caption on the text
-                // column, 6 pt in from the sent bubble's edge.
-                VStack(alignment: .leading, spacing: MessageReplyMediaLayout.outerInset) {
+            // The committed row's media shell (M-197): media, then the caption on the text
+            // column, 6 pt in from the sent bubble's edge.
+            VStack(alignment: .leading, spacing: MessageReplyMediaLayout.outerInset) {
+                if let audio = message.inlineLoadingAudioAttachment {
+                    PendingOutgoingAudioRow(
+                        attachment: audio,
+                        isFailed: message.state == .failed,
+                        onRetry: { workspace.retryPendingOutgoingMediaMessage(message.id) }
+                    )
+                } else {
                     attachments
                         .opacity(dimsForSend ? 0.55 : 1)
                         .overlay(alignment: .center) {
@@ -91,18 +91,18 @@ struct PendingOutgoingMessageBubble: View {
                                 PendingOutgoingUploadIndicator()
                             }
                         }
+                }
 
-                    if !message.caption.isEmpty {
-                        PendingOutgoingMessageCaption(caption: message.caption)
-                            .opacity(dimsForSend ? 0.55 : 1)
-                    }
+                if !message.caption.isEmpty {
+                    PendingOutgoingMessageCaption(caption: message.caption)
+                        .opacity(dimsForSend ? 0.55 : 1)
                 }
-                .frame(width: shellWidth, alignment: .leading)
-                .padding(MessageReplyMediaLayout.outerInset)
-                .background {
-                    MessageBubbleShape()
-                        .fill(MessagesPalette.sentBubble)
-                }
+            }
+            .frame(width: shellWidth, alignment: .leading)
+            .padding(MessageReplyMediaLayout.outerInset)
+            .background {
+                MessageBubbleShape()
+                    .fill(MessagesPalette.sentBubble)
             }
 
             // Under the message on its outer side, as the committed row draws it (M-196), with a
@@ -154,7 +154,9 @@ struct PendingOutgoingMessageBubble: View {
     /// The shell's content width, as the committed row's `MessageBubbleMedia.shellWidth`.
     private var shellWidth: CGFloat {
         let visual = message.visualAttachments
-        guard visual.count == 1 else { return MessageVisualMediaGrid.width }
+        guard visual.count == 1, !message.nonvisualAttachments.contains(where: { $0.kind == .audio }) else {
+            return MessageVisualMediaGrid.width
+        }
         return PendingOutgoingMediaGrid.layout(for: visual).size.width
     }
 

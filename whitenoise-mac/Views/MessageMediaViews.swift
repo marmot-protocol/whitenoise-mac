@@ -335,7 +335,7 @@ struct ConversationMessageRow: View {
             // The agent's remark made while it works: quieter than its answer, and never alerts.
             .opacity(message.agent?.isCommentary == true ? 0.62 : 1)
         } else if message.presentation == .poll, let poll = message.poll {
-            // Pass MDK's confirmed `poll` directly so bars, vote counts, and "Final results" never
+            // Pass MDK's confirmed `poll` directly so bars, vote counts, and "Poll closed" never
             // claim an unconfirmed optimistic tally; `pendingSelection` only marks in-flight changes
             // while the poll is still open.
             PollMessageRow(
@@ -704,16 +704,6 @@ struct MessageBubble: View {
                         .foregroundStyle(WNColor.messageReceivedSecondaryContent)
                         .padding(.horizontal, 4)
                 }
-            }
-
-            ForEach(media.detached) { attachment in
-                MessageMediaAttachmentView(
-                    downloadState: workspace.mediaDownloadStateStore(for: message, attachment: attachment),
-                    message: message,
-                    attachment: attachment,
-                    isOutgoing: message.isOutgoing
-                )
-                .layoutValue(key: MessageRowBodyKey.self, value: true)
             }
 
             // A sticker stands alone, above any caption or quote that came with it.
@@ -1383,7 +1373,7 @@ struct MessageBubble: View {
             }
 
             // Under the album in the message's own order, as iOS's inline rows: a GIF as its own
-            // tile, a file as a card spanning the shell.
+            // tile, a voice note's player or a file's card spanning the shell.
             ForEach(media.inline) { attachment in
                 if media.isGIF(attachment) {
                     MessageGIFAttachmentTile(
@@ -1812,12 +1802,6 @@ nonisolated extension MessageTypography {
     static let loneEmoji: Font = .system(size: 60)
 }
 
-/// The non-visual attachment card's shape: in the bubble's radius family, a step under its 18 pt so
-/// a short single-line card does not round into a capsule.
-enum AttachmentRowMetrics {
-    static let cornerRadius: CGFloat = 14
-}
-
 private extension View {
     /// Enable text selection only when `enabled`. `.textSelection(.enabled)` and `.disabled`
     /// are distinct types, so a ternary won't type-check. The inactive case states `.disabled`
@@ -1833,42 +1817,23 @@ private extension View {
         }
     }
 
-    /// Chrome shared by every non-visual attachment presentation: the audio player, the
-    /// download/failed status rows, and the document row. See `AttachmentRowPalette` for why the
-    /// outgoing fill is the opaque accent rather than a wash over whatever sits behind the row.
-    func attachmentRowChrome(isOutgoing: Bool) -> some View {
-        foregroundStyle(AttachmentRowPalette.content(isOutgoing: isOutgoing))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .frame(width: 260, alignment: .leading)
-            .background {
-                // The bubble's radius family, so a file or voice card beside a bubble reads as
-                // the same kind of surface.
-                RoundedRectangle(cornerRadius: AttachmentRowMetrics.cornerRadius, style: .continuous)
-                    .fill(AttachmentRowPalette.fill(isOutgoing: isOutgoing))
-            }
+    /// The 44 pt target of an audio row's bare control glyph, as iOS's player: no well behind it.
+    /// Shared by the placeholder's spinner and retry icon and by the player's play/stop icon, so a
+    /// finished download swaps the glyph without moving anything around it.
+    func audioRowControlChrome() -> some View {
+        frame(width: 44, height: 44)
+            .contentShape(Rectangle())
     }
 
-    /// The circular well behind an audio row's control. Shared by the placeholder's spinner and
-    /// retry icon and by the player's play/stop icon, so a finished download swaps the glyph
-    /// without moving anything around it.
-    func audioRowControlChrome(isOutgoing: Bool) -> some View {
-        frame(width: 30, height: 30)
-            .background {
-                Circle()
-                    .fill(AttachmentRowPalette.controlFill(isOutgoing: isOutgoing))
-            }
-    }
-
-    /// The pill behind an audio row's playback-speed label, a capsule counterpart to
-    /// `audioRowControlChrome`. Its width is fixed rather than hugging the label because the three
-    /// labels are not the same width: at the 10pt rung `1x` lays out at 12pt and `1.5x` at 22pt, so
-    /// a self-sizing pill would shove the waveform sideways on every click of the badge.
+    /// The 38 × 28 pt capsule behind an audio row's playback-speed label, iOS's, in the bubble's ink
+    /// at 0.18 sent and 0.08 received. Its width is fixed rather than hugging the label because the
+    /// three labels are not the same width, so a self-sizing pill would shove the waveform sideways
+    /// on every click of the badge.
     func audioRowSpeedChrome(isOutgoing: Bool) -> some View {
-        frame(width: 34, height: 22)
+        frame(width: 38, height: 28)
             .background {
                 Capsule()
-                    .fill(AttachmentRowPalette.controlFill(isOutgoing: isOutgoing))
+                    .fill(AttachmentRowPalette.content(isOutgoing: isOutgoing).opacity(isOutgoing ? 0.18 : 0.08))
             }
     }
 
@@ -2051,31 +2016,25 @@ nonisolated enum MessageReplyMediaLayout {
 }
 
 /// A message's attachments, split the way iOS's media bubble draws them: photos and videos as one
-/// album, then GIFs and files in their own rows, all inside the bubble's 6 pt shell. Audio keeps its
-/// own row beside the bubble.
+/// album, then GIFs, voice notes and files in their own rows, all inside the bubble's 6 pt shell.
 struct MessageBubbleMedia {
     /// Photos and videos, drawn by `MessageVisualMediaGrid`.
     let album: [MessageMediaAttachment]
-    /// GIFs and files, under the album.
+    /// GIFs, audio and files, under the album.
     let inline: [MessageMediaAttachment]
-    /// Attachments drawn as their own rows beside the bubble.
-    let detached: [MessageMediaAttachment]
 
     init(_ attachments: [MessageMediaAttachment]) {
         var album: [MessageMediaAttachment] = []
         var inline: [MessageMediaAttachment] = []
-        var detached: [MessageMediaAttachment] = []
         for attachment in attachments {
             switch attachment.kind {
             case .image where AttachmentGIF.isGIF(mediaType: attachment.mediaType): inline.append(attachment)
             case .image, .video: album.append(attachment)
-            case .file: inline.append(attachment)
-            case .audio: detached.append(attachment)
+            case .file, .audio: inline.append(attachment)
             }
         }
         self.album = album
         self.inline = inline
-        self.detached = detached
     }
 
     func isGIF(_ attachment: MessageMediaAttachment) -> Bool {
@@ -2092,7 +2051,7 @@ struct MessageBubbleMedia {
     /// bubble with no media, which hugs its text.
     var shellWidth: CGFloat? {
         guard fillsShell else { return nil }
-        if album.count == 1, !inline.contains(where: isGIF) {
+        if album.count == 1, !inline.contains(where: { isGIF($0) || $0.kind == .audio }) {
             return MessageVisualMediaGrid.layout(for: album).size.width
         }
         return MessageVisualMediaGrid.width
@@ -2777,14 +2736,15 @@ nonisolated enum AttachmentFileSymbol {
     }
 }
 
-/// The geometry every audio attachment row shares, whatever its download state: a circular
-/// control, then the waveform with the duration beneath it.
+/// The geometry every audio attachment row shares, whatever its download state, as iOS's player
+/// inside the media shell: a bare control glyph, the 32 pt waveform across the shell, the time left,
+/// and the speed capsule.
 ///
 /// The placeholder and the loaded player both render through this so the row cannot reflow as a
 /// download finishes — only the control's glyph changes. Nothing here shows the file name; an
 /// audio attachment is almost always a voice recording whose name the sender never chose.
 struct MessageAudioRow<Control: View, SpeedControl: View>: View {
-    static var waveformHeight: CGFloat { 24 }
+    static var waveformHeight: CGFloat { 32 }
 
     let bars: [ComposerAudioWaveformBar]
     let progress: CGFloat
@@ -2794,34 +2754,31 @@ struct MessageAudioRow<Control: View, SpeedControl: View>: View {
     @ViewBuilder let speedControl: SpeedControl
 
     var body: some View {
-        // Aligned on the waveform's own midline rather than on the row box. The duration label
-        // hangs below the bars, so the box's centre sits about half a line lower than they do —
-        // enough that a centred play button read as riding low against the waveform beside it.
-        // Only the middle column needs to state its guide; the control and the badge fall back to
-        // their own centres, which is exactly where they should meet the bars.
-        HStack(alignment: .audioRowWaveformCenter, spacing: 10) {
+        // Level on the waveform's midline, where the control and the speed capsule meet the bars.
+        HStack(alignment: .audioRowWaveformCenter, spacing: 0) {
             control
 
-            VStack(alignment: .leading, spacing: 5) {
-                ComposerAudioWaveformView(
-                    bars: bars,
-                    progress: progress,
-                    barColor: AttachmentRowPalette.waveformBar(isOutgoing: isOutgoing),
-                    playedColor: AttachmentRowPalette.waveformPlayedBar(isOutgoing: isOutgoing)
-                )
-                .frame(height: Self.waveformHeight)
-
-                Text(durationLabel)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(AttachmentRowPalette.detailContent(isOutgoing: isOutgoing))
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            ComposerAudioWaveformView(
+                bars: bars,
+                progress: progress,
+                barColor: AttachmentRowPalette.waveformBar(isOutgoing: isOutgoing),
+                playedColor: AttachmentRowPalette.waveformPlayedBar(isOutgoing: isOutgoing)
+            )
+            .frame(height: Self.waveformHeight)
+            .frame(maxWidth: .infinity)
             .alignmentGuide(.audioRowWaveformCenter) { _ in Self.waveformHeight / 2 }
+
+            Text(durationLabel)
+                .font(.callout.monospacedDigit())
+                .foregroundStyle(AttachmentRowPalette.detailContent(isOutgoing: isOutgoing))
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 6)
 
             speedControl
         }
-        .attachmentRowChrome(isOutgoing: isOutgoing)
+        .foregroundStyle(AttachmentRowPalette.content(isOutgoing: isOutgoing))
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -2854,7 +2811,7 @@ struct MessageAudioSpeedBadge: View {
 
     var body: some View {
         Text(speed.label(locale: locale))
-            .font(.caption2.weight(.bold))
+            .font(.callout.weight(.bold))
             .lineLimit(1)
             .audioRowSpeedChrome(isOutgoing: isOutgoing)
     }
@@ -2894,7 +2851,7 @@ struct MessageAudioAttachmentPlaceholder: View {
                     Button(action: retryAction) {
                         Image(systemName: "arrow.clockwise")
                             .font(.subheadline.weight(.bold))
-                            .audioRowControlChrome(isOutgoing: isOutgoing)
+                            .audioRowControlChrome()
                     }
                     .buttonStyle(.plain)
                     .pointerStyle(.link)
@@ -2903,7 +2860,7 @@ struct MessageAudioAttachmentPlaceholder: View {
                     ProgressView()
                         .controlSize(.small)
                         .tint(AttachmentRowPalette.content(isOutgoing: isOutgoing))
-                        .audioRowControlChrome(isOutgoing: isOutgoing)
+                        .audioRowControlChrome()
                 }
             },
             // Inert until the payload arrives: there is no player to set a rate on yet, and the
@@ -2962,9 +2919,10 @@ struct MessageAudioAttachmentPlayer: View {
                 Button {
                     Task { await togglePlayback() }
                 } label: {
+                    // Stop rather than iOS's pause: playback here starts over each time.
                     Image(systemName: isPlaying || isPreparingPlayback ? "stop.fill" : "play.fill")
-                        .font(.subheadline.weight(.bold))
-                        .audioRowControlChrome(isOutgoing: isOutgoing)
+                        .font(.system(size: 16, weight: .semibold))
+                        .audioRowControlChrome()
                 }
                 .buttonStyle(.plain)
                 .pointerStyle(.link)
@@ -3026,9 +2984,10 @@ struct MessageAudioAttachmentPlayer: View {
         )
     }
 
+    /// The time left to play, as iOS counts it down.
     private var durationLabel: String {
         if let durationSeconds = visibleMetadata?.durationSeconds {
-            return MediaDurationLabel.string(for: durationSeconds)
+            return MediaDurationLabel.string(for: durationSeconds * (1 - Double(playbackProgress)))
         }
         return download.sizeLabel
     }

@@ -99,7 +99,7 @@ struct ConversationActionsAndRichMediaTests {
         )
     }
 
-    @Test func closedPollWithInFlightVoteDrawsConfirmedFinalResultsWithoutAllowingVotes() async throws {
+    @Test func closedPollWithInFlightVoteDrawsConfirmedResultsWithoutAllowingVotes() async throws {
         // MDK's confirmed tally: 1 participant voted for "Yes" (option 0), 0 for "No" (option 1).
         let closedPoll = MessagePoll(
             question: "Ship tonight?",
@@ -114,12 +114,11 @@ struct ConversationActionsAndRichMediaTests {
             isOpen: false
         )
         var votedOptions: [String] = []
-        let size = CGSize(width: 340, height: 220)
+        let size = CGSize(width: 396, height: 240)
         let host = HostedViewWindow(
             PollMessageCard(
                 poll: closedPoll,
                 isOutgoing: false,
-                timeLabel: "10:00",
                 // A local vote for option 1 was still in flight when the poll closed.
                 pendingSelection: ["1"],
                 onVote: { votedOptions.append($0) },
@@ -132,7 +131,7 @@ struct ConversationActionsAndRichMediaTests {
 
         let drawn = try #require(await host.steadyDrawing())
         #expect(
-            DrawnText.contains("Final results", in: drawn),
+            DrawnText.contains("Poll closed", in: drawn),
             "read: \(DrawnText.recognized(in: drawn))"
         )
         #expect(
@@ -163,12 +162,11 @@ struct ConversationActionsAndRichMediaTests {
             endsAt: nil,
             isOpen: true
         )
-        let size = CGSize(width: 340, height: 220)
+        let size = CGSize(width: 396, height: 240)
         let host = HostedViewWindow(
             PollMessageCard(
                 poll: openPoll,
                 isOutgoing: false,
-                timeLabel: "10:00",
                 pendingSelection: ["1"],
                 onVote: { _ in },
                 onViewVotes: nil

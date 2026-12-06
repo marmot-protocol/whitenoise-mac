@@ -11,7 +11,7 @@ import Testing
 /// `.serialized` and `@MainActor` because rasterizing switches `NSAppearance`, which off the main
 /// thread takes the test host down.
 @Suite(.serialized) @MainActor struct ReplyMediaBubbleRenderTests {
-    @Test func photosFormTheAlbumAndGIFsAndFilesTheirOwnRowsWhileAudioStaysBeside() {
+    @Test func photosFormTheAlbumAndGIFsVoiceNotesAndFilesTheirOwnRows() {
         func attachment(_ id: String, _ mediaType: String, _ fileName: String) -> MessageMediaAttachment {
             MessageMediaAttachment(
                 id: id, reference: mediaAttachmentReference(mediaType: mediaType, fileName: fileName))
@@ -25,11 +25,12 @@ import Testing
         ])
 
         #expect(media.album.map(\.id) == ["photo", "video"])
-        #expect(media.inline.map(\.id) == ["gif", "doc"])
-        #expect(media.detached.map(\.id) == ["voice"])
+        #expect(media.inline.map(\.id) == ["gif", "doc", "voice"])
         #expect(media.fillsShell)
         #expect(media.shellWidth == MessageVisualMediaGrid.width)
-        #expect(!MessageBubbleMedia([attachment("voice", "audio/mp4", "voice.m4a")]).fillsShell)
+        // A voice note alone still sits in the shell, as wide as an album.
+        let voiceOnly = MessageBubbleMedia([attachment("voice", "audio/mp4", "voice.m4a")])
+        #expect(voiceOnly.shellWidth == MessageVisualMediaGrid.width)
         #expect(MessageBubbleMedia([]).shellWidth == nil)
     }
 

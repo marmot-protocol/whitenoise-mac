@@ -367,7 +367,8 @@ nonisolated enum AttachmentRowPalette {
         content(isOutgoing: isOutgoing).opacity(waveformBarOpacity)
     }
 
-    static let waveformPlayedBarOpacity = 0.9
+    /// Full ink, as iOS draws the played part of a voice note.
+    static let waveformPlayedBarOpacity = 1.0
 
     static func waveformPlayedBar(isOutgoing: Bool) -> Color {
         content(isOutgoing: isOutgoing).opacity(waveformPlayedBarOpacity)

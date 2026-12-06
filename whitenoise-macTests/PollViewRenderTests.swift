@@ -10,7 +10,8 @@ import Testing
 /// `.serialized` and `@MainActor` because these switch `NSAppearance` to rasterize:
 /// `performAsCurrentDrawingAppearance` off the main thread takes the test host down with it.
 @Suite(.serialized) @MainActor struct PollViewRenderTests {
-    private static let rowWidth: CGFloat = 640
+    /// Wide enough that a card as wide as an album (372 pt) keeps to its own half of the row.
+    private static let rowWidth: CGFloat = 800
 
     private static let poll = MessagePoll(
         question: "Lunch on Friday?",
@@ -49,8 +50,11 @@ import Testing
     @Test func anOpenPollWithADeadlineSaysWhenItEnds() {
         let footer = PollFooter.text(poll: Self.poll, isOpen: true)
         #expect(footer.hasPrefix(L10n.plural("%lld votes", Int64(3))))
-        #expect(footer != L10n.plural("%lld votes", Int64(3)))
-        #expect(PollFooter.text(poll: Self.poll, isOpen: false).contains(L10n.string("Final results")))
+        #expect(footer.contains(L10n.string("Select one")))
+        let deadline = DisplayText.shortDeadline(
+            for: Date(timeIntervalSince1970: 4_000_000_000), locale: AppLanguage.currentLocale)
+        #expect(footer.hasSuffix(String(format: L10n.string("Ends %@"), deadline)))
+        #expect(PollFooter.text(poll: Self.poll, isOpen: false).contains(L10n.string("Poll closed")))
     }
 
     // MARK: - Helpers
