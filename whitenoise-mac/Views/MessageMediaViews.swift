@@ -84,6 +84,8 @@ struct ConversationMessageRow: View {
     var timestampLocale = AppLanguage.currentLocale
     /// Where the row sits in its run of messages from one person.
     var cluster: MessageClusterPosition = .standalone
+    /// The reader opened this long message with "Read more" (`ConversationViewModel.expandedBodies`).
+    var isBodyExpanded = false
     let onOpenImageGallery: (MessageImageGalleryPresentation) -> Void
     let onNavigateToMessage: (String) -> Void
 
@@ -145,6 +147,7 @@ struct ConversationMessageRow: View {
                 timestampReferenceDate: timestampReferenceDate,
                 timestampLocale: timestampLocale,
                 cluster: cluster,
+                isBodyExpanded: isBodyExpanded,
                 onOpenImageGallery: onOpenImageGallery,
                 onNavigateToMessage: onNavigateToMessage
             )
@@ -299,6 +302,7 @@ struct MessageBubble: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.conversationHoverSelectionCoordinator) private var hoverSelectionCoordinator
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.messageSearchHighlight) private var searchHighlight
     /// Hover and the hover strip's open popover. See `MessageInlineActionPresentation`.
     @State private var inlineActionPresentation = MessageInlineActionPresentation()
     /// The hover strip's own width, measured. See `inlineActions`.
@@ -307,6 +311,9 @@ struct MessageBubble: View {
     /// Owned here, above the selection gate, so the link geometry the body text recorded
     /// survives the gate's branch flip on hover. See `MessageLinkRegions`.
     @State private var linkRegions = MessageLinkRegions()
+    /// Whether the message collapses behind Read more, decided once per message value rather than
+    /// on every hover pass (`MessageBodyCollapseMemo`).
+    @State private var bodyCollapse = MessageBodyCollapseMemo()
     @State private var isReactionViewerPresented = false
     @State private var reactionViewerEmoji: String?
     /// Clock the delivery marker is resolved against, advanced once this row's send has been
@@ -332,6 +339,9 @@ struct MessageBubble: View {
     /// Where the row sits in its run of messages from one person: the sender's name heads the run,
     /// their avatar and the routine timestamp close it.
     var cluster: MessageClusterPosition = .standalone
+    /// The reader opened this long message with "Read more". Owned by the conversation, not the
+    /// bubble: a table cell is rebuilt when its row scrolls away, and the choice must outlive it.
+    var isBodyExpanded = false
     let onOpenImageGallery: (MessageImageGalleryPresentation) -> Void
     let onNavigateToMessage: (String) -> Void
 
@@ -904,7 +914,8 @@ struct MessageBubble: View {
     }
 
     private var standardBubbleContent: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let collapsedBody = collapsedBody
+        return VStack(alignment: .leading, spacing: 8) {
             if showsDebugMetadata {
                 MessageDebugMetadataView(message: message, isOutgoing: message.isOutgoing)
             }
@@ -953,7 +964,9 @@ struct MessageBubble: View {
 
                     MarkdownMessageView(
                         message: message,
-                        trailingMetadata: showsInlineMetadata ? inlineMetadataSpacer : nil
+                        excerpt: collapsedBody,
+                        // A collapsed bubble's last line is Read more, which reserves the slot.
+                        trailingMetadata: showsInlineMetadata && collapsedBody == nil ? inlineMetadataSpacer : nil
                     )
                     .font(MessageTypography.body)
                     .foregroundStyle(bodyColor)
@@ -962,9 +975,18 @@ struct MessageBubble: View {
                     // (`MessageLinkStyle`).
                     .tint(bodyColor)
                     .multilineTextAlignment(.leading)
+
+                    if collapsedBody != nil {
+                        MessageReadMoreButton(
+                            polarity: bubblePolarity,
+                            trailingMetadata: showsBubbleMetadata ? inlineMetadataSpacer : nil
+                        ) {
+                            conversationModel.expandBody(messageIdHex: message.id)
+                        }
+                    }
                 }
 
-                if showsReservedMetadataRow {
+                if showsReservedMetadataRow, collapsedBody == nil {
                     compactMetadata(onBubble: true, isPlaceholder: true).hidden()
                 }
             }
@@ -1099,6 +1121,12 @@ struct MessageBubble: View {
     private var showsInlineMetadata: Bool {
         showsBubbleMetadata && !showsDebugMetadata && message.supportsInlineMetadata
             && message.remoteGiphyMedia == nil
+    }
+
+    /// What the bubble shows of a long message until the reader opens it with Read more; nil when
+    /// the body is drawn whole (`MessageBodyCollapse.excerpt(for:isExpanded:isSearchMatch:)`).
+    private var collapsedBody: MessageBodyCollapse.Excerpt? {
+        bodyCollapse.excerpt(for: message, isExpanded: isBodyExpanded, isSearchMatch: searchHighlight != nil)
     }
 
     private var showsReservedMetadataRow: Bool {
