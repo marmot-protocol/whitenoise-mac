@@ -15,6 +15,8 @@ struct GroupDetailsQuickActionsRow: View {
     let chat: ChatItem
     var onEditProfile: (() -> Void)? = nil
     var onSearchInChat: (() -> Void)? = nil
+    /// Holds Edit back while another group commit runs, as the hero above it does.
+    var isEditDisabled = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -60,6 +62,7 @@ struct GroupDetailsQuickActionsRow: View {
                 }
                 .wnSecondaryButtonStyle()
                 .help(L10n.string("Edit Group Info", locale: locale))
+                .disabled(isEditDisabled)
                 .accessibilityIdentifier("details.topbar.edit")
             }
         }
