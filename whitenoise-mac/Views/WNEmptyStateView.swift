@@ -2,9 +2,8 @@
 //  WNEmptyStateView.swift
 //  whitenoise-mac
 //
-//  The quiet notice a pane shows when it has nothing to list: a line of title,
-//  an optional line of detail and an optional glyph. Empty chat filters use their own
-//  symbols so Unread, Invitations and Archived remain recognizable (N03).
+//  A pane with nothing to list shows a symbol, a title and an optional line of detail.
+//  Unread, Invitations and Archived each use their own symbol (N03).
 //
 //  It exists because `ContentUnavailableView` is drawn for a full iPhone screen
 //  — a ~50pt glyph over a title in the `.title2` range — and the panes that use
@@ -19,15 +18,11 @@ import SwiftUI
 struct WNEmptyStateView: View {
     let title: String
     var description: String?
-    var systemImage: String?
+    let systemImage: String
 
     var body: some View {
         ContentUnavailableView {
-            if let systemImage {
-                Label(title, systemImage: systemImage)
-            } else {
-                Text(title)
-            }
+            Label(title, systemImage: systemImage)
         } description: {
             if let description {
                 Text(description)
@@ -46,8 +41,4 @@ struct WNEmptyStateView: View {
         systemImage: "bubble.left.and.bubble.right"
     )
     .frame(width: 320, height: 220)
-}
-
-#Preview("Empty state, title only") {
-    WNEmptyStateView(title: L10n.string("No Unread Chats"))
 }
