@@ -525,6 +525,9 @@ private struct SidebarFootModifier<Foot: View>: ViewModifier {
         content
             // The transcript's thin knob over the list: no rail, no widening on hover.
             .thinOverlayScroller()
+            // At rest the first row starts below the fade-in, as a landed row does in the
+            // conversation, so only rows scrolled up under the toolbar are faded.
+            .contentMargins(.top, topHiddenGap + topRampHeight, for: .scrollContent)
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 // Past the fade too, so the last row comes to rest fully clear of it.
                 Color.clear.frame(height: footHeight + fadeHeight)
