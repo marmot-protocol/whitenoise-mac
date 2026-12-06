@@ -36,7 +36,11 @@ final class ChatListFilterMorphPresenter {
         reduceMotion: Bool,
         onSelect: @escaping (ChatListFilter) -> Void
     ) -> Bool {
-        guard #available(macOS 26.0, *), panel == nil, !isClosing,
+        if panel != nil {
+            close()
+            return true
+        }
+        guard #available(macOS 26.0, *),
             let parent = host.capsuleView?.window,
             let capsule = SidebarToolbarMorphHost.screenFrame(of: host.capsuleView)
         else { return false }
@@ -101,7 +105,7 @@ final class ChatListFilterMorphPresenter {
         installMonitors()
         // On the next pass, once the stand-ins are on screen, grow the glass.
         DispatchQueue.main.async { [weak self, weak model] in
-            guard let self, let model, !self.isClosing else { return }
+            guard let self, let model, self.model === model, !self.isClosing else { return }
             withAnimation(self.animation) { model.isExpanded = true }
         }
         return true
@@ -113,6 +117,8 @@ final class ChatListFilterMorphPresenter {
 
     private func choose(_ filter: ChatListFilter) {
         guard let model, let select = onSelect, !isClosing else { return }
+        isClosing = true
+        removeMonitors()
         onSelect = nil
         model.selection = filter
         select(filter)
@@ -123,7 +129,7 @@ final class ChatListFilterMorphPresenter {
             if let capsule = SidebarToolbarMorphHost.screenFrame(of: self.host?.capsuleView) {
                 model.capsule = Self.local(capsule, in: panel.frame)
             }
-            self.close()
+            self.animateClose(model)
         }
     }
 
@@ -136,6 +142,10 @@ final class ChatListFilterMorphPresenter {
         guard let model, !isClosing else { return }
         isClosing = true
         removeMonitors()
+        animateClose(model)
+    }
+
+    private func animateClose(_ model: ChatListFilterMorphModel) {
         // A timed curve, not a spring: it ends exactly on the capsule, with no tail still moving
         // when the toolbar takes over.
         let closing: Animation = reduceMotion ? .easeInOut(duration: 0.15) : .easeInOut(duration: 0.25)
@@ -153,31 +163,24 @@ final class ChatListFilterMorphPresenter {
             parent?.removeChildWindow(panel)
             panel.orderOut(nil)
         }
-        panel = nil
-        teardown()
-    }
-
-    private func teardown() {
-        // The toolbar draws its controls again on its next frame; the stand-ins stay on top of them
-        // until then, so the hand-back never shows an empty toolbar.
         host?.isHandedOff = false
-        if let panel {
-            // Clicks go through to the toolbar while the stand-ins fade out over it, so the two glass
-            // layers cross-fade instead of the capsule jumping denser and back.
-            panel.ignoresMouseEvents = true
-            let parent = self.parent
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = ChatListFilterMorphMetrics.handBackDelay
-                panel.animator().alphaValue = 0
-            } completionHandler: {
-                parent?.removeChildWindow(panel)
-                panel.orderOut(nil)
-            }
-        }
         panel = nil
         model = nil
         onSelect = nil
         isClosing = false
+    }
+
+    private func teardown() {
+        guard let panel else { return }
+        host?.isHandedOff = false
+        panel.ignoresMouseEvents = true
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = ChatListFilterMorphMetrics.handBackDelay
+            panel.animator().alphaValue = 0
+        } completionHandler: { [weak self, weak panel] in
+            guard let self, let panel, self.panel === panel else { return }
+            self.dismissImmediately()
+        }
     }
 
     // MARK: Menu keys and clicks
@@ -198,13 +201,18 @@ final class ChatListFilterMorphPresenter {
         for name in [
             NSWindow.didResignKeyNotification, NSWindow.didResizeNotification,
             NSWindow.willEnterFullScreenNotification, NSWindow.willExitFullScreenNotification,
-            NSWindow.didChangeScreenNotification, NSWindow.willCloseNotification,
+            NSWindow.didChangeScreenNotification,
         ] {
             let token = center.addObserver(forName: name, object: parent, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.close() }
             }
             observers.append((center, token))
         }
+        let closing = center.addObserver(forName: NSWindow.willCloseNotification, object: parent, queue: .main) {
+            [weak self] _ in
+            MainActor.assumeIsolated { self?.dismissImmediately() }
+        }
+        observers.append((center, closing))
         let workspaceCenter = NSWorkspace.shared.notificationCenter
         let token = workspaceCenter.addObserver(
             forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main
@@ -438,6 +446,7 @@ private struct ChatListFilterMorphView: View {
                 .animation(expanded ? .easeIn(duration: 0.15).delay(0.1) : .easeOut(duration: 0.1), value: expanded)
                 .offset(x: model.menu.minX - surface.minX)
                 .allowsHitTesting(expanded)
+                .accessibilityHidden(!expanded)
             }
             .frame(width: surface.width, height: surface.height, alignment: .topLeading)
             .clipShape(shape)

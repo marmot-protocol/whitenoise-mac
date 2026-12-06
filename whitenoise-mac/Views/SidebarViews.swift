@@ -594,12 +594,14 @@ struct ChatListFilterLabel: View {
                 Text(filter.title(locale: locale))
                     .lineLimit(1)
             }
-            // Callout keeps the longest English name ("Left Chats") inside the 300 pt column beside
-            // New Chat and Search.
+            // Keep room for the other toolbar controls in the fixed-width sidebar. The menu
+            // still shows each filter’s full localized name.
             .font(.callout)
             .foregroundStyle(WNColor.fillContentPrimary)
             .padding(.leading, 8)
             .padding(.trailing, 12)
+            .frame(maxWidth: MessagesLayout.chatListColumnWidth / 3)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(height: MessagesLayout.circleControlSize)
             .background(WNColor.fillPrimary, in: Capsule())
             .contentShape(Capsule())
