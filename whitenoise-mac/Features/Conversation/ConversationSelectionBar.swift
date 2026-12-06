@@ -89,8 +89,12 @@ private struct ConversationSelectionActions: View {
         let canForward = messages.contains(where: \.canForward)
         let deletion = SelectedMessagesDeletion(workspace: workspace, chat: chat)
         // Delete acts on the whole selection or not at all: one message the user cannot delete
-        // for everyone disables it.
-        let canDelete = deletion.hasEligibleMessages && deletion.skippedCount == 0 && !isDeletingSelection
+        // for everyone disables it. Counted against every selected id, so a selected row that has
+        // scrolled out of the loaded window counts as one that can't go.
+        let canDelete =
+            deletion.hasEligibleMessages && deletion.skippedCount == 0
+            && deletion.sharedIds.count + deletion.unsentIds.count == workspace.selectedTimelineMessageIds.count
+            && !isDeletingSelection
 
         HStack(spacing: 8) {
             Button {

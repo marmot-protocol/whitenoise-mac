@@ -1439,21 +1439,28 @@ private struct ConversationView: View {
         }
     }
 
-    /// Opens the viewer over the whole window, naming each item's sender from Chat Info's roster,
-    /// and the sender of the message a photo was clicked in when the roster is not loaded.
+    /// Opens the viewer over the whole window, naming each item's sender as the transcript does
+    /// for the chat's loaded messages (and the message a photo was clicked in), then from Chat
+    /// Info's roster where that is loaded for this chat.
     private func openSharedMediaViewer(
         _ presentation: SharedMediaViewerPresentation,
         clickedIn message: MessageItem? = nil
     ) {
         var senders: [String: SharedMediaViewerSender] = [:]
-        if let message {
+        func addSender(of message: MessageItem, replacing: Bool) {
+            let key = message.senderAccountIdHex.lowercased()
+            guard replacing || senders[key] == nil else { return }
             let pictureURL =
                 message.isOutgoing
                 ? workspace.activeAccount?.sanitizedPictureURL
                 : RemoteImageURLPolicy.sanitizedURL(from: message.senderPictureURL)
-            senders[message.senderAccountIdHex.lowercased()] = SharedMediaViewerSender(
+            senders[key] = SharedMediaViewerSender(
                 accountIdHex: message.senderAccountIdHex, displayName: message.senderName, pictureURL: pictureURL)
         }
+        if workspace.selectedChat?.id == chat.id {
+            for loaded in workspace.selectedMessages { addSender(of: loaded, replacing: false) }
+        }
+        if let message { addSender(of: message, replacing: true) }
         if let snapshot = workspace.groupDetailsSnapshot, snapshot.groupIdHex == chat.id {
             for member in snapshot.members {
                 let pictureURL =
