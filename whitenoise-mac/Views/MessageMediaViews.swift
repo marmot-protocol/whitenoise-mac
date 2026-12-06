@@ -3971,33 +3971,44 @@ struct MessageInlineDownloadButton: View {
                         .background(Circle().fill(WNColor.fillTertiary))
                         .accessibilityLabel(L10n.string("Downloading…"))
                 } else {
-                    switch outcome {
-                    case true?:
-                        MessageInlineActionIcon(systemName: "checkmark", label: download.title)
-                    case false?:
-                        MessageInlineActionIcon(systemName: "xmark", label: L10n.string("Couldn't download"))
-                    case nil:
-                        MessageInlineActionIcon(systemName: "square.and.arrow.down", label: download.title)
-                    }
+                    // One icon whose symbol changes, so it keeps its hover fill and the symbol
+                    // morphs rather than a new disc replacing the old.
+                    MessageInlineActionIcon(systemName: symbolName, label: label)
+                        .contentTransition(.symbolEffect(.replace))
                 }
             }
-            .contentTransition(.symbolEffect(.replace))
             .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: inFlight)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.15), value: outcome)
         }
         .buttonStyle(.plain)
-        .disabled(inFlight)
-        .help(outcome == false ? L10n.string("Couldn't download") : download.title)
+        // A checkmark is a report, not a second Download: clicking it would save another copy.
+        .disabled(inFlight || outcome == true)
+        .help(label)
+        // Only the feedback timer: the save itself runs to the end even when the strip goes.
         .onDisappear { feedbackTask?.cancel() }
+    }
+
+    private var symbolName: String {
+        switch outcome {
+        case true?: "checkmark"
+        case false?: "xmark"
+        case nil: "square.and.arrow.down"
+        }
+    }
+
+    private var label: String {
+        outcome == false ? L10n.string("Couldn't download") : download.title
     }
 
     private func start() {
         feedbackTask?.cancel()
         outcome = nil
         isRunning = true
-        let run = download.run
+        // Unstructured and never cancelled: leaving the row, or moving to a Save panel, takes the
+        // strip away, and that must not abandon a download the user started.
+        let save = Task { @MainActor [run = download.run] in await run() }
         feedbackTask = Task { @MainActor in
-            let result = await run()
+            let result = await save.value
             isRunning = false
             guard let result, !Task.isCancelled else { return }
             outcome = result
