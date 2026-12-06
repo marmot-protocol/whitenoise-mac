@@ -142,6 +142,42 @@ struct TranscriptTableViewTests {
         #expect(harness.offset(of: "row-20") == before)
     }
 
+    /// Read more on the newest message, at the foot: the message grows downward from where its top
+    /// is, rather than the foot staying pinned and pushing the start of the message up out of view.
+    /// (Without the hold the foot stays pinned: `anArrivalWhileFollowingKeepsTheFootPinned`.)
+    @Test func aRowOpenedAtTheFootGrowsDownwardFromItsTop() {
+        let harness = TranscriptTableHarness(rows: TableTestRow.range(0..<60), followsBottom: true)
+        harness.model.growthHoldsTop = true
+        harness.request(.bottom)
+        let before = harness.offset(of: "row-59")
+        let heightBefore = harness.height(of: "row-59")
+
+        harness.set(rows: TableTestRow.range(0..<60).map { $0.index == 59 ? $0.growing(by: 30) : $0 })
+        harness.settle(until: { harness.height(of: "row-59") != heightBefore })
+
+        #expect(harness.height(of: "row-59").map { $0 > (heightBefore ?? 0) } == true)
+        #expect(before != nil)
+        #expect(harness.offset(of: "row-59") == before)
+        #expect(harness.distanceFromBottom.map { $0 > 100 } == true)
+    }
+
+    /// Once the opened row has its height, the transcript is back to normal: the reader scrolling
+    /// to the foot pins it again for the next arrival.
+    @Test func afterOpeningARowReachingTheFootPinsItAgain() {
+        let harness = TranscriptTableHarness(rows: TableTestRow.range(0..<60), followsBottom: true)
+        harness.model.growthHoldsTop = true
+        harness.request(.bottom)
+        let heightBefore = harness.height(of: "row-59")
+        let opened = TableTestRow.range(0..<60).map { $0.index == 59 ? $0.growing(by: 30) : $0 }
+        harness.set(rows: opened)
+        harness.settle(until: { harness.height(of: "row-59") != heightBefore })
+
+        harness.scrollByReaderToBottom()
+        harness.set(rows: opened + [TableTestRow(index: 60, lines: 2)])
+
+        #expect(harness.distanceFromBottom.map { $0 <= 0.5 } == true)
+    }
+
     @Test func cellsReportWhetherTheyAreOnScreen() {
         let harness = TranscriptTableHarness(rows: TableTestRow.range(0..<120))
         harness.request(.bottom)
@@ -322,6 +358,8 @@ final class TranscriptTableHarnessModel {
     /// Every request id the table has confirmed, in order.
     var appliedRequestIds: [UUID] = []
     let followsBottom: Bool
+    /// A row that grows holds its top, as a message opened with Read more does.
+    var growthHoldsTop = false
 
     init(rows: [TableTestRow], followsBottom: Bool) {
         self.rows = rows
@@ -346,6 +384,7 @@ struct TranscriptTableHarnessView: View {
                 onLiveScrollChanged: { _ in },
                 onScrollRequestApplied: { model.appliedRequestIds.append($0) },
                 anchorsPosition: { !$0.isChrome },
+                holdsTop: { old, new in model.growthHoldsTop && new.lines > old.lines },
                 cell: { row in
                     HarnessRowContent(model: model, row: row)
                         .padding(8)
@@ -411,6 +450,15 @@ final class TranscriptTableHarness {
             let index = model.rows.firstIndex(where: { $0.id == id })
         else { return }
         scrollView.contentView.scroll(to: NSPoint(x: 0, y: tableView.rect(ofRow: index + 1).minY))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+        settle()
+    }
+
+    /// Moves the viewport to the foot the way the reader does.
+    func scrollByReaderToBottom() {
+        guard let tableView, let scrollView = tableView.enclosingScrollView else { return }
+        let y = max(0, tableView.bounds.height - scrollView.contentView.bounds.height)
+        scrollView.contentView.scroll(to: NSPoint(x: 0, y: y))
         scrollView.reflectScrolledClipView(scrollView.contentView)
         settle()
     }

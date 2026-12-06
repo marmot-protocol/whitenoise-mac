@@ -106,6 +106,68 @@ struct ManageStorageViewTests {
             model.usage?.migration == ManageStoragePresentation.migrationNotice(migration, bytes: 640 * Self.mebibyte))
     }
 
+    /// Disabling the whole Manage Storage hierarchy while an operation ran froze Back navigation
+    /// and disabled selectable text under `.textSelection(.enabled)`. Only the mutating controls
+    /// disable while an operation is in flight; Back navigation and selectable text stay live.
+    @Test func anInFlightOperationDisablesOnlyMutatingControls() async throws {
+        let runtime = Self.runtime()
+        let (pauseStream, pauseContinuation) = AsyncStream<Void>.makeStream()
+        let model = ManageStorageViewModel(
+            accountRef: "account",
+            activeAccountIdHex: String(repeating: "f", count: 64),
+            runtime: runtime,
+            attachmentsDidChange: {
+                for await _ in pauseStream { break }
+            }
+        )
+        await model.load()
+
+        let workspace = WorkspaceState.preview()
+        let settings = SettingsWindowCoordinator(workspace: workspace)
+        settings.open(at: .manageStorage, show: {})
+        let host = HostedViewWindow(
+            ManageStorageSettingsView(model: model, nicknames: .none)
+                .environment(settings)
+                .environment(workspace)
+                .textSelection(.enabled),
+            size: CGSize(width: 760, height: 900)
+        )
+        defer { host.close() }
+        #expect(await Self.settle(host.window) { model.chats.items.count == 2 })
+
+        let removalTask = Task { await model.removeAllAttachments(inChat: "a1") }
+        #expect(await Self.settle(host.window) { model.operation == .removeChat("a1") })
+        _ = await host.steadyDrawing()
+
+        let disabledOverviewFields = Self.selectableTextFields(in: host.window.contentView!).filter {
+            !$0.isEnabled
+        }
+        #expect(disabledOverviewFields.isEmpty)
+
+        // A second mutating action cannot start while one is already in flight.
+        await model.clearCache()
+        #expect(!runtime.didClearAvatarCache)
+
+        settings.show(.storageChat(groupIdHex: "a1", title: "Weekend Hike"))
+        #expect(await Self.settle(host.window) { !model.attachmentPages(.chat("a1")).hasMore })
+        _ = await host.steadyDrawing()
+
+        let disabledChatFields = Self.selectableTextFields(in: host.window.contentView!).filter {
+            !$0.isEnabled
+        }
+        #expect(disabledChatFields.isEmpty)
+
+        // The window owns Back for this page. It must return to the overview while removal runs.
+        #expect(settings.canGoBack)
+        settings.goBack()
+        #expect(settings.location == SettingsLocation(page: .manageStorage))
+        #expect(model.operation == .removeChat("a1"))
+
+        pauseContinuation.finish()
+        await removalTask.value
+        #expect(model.operation == nil)
+    }
+
     // MARK: - Rows
 
     @Test func everyMigrationNoticeDrawsItsOwnRow() {
@@ -236,5 +298,10 @@ struct ManageStorageViewTests {
             try? await Task.sleep(for: .milliseconds(10))
         }
         return predicate()
+    }
+
+    private static func selectableTextFields(in view: NSView) -> [NSTextField] {
+        let current = (view as? NSTextField).flatMap { $0.isSelectable ? [$0] : nil } ?? []
+        return current + view.subviews.flatMap(selectableTextFields(in:))
     }
 }
