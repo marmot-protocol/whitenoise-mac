@@ -26,10 +26,10 @@ Check only the guide entries that apply to the change, not the whole app:
 | --- | --- |
 | Shared styling | F01–F08: monochrome roles, type, spacing, symbols, copy |
 | Shell and navigation | Organization table, N01–N11, K01–K10: panes, toolbar, search, selection, commands |
-| Forms, Settings, chat info | G01–G08, C01–C14, S01–S08: sections, control semantics, parent relationships |
+| Forms, Settings, chat info | G01–G08, C01–C15, S01–S08: sections, control semantics, parent relationships |
 | Sheets and editors | P01–P07, E02–E04: ownership, default and cancel, focus, truthful completion |
 | Conversation and media | T01–T14, D01–D08: rows, bubbles, composer, files and consent |
-| Motion and feedback | M01–M10, E01–E07: native motion, notices, empty states |
+| Motion and feedback | M01–M10, E01–E08: native motion, notices, empty states, download feedback |
 
 Then ask, on the lines the diff touches:
 

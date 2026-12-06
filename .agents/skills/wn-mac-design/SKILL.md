@@ -44,7 +44,7 @@ description; it isn't a rule until the designer approves it.
 ## 3. Identity and restraint
 
 - **Monochrome.** State and emphasis are black in Light and white in Dark: switches, checkboxes,
-  selected segments, primary buttons, badges. Selected rows use a quiet gray fill, not ink (T01).
+  selected segments, primary buttons, badges. Selected rows are never ink (chat rows: a translucent fill, T01; other lists: the system's quiet gray).
   Color only where it carries meaning: destructive red, system focus, links, avatars, emoji, media
   (F01, F07).
 - Apple text styles, never fixed point sizes. Apple punctuation: "…", never three periods.

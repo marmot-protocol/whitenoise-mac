@@ -16,7 +16,7 @@ A screen never mixes two answers for the same role.
 | Confirmed destructive action | `.wnDestructiveButtonStyle()` with `role: .destructive` (C04) |
 | Button pair shape | `.wnButtonShape(_:)` on the container |
 | Copy | `CopyToClipboardButton`; public identifiers: `WNCopyCard` |
-| Text input | `WNInput` (C10) |
+| Text input | The rounded field (`.roundedBorder` / `.wnRoundedField()`, C15); `WNInput` only for onboarding's large fields |
 | Search | sidebar and sheets: `MessagesSearchField`; pickers: `PickerSearchField` (N08, C13) |
 | On/off | `WNToggle`: `.switch` for independent rows, `.checkbox` for option lists (C06) |
 | Pick one value | `Picker(.menu)`, `.radioGroup` or `.segmented`, as C07–C09 say |
@@ -38,7 +38,7 @@ A screen never mixes two answers for the same role.
 | `.wnDestructiveButtonStyle()` | Confirmed irreversible actions. | Pair with `Button(role: .destructive)`; never the Return default. | `Views/WNButtonMetrics.swift` |
 | `.wnButtonShape(_:)` / `WNButtonMetrics` | `.rounded`, `.capsule` or `.circle`, set once on a pane or row so paired buttons and fields match. | Set it on the container. macOS 15.6 falls back to native geometry. | `Views/WNButtonMetrics.swift` |
 | `OnboardingActionButton` / `.onboardingActionTier(_:)` | Full-width primary or secondary actions on onboarding panes. | Onboarding only. | `Views/Onboarding/OnboardingActionButton.swift` |
-| `GlassCircleCloseButton` | The close ✕ or back ‹ in column chrome (Shared Media, pushed panes). | Not in sheets (P01 uses footer buttons) or onboarding (S08), not for content actions. | `Views/MessengerDesign.swift` |
+| `GlassCircleCloseButton` | The close ✕ or back ‹ in column chrome (Shared Media, pushed panes). | Also the ✕ of a sheet or card with nothing to commit (M-136) and onboarding's ✕ and Back (S08); not for content actions. | `Views/MessengerDesign.swift` |
 | `.nativeGlassButtonStyle()` / `.nativeGlassCircleButtonStyle()` | Floating controls: glass on macOS 26, `.bordered` on 15.6. | Never inside cards or forms (F03). | `Views/MessengerDesign.swift` |
 | `MessagesCircleControlBackground` | The disc behind header icon controls. | Not inside the composer field: its controls are plain symbols (T08). | `Views/MessengerDesign.swift` |
 | `CopyToClipboardButton` / `CopyConfirmation` | Any copy action; the glyph flips to a checkmark briefly (E05). | `concealed` defaults to true for messenger content. | `Views/CopyToClipboardButton.swift` |
@@ -51,7 +51,7 @@ A screen never mixes two answers for the same role.
 | `OnboardingKeyField` | The private-key field with reveal and paste-or-clear. | Key entry only. | `Views/Onboarding/OnboardingKeyField.swift` |
 | `WNToggle` | Boolean settings: `.switch` or `.checkbox`. | Use it instead of a raw `Toggle`. | `Views/WNToggle.swift` |
 | `WNSelectRow` | Legacy iOS-style checkmark rows. | Don't adopt in new work: use `Picker(.menu)`, `.radioGroup` or segmented (C07–C09). | `Views/WNSelect.swift` |
-| `MessagesSearchField` | The search capsule in the sidebar and in sheets (Add Members, New Chat). | | `Views/MessengerDesign.swift` |
+| `MessagesSearchField` | The search capsule in the sidebar (including the New Chat pane, N10) and in sheets (Add Members). | | `Views/MessengerDesign.swift` |
 | `PickerSearchField` / `.pickerEscapeHandler` | Search in the emoji, GIF, emoji-set and sticker pickers. | Escape belongs to the enclosing picker (C13). | `Views/PickerSearchField.swift` |
 
 ## Containers
@@ -74,14 +74,14 @@ A screen never mixes two answers for the same role.
 
 | Component | Use it for | Notes | Path |
 | --- | --- | --- | --- |
-| `SettingsValueRow` | A read-only name and value, with `monospaced`, `truncatesMiddle` and `isSelectable` (G02). | Editable values use real inputs. | `Views/Settings/SettingsGroupedForm.swift` |
+| `SettingsValueRow` | A read-only name and value, with `monospaced`, `truncatesMiddle` and `isSelectable` (G02). | Editable values use real inputs. Don't use `monospaced` (M-133). | `Views/Settings/SettingsGroupedForm.swift` |
 | `SettingsNavigationRow` | A row that opens a nested settings page. | | `Views/Settings/SettingsGroupedForm.swift` |
 | `SettingsFooterText` / `SettingsVersionFooter` | The note under a group; the closing version line. | | `Views/Settings/SettingsGroupedForm.swift` |
 | `DetailsDisclosureRow` | A chat info row with name, current value and chevron; `action: nil` is read-only. | Navigation or chooser rows, not expanders (G04). | `Views/GroupDetails/DetailsDisclosureRow.swift` |
 | `DetailsDestructiveRow` | A terminal red row (Leave, Delete Local). Supports `isInProgress`. | Keep the confirmation flow. | `Views/GroupDetails/DetailsDestructiveRow.swift` |
 | `AvatarView` / `AvatarChromeModifier` | Initials or photo avatar; colors from `AvatarPalette`. | Don't recolor: the hashing matches the other clients. | `Views/MessengerDesign.swift` |
 | `ChatAvatarPinBadge` | The pin mark on a pinned chat's avatar. | | `Views/MessengerDesign.swift` |
-| `ChatListSelectionMark` / `ChatListSelectionIndicator` | The chat-row check in selection mode. | Keep the batch-selection model (N03, K10). | `Views/ChatListSelectionIndicator.swift` |
+| `ChatListSelectionMark` / `ChatListSelectionIndicator` | The chat-row check of the old selection mode. | Legacy: don't adopt. Chats have no checkmarks and no selection mode (K10, M-109). | `Views/ChatListSelectionIndicator.swift` |
 | `UnreadMessagesDivider` | The "New messages" rule in the transcript. | Placed by the transcript. | `Views/UnreadMessagesDivider.swift` |
 | `GlassSeparator` | The hairline between custom regions. | Let List and Form draw their own (G06). | `Views/MessengerDesign.swift` |
 
