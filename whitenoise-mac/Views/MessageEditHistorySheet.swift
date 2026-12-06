@@ -14,57 +14,29 @@ import SwiftUI
 private struct MessageEditHistoryModifier: ViewModifier {
     @Environment(WorkspaceState.self) private var workspace
     let model: ConversationViewModel
-    @State private var presented: LoadedEditHistory?
 
     func body(content: Content) -> some View {
-        content
-            // A sheet window takes its height once, when it opens, so the first page is read before
-            // the sheet is shown: opening on a spinner would leave the versions clipped in a sheet
-            // sized for the spinner. Changing or clearing the request cancels a read still running.
-            .task(id: workspace.messagePendingEditHistory?.id) {
-                guard let message = workspace.messagePendingEditHistory else {
-                    presented = nil
-                    return
+        let request = workspace.messagePendingEditHistory
+        content.sheet(
+            item: Binding(
+                get: {
+                    guard workspace.activeAccountId == model.account.id, workspace.selectedChat?.id == model.groupIdHex
+                    else { return nil }
+                    return workspace.messagePendingEditHistory
+                },
+                set: { (replacement: MessageItem?) in
+                    guard replacement == nil, workspace.activeAccountId == model.account.id,
+                        workspace.selectedChat?.id == model.groupIdHex,
+                        workspace.messagePendingEditHistory?.id == request?.id
+                    else { return }
+                    workspace.messagePendingEditHistory = nil
                 }
-                let loaded = await LoadedEditHistory.firstPage(of: message, model: model)
-                guard !Task.isCancelled else { return }
-                presented = loaded
-            }
-            .sheet(
-                item: $presented,
-                onDismiss: { workspace.messagePendingEditHistory = nil },
-                content: { loaded in MessageEditHistoryView(loaded: loaded, model: model) }
             )
-    }
-}
-
-/// The first page of a message's edit history, read before the sheet opens.
-private struct LoadedEditHistory: Identifiable {
-    let message: MessageItem
-    let versions: [TimelineEditVersionFfi]
-    let cursor: TimelineEditVersionFfi?
-    let hasMore: Bool
-    let errorMessage: String?
-
-    var id: String { message.id }
-
-    @MainActor
-    static func firstPage(of message: MessageItem, model: ConversationViewModel) async -> LoadedEditHistory {
-        do {
-            let page = try await model.editHistory(messageIdHex: message.id, before: nil)
-            let cursor = page.versions.first
-            return LoadedEditHistory(
-                message: message,
-                versions: page.versions.reversed(),
-                cursor: cursor,
-                hasMore: page.hasMoreBefore && cursor != nil,
-                errorMessage: nil
-            )
-        } catch {
-            return LoadedEditHistory(
-                message: message, versions: [], cursor: nil, hasMore: false,
-                errorMessage: UserFacingError.message(for: error)
-            )
+        ) { message in
+            MessageEditHistoryView(message: message, model: model)
+                .id(message.id)
+                .id(ObjectIdentifier(model))
+                .environment(\.locale, workspace.preferredLocale)
         }
     }
 }
@@ -79,20 +51,12 @@ private struct MessageEditHistoryView: View {
     @Environment(\.dismiss) private var dismiss
     let message: MessageItem
     let model: ConversationViewModel
-    @State private var versions: [TimelineEditVersionFfi]
+    @State private var versions: [TimelineEditVersionFfi] = []
     @State private var cursor: TimelineEditVersionFfi?
-    @State private var hasMore: Bool
-    @State private var isLoading = false
+    @State private var hasMore = false
+    @State private var isLoading = true
     @State private var errorMessage: String?
-
-    init(loaded: LoadedEditHistory, model: ConversationViewModel) {
-        message = loaded.message
-        self.model = model
-        _versions = State(initialValue: loaded.versions)
-        _cursor = State(initialValue: loaded.cursor)
-        _hasMore = State(initialValue: loaded.hasMore)
-        _errorMessage = State(initialValue: loaded.errorMessage)
-    }
+    @State private var pageNumber = 0
 
     var body: some View {
         MessageEditHistoryContentView(
@@ -101,16 +65,19 @@ private struct MessageEditHistoryView: View {
             isLoading: isLoading,
             errorMessage: errorMessage,
             hasMore: hasMore,
-            onLoadMore: { Task { await loadNextPage() } },
+            onLoadMore: {
+                guard !isLoading else { return }
+                isLoading = true
+                pageNumber += 1
+            },
             onClose: { dismiss() }
         )
+        .task(id: pageNumber) { await loadNextPage() }
     }
 
     @MainActor
     private func loadNextPage() async {
-        guard !isLoading else { return }
-        isLoading = true
-        defer { isLoading = false }
+        defer { if !Task.isCancelled { isLoading = false } }
         do {
             let page = try await model.editHistory(messageIdHex: message.id, before: cursor)
             try Task.checkCancellation()
@@ -123,6 +90,7 @@ private struct MessageEditHistoryView: View {
         } catch is CancellationError {
             return
         } catch {
+            guard !Task.isCancelled else { return }
             errorMessage = UserFacingError.message(for: error)
         }
     }
@@ -176,17 +144,18 @@ nonisolated enum MessageEditHistoryVersionKind: Equatable {
         return .previous
     }
 
-    var label: String {
+    func label(locale: Locale) -> String {
         switch self {
-        case .current: L10n.string("Current")
-        case .previous: L10n.string("Previous")
-        case .original: L10n.string("Original")
+        case .current: L10n.string("Current", locale: locale)
+        case .previous: L10n.string("Previous", locale: locale)
+        case .original: L10n.string("Original", locale: locale)
         }
     }
 }
 
 /// The edit-history sheet layout, taking plain state so it previews and tests without a workspace.
 struct MessageEditHistoryContentView: View {
+    @Environment(\.locale) private var locale
     let sender: MessageEditHistorySender
     let versions: [TimelineEditVersionFfi]
     let isLoading: Bool
@@ -198,7 +167,7 @@ struct MessageEditHistoryContentView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
-                Text(L10n.string("Edit History"))
+                Text(L10n.string("Edit History", locale: locale))
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(WNColor.textPrimary)
                     .accessibilityAddTraits(.isHeader)
@@ -214,7 +183,7 @@ struct MessageEditHistoryContentView: View {
                     if versions.isEmpty, !isLoading, errorMessage == nil {
                         // The row is marked Edited, so "no earlier versions" would contradict it: the
                         // versions exist, this Mac just holds none of them.
-                        Text(L10n.string("Earlier versions aren’t available on this Mac."))
+                        Text(L10n.string("Earlier versions aren’t available on this Mac.", locale: locale))
                             .font(.subheadline)
                             .foregroundStyle(WNColor.messageReceivedSecondaryContent)
                     }
@@ -238,7 +207,9 @@ struct MessageEditHistoryContentView: View {
                     }
                     if errorMessage != nil || hasMore {
                         Button(
-                            errorMessage != nil ? L10n.string("Retry") : L10n.string("Load More"), action: onLoadMore
+                            errorMessage != nil
+                                ? L10n.string("Retry", locale: locale) : L10n.string("Load More", locale: locale),
+                            action: onLoadMore
                         )
                         .wnSecondaryButtonStyle()
                         .disabled(isLoading)
@@ -293,20 +264,24 @@ private struct MessageEditHistorySenderAvatar: View {
 }
 
 private struct MessageEditHistorySenderName: View {
+    @Environment(\.locale) private var locale
     let sender: MessageEditHistorySender
 
     var body: some View {
-        Text(sender.isOutgoing ? L10n.string("You") : PeerDisplayText.strippingBidiControls(sender.name))
-            .font(MessageTypography.senderName)
-            .foregroundStyle(WNColor.textPrimary)
-            .lineLimit(1)
-            .truncationMode(.tail)
+        Text(
+            sender.isOutgoing ? L10n.string("You", locale: locale) : PeerDisplayText.strippingBidiControls(sender.name)
+        )
+        .font(MessageTypography.senderName)
+        .foregroundStyle(WNColor.textPrimary)
+        .lineLimit(1)
+        .truncationMode(.tail)
     }
 }
 
 /// One version: its label and full date, then its text in the message's own bubble, on the
 /// sender's side as it is in the transcript.
 private struct MessageEditHistoryVersionRow: View {
+    @Environment(\.locale) private var locale
     let version: TimelineEditVersionFfi
     let kind: MessageEditHistoryVersionKind
     let isOutgoing: Bool
@@ -322,10 +297,10 @@ private struct MessageEditHistoryVersionRow: View {
     var body: some View {
         VStack(alignment: alignment, spacing: 4) {
             HStack(spacing: 6) {
-                Text(kind.label)
+                Text(kind.label(locale: locale))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(kind == .current ? WNColor.textPrimary : WNColor.messageReceivedSecondaryContent)
-                Text(MessageEditHistoryDate.text(forUnixSeconds: version.editedAt))
+                Text(MessageEditHistoryDate.text(forUnixSeconds: version.editedAt, locale: locale))
                     .font(.caption)
                     .foregroundStyle(WNColor.messageReceivedSecondaryContent)
             }
@@ -356,7 +331,7 @@ private struct MessageEditHistoryVersionRow: View {
     }
 }
 
-/// The full localized date with a shortened time, in the device's locale and clock: "Friday,
+/// The full localized date in the app’s language and the device’s clock: "Friday,
 /// 4 December 2026 at 9:35".
 nonisolated enum MessageEditHistoryDate {
     static let style = Date.FormatStyle()
@@ -368,20 +343,22 @@ nonisolated enum MessageEditHistoryDate {
         .minute()
 
     /// In the app's chosen language, as every other date in the transcript.
-    static func text(forUnixSeconds seconds: UInt64) -> String {
-        Date(timeIntervalSince1970: TimeInterval(seconds)).formatted(style.locale(AppLanguage.currentLocale))
+    static func text(forUnixSeconds seconds: UInt64, locale: Locale) -> String {
+        Date(timeIntervalSince1970: TimeInterval(seconds)).formatted(
+            style.locale(AppLanguage.deviceClockLocale(for: locale)))
     }
 }
 
 /// A read-only sheet's footer (M-9, M-31): one Done, the large primary capsule and the default
 /// action. The sheet adds `.onExitCommand` so Escape still closes it.
 struct ReadOnlySheetFooter: View {
+    @Environment(\.locale) private var locale
     let onDone: () -> Void
 
     var body: some View {
         HStack {
             Spacer()
-            Button(L10n.string("Done"), action: onDone)
+            Button(L10n.string("Done", locale: locale), action: onDone)
                 .wnPrimaryButtonStyle()
                 .keyboardShortcut(.defaultAction)
         }

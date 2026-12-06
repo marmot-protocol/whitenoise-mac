@@ -2,6 +2,7 @@ import MarmotKit
 import SwiftUI
 
 struct GroupModerationSection: View {
+    @Environment(\.locale) private var locale
     let model: GroupSafetyViewModel
     let canModerate: Bool
     let onForgotten: () -> Void
@@ -9,12 +10,12 @@ struct GroupModerationSection: View {
 
     var body: some View {
         if canModerate {
-            Section(L10n.string("Moderation")) {
+            Section(L10n.string("Moderation", locale: locale)) {
                 Button {
                     isPresented = true
                 } label: {
                     HStack {
-                        Label(L10n.string("Reports"), systemImage: "exclamationmark.bubble")
+                        Label(L10n.string("Reports", locale: locale), systemImage: "exclamationmark.bubble")
                         Spacer()
                         if !model.reports.isEmpty {
                             Text(String(model.reports.count))
@@ -32,12 +33,14 @@ struct GroupModerationSection: View {
                         onForgotten()
                     }
                 )
+                .environment(\.locale, locale)
             }
         }
     }
 }
 
 private struct GroupModerationSheet: View {
+    @Environment(\.locale) private var locale
     let model: GroupSafetyViewModel
     let dismiss: () -> Void
     let onForgotten: () -> Void
@@ -47,7 +50,7 @@ private struct GroupModerationSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Text(L10n.string("Moderation"))
+            Text(L10n.string("Moderation", locale: locale))
                 .font(.headline)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20)
@@ -57,9 +60,9 @@ private struct GroupModerationSheet: View {
             Divider()
 
             FittedSheetScrollView(maximumHeight: FittedSheetSize.moderationMaximumScrollHeight) {
-                LazyVStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 12) {
                     if model.reports.isEmpty, !model.isLoadingReports {
-                        Text(L10n.string("No reports to review."))
+                        Text(L10n.string("No reports to review.", locale: locale))
                             .font(.subheadline)
                             .foregroundStyle(WNColor.backgroundContentSecondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -73,7 +76,7 @@ private struct GroupModerationSheet: View {
                     }
 
                     if model.nextReportCursor != nil {
-                        Button(L10n.string("Load more")) {
+                        Button(L10n.string("Load more", locale: locale)) {
                             Task { await model.loadMoreReports() }
                         }
                         .disabled(model.isLoadingReports || model.isModerating)
@@ -91,7 +94,7 @@ private struct GroupModerationSheet: View {
                     Divider()
                         .padding(.top, 8)
 
-                    Button(L10n.string("Delete Local Group"), role: .destructive) {
+                    Button(L10n.string("Delete Local Group", locale: locale), role: .destructive) {
                         showsForgetConfirmation = true
                     }
                     .disabled(model.isModerating)
@@ -103,7 +106,7 @@ private struct GroupModerationSheet: View {
 
             HStack {
                 Spacer()
-                Button(L10n.string("Done"), action: dismiss)
+                Button(L10n.string("Done", locale: locale), action: dismiss)
                     .wnSecondaryButtonStyle()
                     .keyboardShortcut(.cancelAction)
             }
@@ -114,7 +117,7 @@ private struct GroupModerationSheet: View {
         .presentationSizing(.fitted)
         .interactiveDismissDisabled(model.isModerating)
         .confirmationDialog(
-            L10n.string("Dismiss Report"),
+            L10n.string("Dismiss Report", locale: locale),
             isPresented: Binding(
                 get: { dismissingReport != nil },
                 set: { if !$0 { dismissingReport = nil } }
@@ -122,25 +125,26 @@ private struct GroupModerationSheet: View {
             titleVisibility: .visible,
             presenting: dismissingReport
         ) { report in
-            Button(L10n.string("Dismiss")) {
+            Button(L10n.string("Dismiss", locale: locale)) {
                 dismissingReport = nil
                 Task { await dismiss(report) }
             }
-            Button(L10n.string("Cancel"), role: .cancel) {}
+            Button(L10n.string("Cancel", locale: locale), role: .cancel) {}
         }
         .confirmationDialog(
-            L10n.string("Delete local group?"),
+            L10n.string("Delete local group?", locale: locale),
             isPresented: $showsForgetConfirmation,
             titleVisibility: .visible
         ) {
-            Button(L10n.string("Delete Local Group"), role: .destructive) {
+            Button(L10n.string("Delete Local Group", locale: locale), role: .destructive) {
                 Task { await forgetGroup() }
             }
-            Button(L10n.string("Cancel"), role: .cancel) {}
+            Button(L10n.string("Cancel", locale: locale), role: .cancel) {}
         } message: {
             Text(
                 L10n.string(
-                    "This deletes this group’s local history and state without leaving or ending the group for other members. Downloaded media caches on this device are also cleared. Old invitations cannot restore it; ask a member to send a fresh invitation after the reset."
+                    "This deletes this group’s local history and state without leaving or ending the group for other members. Downloaded media caches on this device are also cleared. Old invitations cannot restore it; ask a member to send a fresh invitation after the reset.",
+                    locale: locale
                 )
             )
         }
@@ -167,6 +171,7 @@ private struct GroupModerationSheet: View {
 }
 
 private struct GroupModerationReportCard: View {
+    @Environment(\.locale) private var locale
     let report: ContentReportFfi
     let dismiss: () -> Void
 
@@ -182,7 +187,7 @@ private struct GroupModerationReportCard: View {
             }
             Text(
                 String(
-                    format: L10n.string("Reported by %@"),
+                    format: L10n.string("Reported by %@", locale: locale),
                     DisplayText.short(report.reporter, head: 12, tail: 8)
                 )
             )
@@ -193,13 +198,13 @@ private struct GroupModerationReportCard: View {
                     .textSelection(.enabled)
             }
             SettingsValueRow(
-                title: L10n.string("Message ID"),
+                title: L10n.string("Message ID", locale: locale),
                 value: DisplayText.short(report.messageIdHex, head: 12, tail: 8),
                 isSelectable: true
             )
             HStack {
                 Spacer()
-                Button(L10n.string("Dismiss Report"), action: dismiss)
+                Button(L10n.string("Dismiss Report", locale: locale), action: dismiss)
                     .buttonStyle(.bordered)
             }
         }

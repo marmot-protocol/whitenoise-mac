@@ -300,8 +300,8 @@ private struct PollResultProgressStyle: ProgressViewStyle {
 }
 
 nonisolated enum PollFooter {
-    static func votes(_ count: UInt64) -> String {
-        L10n.plural("%lld votes", count)
+    static func votes(_ count: UInt64, locale: Locale = AppLanguage.currentLocale) -> String {
+        L10n.plural("%lld votes", count, locale: locale)
     }
 
     static func text(poll: MessagePoll, isOpen: Bool, locale: Locale = AppLanguage.currentLocale) -> String {

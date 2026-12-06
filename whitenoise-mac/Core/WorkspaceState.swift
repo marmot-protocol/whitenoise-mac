@@ -183,7 +183,12 @@ final class WorkspaceState {
     /// by `flushPendingDeepLinkIfReady()` from `activateReadyState()`.
     @ObservationIgnored var pendingDeepLinkProfileReference: String?
 
-    var activeAccountId: String?
+    var activeAccountId: String? {
+        didSet {
+            // Two accounts can have the very same group and message open.
+            if activeAccountId != oldValue { messagePendingEditHistory = nil }
+        }
+    }
     var selection: WorkspaceSelection? {
         didSet {
             // A pending delete-confirmation or edit-history sheet belongs to the conversation it

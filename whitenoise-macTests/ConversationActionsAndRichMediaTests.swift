@@ -582,12 +582,29 @@ struct ConversationActionsAndRichMediaTests {
         #expect(host.window.performKeyEquivalent(with: try key("\r", code: 36)))
         #expect(await host.settle { closed })
 
-        // Escape is the sheet's `.onExitCommand`, which an offscreen host window never delivers,
-        // so its wiring is held by the source, as the image gallery's is.
-        let sheetSource = try String(
-            contentsOf: SourceContract.viewsDirectory.appending(path: "MessageEditHistorySheet.swift"), encoding: .utf8
-        ).components(separatedBy: .whitespacesAndNewlines).joined()
+        // An offscreen host does not dispatch onExitCommand. Check Escape on the sheet itself.
+        let sheetSource = try SourceContract.declaration("MessageEditHistoryContentView", in: .messageEditHistory)
+            .components(separatedBy: .whitespacesAndNewlines).joined()
         #expect(sheetSource.contains(".onExitCommand(perform:onClose)"))
+    }
+
+    @Test func changingAccountsDismissesEditHistoryEvenWithTheSameChatSelected() throws {
+        let state = WorkspaceState.preview()
+        let chat = try #require(state.selectedChat)
+        let message = try #require(MessageItem.samples[chat.id]?.first)
+        let nextAccount = try #require(state.signedInAccounts.first { $0.id != state.activeAccountId })
+        state.messagePendingEditHistory = message
+
+        state.activeAccountId = nextAccount.id
+
+        #expect(state.messagePendingEditHistory == nil)
+    }
+
+    @Test func editHistoryLabelsTheOriginalOnlyAfterTheLastPage() {
+        #expect(MessageEditHistoryVersionKind.kind(at: 0, count: 2, hasMore: true) == .current)
+        #expect(MessageEditHistoryVersionKind.kind(at: 1, count: 2, hasMore: true) == .previous)
+        #expect(MessageEditHistoryVersionKind.kind(at: 1, count: 3, hasMore: false) == .previous)
+        #expect(MessageEditHistoryVersionKind.kind(at: 2, count: 3, hasMore: false) == .original)
     }
 
     private static func centerOfText(_ phrase: String, in rep: NSBitmapImageRep) -> CGPoint? {

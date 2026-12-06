@@ -38,6 +38,7 @@ enum SourceContract {
         case contactDetails
         case encryptedPrivateKeyExportSheet
         case group
+        case messageEditHistory
         case messageMedia
         case messengerShell
         case onboardingSignIn
@@ -85,6 +86,7 @@ enum SourceContract {
                     "GroupDetails/GroupMembershipStatusSections.swift",
                     "GroupDetails/GroupsInCommonSection.swift",
                 ]
+            case .messageEditHistory: ["MessageEditHistorySheet.swift"]
             case .messageMedia: ["MessageMediaViews.swift"]
             case .messengerShell: ["MessengerShellView.swift"]
             case .onboardingSignIn: ["Onboarding/OnboardingSignInView.swift"]

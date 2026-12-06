@@ -20,6 +20,7 @@ enum FittedSheetSize {
 /// when the content's height changes afterwards (Poll Votes loads its voters after opening) the
 /// window is refitted to the sheet's new ideal size.
 struct FittedSheetScrollView<Content: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let maximumHeight: CGFloat
     @ViewBuilder let content: () -> Content
     @State private var contentHeight: CGFloat = 0
@@ -30,14 +31,14 @@ struct FittedSheetScrollView<Content: View>: View {
                 content()
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .onGeometryChange(for: CGFloat.self) {
-                        $0.size.height
+                        min($0.size.height, maximumHeight)
                     } action: {
                         contentHeight = $0
                     }
             }
             .scrollBounceBehavior(.basedOnSize)
         }
-        .background(SheetWindowRefitter(contentHeight: contentHeight))
+        .background(SheetWindowRefitter(contentHeight: contentHeight, reduceMotion: reduceMotion))
     }
 }
 
@@ -45,21 +46,47 @@ struct FittedSheetScrollView<Content: View>: View {
 /// keeping the top edge in place. Outside a sheet (a preview) it does nothing.
 private struct SheetWindowRefitter: NSViewRepresentable {
     let contentHeight: CGFloat
+    let reduceMotion: Bool
 
-    func makeNSView(context: Context) -> NSView { NSView() }
+    func makeNSView(context: Context) -> Probe { Probe() }
 
-    func updateNSView(_ view: NSView, context: Context) {
-        _ = contentHeight
-        // After this update's layout, so the hosting view reports the new ideal size.
-        DispatchQueue.main.async {
-            guard let window = view.window, window.isSheet, let hosting = window.contentView else { return }
-            let fitting = hosting.fittingSize.height
-            let current = hosting.frame.height
-            guard fitting > 0, abs(fitting - current) > 0.5 else { return }
-            var frame = window.frame
-            frame.origin.y -= fitting - current
-            frame.size.height += fitting - current
-            window.setFrame(frame, display: true, animate: true)
+    func updateNSView(_ view: Probe, context: Context) {
+        view.reduceMotion = reduceMotion
+        if view.contentHeight != contentHeight {
+            view.contentHeight = contentHeight
+            view.scheduleFit()
+        }
+    }
+
+    final class Probe: NSView {
+        var contentHeight: CGFloat?
+        var reduceMotion = false
+        private var fitScheduled = false
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            scheduleFit()
+        }
+
+        func scheduleFit() {
+            guard window != nil, !fitScheduled else { return }
+            fitScheduled = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                fitScheduled = false
+                guard let window, window.isSheet, let hosting = window.contentView, let screen = window.screen
+                else { return }
+                let fitting = hosting.fittingSize.height
+                guard fitting > 0 else { return }
+                var frame = window.frame
+                let availableHeight = frame.maxY - screen.visibleFrame.minY
+                guard availableHeight > 0 else { return }
+                let height = min(availableHeight, fitting + frame.height - hosting.frame.height)
+                guard abs(height - frame.height) > 0.5 else { return }
+                frame.origin.y = frame.maxY - height
+                frame.size.height = height
+                window.setFrame(frame, display: true, animate: !reduceMotion)
+            }
         }
     }
 }

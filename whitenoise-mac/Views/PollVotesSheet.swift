@@ -11,6 +11,7 @@ import MarmotKit
 import SwiftUI
 
 private struct PollVotesSheetModifier: ViewModifier {
+    @Environment(\.locale) private var locale
     let conversationModel: ConversationViewModel
     let blockedUsersModel: BlockedUsersViewModel
     let voterDisplay: (String) -> ReactionReactorDisplay
@@ -31,6 +32,7 @@ private struct PollVotesSheetModifier: ViewModifier {
                 voterDisplay: voterDisplay,
                 onClose: { conversationModel.dismissPollVotes() }
             )
+            .environment(\.locale, locale)
         }
     }
 }
@@ -53,6 +55,7 @@ extension View {
 /// Voters grouped under each option, with the poll's own tally as each option's count. Every
 /// dependency arrives through `init`, so it previews from fixture pages.
 struct PollVotesSheet: View {
+    @Environment(\.locale) private var locale
     let model: PollVotesViewModel
     let blockedAccountIDs: Set<String>
     let voterDisplay: (String) -> ReactionReactorDisplay
@@ -60,7 +63,7 @@ struct PollVotesSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(L10n.string("Votes"))
+            Text(L10n.string("Votes", locale: locale))
                 .font(.title3.weight(.semibold))
                 .foregroundStyle(WNColor.textPrimary)
                 .accessibilityAddTraits(.isHeader)
@@ -88,15 +91,16 @@ struct PollVotesSheet: View {
 /// The sheet's scrolling content: voters under each option, then paging. Its own view so it can be
 /// drawn outside the `ScrollView`, which an offscreen render leaves blank.
 struct PollVotesList: View {
+    @Environment(\.locale) private var locale
     let model: PollVotesViewModel
     let blockedAccountIDs: Set<String>
     let voterDisplay: (String) -> ReactionReactorDisplay
 
     var body: some View {
-        LazyVStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 18) {
             if model.votes.isEmpty {
                 if model.showsNoVotes {
-                    Text(L10n.string("No votes yet."))
+                    Text(L10n.string("No votes yet.", locale: locale))
                         .font(.subheadline)
                         .foregroundStyle(WNColor.messageReceivedSecondaryContent)
                 }
@@ -115,6 +119,7 @@ struct PollVotesList: View {
 /// The poll's question and turnout, scrolling directly under the title. The list below brings its
 /// own top padding, so this one adds none underneath.
 private struct PollVotesQuestion: View {
+    @Environment(\.locale) private var locale
     let question: String
     let participants: UInt64
 
@@ -125,7 +130,7 @@ private struct PollVotesQuestion: View {
                 .foregroundStyle(WNColor.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
-            Text(PollFooter.votes(participants))
+            Text(PollFooter.votes(participants, locale: locale))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(WNColor.messageReceivedSecondaryContent)
         }
@@ -136,6 +141,7 @@ private struct PollVotesQuestion: View {
 }
 
 private struct PollVoteGroupSection: View {
+    @Environment(\.locale) private var locale
     let group: PollVoteGroup
     let voterDisplay: (String) -> ReactionReactorDisplay
 
@@ -147,7 +153,7 @@ private struct PollVoteGroupSection: View {
                     .foregroundStyle(WNColor.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 8)
-                Text(PollFooter.votes(group.option.votes))
+                Text(PollFooter.votes(group.option.votes, locale: locale))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(WNColor.messageReceivedSecondaryContent)
             }
@@ -162,6 +168,7 @@ private struct PollVoteGroupSection: View {
 }
 
 private struct PollVoterRow: View {
+    @Environment(\.locale) private var locale
     let voter: PollVoter
     let display: ReactionReactorDisplay
 
@@ -174,7 +181,7 @@ private struct PollVoterRow: View {
                 size: 28,
                 isSelected: false
             )
-            Text(display.isSelf ? L10n.string("You") : display.name)
+            Text(display.isSelf ? L10n.string("You", locale: locale) : display.name)
                 .font(.subheadline)
                 .foregroundStyle(WNColor.textPrimary)
                 .lineLimit(1)
@@ -182,9 +189,12 @@ private struct PollVoterRow: View {
                 PollBlockedVoterBadge()
             }
             Spacer(minLength: 8)
-            Text(DisplayText.messageTimestamp(for: Date(timeIntervalSince1970: TimeInterval(voter.votedAt))))
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(WNColor.messageReceivedSecondaryContent)
+            Text(
+                DisplayText.messageTimestamp(
+                    for: Date(timeIntervalSince1970: TimeInterval(voter.votedAt)), locale: locale)
+            )
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(WNColor.messageReceivedSecondaryContent)
         }
         .padding(.vertical, 2)
         .accessibilityElement(children: .combine)
@@ -193,8 +203,9 @@ private struct PollVoterRow: View {
 
 /// Marks a voter this account has blocked. They stay listed because the tally counts them.
 private struct PollBlockedVoterBadge: View {
+    @Environment(\.locale) private var locale
     var body: some View {
-        Text(L10n.string("Blocked"))
+        Text(L10n.string("Blocked", locale: locale))
             .font(.caption2.weight(.semibold))
             .foregroundStyle(WNColor.intentionErrorContent)
             .padding(.horizontal, 6)
@@ -204,6 +215,7 @@ private struct PollBlockedVoterBadge: View {
 }
 
 private struct PollVotesPagingFooter: View {
+    @Environment(\.locale) private var locale
     let model: PollVotesViewModel
 
     var body: some View {
@@ -213,12 +225,12 @@ private struct PollVotesPagingFooter: View {
                 .frame(maxWidth: .infinity)
         }
         if model.failed {
-            Text(L10n.string("Couldn’t load votes."))
+            Text(L10n.string("Couldn’t load votes.", locale: locale))
                 .font(.subheadline)
                 .foregroundStyle(WNColor.intentionErrorContent)
         }
         if model.failed || model.hasMoreAfter {
-            Button(model.failed ? L10n.string("Retry") : L10n.string("Load More")) {
+            Button(model.failed ? L10n.string("Retry", locale: locale) : L10n.string("Load More", locale: locale)) {
                 if model.failed {
                     model.retry()
                 } else {

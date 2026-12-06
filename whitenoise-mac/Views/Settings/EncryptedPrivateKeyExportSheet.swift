@@ -15,7 +15,6 @@ struct EncryptedPrivateKeyExportSheet: View {
 
     @State private var password = ""
     @State private var confirmation = ""
-    @FocusState private var isPasswordFocused: Bool
 
     private var isReady: Bool {
         PrivateKeyExportPasswordEntry.isReady(password: password, confirmation: confirmation)
@@ -33,7 +32,6 @@ struct EncryptedPrivateKeyExportSheet: View {
             VStack(alignment: .leading, spacing: 8) {
                 SecureField(L10n.string("Password"), text: $password)
                     .textFieldStyle(.roundedBorder)
-                    .focused($isPasswordFocused)
                 SecureField(L10n.string("Confirm Password"), text: $confirmation)
                     .textFieldStyle(.roundedBorder)
 
