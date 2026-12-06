@@ -496,11 +496,7 @@ private struct SelectedMessagesDeletionConfirmation: ViewModifier {
         let workspace = messenger.workspace
         Task { @MainActor in
             defer { isDeleting = false }
-            // Act only on the selection the user confirmed, in the chat that is still open.
-            guard let chat = messenger.activeChat(matching: confirmed.chatId),
-                SelectedMessagesDeletion(workspace: workspace, chat: chat) == confirmed
-            else { return }
-            await workspace.deleteSelectedMessages { message in
+            await confirmed.deleteIfCurrent(in: messenger) { message in
                 await FailedSendDiscard.run(message, model: conversationModel, workspace: workspace)
             }
         }
@@ -510,7 +506,7 @@ private struct SelectedMessagesDeletionConfirmation: ViewModifier {
 /// What the selection toolbar's Delete would do right now (M-1). Sorts the selected messages the
 /// same way as `WorkspaceState.deleteSelectedMessages`: only those the user may delete for
 /// everyone are acted on, and failed sends among them are discarded on this device instead.
-private struct SelectedMessagesDeletion: Equatable {
+struct SelectedMessagesDeletion: Equatable {
     let accountId: String?
     let chatId: String
     let subject: ChatConfirmationSubject
@@ -533,6 +529,14 @@ private struct SelectedMessagesDeletion: Equatable {
     }
 
     var hasEligibleMessages: Bool { !sharedIds.isEmpty || !unsentIds.isEmpty }
+
+    /// Apply the answer only while it still describes this window's active selection.
+    func deleteIfCurrent(in messenger: MessengerCommandContext, discardFailedSend: (MessageItem) async -> Void) async {
+        guard let chat = messenger.activeChat(matching: chatId),
+            Self(workspace: messenger.workspace, chat: chat) == self
+        else { return }
+        await messenger.workspace.deleteSelectedMessages(discardFailedSend: discardFailedSend)
+    }
 
     /// The chat's name is part of the snapshot only when the alert quotes it: the Remove alert for
     /// unsent messages never names the chat, so a rename must not close it.
