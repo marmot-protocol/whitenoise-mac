@@ -1922,6 +1922,13 @@ private struct ConversationView: View {
                 .onChange(of: model.dictation.transcript) { _, transcript in
                     writeDictation(transcript.text)
                 }
+                .onChange(of: workspace.draftText) { _, draft in
+                    // The editor acknowledges each dictation write before this update. A different
+                    // draft came from another edit, even if the recognizer has gone quiet.
+                    if let insertion = dictationInsertion, draft != insertion.expectedDraft {
+                        cancelDictation(restoringDraft: false)
+                    }
+                }
                 // Words spoken for one draft never land in another: starting or ending an edit
                 // swaps the draft, and a notice replacing the composer (a block, a removal,
                 // selection mode) takes the field away with the dictation still running.
