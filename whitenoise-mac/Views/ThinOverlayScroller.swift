@@ -5,7 +5,7 @@ import SwiftUI
 /// the edge, with no track. It stays that thin when the pointer is over it, where the system knob
 /// widens and shows a pale rail. AppKit still runs everything else: the knob appears while
 /// scrolling and fades after, and dragging it or clicking where it runs scrolls. The transcript
-/// and the chat list use it.
+/// and the chat list use it, and `installAppWide()` gives it to every other scroll view in the app.
 class ThinOverlayScroller: NSScroller {
     static let knobWidth: CGFloat = 4
     static let edgeInset: CGFloat = 4
@@ -26,10 +26,43 @@ class ThinOverlayScroller: NSScroller {
             ? bounds.minX + Self.edgeInset
             : bounds.maxX - Self.edgeInset - Self.knobWidth
         let capsule = NSRect(x: x, y: knob.minY, width: Self.knobWidth, height: knob.height)
-        // The system overlay knob's contrast: black at half in Light, white at half in Dark, so it
-        // reads on the sidebar's gray as well as on the transcript's white.
-        NSColor.labelColor.withAlphaComponent(0.5).setFill()
+        // Label colour at 30%: black in Light, white in Dark, quiet on the transcript's white and
+        // still visible on the sidebar's gray. The composer's knob uses the same.
+        NSColor.labelColor.withAlphaComponent(0.3).setFill()
         NSBezierPath(roundedRect: capsule, xRadius: Self.knobWidth / 2, yRadius: Self.knobWidth / 2).fill()
+    }
+}
+
+extension ThinOverlayScroller {
+    /// Gives every scroll view in the app the thin knob and the overlay style (Chat Info, Settings,
+    /// sheets), so none shows the system's widening knob and pale rail. Runs once, at launch.
+    static func installAppWide() {
+        _ = swizzleTile
+    }
+
+    private static let swizzleTile: Void = {
+        guard
+            let original = class_getInstanceMethod(NSScrollView.self, #selector(NSScrollView.tile)),
+            let replacement = class_getInstanceMethod(NSScrollView.self, #selector(NSScrollView.wn_thinKnobTile))
+        else { return }
+        method_exchangeImplementations(original, replacement)
+    }()
+}
+
+extension NSScrollView {
+    /// Runs in place of `tile` once `ThinOverlayScroller.installAppWide()` has swapped them; the
+    /// call to itself below is the original `tile`. A scroll view that brings its own scroller
+    /// subclass keeps it. AppKit resets the style when the system's "Show scroll bars" setting
+    /// changes and tiles again, so this puts the overlay style back.
+    @objc fileprivate func wn_thinKnobTile() {
+        wn_thinKnobTile()
+        guard hasVerticalScroller else { return }
+        if let scroller = verticalScroller, type(of: scroller) == NSScroller.self {
+            verticalScroller = ThinOverlayScroller()
+        }
+        if verticalScroller is ThinOverlayScroller, scrollerStyle != .overlay {
+            scrollerStyle = .overlay
+        }
     }
 }
 
