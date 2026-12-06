@@ -178,7 +178,7 @@ private struct GroupModerationReportCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Label(ReportPresentation.title(report.reason), systemImage: "exclamationmark.bubble")
+                Label(ReportPresentation.title(report.reason, locale: locale), systemImage: "exclamationmark.bubble")
                     .font(.subheadline.weight(.semibold))
                 Spacer()
                 Text(Date(timeIntervalSince1970: TimeInterval(report.reportedAt)), style: .date)
