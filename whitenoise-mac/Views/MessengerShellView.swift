@@ -1294,7 +1294,7 @@ private struct ConversationView: View {
                     // so it offers only the standard emoji: custom emoji go out with their images,
                     // which only a new message carries.
                     ComposerGlassWindow(
-                        isPresented: isComposerEmojiPickerPresented && !workspace.isTimelineSelectionMode
+                        isPresented: isComposerEmojiPickerPresented && composerOwnsEscape
                             && !workspace.isRecordingVoiceMessage
                             && workspace.stagedVoiceMessage == nil
                             && ConversationFooterLayout.showsComposer(
@@ -1323,6 +1323,9 @@ private struct ConversationView: View {
                     .padding(.bottom, floatingComposerHeight + 6)
                 }
                 .animation(.snappy(duration: 0.2), value: isComposerEmojiPickerPresented)
+                .onChange(of: composerOwnsEscape) { _, ownsEscape in
+                    if !ownsEscape { isComposerEmojiPickerPresented = false }
+                }
                 .onChange(of: canShowAttachmentMenu) { _, canShow in
                     if !canShow { dismissAttachmentMenu() }
                 }
@@ -1529,6 +1532,12 @@ private struct ConversationView: View {
         }
     }
 
+    private var composerOwnsEscape: Bool {
+        !model.search.isActive && !workspace.isNewChatComposerVisible
+            && session.accountScope?.globalMessageSearch.isActive != true && imageGallery == nil
+            && !isSharedMediaLibraryPresented && sharedMediaViewer == nil && !workspace.isTimelineSelectionMode
+    }
+
     private var canShowAttachmentMenu: Bool {
         !workspace.isTimelineSelectionMode && !workspace.isRecordingVoiceMessage
             && workspace.stagedVoiceMessage == nil && workspace.editingMessageContext == nil
@@ -1629,10 +1638,6 @@ private struct ConversationView: View {
         // words arrive at the caret as they are heard.
         let showsTextField = !workspace.isRecordingVoiceMessage && workspace.stagedVoiceMessage == nil
         let showsDraftContext = workspace.editingMessageContext != nil || workspace.replyDraftContext != nil
-        let composerOwnsEscape =
-            !model.search.isActive && !workspace.isNewChatComposerVisible
-            && session.accountScope?.globalMessageSearch.isActive != true && imageGallery == nil
-            && !isSharedMediaLibraryPresented && sharedMediaViewer == nil && !workspace.isTimelineSelectionMode
         let draftContext = ComposerDraftContextView(
             editing: workspace.editingMessageContext,
             reply: workspace.replyDraftContext,
@@ -2022,6 +2027,7 @@ private struct ConversationView: View {
     /// edits cancels it.
     private func startDictation() {
         guard let draftKey = workspace.selectedComposerDraftKey else { return }
+        composerCaret.focusPreservingSelection()
         let base = workspace.draftText
         dictationInsertion = ComposerDictationInsertion(
             draftKey: draftKey, base: base, range: composerCaret.selection(in: base))

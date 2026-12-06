@@ -34,6 +34,13 @@ struct ComposerEmojiInsertion: Equatable {
 /// and nothing redraws from it. Dictation reads it when it starts: its words go in there (M-180).
 @MainActor
 final class ComposerCaretTracker {
+    weak var textView: NSTextView?
+
+    func focusPreservingSelection() {
+        guard let textView else { return }
+        textView.window?.makeFirstResponder(textView)
+    }
+
     private var selection = NSRange(location: NSNotFound, length: 0)
     private var textLength = 0
 
@@ -775,6 +782,7 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         context.coordinator.onMentionCommand = onMentionCommand
         context.coordinator.onEditCommand = onEditCommand
         context.coordinator.caret = caret
+        caret?.textView = scrollView.documentView as? NSTextView
         context.coordinator.scroll = scroll
         context.coordinator.maxHeight = maxHeight
 
@@ -1097,7 +1105,18 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
             guard let clip = notification.object as? NSClipView,
                 let scrollView = clip.enclosingScrollView ?? (clip.superview as? NSScrollView)
             else { return }
-            scroll?.update(from: scrollView)
+            if notification.name == NSView.frameDidChangeNotification,
+                let textView = scrollView.documentView as? NSTextView
+            {
+                // SwiftUI has applied the new viewport. Remeasure at its width and reconcile the
+                // document height after the field shrinks, outside the representable update.
+                DispatchQueue.main.async { [weak self, weak textView] in
+                    guard let self, let textView else { return }
+                    self.updateMeasuredHeight(for: textView)
+                }
+            } else {
+                scroll?.update(from: scrollView)
+            }
         }
 
         func updateMeasuredHeight(for textView: NSTextView) {
@@ -1126,6 +1145,10 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
             // Past the cap the draft scrolls inside the field, and the field's knob says there is
             // more above or below.
             if let scrollView = textView.enclosingScrollView {
+                let documentHeight = max(contentHeight, scrollView.contentView.bounds.height)
+                if abs(textView.frame.height - documentHeight) > 0.5 {
+                    textView.setFrameSize(NSSize(width: textView.frame.width, height: documentHeight))
+                }
                 scroll?.update(from: scrollView)
             }
         }
