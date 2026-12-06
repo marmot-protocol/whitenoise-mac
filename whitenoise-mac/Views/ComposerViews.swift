@@ -59,12 +59,14 @@ final class ComposerCaretTracker {
 }
 
 /// Where a draft taller than the field is scrolled to, for the field's own scroll knob: the text
-/// view's system scroller is off, because it would take a column beside the text and draw a track
-///. The text view reports here; the knob reads it and drags through it.
+/// view's system scroller is off, because it would take a column beside the text and draw a track.
+/// The text view reports here; the knob reads it and drags through it.
 @MainActor @Observable
 final class ComposerTextScroll {
     /// The draft is taller than the field.
     private(set) var overflows = false
+    /// Expanding can reveal more lines, even if the expanded field currently shows the full draft.
+    var exceedsCollapsedHeight = false
     /// The scrolled offset, 0 at the top of the draft and 1 at its end.
     private(set) var position: CGFloat = 0
     /// The share of the draft in view, 0 to 1.
@@ -1107,6 +1109,10 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
             let usedHeight = layoutManager.usedRect(for: textContainer).height
             let insetHeight = textView.textContainerInset.height * 2
             let contentHeight = ceil(usedHeight + insetHeight)
+            let exceedsCollapsedHeight = contentHeight > ComposerMessageInputMetrics.maxHeight
+            if let scroll, scroll.exceedsCollapsedHeight != exceedsCollapsedHeight {
+                scroll.exceedsCollapsedHeight = exceedsCollapsedHeight
+            }
             // An overflowing draft can expand up to 16 lines or half the window (T08, M-190).
             let isExpandedField = maxHeight > ComposerMessageInputMetrics.maxHeight
             var cap = maxHeight

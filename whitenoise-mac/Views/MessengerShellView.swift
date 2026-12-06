@@ -1223,11 +1223,11 @@ private struct ConversationView: View {
                 }
                 .overlay(alignment: .bottom) {
                     // An overflowing draft shows an expand pill on hover (T08, M-184, M-190).
-                    // An expanded draft keeps its collapse control. Sending folds it back too.
+                    // The same hover control folds it back while there are still extra lines.
                     // Drawn here, over the conversation, because the footer clips what reaches past
                     // its top edge; centred on the field, which starts after the `+`. Its click area
                     // reaches down to the field, so the pointer never crosses a gap to reach it.
-                    if (isExpandPillShown && composerTextScroll.overflows) || isComposerExpanded,
+                    if isExpandPillShown, composerTextScroll.exceedsCollapsedHeight,
                         composerMentionContext.map({ mentionCandidates(for: $0).isEmpty }) ?? true,
                         attachmentMenuOptions == nil,
                         !workspace.isTimelineSelectionMode,
@@ -1251,6 +1251,9 @@ private struct ConversationView: View {
                         )
                         .transition(.opacity)
                     }
+                }
+                .onChange(of: composerTextScroll.exceedsCollapsedHeight) { _, exceedsHeight in
+                    if !exceedsHeight { isComposerExpanded = false }
                 }
                 // Shown at once on hover; hidden only once the pointer has stayed away a moment.
                 // `task(id:)` cancels the pending hide when the pointer comes back.
