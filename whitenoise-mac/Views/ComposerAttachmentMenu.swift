@@ -130,7 +130,8 @@ struct ComposerAttachmentMenu: View {
 
     var body: some View {
         ComposerAttachmentCircle(
-            anchor: anchor, isDisabled: isDisabled, isMenuOpen: menuRequest != nil, open: toggle)
+            anchor: anchor, isDisabled: isDisabled, isMenuOpen: menuRequest != nil, open: toggle
+        )
         .popover(
             isPresented: Binding(
                 get: { popoverPage != nil },
@@ -246,7 +247,9 @@ private struct ComposerAttachmentCircle: View {
                 .background {
                     Circle()
                         .fill(.regularMaterial)
-                        .overlay { Circle().strokeBorder(Color(nsColor: .separatorColor).opacity(0.5), lineWidth: 0.75) }
+                        .overlay {
+                            Circle().strokeBorder(Color(nsColor: .separatorColor).opacity(0.5), lineWidth: 0.75)
+                        }
                 }
         }
     }

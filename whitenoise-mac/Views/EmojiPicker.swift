@@ -531,7 +531,8 @@ private struct ChatEmojiGridContent: View {
                                         disabledEmoji: disabledEmoji, onPick: onPickCustom
                                     )
                                     .reportsFrame(
-                                        .custom, key: "custom-\(group.id)", order: 100 + index, to: railTracker)
+                                        .custom, key: "custom-\(group.id)", order: 100 + index, to: railTracker
+                                    )
                                     // The rail's Custom Emoji control scrolls to the first group.
                                     .id(group.id == groups.first?.id ? "custom" : "custom-\(group.id)")
                                 }
@@ -551,7 +552,8 @@ private struct ChatEmojiGridContent: View {
                                 )
                                 .reportsFrame(
                                     .category(category.id), key: "category-\(category.id)", order: 1000 + index,
-                                    to: railTracker)
+                                    to: railTracker
+                                )
                                 .id("category-\(category.id)")
                             }
                         } else if !standardMatches.isEmpty {

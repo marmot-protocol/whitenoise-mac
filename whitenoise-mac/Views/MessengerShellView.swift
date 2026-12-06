@@ -1245,7 +1245,10 @@ private struct ConversationView: View {
                                 ? ComposerFieldLayout.fieldLeadingWithAttachmentButton / 2 : 0
                         )
                         // Clear of the field: its drawn edge sits `fieldGap` above the field's top.
-                        .padding(.bottom, floatingComposerHeight + ComposerExpandPill.fieldGap - ComposerExpandPill.hitPadding)
+                        .padding(
+                            .bottom,
+                            floatingComposerHeight + ComposerExpandPill.fieldGap - ComposerExpandPill.hitPadding
+                        )
                         .transition(.opacity)
                     }
                 }
@@ -1291,7 +1294,8 @@ private struct ConversationView: View {
                         isPresented: isComposerEmojiPickerPresented && !workspace.isTimelineSelectionMode
                             && !workspace.isRecordingVoiceMessage
                             && workspace.stagedVoiceMessage == nil
-                            && ConversationFooterLayout.showsComposer(for: chat, isBlockedDirectPeer: isBlockedDirectPeer),
+                            && ConversationFooterLayout.showsComposer(
+                                for: chat, isBlockedDirectPeer: isBlockedDirectPeer),
                         pageOpacity: 0.9,
                         onOutsideClick: closeComposerEmojiPicker
                     ) {
@@ -1306,7 +1310,8 @@ private struct ConversationView: View {
                             startsAtCustomEmoji: composerEmojiPickerStartsAtCustom,
                             onDismiss: closeComposerEmojiPicker
                         ) { emoji in
-                            composerEmojiInsertion = ComposerEmojiInsertion(emoji: emoji)
+                            cancelDictation(restoringDraft: false)
+                            composerEmojiInsertion = makeInsertion(emoji: emoji)
                             isComposerEmojiPickerPresented = false
                         }
                     }
@@ -1696,6 +1701,7 @@ private struct ConversationView: View {
                                     ? L10n.string("Getting dictation ready")
                                     : model.dictation.isActive ? L10n.string("Listening…") : L10n.string("Message"),
                                 emojiInsertion: composerEmojiInsertion,
+                                validateInsertion: validateInsertion,
                                 onEmojiInsertionConsumed: { insertionID in
                                     guard composerEmojiInsertion?.id == insertionID else { return }
                                     composerEmojiInsertion = nil
@@ -1862,7 +1868,9 @@ private struct ConversationView: View {
                                         ? ComposerFieldLayout.innerInset : MessagesLayout.composerFieldCornerRadius
                                 )
                                 .padding(.trailing, ComposerFieldLayout.innerInset - 2)
-                                .padding(.bottom, 4 + MessagesLayout.composerInlineControlSize + ComposerFieldLayout.innerInset)
+                                .padding(
+                                    .bottom,
+                                    4 + MessagesLayout.composerInlineControlSize + ComposerFieldLayout.innerInset)
                             }
                         }
                         .accessibilityIdentifier("composer.message")
@@ -1891,6 +1899,7 @@ private struct ConversationView: View {
                     cancelDictation(restoringDraft: false)
                 }
                 .onDisappear {
+                    composerEmojiInsertion = nil
                     cancelDictation(restoringDraft: false)
                 }
             }
@@ -1929,11 +1938,16 @@ private struct ConversationView: View {
     /// arrived stays, as before. Otherwise the staged take is the whole draft, and it is sent only
     /// while it is still the one this stop staged, in the same chat.
     private func sendVoiceRecording() {
-        let draftKey = workspace.selectedComposerDraftKey
+        guard let draftKey = workspace.selectedComposerDraftKey,
+            let recordingURL = workspace.voiceRecordingURL
+        else { return }
         Task {
+            guard workspace.selectedComposerDraftKey == draftKey, workspace.voiceRecordingURL == recordingURL else {
+                return
+            }
             await workspace.finishVoiceRecording()
             guard workspace.selectedComposerDraftKey == draftKey,
-                workspace.stagedVoiceMessage != nil,
+                workspace.stagedVoiceMessage?.fileName == recordingURL.lastPathComponent,
                 workspace.pendingMediaAttachments.count == 1,
                 workspace.draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
                 workspace.editingMessageContext == nil
@@ -1962,6 +1976,29 @@ private struct ConversationView: View {
         isComposerEmojiPickerPresented = false
         composerEmojiPickerClosedAt = Date()
         composerFocusRequester.request()
+    }
+
+    private func makeInsertion(emoji: String, range: NSRange? = nil) -> ComposerEmojiInsertion {
+        ComposerEmojiInsertion(
+            emoji: emoji, range: range, draftKey: workspace.selectedComposerDraftKey,
+            editedMessageID: workspace.editingMessageContext?.targetMessageId,
+            expectedText: workspace.draftText
+        )
+    }
+
+    /// AppKit defers the write until the next main-queue turn. Recheck the live draft and the
+    /// editor at delivery so switching chats, sending, typing or cancelling can supersede it.
+    private func validateInsertion(_ insertion: ComposerEmojiInsertion, editorText: String) -> Bool {
+        guard composerEmojiInsertion?.id == insertion.id else { return false }
+        guard let key = insertion.draftKey, key == workspace.selectedComposerDraftKey,
+            insertion.editedMessageID == workspace.editingMessageContext?.targetMessageId,
+            insertion.expectedText == workspace.draftText, editorText == workspace.draftText
+        else {
+            composerEmojiInsertion = nil
+            cancelDictation(restoringDraft: false)
+            return false
+        }
+        return true
     }
 
     /// Listens into this chat's composer. The field stays as it is and the words go in at the caret
@@ -2001,9 +2038,10 @@ private struct ConversationView: View {
             model.dictation.cancel()
             return
         }
-        let words = DictationTextMerge.insertion(of: text, into: insertion.base, replacing: insertion.range)
+        let words =
+            DictationTextMerge.insertion(of: text, into: insertion.base, replacing: insertion.range)
             ?? (insertion.base as NSString).substring(with: insertion.range)
-        let write = ComposerEmojiInsertion(
+        let write = makeInsertion(
             emoji: words, range: NSRange(location: insertion.range.location, length: insertion.writtenLength))
         insertion.pendingID = write.id
         insertion.pendingLength = (words as NSString).length
@@ -2021,7 +2059,7 @@ private struct ConversationView: View {
         insertion.waitingText = nil
         dictationInsertion = insertion
         if let waiting {
-            writeDictation(waiting)
+            writeDictation(waiting, isFinal: insertion.isFinishing)
         } else if insertion.isFinishing {
             dictationInsertion = nil
         }
@@ -2036,11 +2074,14 @@ private struct ConversationView: View {
         }
         dictationInsertion = nil
         model.dictation.cancel()
-        guard restoringDraft, insertion.pendingID == nil,
+        if let pendingID = insertion.pendingID, composerEmojiInsertion?.id == pendingID {
+            composerEmojiInsertion = nil
+        }
+        guard restoringDraft,
             workspace.selectedComposerDraftKey == insertion.draftKey,
             workspace.draftText == insertion.expectedDraft, insertion.writtenLength > 0 || insertion.range.length > 0
         else { return }
-        composerEmojiInsertion = ComposerEmojiInsertion(
+        composerEmojiInsertion = makeInsertion(
             emoji: (insertion.base as NSString).substring(with: insertion.range),
             range: NSRange(location: insertion.range.location, length: insertion.writtenLength))
     }

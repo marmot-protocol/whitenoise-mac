@@ -323,7 +323,8 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
         func reposition() {
             guard let panel, let hosting, let anchor, let parent = anchor.window else { return }
             let size = hosting.fittingSize
-            let point = parent.convertPoint(toScreen: anchor.convert(NSPoint(x: anchor.bounds.maxX, y: anchor.bounds.maxY), to: nil))
+            let point = parent.convertPoint(
+                toScreen: anchor.convert(NSPoint(x: anchor.bounds.maxX, y: anchor.bounds.maxY), to: nil))
             let frame = NSRect(x: point.x - size.width, y: point.y, width: size.width, height: size.height).integral
             if panel.frame != frame {
                 panel.setFrame(frame, display: true)

@@ -23,6 +23,9 @@ struct ComposerEmojiInsertion: Equatable {
     let id = UUID()
     let emoji: String
     var range: NSRange?
+    var draftKey: WorkspaceState.ComposerDraftKey?
+    var editedMessageID: String?
+    var expectedText: String?
 }
 
 /// Where the field's caret is, kept outside SwiftUI's observation: it changes with every caret move
@@ -112,13 +115,15 @@ struct ComposerScrollKnob: View {
                     DragGesture(minimumDistance: 0)
                         .onChanged { value in
                             guard travel > 0 else { return }
-                            let start = dragStart ?? {
-                                // A press off the knob first brings its centre under the pointer.
-                                let knob = travel * position
-                                let onKnob = value.startLocation.y >= knob && value.startLocation.y <= knob + length
-                                let origin = onKnob ? position : (value.startLocation.y - length / 2) / travel
-                                return max(0, min(1, origin))
-                            }()
+                            let start =
+                                dragStart
+                                ?? {
+                                    // A press off the knob first brings its centre under the pointer.
+                                    let knob = travel * position
+                                    let onKnob = value.startLocation.y >= knob && value.startLocation.y <= knob + length
+                                    let origin = onKnob ? position : (value.startLocation.y - length / 2) / travel
+                                    return max(0, min(1, origin))
+                                }()
                             dragStart = start
                             onScroll(start + value.translation.height / travel)
                         }
@@ -230,6 +235,7 @@ struct ComposerMessageInputView: View {
     @Binding var text: String
     let placeholder: String
     let emojiInsertion: ComposerEmojiInsertion?
+    var validateInsertion: (ComposerEmojiInsertion, String) -> Bool = { _, _ in true }
     let onEmojiInsertionConsumed: (UUID) -> Void
     let mentionInsertion: ComposerMentionInsertion?
     let onMentionInsertionConsumed: (UUID) -> Void
@@ -261,6 +267,7 @@ struct ComposerMessageInputView: View {
                 text: $text,
                 measuredHeight: $measuredHeight,
                 emojiInsertion: emojiInsertion,
+                validateInsertion: validateInsertion,
                 onEmojiInsertionConsumed: onEmojiInsertionConsumed,
                 mentionInsertion: mentionInsertion,
                 onMentionInsertionConsumed: onMentionInsertionConsumed,
@@ -636,6 +643,7 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
     @Binding var text: String
     @Binding var measuredHeight: CGFloat
     let emojiInsertion: ComposerEmojiInsertion?
+    var validateInsertion: (ComposerEmojiInsertion, String) -> Bool = { _, _ in true }
     let onEmojiInsertionConsumed: (UUID) -> Void
     let mentionInsertion: ComposerMentionInsertion?
     let onMentionInsertionConsumed: (UUID) -> Void
@@ -719,8 +727,12 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         textView.insertionPointColor = WNNSColor.textPrimary
         // Selection in ink: black under white text in Light, white under black in Dark (M-195).
         textView.selectedTextAttributes = [
-            .backgroundColor: NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .white : .black },
-            .foregroundColor: NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .black : .white },
+            .backgroundColor: NSColor(name: nil) {
+                $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .white : .black
+            },
+            .foregroundColor: NSColor(name: nil) {
+                $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .black : .white
+            },
         ]
         // Plain text is the baseline; only a mention marker adds attributes on top of it.
         textView.typingAttributes = Self.plainTypingAttributes
@@ -772,7 +784,7 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
             insertion: mentionInsertion,
             in: textView
         )
-        context.coordinator.scheduleEmojiInsertion(emojiInsertion, into: textView)
+        context.coordinator.scheduleEmojiInsertion(emojiInsertion, into: textView, validate: validateInsertion)
         context.coordinator.scheduleFocus(focusRequestID, in: textView)
         DispatchQueue.main.async {
             context.coordinator.updateMeasuredHeight(for: textView)
@@ -846,12 +858,17 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
             self.onEditCommand = onEditCommand
         }
 
-        func scheduleEmojiInsertion(_ insertion: ComposerEmojiInsertion?, into textView: NSTextView) {
+        func scheduleEmojiInsertion(
+            _ insertion: ComposerEmojiInsertion?, into textView: NSTextView,
+            validate: @escaping (ComposerEmojiInsertion, String) -> Bool = { _, _ in true }
+        ) {
             guard let insertion, insertion.id != lastEmojiInsertionID else { return }
             lastEmojiInsertionID = insertion.id
             DispatchQueue.main.async { [self] in
+                guard validate(insertion, textView.string) else { return }
                 let length = (textView.string as NSString).length
-                let selectedRange = insertion.range.flatMap { NSMaxRange($0) <= length ? $0 : nil }
+                let selectedRange =
+                    insertion.range.flatMap { NSMaxRange($0) <= length ? $0 : nil }
                     ?? textView.selectedRange()
                 textView.insertText(insertion.emoji, replacementRange: selectedRange)
                 text.wrappedValue = textView.string
@@ -1088,7 +1105,8 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
             if isExpandedField, let window = textView.window {
                 cap = max(ComposerMessageInputMetrics.maxHeight, min(maxHeight, window.contentLayoutRect.height / 2))
             }
-            let height = isExpandedField
+            let height =
+                isExpandedField
                 ? cap
                 : min(cap, max(ComposerMessageInputMetrics.minHeight, contentHeight))
             if abs(measuredHeight.wrappedValue - height) > 0.5 {
@@ -1508,7 +1526,8 @@ struct ComposerDismissDisc: View {
                     case .destructive:
                         Circle().fill(WNColor.fillDestructive)
                     case .standard:
-                        Circle().fill(colorScheme == .dark ? Color(white: 0.32, opacity: 0.9) : Color.white.opacity(0.85))
+                        Circle().fill(
+                            colorScheme == .dark ? Color(white: 0.32, opacity: 0.9) : Color.white.opacity(0.85))
                     }
                 }
                 .frame(width: hitSize, height: hitSize)
@@ -1535,7 +1554,8 @@ enum PendingMediaDraftTileMetrics {
     static let cornerControlSize: CGFloat = 20
     /// Puts the 16 pt disc 4 pt from the tile's top and trailing edges, the tile's own inset in the
     /// field (M-194).
-    static let cornerControlInset: CGFloat = ComposerFieldLayout.innerInset - (cornerControlSize - ComposerDismissDisc.discSize) / 2
+    static let cornerControlInset: CGFloat =
+        ComposerFieldLayout.innerInset - (cornerControlSize - ComposerDismissDisc.discSize) / 2
 }
 
 struct PendingMediaDraftTile: View {

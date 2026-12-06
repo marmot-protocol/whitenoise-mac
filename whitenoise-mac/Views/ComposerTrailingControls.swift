@@ -97,7 +97,9 @@ private struct ComposerCancelEditButton: View {
                 .labelStyle(.iconOnly)
                 .font(.body.weight(.semibold))
                 .foregroundStyle(.secondary)
-                .frame(width: MessagesLayout.composerInlineControlSize, height: MessagesLayout.composerInlineControlSize)
+                .frame(
+                    width: MessagesLayout.composerInlineControlSize, height: MessagesLayout.composerInlineControlSize
+                )
                 .background(Color(nsColor: .secondarySystemFill), in: Circle())
                 .contentShape(Circle())
         }

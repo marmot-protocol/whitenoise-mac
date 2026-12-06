@@ -1,8 +1,8 @@
 import AppKit
-import Vision
 import MarmotKit
 import SwiftUI
 import Testing
+import Vision
 import os
 
 @testable import whitenoise_mac
