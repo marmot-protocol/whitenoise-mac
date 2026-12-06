@@ -30,8 +30,7 @@ struct SharedMediaLibraryView: View {
     @Binding var category: SharedMediaLibraryCategory
     /// The focused library handles Back once the viewer, composer and chat selection have yielded.
     let handlesEscape: Bool
-    let isViewerPresented: Bool
-    @FocusState private var pageHasFocus: Bool
+    @FocusState private var backHasFocus: Bool
     let onBack: () -> Void
     let onOpenMedia: (SharedMediaViewerPresentation) -> Void
     @Environment(\.locale) private var locale
@@ -99,15 +98,13 @@ struct SharedMediaLibraryView: View {
             SharedMediaLibraryHeader(
                 category: $category,
                 isLoading: model.isLoading && !model.items.isEmpty,
-                onBack: onBack
+                onBack: onBack,
+                backFocus: $backHasFocus
             )
             .sharedMediaHeaderFallbackBackground()
         }
-        .focusable()
-        .focused($pageHasFocus)
-        .focusEffectDisabled()
-        .onChange(of: isViewerPresented, initial: true) { _, isPresented in
-            if !isPresented && handlesEscape { pageHasFocus = true }
+        .onChange(of: handlesEscape, initial: true) { _, canGoBack in
+            if canGoBack { backHasFocus = true }
         }
         .onExitCommand(perform: handlesEscape ? onBack : nil)
         .sharedMediaTopScrollEdgeEffect()
@@ -132,6 +129,7 @@ private struct SharedMediaLibraryHeader: View {
     @Binding var category: SharedMediaLibraryCategory
     let isLoading: Bool
     let onBack: () -> Void
+    let backFocus: FocusState<Bool>.Binding
 
     var body: some View {
         HStack(spacing: 12) {
@@ -143,6 +141,7 @@ private struct SharedMediaLibraryHeader: View {
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
                 }
+                .focused(backFocus)
                 .buttonStyle(.borderless)
                 .help(L10n.string("Back", locale: locale))
                 .accessibilityLabel(L10n.string("Back", locale: locale))

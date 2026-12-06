@@ -1192,7 +1192,6 @@ private struct ConversationView: View {
                     handlesEscape: sharedMediaViewer == nil && session.accountScope?.chatListSelection.isActive != true
                         && workspace.editingMessageContext == nil && workspace.replyDraftContext == nil
                         && !workspace.isRecordingVoiceMessage,
-                    isViewerPresented: sharedMediaViewer != nil,
                     onBack: { isSharedMediaLibraryPresented = false },
                     onOpenMedia: { sharedMediaViewer = $0 }
                 )
