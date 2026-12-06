@@ -43,10 +43,14 @@ struct WNToggle<Label: View>: View {
                         .opacity(isEnabled ? 1 : 0.5)
                 } label: {
                     // Keep the label clickable. The switch owns the keyboard stop and name.
-                    Button { isOn.toggle() } label: { label }
-                        .buttonStyle(.plain)
-                        .focusable(false)
-                        .accessibilityHidden(true)
+                    Button {
+                        isOn.toggle()
+                    } label: {
+                        label
+                    }
+                    .buttonStyle(.plain)
+                    .focusable(false)
+                    .accessibilityHidden(true)
                 }
             case .checkbox:
                 Toggle(isOn: $isOn) { label }.toggleStyle(.checkbox)
