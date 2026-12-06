@@ -61,16 +61,26 @@ final class WindowDragBandView: NSView {
     override func mouseDragged(with event: NSEvent) {
         guard let dragStart, let window, window.isMovable, !window.styleMask.contains(.fullScreen) else { return }
         let mouse = NSEvent.mouseLocation
-        var frame = window.frame
-        frame.origin = NSPoint(
-            x: dragStart.origin.x + mouse.x - dragStart.mouse.x,
-            y: dragStart.origin.y + mouse.y - dragStart.mouse.y)
-        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? window.screen
-        window.setFrameOrigin(window.constrainFrameRect(frame, to: screen).origin)
+        window.setFrameOrigin(
+            NSPoint(
+                x: dragStart.origin.x + mouse.x - dragStart.mouse.x,
+                y: dragStart.origin.y + mouse.y - dragStart.mouse.y))
     }
 
     override func mouseUp(with event: NSEvent) {
-        dragStart = nil
+        defer { dragStart = nil }
+        guard let dragStart, let window, window.isMovable, !window.styleMask.contains(.fullScreen),
+            window.frame.origin != dragStart.origin
+        else { return }
+        // Let a drag cross display edges freely. On release keep the toolbar reachable, including
+        // when the window is taller than the destination display.
+        let mouse = NSEvent.mouseLocation
+        let top = NSPoint(x: mouse.x, y: window.frame.maxY - 1)
+        let screens = NSScreen.screens
+        let screen = screens.first { $0.frame.contains(top) } ?? screens.first { $0.frame.contains(mouse) }
+        if let screen, window.frame.maxY > screen.visibleFrame.maxY {
+            window.setFrameTopLeftPoint(NSPoint(x: window.frame.minX, y: screen.visibleFrame.maxY))
+        }
     }
 
     override func scrollWheel(with event: NSEvent) {
