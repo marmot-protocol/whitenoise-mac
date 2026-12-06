@@ -91,6 +91,29 @@ import Testing
         #expect(Self.chroma(fill) < 0.06)
     }
 
+    /// A primary action in an inactive window uses the same neutral bezel as its secondary action.
+    @Test(arguments: [NSAppearance.Name.aqua, NSAppearance.Name.darkAqua])
+    func inactivePrimaryUsesTheNeutralBezel(appearance: NSAppearance.Name) throws {
+        let primary = try Self.fillOfButton(appearance: appearance) {
+            Button {
+            } label: {
+                Text("Save").frame(minWidth: 96).padding(8)
+            }
+            .wnPrimaryButtonStyle()
+            .environment(\.appearsActive, false)
+        }
+        let secondary = try Self.fillOfButton(appearance: appearance) {
+            Button {
+            } label: {
+                Text("Save").frame(minWidth: 96).padding(8)
+            }
+            .wnSecondaryButtonStyle()
+            .environment(\.appearsActive, false)
+        }
+
+        #expect(Self.distance(primary, secondary) < 0.06)
+    }
+
     /// Native `.wnDestructiveButtonStyle()` renders systemRed when enabled and dims when disabled
     /// so a gated destructive confirmation never reads as armed before its gate is cleared.
     @Test(arguments: [NSAppearance.Name.aqua, NSAppearance.Name.darkAqua])
@@ -144,6 +167,7 @@ import Testing
                 .padding(8)
                 .background(WNColor.backgroundPrimary)
                 .environment(\.colorScheme, scheme)
+                .environment(\.appearsActive, true)
         )
         renderer.scale = 2
 

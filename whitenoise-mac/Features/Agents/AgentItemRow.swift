@@ -467,8 +467,7 @@ private struct AgentChoiceButtons: View {
                     Text(verbatim: choice.label)
                         .lineLimit(2)
                 }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
+                .wnSecondaryButtonStyle()
                 .controlSize(.regular)
                 .disabled(isDisabled || actions.isSending(request))
             }
@@ -600,21 +599,19 @@ private struct AgentQuestionForm: View {
                         Group {
                             if asked.isSecret {
                                 SecureField(L10n.string("Answer"), text: textBinding(asked.id))
-                                    .textFieldStyle(.roundedBorder)
                             } else {
                                 TextField(L10n.string("Answer"), text: textBinding(asked.id), axis: .vertical)
                                     .lineLimit(1...5)
-                                    .textFieldStyle(.roundedBorder)
                             }
                         }
+                        .textFieldStyle(.roundedBorder)
                     }
                 }
             }
             Button(L10n.string("Send Answer")) {
                 actions.send(request)
             }
-            .buttonStyle(.borderedProminent)
-            .buttonBorderShape(.capsule)
+            .wnPrimaryButtonStyle()
             .disabled(isDisabled || replies.isEmpty || actions.isSending(request))
         }
     }

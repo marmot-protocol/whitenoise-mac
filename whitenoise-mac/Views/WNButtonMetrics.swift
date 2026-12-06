@@ -10,25 +10,11 @@
 
 import SwiftUI
 
-/// The outline a push button's ground is cut to.
-///
-/// Two shapes rather than a free radius, because the choice is not per-button taste: it is which
-/// *screen* a button is standing on. Everything inside the app's chrome draws `rounded` — a
-/// sheet's confirm, an invite's `Accept`, a row's action — because that is `WnButton`
-/// (`lib/widgets/wn_button.dart`), and those buttons sit among cards and fields that are all cut
-/// the same way.
-///
-/// `capsule` is the onboarding shape, and it comes from `wn-ios-prototype`'s `WelcomeView`, which
-/// reaches for `.buttonStyle(.glass)` and `.glassProminent` and then names **no**
-/// `buttonBorderShape` at all. That omission is the design: Liquid Glass's own default border
-/// shape is a capsule, so the prototype's two welcome actions are pills. The mac pane used to
-/// override that back to a 12pt rounded rectangle, which is the whole of the mismatch.
-///
-/// Not `nonisolated` on purpose — see `WNButtonMetrics` below.
+/// Shared push-button shapes (C15). Text buttons use capsules by default.
 enum WNButtonShape: Sendable {
-    /// The app's default: a rounded rectangle at `WNButtonMetrics.cornerRadius(for:)`.
+    /// A rounded rectangle at `WNButtonMetrics.cornerRadius(for:)`.
     case rounded
-    /// A pill. The onboarding pane, and anywhere else a button stands alone on a bare surface.
+    /// The standard shape for a text button.
     case capsule
     /// A circle. Icon-only controls in the composer, voice recording, and dictation bars.
     case circle
@@ -153,8 +139,7 @@ private struct WNPrimaryButtonChrome: ViewModifier {
     }
 }
 
-/// Applies native neutral `.bordered` chrome, matching `\.wnButtonShape` when a pane requests
-/// capsules (e.g. onboarding) while letting macOS own hover, pressed, focus and non-key states.
+/// Applies native neutral `.bordered` chrome, using the shape selected by `\.wnButtonShape`.
 private struct WNSecondaryButtonChrome: ViewModifier {
     @Environment(\.controlSize) private var controlSize
     @Environment(\.wnButtonShape) private var shape
@@ -204,20 +189,14 @@ private struct WNPushButtonBody: View {
     @Environment(\.appearsActive) private var appearsActive
 
     var body: some View {
-        if !isEnabled {
+        if tier == .primary && isEnabled && appearsActive {
             Button(configuration)
-                .foregroundStyle(WNColor.fillContentDisabled)
-                .buttonStyle(.bordered)
+                .tint(WNColor.fillPrimary)
+                .buttonStyle(.borderedProminent)
         } else {
-            switch tier {
-            case .primary where appearsActive:
-                Button(configuration)
-                    .tint(WNColor.fillPrimary)
-                    .buttonStyle(.borderedProminent)
-            case .primary, .secondary:
-                Button(configuration)
-                    .buttonStyle(.bordered)
-            }
+            Button(configuration)
+                .foregroundStyle(isEnabled ? AnyShapeStyle(.foreground) : AnyShapeStyle(WNColor.fillContentDisabled))
+                .buttonStyle(.bordered)
         }
     }
 }

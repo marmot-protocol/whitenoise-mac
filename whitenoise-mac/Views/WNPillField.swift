@@ -1,16 +1,9 @@
-import AppKit
 import SwiftUI
 
-/// Sizes for the pill search fields (C15, M-81).
-///
-/// One height per control size, so a field and the push buttons beside it line up. Only search
-/// fields are pills; every other text field is Apple's own `.roundedBorder` field.
+/// Matching heights for capsule fields and their adjacent buttons (C15).
 enum WNPillFieldMetrics {
     static let horizontalPadding: CGFloat = 12
-    /// The focus cue (M-42, owner decision 2026-12-02): a 1 pt line just outside the field at 30%
-    /// primary opacity, replacing the earlier 2.5 pt halo at 18%. The sidebar search's
-    /// `MessagesLayout.focusHaloWidth` / `focusHaloOpacity` carry the same values; they are kept
-    /// here so the pill family does not depend on that branch. Converge on one when both land.
+    /// The focus line sits just outside the field (C15, M-96).
     static let focusHaloWidth: CGFloat = 1
     static let focusHaloOpacity: Double = 0.3
 
@@ -67,8 +60,11 @@ private struct WNPillFieldChrome: ViewModifier {
                 .focused($isFocused)
                 .padding(.horizontal, WNPillFieldMetrics.horizontalPadding)
                 .frame(minHeight: WNPillFieldMetrics.height(for: controlSize))
-                .background { MessagesSearchFieldBackground() }
-                .contentShape(Capsule(style: .continuous))
+                .background {
+                    MessagesSearchFieldBackground()
+                        .contentShape(Capsule(style: .continuous))
+                        .onTapGesture { isFocused = true }
+                }
                 .overlay {
                     if isFocused { WNPillFocusHalo(cornerRadius: nil) }
                 }
@@ -99,45 +95,9 @@ private struct WNPillFocusHalo: View {
     }
 }
 
-/// A read-only value with its actions as one pill (C15): a key with Copy, QR or Reveal.
-///
-/// The value is selectable text; the actions are the caller's borderless glyph buttons, which keep
-/// their own help and accessibility labels.
-struct WNPillValueRow<Actions: View>: View {
-    let value: String
-    @ViewBuilder let actions: Actions
-
-    @Environment(\.controlSize) private var controlSize
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Text(verbatim: value)
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            actions
-                .buttonStyle(.borderless)
-        }
-        .padding(.leading, WNPillFieldMetrics.horizontalPadding)
-        .padding(.trailing, 8)
-        .frame(minHeight: WNPillFieldMetrics.height(for: controlSize))
-        .background { MessagesSearchFieldBackground() }
-    }
-}
-
-#Preview("Pill value row") {
-    WNPillValueRow(value: "npub1qy88wumn8ghj7mn0wvhxcmmv9uq3zamnwvaz7tmwdaehgu3wd3skuep0") {
-        Button {
-        } label: {
-            Image(systemName: "doc.on.doc")
-        }
-        Button {
-        } label: {
-            Image(systemName: "qrcode")
-        }
-    }
-    .padding()
+#Preview("Capsule search field") {
+    @Previewable @State var query = ""
+    TextField(L10n.string("Search"), text: $query)
+        .wnPillField()
+        .padding()
 }
