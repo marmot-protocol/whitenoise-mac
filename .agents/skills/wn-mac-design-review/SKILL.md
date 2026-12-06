@@ -12,7 +12,7 @@ screenshot capture each need authorization from the requester.
 
 ## Evidence
 
-- The complete diff, including relevant new files, and the surrounding views it changes.
+- For a change, read the complete diff, relevant new files and surrounding views. For a screen review, read the views and interaction paths that make up the requested screen.
 - The screen plan and the issue, if there are any.
 - Screenshots only when someone supplied them. Say what an image shows and what only code or running
   the app can establish. Without screenshots, review the source and say so; don't launch or capture
@@ -20,7 +20,7 @@ screenshot capture each need authorization from the requester.
 
 ## Lenses
 
-Check only the guide entries that apply to the change, not the whole app:
+Choose the guide entries for the requested screen or change.
 
 | Change touches | Review against |
 | --- | --- |
@@ -31,7 +31,7 @@ Check only the guide entries that apply to the change, not the whole app:
 | Conversation and media | T01–T14, D01–D08: rows, bubbles, composer, files and consent |
 | Motion and feedback | M01–M10, E01–E08: native motion, notices, empty states, download feedback |
 
-Then ask, on the lines the diff touches:
+Apply these checks to the changed lines or to the named screen when reviewing it directly.
 
 1. **Native first.** Is each region a system component or one from `components.md`? For each custom
    control: which system or White Noise component does it imitate, and why wasn't that used?

@@ -82,7 +82,7 @@ A screen never mixes two answers for the same role.
 | `AvatarView` / `AvatarChromeModifier` | Initials avatar with colors from `AvatarPalette`. | Don't recolor: the hashing matches the other clients. | `Views/MessengerDesign.swift` |
 | `ProfileImageAvatarView` | A profile image with an initials fallback. | Accepts a local image or a sanitized picture URL. | `Views/ComposerViews.swift` |
 | `ChatAvatarPinBadge` | The pin mark on a pinned chat's avatar. | | `Views/MessengerDesign.swift` |
-| `ChatListSelectionMark` / `ChatListSelectionIndicator` | The chat-row check of the old selection mode. | Legacy: don't adopt. Chats have no checkmarks and no selection mode (K10, M-109). | `Views/ChatListSelectionIndicator.swift` |
+| `ChatListSelectionMark` / `ChatListSelectionIndicator` | The chat-row check of the old selection mode. | Develop uses these marks for batch selection. Redesigned chat rows use Finder-style selection without checkmarks (K10, M-109). | `Views/ChatListSelectionIndicator.swift` |
 | `UnreadMessagesDivider` | The "New messages" rule in the transcript. | Placed by the transcript. | `Views/UnreadMessagesDivider.swift` |
 | `GlassSeparator` | The hairline between custom regions. | Let List and Form draw their own (G06). | `Views/MessengerDesign.swift` |
 
