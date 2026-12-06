@@ -680,7 +680,7 @@ struct MessageBubble: View {
         // `maxWidth` frames formed an underdetermined flexible-width system that SwiftUI
         // re-solved on every `sizeThatFits` — and the transcript's lazy stack issues dozens
         // of those per row while resolving the bottom scroll anchor. Frame-alignment is a
-        // single deterministic pass with the same result: bubble pinned to its side, ≥72pt
+        // single deterministic pass with the same result: bubble pinned to its side, the strip's reserve
         // gutter opposite. See whitenoise-mac#205 (scroll-layout hangs).
         MessageRowContentStack(isOutgoing: message.isOutgoing, spacing: Self.contentSpacing) {
             if showsSenderIdentity, cluster.startsCluster {
@@ -789,7 +789,10 @@ struct MessageBubble: View {
         } action: { width in
             contentWidth = width
         }
-        .overlay(alignment: message.isOutgoing ? .leading : .trailing) {
+        // Level with the sticker itself, not the middle of its name, reactions and footer.
+        .overlay(
+            alignment: Alignment(horizontal: message.isOutgoing ? .leading : .trailing, vertical: .messageRowBodyCenter)
+        ) {
             if !usesBubbleSurface {
                 inlineActions
             }
@@ -828,7 +831,9 @@ struct MessageBubble: View {
         }
         .frame(maxWidth: 660, alignment: message.isOutgoing ? .trailing : .leading)
         .frame(maxWidth: .infinity, alignment: message.isOutgoing ? .trailing : .leading)
-        .padding(message.isOutgoing ? .leading : .trailing, 72)
+        // The open side keeps room for the hover strip's React, Reply and More (reaching into the
+        // side margin), so a full-width bubble in a narrow pane never has the strip drawn over it.
+        .padding(message.isOutgoing ? .leading : .trailing, Self.openSideReserve)
         // A sent bubble ends on the side line at rest and steps in while selecting, clear of
         // selection mode's mark column.
         .padding(
@@ -1296,6 +1301,11 @@ struct MessageBubble: View {
 
     /// Breathing room between the hover strip and the bubble edge.
     private static let inlineActionBubbleGap: CGFloat = 8
+
+    /// The room a bubble leaves on its open side: the strip's three standing controls and their
+    /// gap, less what the strip may borrow from the side margin.
+    static let openSideReserve: CGFloat =
+        MessageInlineActions.width(controlCount: 3) + inlineActionBubbleGap - inlineActionMarginReach
 
     private var inlineActionOffset: CGFloat {
         inlineActionWidth + Self.inlineActionBubbleGap
@@ -4580,9 +4590,10 @@ struct MessageReplyContextView: View {
         .buttonStyle(.plain)
         .pointerStyle(.link)
         .help(L10n.string("Show replied-to message"))
-        // iOS's quote card: its bar clear of the rounded corner, 6 pt elsewhere (M-197).
+        // iOS's quote card: its bar clear of the rounded corner, a two-line quote clear of the
+        // trailing one, 6 pt above and below (M-197).
         .padding(.leading, MessageReplyMediaLayout.innerCornerRadius)
-        .padding(.trailing, MessageReplyMediaLayout.outerInset)
+        .padding(.trailing, 10)
         .padding(.vertical, MessageReplyMediaLayout.outerInset)
         // An inset one step into the bubble it sits in, not a window-colored card: on the sent
         // bubble that is the opposite polarity from the window, so the quote's text takes the
