@@ -334,8 +334,9 @@ nonisolated enum MessageEditHistoryDate {
         .hour()
         .minute()
 
+    /// In the app's chosen language, as every other date in the transcript.
     static func text(forUnixSeconds seconds: UInt64) -> String {
-        Date(timeIntervalSince1970: TimeInterval(seconds)).formatted(style)
+        Date(timeIntervalSince1970: TimeInterval(seconds)).formatted(style.locale(AppLanguage.currentLocale))
     }
 }
 
