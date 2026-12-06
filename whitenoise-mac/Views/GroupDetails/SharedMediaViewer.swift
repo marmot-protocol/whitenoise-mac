@@ -339,7 +339,7 @@ private struct SharedMediaViewerPage: View {
                 if let player {
                     VideoPlayer(player: player)
                         .overlay {
-                            VideoHoverPlayPauseButton(player: player, isHovering: isHoveringVideo)
+                            VideoHoverPlayPauseButton(player: player, isHovering: isHoveringVideo, size: .viewer)
                         }
                         .onHover { isHoveringVideo = $0 }
                         .onAppear { player.play() }

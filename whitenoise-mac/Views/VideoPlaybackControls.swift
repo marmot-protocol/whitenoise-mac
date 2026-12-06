@@ -21,18 +21,40 @@ extension AVPlayer {
     }
 }
 
-/// The round disc drawn over a video frame: iOS's transcript tile
-/// (`VideoPreviewPlayOverlay(diameter: 34, style: .transcriptTile)`), a 17 pt semibold glyph on
-/// black at 0.4. White in both appearances, since a video frame is not light or dark in a way the
-/// palette can know.
+/// The round disc drawn over a video frame: a semibold glyph on black at 0.4, white in both
+/// appearances, since a video frame is not light or dark in a way the palette can know. Sized as
+/// Apple's apps size it: Messages' play disc on a video in the transcript, Photos' and QuickTime's
+/// in the middle of a video filling the window.
 struct VideoPlaybackDisc: View {
+    enum Size {
+        /// A video in a message bubble.
+        case tile
+        /// A video filling the full-window viewer.
+        case viewer
+
+        var diameter: CGFloat {
+            switch self {
+            case .tile: 44
+            case .viewer: 72
+            }
+        }
+
+        var glyph: CGFloat {
+            switch self {
+            case .tile: 20
+            case .viewer: 30
+            }
+        }
+    }
+
     let systemName: String
+    var size: Size = .tile
 
     var body: some View {
         Image(systemName: systemName)
-            .font(.system(size: 17, weight: .semibold))
+            .font(.system(size: size.glyph, weight: .semibold))
             .foregroundStyle(WNColor.fillContentQuaternary)
-            .frame(width: 34, height: 34)
+            .frame(width: size.diameter, height: size.diameter)
             .background(Color.black.opacity(0.4), in: Circle())
     }
 }
@@ -43,12 +65,13 @@ struct VideoPlaybackDisc: View {
 struct VideoHoverPlayPauseButton: View {
     let player: AVPlayer
     let isHovering: Bool
+    var size: VideoPlaybackDisc.Size = .tile
     @State private var isPlaying = false
 
     var body: some View {
         let label = isPlaying ? L10n.string("Pause") : L10n.string("Play")
         Button(action: toggle) {
-            VideoPlaybackDisc(systemName: isPlaying ? "pause.fill" : "play.fill")
+            VideoPlaybackDisc(systemName: isPlaying ? "pause.fill" : "play.fill", size: size)
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -76,7 +99,7 @@ struct VideoHoverPlayPauseButton: View {
 #Preview("Video playback discs") {
     HStack(spacing: 16) {
         VideoPlaybackDisc(systemName: "play.fill")
-        VideoHoverPlayPauseButton(player: AVPlayer(), isHovering: true)
+        VideoHoverPlayPauseButton(player: AVPlayer(), isHovering: true, size: .viewer)
     }
     .padding(24)
     .background(Color.gray)
