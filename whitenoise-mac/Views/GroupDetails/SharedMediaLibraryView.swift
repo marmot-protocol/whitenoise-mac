@@ -30,6 +30,8 @@ struct SharedMediaLibraryView: View {
     @Binding var category: SharedMediaLibraryCategory
     /// The focused library handles Back once the viewer, composer and chat selection have yielded.
     let handlesEscape: Bool
+    let isViewerPresented: Bool
+    @FocusState private var pageHasFocus: Bool
     let onBack: () -> Void
     let onOpenMedia: (SharedMediaViewerPresentation) -> Void
     @Environment(\.locale) private var locale
@@ -100,6 +102,12 @@ struct SharedMediaLibraryView: View {
                 onBack: onBack
             )
             .sharedMediaHeaderFallbackBackground()
+        }
+        .focusable()
+        .focused($pageHasFocus)
+        .focusEffectDisabled()
+        .onChange(of: isViewerPresented, initial: true) { _, isPresented in
+            if !isPresented && handlesEscape { pageHasFocus = true }
         }
         .onExitCommand(perform: handlesEscape ? onBack : nil)
         .sharedMediaTopScrollEdgeEffect()
