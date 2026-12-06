@@ -3,14 +3,12 @@ import QuartzCore
 import SwiftUI
 
 extension View {
-    /// Masks a `List`'s rows: hidden under the toolbar (above the scroll view's top content inset),
-    /// then opaque down to `fadeHeight + coveredHeight` above the list's bottom edge, fading out to
-    /// transparent over the last `coveredHeight`.
+    /// Fades a `List`'s rows out over a band at its bottom: opaque down to `fadeHeight + coveredHeight`
+    /// above the list's bottom edge, transparent over the last `coveredHeight`.
     ///
-    /// Under the toolbar the controls sit on a clean band, and the system's top scroll edge effect
-    /// still shows its soft tail just below it. The mask is a layer mask on the list's clip view
-    /// (the rows), not a SwiftUI `mask` over the whole list: the edge effect is drawn beside the clip
-    /// view, and masking the list loses it, leaving a hard cut.
+    /// The fade is a layer mask on the list's clip view (the rows), not a SwiftUI `mask` over the
+    /// whole list: the system's top scroll edge effect under the toolbar is drawn beside the clip
+    /// view, and masking the list weakens it to a hard cut.
     func sidebarRowFade(fadeHeight: CGFloat, coveredHeight: CGFloat) -> some View {
         background(SidebarRowFadeInstaller(fadeHeight: fadeHeight, coveredHeight: coveredHeight))
     }
@@ -57,9 +55,7 @@ private struct SidebarRowFadeInstaller: NSViewRepresentable {
             detach()
             self.clipView = clipView
             clipView.wantsLayer = true
-            let clear = NSColor.clear.cgColor
-            let black = NSColor.black.cgColor
-            fade.colors = [clear, clear, black, black, clear, clear]
+            fade.colors = [NSColor.black.cgColor, NSColor.black.cgColor, NSColor.clear.cgColor, NSColor.clear.cgColor]
             clipView.layer?.mask = fade
             // The mask lives in the clip view's bounds, which move as the list scrolls.
             clipView.postsBoundsChangedNotifications = true
@@ -85,8 +81,6 @@ private struct SidebarRowFadeInstaller: NSViewRepresentable {
             guard let clipView else { return }
             let bounds = clipView.bounds
             guard bounds.height > 0 else { return }
-            // The toolbar's lower edge: the top content inset the scroll view keeps rows clear of.
-            let toolbarHeight = (clipView.superview as? NSScrollView)?.contentInsets.top ?? clipView.contentInsets.top
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             fade.frame = bounds
@@ -94,8 +88,7 @@ private struct SidebarRowFadeInstaller: NSViewRepresentable {
             // growing downward, so its gradient runs top to bottom, otherwise bottom to top.
             let clearStart = max(0, min(1, (bounds.height - coveredHeight) / bounds.height))
             let fadeStart = max(0, min(clearStart, (bounds.height - coveredHeight - fadeHeight) / bounds.height))
-            let shownStart = max(0, min(fadeStart, toolbarHeight / bounds.height))
-            fade.locations = [0, shownStart, shownStart, fadeStart, clearStart, 1].map { NSNumber(value: Double($0)) }
+            fade.locations = [0, NSNumber(value: fadeStart), NSNumber(value: clearStart), 1]
             fade.startPoint = CGPoint(x: 0.5, y: clipView.isFlipped ? 0 : 1)
             fade.endPoint = CGPoint(x: 0.5, y: clipView.isFlipped ? 1 : 0)
             CATransaction.commit()
