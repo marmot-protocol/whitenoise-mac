@@ -138,14 +138,13 @@ struct MessengerShellView: View {
         }
         .environment(\.hasWindowTopNoticeBand, true)
         .animation(reduceMotion ? .none : .smooth(duration: 0.2), value: workspace.isOffline)
-        // Above the conversation pane rather than inside it: the image gallery is an overlay on
-        // the transcript, and a download started from the gallery has to confirm itself over the
-        // gallery, not underneath it.
+        // Above the conversation pane rather than inside it, so a notice shows over the image
+        // gallery, which is an overlay on the transcript. A download confirms itself with no notice:
+        // the file is simply saved.
         .overlay(alignment: .bottomLeading) {
             VStack(alignment: .leading, spacing: 0) {
                 ModerationReportToast(reporter: session.accountScope?.moderationReporter)
                 RefusedIntentToast(model: session.accountScope?.refusedIntents)
-                MediaDownloadFeedbackToast()
             }
         }
         .focusedSceneValue(
