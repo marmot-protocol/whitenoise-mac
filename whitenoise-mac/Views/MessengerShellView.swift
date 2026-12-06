@@ -2142,7 +2142,6 @@ private struct EmptyConversationView: View {
 /// the window carries the message once instead of twice.
 private struct EmptyDetailView: View {
     @Environment(WorkspaceState.self) private var workspace
-    @Environment(SessionState.self) private var session
     @Environment(\.locale) private var locale
     var deviceLinking: DeviceLinkingViewModel? = nil
     var onOpenDevicesSettings: () -> Void = {}
@@ -2200,7 +2199,7 @@ private struct EmptyDetailView: View {
                     }
                 }
             } else if workspace.hasNoChats {
-                NoChatsDetailState(offersNewChat: offersNewChat) {
+                NoChatsDetailState(offersNewChat: !workspace.isNewChatComposerVisible) {
                     workspace.showNewChat()
                 }
             } else {
@@ -2215,15 +2214,6 @@ private struct EmptyDetailView: View {
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
     }
 
-    /// Whether the pane may offer New Chat. Not while the sidebar is already doing something
-    /// else with the user's attention — composing a chat or group, showing another filter, or
-    /// searching — so the window never holds two competing calls to action, or a dimmed one.
-    private var offersNewChat: Bool {
-        !workspace.isNewChatComposerVisible
-            && workspace.chatListFilter == .active
-            && workspace.searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && session.accountScope?.globalMessageSearch.isActive != true
-    }
 }
 
 /// The detail pane for an account with no chats at all: the full Apple empty state, with a

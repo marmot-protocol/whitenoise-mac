@@ -3,8 +3,8 @@
 //  whitenoise-mac
 //
 //  The quiet notice a pane shows when it has nothing to list: a line of title,
-//  an optional line of detail and an optional glyph. The chat list's own empty
-//  states pass no glyph, as Apple's lists do (M-25).
+//  an optional line of detail and an optional glyph. Empty chat filters use their own
+//  symbols so Unread, Invitations and Archived remain recognizable (N03).
 //
 //  It exists because `ContentUnavailableView` is drawn for a full iPhone screen
 //  — a ~50pt glyph over a title in the `.title2` range — and the panes that use
