@@ -1701,7 +1701,7 @@ struct AccountTests: WorkspaceTestSupport {
 
         #expect(state.activeAccountId == "Backup Account")
         #expect(router.accountID == "Backup Account")
-        #expect(router.page == .overview)
+        #expect(router.page == .profile)
         #expect(router.pendingPage == nil)
         #expect(UserDefaults.standard.string(forKey: WorkspaceState.activeAccountKey) == "Backup Account")
         #expect(state.selection == nil)
