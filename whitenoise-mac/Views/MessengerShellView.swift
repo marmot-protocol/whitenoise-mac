@@ -1083,9 +1083,8 @@ private struct ConversationView: View {
                     }
                 }
                 .overlay(alignment: .bottom) {
-                    // True exactly when the branch below shows `PendingGroupInviteComposerNotice`.
-                    let showsPendingInvitePrompt = PendingGroupInviteComposerNotice.isShown(
-                        for: chat, isBlockedDirectPeer: isBlockedDirectPeer)
+                    let showsInvitationActions =
+                        chat.pendingConfirmation && chat.lifecycle.allowsMessaging && !chat.isNoLongerMember
                     let declineInvite: (_ confirmAdminStepDown: @escaping @MainActor () async -> Bool) async -> Void = {
                         [workspace, chat, advisory = session.accountScope?.groupChangeAdvisory] confirm in
                         await workspace.declineGroupInvite(for: chat, confirmAdminStepDown: confirm, advisory: advisory)
@@ -1150,7 +1149,7 @@ private struct ConversationView: View {
                             // covers it. On every OS for now; once the native bottom scroll edge lands
                             // (PR 7), gate this to before macOS 26.
                             .background {
-                                if showsPendingInvitePrompt || isBlockedDirectPeer {
+                                if showsInvitationActions {
                                     MessagesComposerBarBackground()
                                         .ignoresSafeArea(edges: .bottom)
                                 }
