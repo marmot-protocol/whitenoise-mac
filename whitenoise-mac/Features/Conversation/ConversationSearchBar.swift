@@ -1,16 +1,17 @@
 import SwiftUI
 
-/// The in-conversation Find bar pinned under the conversation header (M-26): one search field with
-/// the match count inside it, joined previous/next arrows, and Done.
+/// The in-conversation Find bar pinned under the conversation header (M-26): Close Find, one search
+/// field with the match count inside it, and joined previous/next arrows.
 ///
-/// The three sit together at the trailing edge, under the toolbar's Find button, with the field
-/// bounded so the count stays beside the query instead of a window's width away from it; the field
-/// gives up width first as the pane narrows. The arrows and Done take the field's capsule shape
-/// and height.
+/// The three sit on the transcript's leading 16 pt line, in that order, as floating glass controls of
+/// one 36 pt height: a round ✕ that closes Find, the glass field, and one capsule holding both
+/// arrows. The field is bounded so the count stays beside the query instead of a window's width
+/// away from it, and it gives up width first as the pane narrows, down to `minFieldWidth`.
 ///
-/// Return and `⇧⌘G` / ↑ step to the previous (older / higher) match, `⌘G` / ↓ steps to the next (newer /
-/// lower) match, both disabling at their boundaries (and with no matches), and Done or Escape
-/// closes.
+/// The ✕ circle closes Find; the small ✕ inside the field only clears the query. Return and
+/// `⇧⌘G` / ↑ step to the previous (older / higher) match, `⌘G` / ↓ steps to the next (newer /
+/// lower) match, both disabling at their boundaries (and with no matches), and the ✕ circle or
+/// Escape closes.
 struct ConversationSearchBar: View {
     @Environment(\.locale) private var locale
     @Bindable var model: ConversationSearchViewModel
@@ -18,23 +19,26 @@ struct ConversationSearchBar: View {
 
     /// The field's widest; it narrows with the pane below this.
     static let maxFieldWidth: CGFloat = 340
+    /// The field's narrowest, which still keeps the bar inside the transcript's narrowest width.
+    static let minFieldWidth: CGFloat = 140
 
     var body: some View {
         HStack(spacing: 8) {
-            Spacer(minLength: 0)
+            ConversationSearchCloseButton(onClose: onClose)
 
             MessagesSearchField(
                 text: $model.query,
                 accessibilityIdentifier: "conversation.search.field",
                 placeholder: L10n.string("Search messages", locale: locale),
                 autofocus: true,
-                focusRequest: model.focusRequest
+                focusRequest: model.focusRequest,
+                chrome: .floatingGlass
             ) {
                 ConversationSearchStatus(model: model)
             }
             // The caret in ink, as everywhere else that takes typing (M-22).
             .tint(WNColor.fillPrimary)
-            .frame(maxWidth: Self.maxFieldWidth)
+            .frame(minWidth: Self.minFieldWidth, maxWidth: Self.maxFieldWidth)
             // Ahead of the spacer, so the field reaches its width before any space is left over.
             .layoutPriority(1)
             .onSubmit(submitSearch)
@@ -46,15 +50,8 @@ struct ConversationSearchBar: View {
 
             ConversationSearchStepControls(model: model)
 
-            Button(L10n.string("Done", locale: locale), action: onClose)
-                .wnSecondaryButtonStyle()
-                .accessibilityIdentifier("conversation.search.close")
+            Spacer(minLength: 0)
         }
-        // The capsule field is a large control's height; the buttons beside it match it in size
-        // and shape.
-        .controlSize(.large)
-        .buttonBorderShape(.capsule)
-        .wnButtonShape(.capsule)
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .accessibilityIdentifier("conversation.search")
@@ -117,30 +114,83 @@ private struct ConversationSearchStatus: View {
     }
 }
 
-/// Previous and next match as one joined native control; each side disables at its boundary,
-/// so both are off when there are no matches.
+/// Closes Find: a 36 pt glass circle, the size of the composer's glass controls, so it reads as the
+/// bar's own control rather than the field's clear button.
+private struct ConversationSearchCloseButton: View {
+    @Environment(\.locale) private var locale
+    let onClose: () -> Void
+
+    var body: some View {
+        Button(action: onClose) {
+            Image(systemName: "xmark")
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(.primary)
+                .frame(width: ConversationSearchStepControls.height, height: ConversationSearchStepControls.height)
+                .contentShape(Circle())
+                .wnFloatingGlass(in: Circle(), interactive: true)
+        }
+        .buttonStyle(.plain)
+        .help(L10n.string("Close Find", locale: locale))
+        .accessibilityLabel(L10n.string("Close Find", locale: locale))
+        .accessibilityIdentifier("conversation.search.close")
+    }
+}
+
+/// Previous and next match as one glass capsule at the field's height, split by a hairline; each
+/// half disables at its boundary, so both are off when there are no matches.
 private struct ConversationSearchStepControls: View {
     @Environment(\.locale) private var locale
     let model: ConversationSearchViewModel
 
+    /// The field's and the ✕ circle's height.
+    static let height: CGFloat = MessagesSearchField<EmptyView>.floatingGlassHeight
+
     var body: some View {
-        ControlGroup {
-            Button(action: model.goToOlderMatch) {
-                Label(L10n.string("Previous match", locale: locale), systemImage: "chevron.up")
-            }
-            .disabled(!model.canGoToOlderMatch)
-            .help(L10n.string("Previous match", locale: locale))
+        HStack(spacing: 0) {
+            ConversationSearchStepButton(
+                title: L10n.string("Previous match", locale: locale),
+                systemImage: "chevron.up",
+                isEnabled: model.canGoToOlderMatch,
+                action: model.goToOlderMatch
+            )
             .accessibilityIdentifier("conversation.search.previous")
 
-            Button(action: model.goToNewerMatch) {
-                Label(L10n.string("Next match", locale: locale), systemImage: "chevron.down")
-            }
-            .disabled(!model.canGoToNewerMatch)
-            .help(L10n.string("Next match", locale: locale))
+            Divider()
+                .frame(height: 18)
+
+            ConversationSearchStepButton(
+                title: L10n.string("Next match", locale: locale),
+                systemImage: "chevron.down",
+                isEnabled: model.canGoToNewerMatch,
+                action: model.goToNewerMatch
+            )
             .accessibilityIdentifier("conversation.search.next")
         }
-        .labelStyle(.iconOnly)
+        .frame(height: Self.height)
+        .wnFloatingGlass(in: Capsule(style: .continuous), interactive: true)
         .fixedSize()
+    }
+}
+
+/// One half of the step capsule: an icon-only button with its own hit area, dimmed when disabled.
+private struct ConversationSearchStepButton: View {
+    let title: String
+    let systemImage: String
+    let isEnabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Label(title, systemImage: systemImage)
+                .labelStyle(.iconOnly)
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(isEnabled ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
+                .frame(width: 34, height: ConversationSearchStepControls.height)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .help(title)
     }
 }
 
@@ -156,10 +206,10 @@ private struct ConversationSearchStepControls: View {
         .frame(width: 560)
 }
 
-#Preview("Previous and next, no matches") {
+#Preview("No matches, narrowest transcript") {
     let model = ConversationSearchViewModel { _ in [] }
     model.activate()
     model.query = "nothing"
-    return ConversationSearchStepControls(model: model)
-        .padding()
+    return ConversationSearchBar(model: model, onClose: {})
+        .frame(width: 300)
 }

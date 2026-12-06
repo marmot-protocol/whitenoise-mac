@@ -439,12 +439,22 @@ enum MessagesType {
 }
 
 struct MessagesSearchField<Accessory: View>: View {
+    /// How the field draws its capsule.
+    enum Chrome {
+        /// The quiet filled capsule of sidebar and sheet searches.
+        case filled
+        /// A 36 pt Liquid Glass capsule (material before macOS 26), for a field that sits among the
+        /// floating glass controls of a bar, at their height (the conversation's Find bar).
+        case floatingGlass
+    }
+
     @Binding var text: String
     var accessibilityIdentifier: String?
     var placeholder: String
     var autofocus: Bool
     /// Each new value puts focus back in the field, for a search reopened while already showing.
     var focusRequest: UUID?
+    var chrome: Chrome
     /// Trailing secondary content drawn inside the field, before the clear button (Find's match
     /// count, as Safari's find field shows it).
     let accessory: Accessory
@@ -461,6 +471,7 @@ struct MessagesSearchField<Accessory: View>: View {
         placeholder: String = L10n.string("Search"),
         autofocus: Bool = false,
         focusRequest: UUID? = nil,
+        chrome: Chrome = .filled,
         @ViewBuilder accessory: () -> Accessory
     ) {
         _text = text
@@ -468,6 +479,7 @@ struct MessagesSearchField<Accessory: View>: View {
         self.placeholder = placeholder
         self.autofocus = autofocus
         self.focusRequest = focusRequest
+        self.chrome = chrome
         self.accessory = accessory()
     }
 
@@ -503,10 +515,16 @@ struct MessagesSearchField<Accessory: View>: View {
                 .help(L10n.string("Clear search"))
             }
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, chrome == .floatingGlass ? 12 : 10)
         .padding(.vertical, 6)
+        .frame(minHeight: chrome == .floatingGlass ? Self.floatingGlassHeight : nil)
         .background {
-            MessagesSearchFieldBackground()
+            switch chrome {
+            case .filled:
+                MessagesSearchFieldBackground()
+            case .floatingGlass:
+                Color.clear.wnFloatingGlass(in: Capsule(style: .continuous))
+            }
         }
         .task {
             if autofocus {
@@ -530,6 +548,11 @@ struct MessagesSearchField<Accessory: View>: View {
             }
         }
     }
+}
+
+extension MessagesSearchField {
+    /// The glass field's height: the composer's 36 pt controls, so it lines up with glass circles.
+    static var floatingGlassHeight: CGFloat { 36 }
 }
 
 extension MessagesSearchField where Accessory == EmptyView {
