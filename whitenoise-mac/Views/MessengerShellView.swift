@@ -1747,9 +1747,9 @@ private struct ConversationView: View {
     }
 
     private var libraryCanHandleEscape: Bool {
-        sharedMediaViewer == nil && !model.search.isActive && !model.dictation.isActive
+        sharedMediaViewer == nil && imageGallery == nil && !model.search.isActive && !model.dictation.isActive
             && !workspace.isNewChatComposerVisible && !workspace.isTimelineSelectionMode
-            && session.accountScope?.chatListSelection.isActive != true
+            && session.accountScope?.chatListSelection.isActive != true && session.accountScope?.globalMessageSearch.isActive != true
             && workspace.editingMessageContext == nil && workspace.replyDraftContext == nil
             && !workspace.isRecordingVoiceMessage
     }
