@@ -28,12 +28,15 @@ struct ReportMessageSheet: View {
             // The fields sit straight on the sheet, with no grouped box around them: the
             // explanation is already a bordered field, and a box around it read as a box in a box.
             VStack(alignment: .leading, spacing: 16) {
+                ReportReasonPicker(reason: $chosenReason)
+                    .disabled(model.isLocked)
+                    .onChange(of: chosenReason) { _, reason in
+                        if let reason { model.reason = reason }
+                    }
+
+                // The explanation and the note on who reads it stay together, 8 pt apart, with
+                // the sheet's 16 pt rhythm between this group and the reason above.
                 VStack(alignment: .leading, spacing: 8) {
-                    ReportReasonPicker(reason: $chosenReason)
-                        .disabled(model.isLocked)
-                        .onChange(of: chosenReason) { _, reason in
-                            if let reason { model.reason = reason }
-                        }
                     ReportExplanationField(text: $model.explanation, isEnabled: !model.isLocked)
                     if let firstGroupFootnote {
                         SettingsFooterText(firstGroupFootnote)
@@ -156,7 +159,9 @@ private struct ReportExplanationField: View {
             Text(L10n.string("Explanation (optional)"))
                 .accessibilityHidden(true)
 
-            TextField(L10n.string("Explanation (optional)"), text: $text, axis: .vertical)
+            // The name shows once, above the field: no placeholder repeating it inside. The
+            // title stays the field's accessible name.
+            TextField(L10n.string("Explanation (optional)"), text: $text, prompt: Text(verbatim: ""), axis: .vertical)
                 .labelsHidden()
                 .multilineTextAlignment(.leading)
                 .lineLimit(3...6)
