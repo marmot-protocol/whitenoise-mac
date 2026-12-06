@@ -17,7 +17,7 @@ import SwiftUI
 @MainActor
 @Observable
 final class TranscriptPinnedDate {
-    var label: String?
+    var day: Date?
     /// Whether the date shows at all: only while the reader scrolls and for a moment after, so at
     /// rest (an open, a jump, a landing) it never sits over a message.
     private(set) var isShown = false
@@ -53,7 +53,7 @@ final class TranscriptPinnedDate {
         hideTask = nil
         isLiveScrolling = false
         isShown = false
-        label = nil
+        day = nil
     }
 
     private func scheduleHide() {
@@ -65,19 +65,6 @@ final class TranscriptPinnedDate {
         }
     }
 
-    /// The label for a top row: hidden while the row carries its day's header and that header is
-    /// still on screen, otherwise the row's day.
-    nonisolated static func label(
-        sentAt: Date?,
-        beginsDay: Bool,
-        startsAboveViewport: Bool,
-        now: Date,
-        locale: Locale
-    ) -> String? {
-        guard let sentAt else { return nil }
-        if beginsDay && !startsAboveViewport { return nil }
-        return DisplayText.timelineDayLabel(for: sentAt, now: now, locale: locale)
-    }
 }
 
 struct TranscriptPinnedDateView: View {
@@ -94,14 +81,16 @@ struct TranscriptPinnedDateView: View {
     static let toolbarGap: CGFloat = 6
 
     let model: TranscriptPinnedDate
+    var now: Date = .now
+    @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack {
-            if model.isShown, let label = model.label {
+            if model.isShown, let day = model.day {
                 // A new day replaces the old one outright: a cross-dissolve while the reader
                 // scrolls reads as two dates printed over each other.
-                Text(label)
+                Text(DisplayText.timelineDayLabel(for: day, now: now, locale: locale))
                     .contentTransition(.identity)
                     .font(MessageTypography.dayDivider)
                     .foregroundStyle(.primary)
@@ -120,7 +109,7 @@ struct TranscriptPinnedDateView: View {
 #if DEBUG
     #Preview("Pinned date") {
         let model = TranscriptPinnedDate()
-        model.label = "Yesterday"
+        model.day = Date.now.addingTimeInterval(-86_400)
         model.liveScrollChanged(true)
         return TranscriptPinnedDateView(model: model)
             .padding()

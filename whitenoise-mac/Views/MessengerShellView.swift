@@ -608,16 +608,12 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
 
     /// The day the floating date shows while this row is the top one on screen: its own day, unless
     /// it carries that day's header and the header is still on screen.
-    func pinnedDayLabel(startsAboveViewport: Bool, now: Date, locale: Locale) -> String? {
+    func pinnedDay(startsAboveViewport: Bool) -> Date? {
         switch self {
         case .message(let item, _, _, _, _, _, _):
-            TranscriptPinnedDate.label(
-                sentAt: item.message.sentAt, beginsDay: item.dayLabel != nil,
-                startsAboveViewport: startsAboveViewport, now: now, locale: locale)
+            item.dayLabel == nil || startsAboveViewport ? item.message.sentAt : nil
         case .pending(let row, _):
-            TranscriptPinnedDate.label(
-                sentAt: row.createdAt, beginsDay: false,
-                startsAboveViewport: startsAboveViewport, now: now, locale: locale)
+            row.createdAt
         case .loadingOlder, .loadingNewer, .footer:
             nil
         }
@@ -718,6 +714,7 @@ private struct TranscriptRowCell: View {
                     timestampReferenceDate: timestampReferenceDate,
                     timestampLocale: locale
                 )
+                .modifier(PendingSendMenuTarget(rowID: row.id))
                 .allowsHitTesting(!workspace.isTimelineSelectionMode)
             case .pending(.media(let message), _):
                 PendingOutgoingMessageBubble(
@@ -725,6 +722,7 @@ private struct TranscriptRowCell: View {
                     timestampReferenceDate: timestampReferenceDate,
                     timestampLocale: locale
                 )
+                .modifier(PendingSendMenuTarget(rowID: row.id))
                 .allowsHitTesting(!workspace.isTimelineSelectionMode)
             case .footer(let height):
                 Color.clear.frame(height: height)
@@ -1066,7 +1064,7 @@ private struct ConversationView: View {
                                         ? TranscriptPinnedDateView.restingRampHeight : 0,
                                     // Rows fade out before the footer's top edge, so none shows
                                     // through its glass. The footer is measured in every mode, so
-                                    // selection's own bar in the composer's place is cleared too.
+                                    // a notice that remains visible during selection is cleared too.
                                     bottomObscuredHeight: floatingComposerHeight,
                                     // The jump button floats over the rows like the composer's
                                     // glass; only hover actions beneath it are withheld.
@@ -1088,9 +1086,7 @@ private struct ConversationView: View {
                                     contentID: openThreadId.map { "\(chat.id)/\($0)" } ?? chat.id,
                                     anchorsPosition: \.anchorsPosition,
                                     onTopRowChanged: { row, startsAbove in
-                                        pinnedDate.label = row?.pinnedDayLabel(
-                                            startsAboveViewport: startsAbove, now: timestampReferenceDate,
-                                            locale: locale)
+                                        pinnedDate.day = row?.pinnedDay(startsAboveViewport: startsAbove)
                                     },
                                     holdsTop: TranscriptRow.holdsTop(from:to:),
                                     cell: { row in
@@ -1123,7 +1119,7 @@ private struct ConversationView: View {
                                     // Centred in the strip below the toolbar, over rows still
                                     // fading in, so it never covers a row at full contrast.
                                     if nativeScrollEdges {
-                                        TranscriptPinnedDateView(model: pinnedDate)
+                                        TranscriptPinnedDateView(model: pinnedDate, now: timestampReferenceDate)
                                             .frame(height: TranscriptPinnedDateView.bandHeight)
                                             .padding(
                                                 .top, transcriptToolbarOverlap ?? proxy.safeAreaInsets.top)
@@ -1250,7 +1246,7 @@ private struct ConversationView: View {
                     // centred in the strip the transcript fades out while the date shows, so it
                     // never covers a row at full contrast.
                     if !nativeScrollEdges {
-                        TranscriptPinnedDateView(model: pinnedDate)
+                        TranscriptPinnedDateView(model: pinnedDate, now: timestampReferenceDate)
                             .frame(height: TranscriptPinnedDateView.bandHeight)
                     }
                 }
@@ -1453,6 +1449,7 @@ private struct ConversationView: View {
         }
         // Switching conversations or accounts must not leave the previous chat's overlays or
         // editors targeting a stale conversation (P07, #1042).
+        .onChange(of: model.agents.threadPath.last) { pinnedDate.reset() }
         .onChange(of: chat.id) { _, _ in
             invalidateConversationPresentation()
         }
@@ -2364,7 +2361,7 @@ private struct ConversationFooter<Composer: View>: View {
         .onGeometryChange(for: CGFloat.self) { proxy in
             ceil(proxy.size.height)
         } action: { newHeight in
-            guard newHeight > 0, abs(newHeight - measuredHeight) > 1 else { return }
+            guard abs(newHeight - measuredHeight) > 1 else { return }
             measuredHeight = newHeight
         }
     }

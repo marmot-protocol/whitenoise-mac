@@ -58,17 +58,16 @@ struct MessageReactionChips: View {
 }
 
 extension MessageReactionChips {
-    /// The visible pill: a step under iOS's 22 pt, because a Mac transcript is read at arm's length
-    /// in a pointer-sized type scale, where iOS's touch-sized pill reads oversized.
-    static let pillHeight: CGFloat = 20
-    /// A lone emoji's pill stays round-ended rather than shrinking to a circle.
-    static let pillMinWidth: CGFloat = 28
-    static let horizontalInset: CGFloat = 5
-    /// 12 pt emoji and an 11 pt semibold count, in points: the pill is a fixed 20 pt.
-    static let emojiSize: CGFloat = 12
-    static let countFont = Font.system(size: 11, weight: .semibold).monospacedDigit()
-    /// A custom emoji's image, a little larger than the text emoji.
-    static let customEmojiSize: CGFloat = 14
+    /// The visible pill, sized as iOS sizes it.
+    static let pillHeight: CGFloat = 22
+    /// A lone emoji's pill stays round-ended rather than shrinking to a circle (iOS: 34).
+    static let pillMinWidth: CGFloat = 34
+    static let horizontalInset: CGFloat = 7
+    /// The guide specifies 14 pt emoji and bold monospaced counts (T06).
+    static let emojiSize: CGFloat = 14
+    static let countFont = Font.caption.bold().monospacedDigit()
+    /// A custom emoji's image, a little larger than the text emoji, as iOS caps it (20).
+    static let customEmojiSize: CGFloat = 18
     /// Gap between adjacent pills. Tight enough that the row still reads as one attachment to the
     /// bubble rather than as separate buttons.
     static let pillSpacing: CGFloat = 3
@@ -280,7 +279,7 @@ struct MessageRowContentStack: Layout {
                 let x =
                     isOutgoing
                     ? max(bounds.minX, contentMaxX - sideInset - size.width)
-                    : min(bounds.maxX - size.width, contentMinX + sideInset)
+                    : max(bounds.minX, min(bounds.maxX - size.width, contentMinX + sideInset))
                 frame = CGRect(origin: CGPoint(x: x, y: anchor + footerGap), size: size)
                 if let reactions = reactionsFrame {
                     let gap = isOutgoing ? frame.minX - reactions.maxX : reactions.minX - frame.maxX
@@ -419,7 +418,13 @@ nonisolated struct MessageInlineActionPresentation: Equatable, Sendable {
         let supportsChatActions: Bool
         let canReact: Bool
         let isSelectionMode: Bool
+
+        func permitsPicker(for id: String) -> Bool {
+            messageID == id && supportsChatActions && !isSelectionMode && canReact
+        }
     }
+
+    private var eligibility: Eligibility?
 
     private(set) var popover: Popover?
     private(set) var messageID: String?
@@ -436,6 +441,7 @@ nonisolated struct MessageInlineActionPresentation: Equatable, Sendable {
     /// that message, so SwiftUI resetting one binding cannot close the other popover.
     mutating func setPresented(_ isPresented: Bool, _ popover: Popover, for messageID: String) {
         if isPresented {
+            guard eligibility?.permitsPicker(for: messageID) != false else { return }
             self.popover = popover
             self.messageID = messageID
         } else if self.isPresented(popover, for: messageID) {
@@ -466,13 +472,8 @@ nonisolated struct MessageInlineActionPresentation: Equatable, Sendable {
     /// Closes an open popover that the row no longer offers: another message, a row that has lost
     /// its chat actions, selection mode, or a message that can no longer take reactions.
     mutating func reconcile(with eligibility: Eligibility) {
-        guard popover != nil else { return }
-        let isStillOffered =
-            messageID == eligibility.messageID
-            && eligibility.supportsChatActions
-            && !eligibility.isSelectionMode
-            && eligibility.canReact
-        if !isStillOffered { dismiss() }
+        self.eligibility = eligibility
+        if let messageID, !eligibility.permitsPicker(for: messageID) { dismiss() }
     }
 
     private mutating func dismiss() {

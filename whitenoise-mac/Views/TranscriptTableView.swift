@@ -598,8 +598,8 @@ final class TranscriptNSTableView: NSTableView {
     // conversation's Find here while the table or a message's selectable text is first responder,
     // ahead of the text Find those responders would otherwise answer.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
-            event.charactersIgnoringModifiers == "f",
+        if event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
+            event.charactersIgnoringModifiers?.lowercased() == "f",
             let responder = window?.firstResponder as? NSView,
             responder === self || responder.isDescendant(of: self),
             onFind?() == true
