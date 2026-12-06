@@ -160,10 +160,12 @@ final class GroupChangeAdvisoryPrompter {
 
     private(set) var prompt: Prompt?
     @ObservationIgnored private var continuation: CheckedContinuation<Bool, Never>?
+    /// Its alert host is gone for good, so nothing could ever answer a new prompt.
+    @ObservationIgnored private var isClosed = false
 
     func requestConsent(for advisory: GroupChangeAdvisory, isInvite: Bool) async -> Bool {
         // An already-cancelled caller would otherwise show the alert and decline it a moment later.
-        if Task.isCancelled { return false }
+        if Task.isCancelled || isClosed { return false }
         // A newer request never strands an older waiter.
         cancelPending()
         let prompt = Prompt(advisory: advisory, isInvite: isInvite)
@@ -188,5 +190,13 @@ final class GroupChangeAdvisoryPrompter {
 
     func cancelPending() {
         if let prompt { resolve(id: prompt.id, approved: false) }
+    }
+
+    /// For a prompter whose host is going away for good (a dismissed sheet): declines the waiting
+    /// prompt and every later one, so a change still running behind the host cannot wait forever
+    /// on an alert no view will show.
+    func close() {
+        isClosed = true
+        cancelPending()
     }
 }

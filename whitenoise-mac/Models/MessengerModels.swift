@@ -1524,7 +1524,8 @@ nonisolated enum PendingOutgoingMediaMessageState: Hashable, Sendable {
 nonisolated struct PendingOutgoingMediaMessage: Identifiable, Hashable, Sendable {
     let id: UUID
     /// Stable idempotency and reconciliation identity for the draft submission.
-    let clientToken: String
+    /// Retries reuse this value unless MDK terminally refused the token with `.refusedNewMembers`.
+    var clientToken: String
     let attachments: [PendingMediaAttachment]
     let caption: String
     /// The message this answers, carried so a retry re-sends it as the same reply. Sent as the
@@ -1532,6 +1533,9 @@ nonisolated struct PendingOutgoingMediaMessage: Identifiable, Hashable, Sendable
     let replyContext: MessageReplyContext?
     let createdAt: Date
     var state: PendingOutgoingMediaMessageState
+    /// Set only when MDK explicitly reports `.refusedNewMembers` (final for the current token), so
+    /// Retry starts a fresh submission instead of resending a permanently refused token.
+    var needsFreshClientTokenOnRetry: Bool
 
     init(
         id: UUID = UUID(),
@@ -1540,7 +1544,8 @@ nonisolated struct PendingOutgoingMediaMessage: Identifiable, Hashable, Sendable
         caption: String,
         replyContext: MessageReplyContext? = nil,
         createdAt: Date = Date(),
-        state: PendingOutgoingMediaMessageState = .uploading
+        state: PendingOutgoingMediaMessageState = .uploading,
+        needsFreshClientTokenOnRetry: Bool = false
     ) {
         self.id = id
         self.clientToken = clientToken ?? id.uuidString.lowercased()
@@ -1549,6 +1554,22 @@ nonisolated struct PendingOutgoingMediaMessage: Identifiable, Hashable, Sendable
         self.replyContext = replyContext
         self.createdAt = createdAt
         self.state = state
+        self.needsFreshClientTokenOnRetry = needsFreshClientTokenOnRetry
+    }
+
+    /// Transitions this failed submission back to `.uploading`, minting a fresh client token only
+    /// when MDK terminally refused the previous token with `.refusedNewMembers`.
+    mutating func prepareRetry() {
+        if needsFreshClientTokenOnRetry {
+            clientToken = UUID().uuidString.lowercased()
+            needsFreshClientTokenOnRetry = false
+        }
+        state = .uploading
+    }
+
+    mutating func markFailed(needsFreshClientTokenOnRetry: Bool) {
+        state = .failed
+        self.needsFreshClientTokenOnRetry = needsFreshClientTokenOnRetry
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -1559,6 +1580,7 @@ nonisolated struct PendingOutgoingMediaMessage: Identifiable, Hashable, Sendable
             && lhs.replyContext == rhs.replyContext
             && lhs.createdAt == rhs.createdAt
             && lhs.state == rhs.state
+            && lhs.needsFreshClientTokenOnRetry == rhs.needsFreshClientTokenOnRetry
     }
 
     func hash(into hasher: inout Hasher) {
@@ -1569,6 +1591,7 @@ nonisolated struct PendingOutgoingMediaMessage: Identifiable, Hashable, Sendable
         hasher.combine(replyContext)
         hasher.combine(createdAt)
         hasher.combine(state)
+        hasher.combine(needsFreshClientTokenOnRetry)
     }
 
     /// Attachments that render as grid tiles, matching `MessageItem.visualMediaAttachments` so a
@@ -1630,8 +1653,9 @@ nonisolated enum PendingOutgoingTextMessageState: Hashable, Sendable {
 nonisolated struct PendingOutgoingTextMessage: Identifiable, Hashable, Sendable {
     let id: UUID
     /// Stable idempotency and reconciliation identity owned by the durable-send contract.
-    /// Retries reuse this exact value; only a projected row carrying it retires the placeholder.
-    let clientToken: String
+    /// Retries reuse this exact value unless MDK terminally refused the token with
+    /// `.refusedNewMembers`; only a projected row carrying it retires the placeholder.
+    var clientToken: String
     /// Exactly the bytes handed to the core: mentions already canonicalized, ends already trimmed.
     let text: String
     /// Carried so a retry re-sends the message as the reply it was, rather than as a loose message
@@ -1639,6 +1663,9 @@ nonisolated struct PendingOutgoingTextMessage: Identifiable, Hashable, Sendable 
     let replyContext: MessageReplyContext?
     let createdAt: Date
     var state: PendingOutgoingTextMessageState
+    /// Set only when MDK explicitly reports `.refusedNewMembers` (final for the current token), so
+    /// Retry starts a fresh submission instead of resending a permanently refused token.
+    var needsFreshClientTokenOnRetry: Bool
 
     init(
         id: UUID = UUID(),
@@ -1646,7 +1673,8 @@ nonisolated struct PendingOutgoingTextMessage: Identifiable, Hashable, Sendable 
         text: String,
         replyContext: MessageReplyContext? = nil,
         createdAt: Date = Date(),
-        state: PendingOutgoingTextMessageState = .queued
+        state: PendingOutgoingTextMessageState = .queued,
+        needsFreshClientTokenOnRetry: Bool = false
     ) {
         self.id = id
         self.clientToken = clientToken ?? id.uuidString.lowercased()
@@ -1654,6 +1682,22 @@ nonisolated struct PendingOutgoingTextMessage: Identifiable, Hashable, Sendable 
         self.replyContext = replyContext
         self.createdAt = createdAt
         self.state = state
+        self.needsFreshClientTokenOnRetry = needsFreshClientTokenOnRetry
+    }
+
+    /// Transitions this failed submission back to `.publishing`, minting a fresh client token only
+    /// when MDK terminally refused the previous token with `.refusedNewMembers`.
+    mutating func prepareRetry() {
+        if needsFreshClientTokenOnRetry {
+            clientToken = UUID().uuidString.lowercased()
+            needsFreshClientTokenOnRetry = false
+        }
+        state = .publishing
+    }
+
+    mutating func markFailed(needsFreshClientTokenOnRetry: Bool) {
+        state = .failed
+        self.needsFreshClientTokenOnRetry = needsFreshClientTokenOnRetry
     }
 }
 
