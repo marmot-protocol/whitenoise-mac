@@ -1074,6 +1074,10 @@ private struct ConversationView: View {
                                             hoverSelectionCoordinator: hoverSelectionCoordinator,
                                             composerFocusRequester: composerFocusRequester
                                         ) { gallery in
+                                            // Photos only: a video opens in the full-window viewer
+                                            // or not at all (the gallery shows no video).
+                                            guard gallery.imageAttachments[gallery.initialIndex].kind != .video
+                                            else { return }
                                             imageGallery = gallery
                                         } onNavigateToMessage: { targetMessageId in
                                             Task { await revealMessage(targetMessageId) }

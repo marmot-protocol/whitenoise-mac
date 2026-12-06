@@ -3827,11 +3827,7 @@ struct MessageImageGalleryContent: View {
                 }
                 .foregroundStyle(WNColor.fillContentQuaternary)
             case .loaded(let download):
-                if attachment.kind == .video {
-                    MessageGalleryVideoPlayer(download: download, attachment: attachment)
-                } else {
-                    DownsampledMessageGalleryImage(download: download, attachment: attachment, zoom: $zoom)
-                }
+                DownsampledMessageGalleryImage(download: download, attachment: attachment, zoom: $zoom)
             }
         }
         .autoDownloadMediaAttachment(
@@ -3841,88 +3837,6 @@ struct MessageImageGalleryContent: View {
             requiresScrollVisibility: false
         )
     }
-}
-
-/// A video opened from its bubble's Full Screen button when the gallery is the viewer that shows
-/// it: AVKit's controls over a scratch copy, playing because opening it was the request, with the
-/// hover play/pause disc. The copy is deleted when the video leaves, after the player lets go.
-struct MessageGalleryVideoPlayer: View {
-    let download: MessageMediaDownload
-    let attachment: MessageMediaAttachment
-    @State private var player: AVPlayer?
-    @State private var playbackURL: URL?
-    @State private var didFail = false
-    @State private var isHovering = false
-
-    var body: some View {
-        ZStack {
-            if let player {
-                VideoPlayer(player: player)
-                VideoHoverPlayPauseButton(player: player, isHovering: isHovering)
-            } else if didFail {
-                Text(L10n.string("Couldn't open this video."))
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(WNColor.fillContentQuaternary)
-            } else {
-                ProgressView()
-                    .controlSize(.regular)
-                    .tint(WNColor.fillContentQuaternary)
-            }
-        }
-        .onHover { isHovering = $0 }
-        .task(id: download.payload.id) {
-            await load()
-        }
-        .onDisappear(perform: release)
-    }
-
-    private func load() async {
-        release()
-        didFail = false
-        guard let url = await MessageMediaPlaybackFileStore.fileURL(attachment: attachment, download: download)
-        else {
-            didFail = true
-            return
-        }
-        guard !Task.isCancelled else {
-            // Not held by the view yet, so nothing else would ever remove it.
-            MessageMediaPlaybackFileStore.remove(at: url)
-            return
-        }
-        playbackURL = url
-        let next = AVPlayer.attachmentPlayer(url: url)
-        player = next
-        next.play()
-    }
-
-    private func release() {
-        player?.pause()
-        player = nil
-        if let playbackURL {
-            MessageMediaPlaybackFileStore.remove(at: playbackURL)
-        }
-        playbackURL = nil
-    }
-}
-
-#Preview("Gallery video that cannot be read") {
-    let video = MessageMediaAttachment(
-        id: "video",
-        reference: MediaAttachmentReferenceFfi(
-            locators: [], ciphertextSha256: "", plaintextSha256: "", nonceHex: "", fileName: "clip.mov",
-            mediaType: "video/quicktime", version: .v2, sourceEpoch: 0, dim: "640x360", thumbhash: nil)
-    )
-    MessageGalleryVideoPlayer(
-        download: MessageMediaDownload(
-            payload: DownloadedMediaPayload(id: "preview", data: Data()),
-            fileName: "clip.mov",
-            mediaType: "video/quicktime",
-            sizeBytes: 0
-        ),
-        attachment: video
-    )
-    .frame(width: 480, height: 270)
-    .background(Color.black)
 }
 
 struct DownsampledMessageGalleryImage: View {
