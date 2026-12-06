@@ -47,4 +47,15 @@ import Testing
         #expect(frame.minX >= Self.bounds.minX + ComposerGlassPlacement.windowMargin)
         #expect(frame.maxX <= Self.bounds.maxX - ComposerGlassPlacement.windowMargin)
     }
+
+    @Test func aRunsFirstMessageLiftsTheBarClearOfTheSendersName() {
+        // The name sits in the band just above the bubble; the bar must start above it.
+        let anchor = NSRect(x: 100, y: 200, width: 400, height: 40)
+        let nameBand = NSRect(x: anchor.minX, y: anchor.maxY, width: 120, height: 21)
+        let frame = ComposerGlassPlacement.aboveAligned(.trailing, lift: nameBand.height)
+            .clampedFrame(size: Self.bar, anchor: anchor, isLeftToRight: true, bounds: Self.bounds)
+
+        #expect(!frame.intersects(nameBand))
+        #expect(frame.minY == nameBand.maxY + ComposerGlassPlacement.anchorGap)
+    }
 }

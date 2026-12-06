@@ -398,6 +398,23 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
             }
         }
 
+        /// The transcript's readable area in window coordinates: its scroll view, less the band the
+        /// toolbar hides and fades at the top and the footer (composer or selection bar) and its fade
+        /// at the bottom, as `TranscriptEdgeFadeContainer` masks them. The scroll view alone when it
+        /// is not a transcript's.
+        private static func readableRect(of scroll: NSScrollView) -> NSRect {
+            let frame = scroll.convert(scroll.bounds, to: nil)
+            guard
+                let fade = sequence(first: scroll as NSView, next: { $0.superview })
+                    .lazy.compactMap({ $0 as? TranscriptEdgeFadeContainer }).first
+            else { return frame }
+            let top = fade.topHiddenHeight + fade.topRampHeight
+            let bottom = fade.bottomFadeEnd
+            let height = max(0, frame.height - top - bottom)
+            // Window coordinates run upward: the bottom band raises the origin.
+            return NSRect(x: frame.minX, y: frame.minY + bottom, width: frame.width, height: height)
+        }
+
         /// Keeps the window where `placement` puts it against the anchor.
         func reposition() {
             guard let panel, let hosting, let anchor, let parent = anchor.window else { return }
@@ -416,7 +433,7 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
                 // A message's surface stays over the transcript it opened from, never over the
                 // sidebar beside it (M-200).
                 if closesOnScroll, parent === root, let scroll = anchor.enclosingScrollView {
-                    bounds = bounds.intersection(parent.convertToScreen(scroll.convert(scroll.bounds, to: nil)))
+                    bounds = bounds.intersection(parent.convertToScreen(Self.readableRect(of: scroll)))
                 }
                 frame = placement.clampedFrame(
                     size: size,
@@ -476,7 +493,10 @@ enum ComposerGlassPlacement: Equatable {
     /// Above the anchor with its `edge` side flush with the anchor's, flipping below when the
     /// readable area above is too short, and kept inside it: a message's quick reactions, held over
     /// the message's open side as Signal holds them.
-    case aboveAligned(HorizontalEdge)
+    ///
+    /// `lift` raises the bar over a line drawn above the anchor that it must not cover — the
+    /// sender's name over the first message of a run; the flip below ignores it.
+    case aboveAligned(HorizontalEdge, lift: CGFloat = 0)
 
     static let anchorGap: CGFloat = 8
     static let windowMargin: CGFloat = 8
@@ -495,11 +515,14 @@ enum ComposerGlassPlacement: Equatable {
             y = anchor.midY - size.height / 2
         case .above, .aboveTrailingCorner:
             x = anchor.midX - size.width / 2
-            y = anchor.maxY + gap
-        case .aboveAligned(let edge):
+            // Below the anchor when the room above is too short, as the quick reactions flip.
+            let above = anchor.maxY + gap
+            let below = anchor.minY - gap - size.height
+            y = above + size.height > inner.maxY && below >= inner.minY ? below : above
+        case .aboveAligned(let edge, let lift):
             let alignsLeft = (edge == .leading) == isLeftToRight
             x = alignsLeft ? anchor.minX : anchor.maxX - size.width
-            let above = anchor.maxY + gap
+            let above = anchor.maxY + lift + gap
             let below = anchor.minY - gap - size.height
             if above + size.height <= inner.maxY {
                 y = above
@@ -511,8 +534,11 @@ enum ComposerGlassPlacement: Equatable {
                 y = inner.maxY - anchor.maxY >= anchor.minY - inner.minY ? above : below
             }
         }
+        // A bar wider than the readable area less its margins (a transcript near its narrowest)
+        // gives up the side margins before it leaves the transcript.
+        let horizontal = size.width > inner.width ? bounds : inner
         return NSRect(
-            x: min(max(x, inner.minX), max(inner.minX, inner.maxX - size.width)),
+            x: min(max(x, horizontal.minX), max(horizontal.minX, horizontal.maxX - size.width)),
             y: min(max(y, inner.minY), max(inner.minY, inner.maxY - size.height)),
             width: size.width,
             height: size.height

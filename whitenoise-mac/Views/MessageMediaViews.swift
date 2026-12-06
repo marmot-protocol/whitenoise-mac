@@ -1297,7 +1297,8 @@ struct MessageBubble: View {
                 customEmoji: .conversation(conversationModel),
                 foldsDownloadIntoMenu: foldsDownloadIntoMenu,
                 isUndeliveredSend: isUndeliveredSend,
-                onRetry: showsRetryAction ? { Task { await workspace.retryDelivery(of: message) } } : nil
+                onRetry: showsRetryAction ? { Task { await workspace.retryDelivery(of: message) } } : nil,
+                pickerLift: quickReactionLift
             )
             // The strip is an overlay on the bubble's edge, pushed clear of it by the width
             // SwiftUI measured — not by a count of the controls kept in step with the row's `if`
@@ -1405,8 +1406,17 @@ struct MessageBubble: View {
             isEnabled: message.supportsChatActions && message.canReact && !workspace.isTimelineSelectionMode
                 && !isUndeliveredSend,
             customEmoji: .conversation(conversationModel),
+            pickerLift: quickReactionLift,
             onReactionPick: pickReaction
         )
+    }
+
+    /// The first message of a received run carries the sender's name above it; the quick
+    /// reactions rise past that line so they never cover the name.
+    private var quickReactionLift: CGFloat {
+        guard showsSenderIdentity, cluster.startsCluster else { return 0 }
+        let font = NSFont.preferredFont(forTextStyle: .callout)
+        return (font.ascender - font.descender + font.leading).rounded(.up) + Self.contentSpacing
     }
 
     private var standardBubbleContent: some View {
@@ -3559,6 +3569,8 @@ struct MessageInlineActions: View {
     /// re-drive it (the menu still offers Copy Text and Remove).
     var isUndeliveredSend = false
     var onRetry: (() -> Void)?
+    /// How far the quick reactions rise over the sender's name drawn above the bubble.
+    var pickerLift: CGFloat = 0
 
     static let spacing: CGFloat = 4
 
@@ -3639,7 +3651,7 @@ struct MessageInlineActions: View {
         // message sits too near the top of the transcript; kept inside the transcript either way.
         .messageGlassPanel(
             isPresented: presentation.isPresented(.reactionPicker, for: message.id),
-            placement: .aboveAligned(message.isOutgoing ? .leading : .trailing),
+            placement: .aboveAligned(message.isOutgoing ? .leading : .trailing, lift: pickerLift),
             isDense: false,
             cornerRadius: QuickReactionPicker.capsuleRadius,
             onClose: { [message] in presentation.setPresented(false, .reactionPicker, for: message.id) }
@@ -3820,6 +3832,8 @@ struct MessageReactionHoldModifier: ViewModifier {
     /// Off in selection mode, and for a message that cannot take a reaction.
     let isEnabled: Bool
     var customEmoji: CustomEmojiPickerContent?
+    /// How far the bar rises over the sender's name drawn above the bubble.
+    var pickerLift: CGFloat = 0
     /// Receives the picked emoji; the bubble decides whether it reacts, retracts or confirms.
     let onReactionPick: (String) -> Void
 
@@ -3837,7 +3851,7 @@ struct MessageReactionHoldModifier: ViewModifier {
             // the bubble sits too near the top of the transcript.
             .messageGlassPanel(
                 isPresented: presentation.isPresented(.reactionBar, for: message.id),
-                placement: .aboveAligned(message.isOutgoing ? .leading : .trailing),
+                placement: .aboveAligned(message.isOutgoing ? .leading : .trailing, lift: pickerLift),
                 isDense: false,
                 cornerRadius: QuickReactionPicker.capsuleRadius,
                 onClose: { [message] in presentation.setPresented(false, .reactionBar, for: message.id) }
