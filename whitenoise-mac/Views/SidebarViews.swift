@@ -514,6 +514,8 @@ private struct SidebarFootModifier<Foot: View>: ViewModifier {
         // fade over the band just above it, so nothing shows inside the bar's top edge.
         let covered = max(footHeight, panelHeight)
         content
+            // The transcript's thin knob over the list: no rail, no widening on hover.
+            .thinOverlayScroller()
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 // Past the fade too, so the last row comes to rest fully clear of it.
                 Color.clear.frame(height: footHeight + fadeHeight)
