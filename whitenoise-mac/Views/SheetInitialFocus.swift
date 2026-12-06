@@ -31,7 +31,7 @@ final class InitialFieldFocusResignerView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        guard let window else {
+        guard window != nil else {
             stopWatchingInteraction()
             return
         }
