@@ -193,9 +193,13 @@ private struct WNPushButtonBody: View {
             Button(configuration)
                 .tint(WNColor.fillPrimary)
                 .buttonStyle(.borderedProminent)
+        } else if isEnabled {
+            // Leave the native label alone, including the colour of a destructive role.
+            Button(configuration)
+                .buttonStyle(.bordered)
         } else {
             Button(configuration)
-                .foregroundStyle(isEnabled ? AnyShapeStyle(.foreground) : AnyShapeStyle(WNColor.fillContentDisabled))
+                .foregroundStyle(WNColor.fillContentDisabled)
                 .buttonStyle(.bordered)
         }
     }
