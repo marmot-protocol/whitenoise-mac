@@ -930,6 +930,8 @@ struct ChatRowContent: View {
                     .equatable()
                     // Regular figures, as Messages and Mail print them (M-21).
                     .font(.subheadline)
+                    .lineLimit(1)
+                    .layoutPriority(1)
                     .foregroundStyle(.secondary)
                 }
                 HStack(alignment: .top, spacing: 4) {

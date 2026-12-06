@@ -12,22 +12,35 @@ import SwiftUI
 
 struct MarkdownMessageView: View {
     let message: MessageItem
+    /// What a collapsed long message shows in place of its body (`MessageBodyCollapse`); nil
+    /// draws the whole message.
+    var excerpt: MessageBodyCollapse.Excerpt?
     var trailingMetadata: Text?
 
-    init(message: MessageItem, trailingMetadata: Text? = nil) {
+    init(message: MessageItem, excerpt: MessageBodyCollapse.Excerpt? = nil, trailingMetadata: Text? = nil) {
         self.message = message
+        self.excerpt = excerpt
         self.trailingMetadata = trailingMetadata
     }
 
     var body: some View {
+        let document: MarkdownDisplayDocument? =
+            switch excerpt {
+            case .document(let cut): cut
+            case .plain: nil
+            case nil: message.contentMarkdown
+            }
+        let plainBody: String? =
+            if case .plain(let text) = excerpt { text } else { nil }
         // Only documents with a `<t:…>` timestamp pay for re-formatting at draw time.
-        if let document = message.contentMarkdown, document.timestamps != .none {
+        if let document, document.timestamps != .none {
             MarkdownTimestampRefresher(document: document) { refreshed in
-                MarkdownMessageContent(message: message, document: refreshed, trailingMetadata: trailingMetadata)
+                MarkdownMessageContent(
+                    message: message, document: refreshed, plainBody: plainBody, trailingMetadata: trailingMetadata)
             }
         } else {
             MarkdownMessageContent(
-                message: message, document: message.contentMarkdown, trailingMetadata: trailingMetadata)
+                message: message, document: document, plainBody: plainBody, trailingMetadata: trailingMetadata)
         }
     }
 }
@@ -38,6 +51,8 @@ private struct MarkdownMessageContent: View {
     @Environment(\.messageBubblePolarity) private var bubblePolarity
     let message: MessageItem
     let document: MarkdownDisplayDocument?
+    /// The untokenised text to draw instead of the whole body, for a collapsed message.
+    var plainBody: String?
     let trailingMetadata: Text?
 
     var body: some View {
@@ -80,11 +95,12 @@ private struct MarkdownMessageContent: View {
 
     /// The untokenised body, marked only while it is the current search match.
     private func rawBody() -> Text {
+        let body = plainBody ?? message.rawBubbleDisplayBody
         guard let searchHighlight else {
-            return CustomEmojiTextBuilder.text(message.rawBubbleDisplayBody, glyphs: customEmoji)
+            return CustomEmojiTextBuilder.text(body, glyphs: customEmoji)
         }
         return CustomEmojiTextBuilder.text(
-            SearchMatchHighlightStyle.marking(message.rawBubbleDisplayBody, with: searchHighlight),
+            SearchMatchHighlightStyle.marking(body, with: searchHighlight),
             glyphs: customEmoji)
     }
 
