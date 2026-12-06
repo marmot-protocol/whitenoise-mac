@@ -538,6 +538,8 @@ struct ConversationActionsAndRichMediaTests {
         let size = CGSize(width: 420, height: 360)
         let host = HostedViewWindow(
             MessageEditHistoryContentView(
+                sender: MessageEditHistorySender(
+                    accountIdHex: String(repeating: "b", count: 64), name: "Bob", isOutgoing: false),
                 versions: [],
                 isLoading: false,
                 errorMessage: "Temporary storage error",

@@ -1395,7 +1395,7 @@ private struct AutomaticMediaDownloadModifier: ViewModifier {
 /// The sent fill is the opaque inverted `fillPrimary`. The received fill is the native
 /// `secondarySystemFill`, which always composites over the transcript's own opaque surface, so it
 /// reads the same on every row. Neither carries a stroke. See `MessageBubblePolarity`.
-private struct BubbleBackground: View {
+struct BubbleBackground: View {
     let polarity: MessageBubblePolarity
 
     var body: some View {

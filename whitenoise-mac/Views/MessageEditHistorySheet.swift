@@ -4,6 +4,8 @@
 //
 //  The edit-history viewer. Prepared conversations page accepted versions directly from
 //  MarmotKit, so history remains complete when its edit rows are outside the visible window.
+//  The sender is named once at the top; each version is drawn as the chat bubble it was, newest
+//  first, on the sender's side.
 //
 
 import MarmotKit
@@ -95,6 +97,7 @@ private struct MessageEditHistoryView: View {
 
     var body: some View {
         MessageEditHistoryContentView(
+            sender: MessageEditHistorySender(message: message),
             versions: versions,
             isLoading: isLoading,
             errorMessage: errorMessage,
@@ -126,8 +129,66 @@ private struct MessageEditHistoryView: View {
     }
 }
 
+/// Who sent the message whose versions the sheet lists, as plain values so the sheet previews and
+/// tests without a workspace.
+struct MessageEditHistorySender {
+    let accountIdHex: String
+    let name: String
+    let sanitizedPictureURL: URL?
+    let imagePayload: DownloadedMediaPayload?
+    let isOutgoing: Bool
+
+    init(
+        accountIdHex: String,
+        name: String,
+        sanitizedPictureURL: URL? = nil,
+        imagePayload: DownloadedMediaPayload? = nil,
+        isOutgoing: Bool
+    ) {
+        self.accountIdHex = accountIdHex
+        self.name = name
+        self.sanitizedPictureURL = sanitizedPictureURL
+        self.imagePayload = imagePayload
+        self.isOutgoing = isOutgoing
+    }
+
+    init(message: MessageItem) {
+        self.init(
+            accountIdHex: message.senderAccountIdHex,
+            name: message.senderName,
+            sanitizedPictureURL: message.senderSanitizedPictureURL,
+            imagePayload: message.senderImagePayload,
+            isOutgoing: message.isOutgoing
+        )
+    }
+}
+
+/// What a version is called above its bubble.
+nonisolated enum MessageEditHistoryVersionKind: Equatable {
+    case current
+    case previous
+    case original
+
+    /// The newest version is the current one. The oldest is called the original only once no
+    /// earlier page remains: until then it is a page boundary, not provably the first version.
+    static func kind(at index: Int, count: Int, hasMore: Bool) -> Self {
+        if index == 0 { return .current }
+        if index == count - 1, !hasMore { return .original }
+        return .previous
+    }
+
+    var label: String {
+        switch self {
+        case .current: L10n.string("Current")
+        case .previous: L10n.string("Previous")
+        case .original: L10n.string("Original")
+        }
+    }
+}
+
 /// The edit-history sheet layout, taking plain state so it previews and tests without a workspace.
 struct MessageEditHistoryContentView: View {
+    let sender: MessageEditHistorySender
     let versions: [TimelineEditVersionFfi]
     let isLoading: Bool
     let errorMessage: String?
@@ -137,12 +198,15 @@ struct MessageEditHistoryContentView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(L10n.string("Edit History"))
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(WNColor.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-                .padding(.horizontal, 20)
-                .padding(.top, 20)
+            VStack(alignment: .leading, spacing: 12) {
+                Text(L10n.string("Edit History"))
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(WNColor.textPrimary)
+                    .accessibilityAddTraits(.isHeader)
+                MessageEditHistorySenderHeader(sender: sender)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 20)
 
             FittedSheetScrollView(maximumHeight: FittedSheetSize.editHistoryMaximumScrollHeight) {
                 VStack(alignment: .leading, spacing: 14) {
@@ -152,10 +216,13 @@ struct MessageEditHistoryContentView: View {
                         Text(L10n.string("Earlier versions aren’t available on this Mac."))
                             .font(.subheadline)
                             .foregroundStyle(WNColor.messageReceivedSecondaryContent)
-                            .padding(.top, 8)
                     }
                     ForEach(Array(versions.enumerated()), id: \.element.messageIdHex) { index, version in
-                        MessageEditHistoryVersionRow(version: version, isLatest: index == 0)
+                        MessageEditHistoryVersionRow(
+                            version: version,
+                            kind: .kind(at: index, count: versions.count, hasMore: hasMore),
+                            isOutgoing: sender.isOutgoing
+                        )
                     }
                     if isLoading {
                         ProgressView()
@@ -174,6 +241,7 @@ struct MessageEditHistoryContentView: View {
                         )
                         .wnSecondaryButtonStyle()
                         .disabled(isLoading)
+                        .frame(maxWidth: .infinity)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -188,33 +256,86 @@ struct MessageEditHistoryContentView: View {
     }
 }
 
-private struct MessageEditHistoryVersionRow: View {
-    let version: TimelineEditVersionFfi
-    let isLatest: Bool
+/// The sender's avatar and name, shown once above the versions.
+private struct MessageEditHistorySenderHeader: View {
+    let sender: MessageEditHistorySender
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        HStack(spacing: 8) {
+            ProfileImageAvatarView(
+                seed: sender.accountIdHex,
+                initials: sender.name,
+                sanitizedPictureURL: sender.sanitizedPictureURL,
+                localImagePayload: sender.imagePayload,
+                size: 28,
+                isSelected: false
+            )
+            .accessibilityHidden(true)
+            Text(sender.isOutgoing ? L10n.string("You") : PeerDisplayText.strippingBidiControls(sender.name))
+                .font(MessageTypography.senderName)
+                .foregroundStyle(WNColor.textPrimary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+        }
+    }
+}
+
+/// One version: its label and full date, then its text in the message's own bubble, on the
+/// sender's side as it is in the transcript.
+private struct MessageEditHistoryVersionRow: View {
+    let version: TimelineEditVersionFfi
+    let kind: MessageEditHistoryVersionKind
+    let isOutgoing: Bool
+
+    private var polarity: MessageBubblePolarity { MessageBubblePolarity(isOutgoing: isOutgoing) }
+    private var alignment: HorizontalAlignment { isOutgoing ? .trailing : .leading }
+    private var frameAlignment: Alignment { isOutgoing ? .trailing : .leading }
+
+    var body: some View {
+        VStack(alignment: alignment, spacing: 4) {
             HStack(spacing: 6) {
-                Text(isLatest ? L10n.string("Current") : L10n.string("Edited"))
+                Text(kind.label)
                     .font(.caption.weight(.semibold))
-                    .foregroundStyle(isLatest ? WNColor.textPrimary : WNColor.messageReceivedSecondaryContent)
-                Spacer()
-                Text(DisplayText.messageTimestamp(for: Date(timeIntervalSince1970: TimeInterval(version.editedAt))))
-                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(kind == .current ? WNColor.textPrimary : WNColor.messageReceivedSecondaryContent)
+                Text(MessageEditHistoryDate.text(forUnixSeconds: version.editedAt))
+                    .font(.caption)
                     .foregroundStyle(WNColor.messageReceivedSecondaryContent)
             }
+            .padding(.horizontal, 4)
+            .accessibilityElement(children: .combine)
+
             Text(version.plaintext)
-                .font(.body)
-                .foregroundStyle(WNColor.textPrimary)
+                .font(MessageTypography.body)
+                .foregroundStyle(polarity.content)
+                .tint(polarity.content)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(10)
-                .background(WNColor.fillSecondary, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay {
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .strokeBorder(WNColor.borderTertiary, lineWidth: 1)
-                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background { BubbleBackground(polarity: polarity) }
+                .environment(\.messageBubblePolarity, polarity)
         }
+        // The opposite side keeps a margin, as the transcript does, so the bubble reads as sent or
+        // received rather than as a full-width card.
+        .padding(isOutgoing ? .leading : .trailing, 40)
+        .frame(maxWidth: .infinity, alignment: frameAlignment)
+    }
+}
+
+/// The full localized date with a shortened time, in the device's locale and clock: "Friday,
+/// 4 December 2026 at 9:35".
+nonisolated enum MessageEditHistoryDate {
+    static let style = Date.FormatStyle()
+        .weekday(.wide)
+        .day()
+        .month(.wide)
+        .year()
+        .hour()
+        .minute()
+
+    static func text(forUnixSeconds seconds: UInt64) -> String {
+        Date(timeIntervalSince1970: TimeInterval(seconds)).formatted(style)
     }
 }
 
@@ -244,8 +365,10 @@ struct ReadOnlySheetFooter: View {
 }
 
 #if DEBUG
-    #Preview("Edit history") {
+    #Preview("Edit history – received") {
         MessageEditHistoryContentView(
+            sender: MessageEditHistorySender(
+                accountIdHex: String(repeating: "b", count: 64), name: "Samir Hale", isOutgoing: false),
             versions: [
                 TimelineEditVersionFfi(
                     messageIdHex: "v2",
@@ -266,8 +389,34 @@ struct ReadOnlySheetFooter: View {
         )
     }
 
+    #Preview("Edit history – sent, more to load") {
+        MessageEditHistoryContentView(
+            sender: MessageEditHistorySender(
+                accountIdHex: String(repeating: "a", count: 64), name: "Leena Finch", isOutgoing: true),
+            versions: [
+                TimelineEditVersionFfi(
+                    messageIdHex: "v3",
+                    editedAt: 1_765_000_000,
+                    plaintext: "Running ten minutes late, start without me."
+                ),
+                TimelineEditVersionFfi(
+                    messageIdHex: "v2",
+                    editedAt: 1_764_999_700,
+                    plaintext: "Running five minutes late."
+                ),
+            ],
+            isLoading: false,
+            errorMessage: nil,
+            hasMore: true,
+            onLoadMore: {},
+            onClose: {}
+        )
+    }
+
     #Preview("Edit history – none on this Mac") {
         MessageEditHistoryContentView(
+            sender: MessageEditHistorySender(
+                accountIdHex: String(repeating: "b", count: 64), name: "Samir Hale", isOutgoing: false),
             versions: [],
             isLoading: false,
             errorMessage: nil,
@@ -279,6 +428,8 @@ struct ReadOnlySheetFooter: View {
 
     #Preview("Edit history – error") {
         MessageEditHistoryContentView(
+            sender: MessageEditHistorySender(
+                accountIdHex: String(repeating: "b", count: 64), name: "Samir Hale", isOutgoing: false),
             versions: [],
             isLoading: false,
             errorMessage: "Storage is temporarily busy. Try again.",

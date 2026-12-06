@@ -3,8 +3,8 @@
 //  whitenoise-mac
 //
 //  The "View Votes" sheet: every voter's effective selection in one poll, grouped by option, paged
-//  from MarmotKit's `pollVotes`. Polls are not anonymous — every member can already read each
-//  response and who sent it — and the sheet says so.
+//  from MarmotKit's `pollVotes`. Polls are not anonymous: every member can already read each
+//  response and who sent it.
 //
 
 import MarmotKit
@@ -60,18 +60,12 @@ struct PollVotesSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(L10n.string("Votes"))
-                    .font(.title3.weight(.semibold))
-                    .foregroundStyle(WNColor.textPrimary)
-                    .accessibilityAddTraits(.isHeader)
-                Label(L10n.string("Votes in this poll are visible to everyone in the chat."), systemImage: "eye")
-                    .font(.caption)
-                    .foregroundStyle(WNColor.messageReceivedSecondaryContent)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 20)
+            Text(L10n.string("Votes"))
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(WNColor.textPrimary)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, 20)
+                .padding(.top, 20)
 
             FittedSheetScrollView(maximumHeight: FittedSheetSize.pollVotesMaximumScrollHeight) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -118,8 +112,8 @@ struct PollVotesList: View {
     }
 }
 
-/// The poll's question and turnout, scrolling above the voters. The list below brings its own top
-/// padding, so this one adds none underneath.
+/// The poll's question and turnout, scrolling directly under the title. The list below brings its
+/// own top padding, so this one adds none underneath.
 private struct PollVotesQuestion: View {
     let question: String
     let participants: UInt64
@@ -137,7 +131,7 @@ private struct PollVotesQuestion: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20)
-        .padding(.top, 20)
+        .padding(.top, 8)
     }
 }
 
