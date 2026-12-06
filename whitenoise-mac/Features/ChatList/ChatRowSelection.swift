@@ -87,7 +87,9 @@ final class ChatRowMenuView: NSView {
     var makeMenu: (() -> NSMenu)?
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        guard makeMenu != nil, let event = NSApp.currentEvent,
+        // In batch selection a secondary click still belongs here. It must not reach the
+        // underlying button and change the set of selected chats when there are no menu actions.
+        guard let event = NSApp.currentEvent,
             event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
         else { return nil }
         return super.hitTest(point)
@@ -108,6 +110,16 @@ final class ChatRowMenuView: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil { trackingMenu?.cancelTrackingWithoutAnimation() }
+        suppressNativeSelection()
+    }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        suppressNativeSelection()
+    }
+
+    override func layout() {
+        super.layout()
         suppressNativeSelection()
     }
 
