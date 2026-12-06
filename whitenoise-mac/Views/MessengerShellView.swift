@@ -827,9 +827,13 @@ private struct ConversationView: View {
             get: { wantsInspector && isInspectorShown },
             set: { presented in
                 if presented {
-                    guard !workspace.isTimelineSelectionMode else { return }
-                    guard !workspace.isGroupDetailsPresented, workspace.contactDetailsTarget == nil else { return }
-                    Task { await workspace.showGroupDetails(for: chat) }
+                    // Chat Info opens only from its toolbar button and menu command, which open it
+                    // directly. This setter is reached when AppKit shows the collapsed column on its
+                    // own: a drag from the window's edge where its hidden divider sits, or the window
+                    // growing again after a resize collapsed it. That opened Chat Info by accident,
+                    // so the column is put back instead.
+                    guard !wantsInspector else { return }
+                    DispatchQueue.main.async { InspectorCollapse.collapseNow(in: NSApp.keyWindow) }
                 } else if workspace.isGroupDetailsPresented || workspace.contactDetailsTarget != nil {
                     // At once, not sliding: the pane's content is gone on the first frame of a
                     // slide, which would only widen the chat over an empty strip (M-148).
