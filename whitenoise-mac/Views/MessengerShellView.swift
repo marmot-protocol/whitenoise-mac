@@ -14,11 +14,24 @@ struct MessengerShellView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let settings: SettingsWindowCoordinator
+    let addProfile: AddProfileSheetModel
 
+    /// Add Profile is a sheet over this window, so what it was opened from stays underneath.
+    private var isCoveredByAddProfile: Bool {
+        addProfile.isPresented(in: workspace, onboarding: session.accountScope?.onboarding)
+    }
+
+    private var showsChatsUnderAddProfile: Bool {
+        isCoveredByAddProfile && workspace.activeAccount?.signedOut == false
+    }
+
+    /// The chat list can't be hidden for now (M-19): with no sidebar toggle and no View › Show
+    /// Sidebar, a collapse the split view reports (a divider dragged to the edge, a narrowed
+    /// window) would leave nothing to bring it back, so the columns always read as all shown.
     private var sidebarVisibility: Binding<NavigationSplitViewVisibility> {
         Binding(
-            get: { workspace.isChatListVisible ? .all : .detailOnly },
-            set: { workspace.isChatListVisible = $0 != .detailOnly }
+            get: { .all },
+            set: { _ in }
         )
     }
 
@@ -45,7 +58,7 @@ struct MessengerShellView: View {
 
     var body: some View {
         Group {
-            if workspace.showsMessengerChrome {
+            if workspace.showsMessengerChrome || showsChatsUnderAddProfile {
                 NavigationSplitView(columnVisibility: sidebarVisibility) {
                     ChatListDrawerView(
                         model: session.accountScope?.chatListModel,
@@ -57,6 +70,7 @@ struct MessengerShellView: View {
                         attentionModel: session.accountScope?.attentionModel,
                         deviceLinking: session.accountScope?.deviceLinking,
                         onOpenSettings: { settings.open() },
+                        onAddProfile: { addProfile.begin(in: workspace) },
                         onOpenDevicesSettings: { settings.open(at: .devices) },
                         onOpenGlobalSearchResult: { result, query in
                             session.accountScope?.globalMessageSearch.openResult(result, query: query) {
@@ -66,24 +80,19 @@ struct MessengerShellView: View {
                             }
                         }
                     )
+                    // For now one fixed width that can't be resized, collapsed or hidden (M-19). The
+                    // stored drawer width is left as it is; nothing writes it while the column is fixed.
+                    // Minimum, ideal and maximum all pinned, and the AppKit split item too: on
+                    // macOS 26 the single-value form left the column free to grow past 300 pt.
                     .navigationSplitViewColumnWidth(
-                        min: ChatListWidthPolicy.minimumExpandedWidth,
-                        ideal: max(workspace.chatListWidth, ChatListWidthPolicy.minimumExpandedWidth),
-                        max: ChatListWidthPolicy.maximumWidth
+                        min: MessagesLayout.chatListColumnWidth,
+                        ideal: MessagesLayout.chatListColumnWidth,
+                        max: MessagesLayout.chatListColumnWidth
                     )
-                    .onGeometryChange(for: CGFloat.self) { proxy in
-                        proxy.size.width.rounded()
-                    } action: { newWidth in
-                        guard workspace.isChatListVisible,
-                            let resolved = ChatListWidthPolicy.adoptedNativeSidebarWidth(
-                                proposedWidth: newWidth,
-                                storedWidth: workspace.chatListWidth
-                            )
-                        else { return }
-                        workspace.resizeChatListDrawer(toProposedWidth: resolved)
-                    }
+                    .background(SplitColumnThicknessPin(width: MessagesLayout.chatListColumnWidth))
+                    .toolbar(removing: .sidebarToggle)
                 } detail: {
-                    DetailPaneView(settings: settings)
+                    DetailPaneView(settings: settings, addProfile: addProfile)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .safeAreaInset(edge: .top, spacing: 0) {
                             if workspace.isOffline {
@@ -93,7 +102,7 @@ struct MessengerShellView: View {
                         }
                 }
             } else {
-                DetailPaneView(settings: settings)
+                DetailPaneView(settings: settings, addProfile: addProfile)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .safeAreaInset(edge: .top, spacing: 0) {
                         if workspace.isOffline {
@@ -141,6 +150,13 @@ struct MessengerShellView: View {
         .onChange(of: settings.isPresented) { _, presented in
             if presented { session.accountScope?.selectedConversationModel?.dictation.cancel() }
         }
+        // Covered by Add Profile, the chats stay mounted; stop what the full-window welcome ended
+        // by unmounting them: dictation into the draft, and bulk selection with its Done out of reach.
+        .onChange(of: isCoveredByAddProfile) { _, covered in
+            guard covered else { return }
+            session.accountScope?.selectedConversationModel?.dictation.cancel()
+            session.accountScope?.chatListSelection.end()
+        }
         .onChange(of: workspace.showsMessengerChrome) { _, shows in
             if !shows { session.accountScope?.globalMessageSearch.dismiss() }
         }
@@ -163,10 +179,17 @@ private struct DetailPaneView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(SessionState.self) private var session
     let settings: SettingsWindowCoordinator
+    let addProfile: AddProfileSheetModel
+
+    /// Under the Add Profile sheet the pane keeps what it showed before: the chats, or the profile
+    /// chooser it was opened from.
+    private var shownPhase: WorkspaceState.Phase {
+        addProfile.isPresented(in: workspace, onboarding: session.accountScope?.onboarding) ? .ready : workspace.phase
+    }
 
     var body: some View {
         Group {
-            switch workspace.phase {
+            switch shownPhase {
             case .bootstrapping:
                 StartupView()
             case .onboarding:
@@ -174,7 +197,7 @@ private struct DetailPaneView: View {
             case .failed(let message):
                 FailureView(message: message)
             case .ready:
-                if !workspace.showsMessengerChrome, !workspace.signedInAccounts.isEmpty {
+                if workspace.activeAccount?.signedOut != false, !workspace.signedInAccounts.isEmpty {
                     // The active profile was deleted or signed out of, and two or more others are
                     // still signed in. The user picks the next one, as on iOS, rather than being
                     // dropped into whichever identity happens to be listed first. With exactly one
@@ -190,9 +213,9 @@ private struct DetailPaneView: View {
                                 await workspace.loadSettingsData()
                             }
                         },
-                        onAddProfile: { workspace.showAccountOnboarding() }
+                        onAddProfile: { addProfile.begin(in: workspace) }
                     )
-                } else if !workspace.showsMessengerChrome {
+                } else if workspace.activeAccount?.signedOut != false {
                     // Nothing is signed in, so there is nothing to show but the way in. This used
                     // to be a `SignedOutAccountsView` listing the deactivated identities on this
                     // Mac, each one a single click from being reactivated — a sign-in that asked
@@ -987,6 +1010,9 @@ private struct ConversationView: View {
                     revealSearchMatch(navigation)
                 }
                 .onChange(of: ConversationSearchHistoryKey(updatedAt: chat.updatedAt, preview: chat.preview)) {
+                    // Not while Add Profile covers the transcript: it would page the whole history
+                    // for a Find bar nobody can see, which the unmounted transcript never did.
+                    guard workspace.showsMessengerChrome else { return }
                     model.search.historyDidChange()
                 }
                 .onChange(of: model.search.isActive ? searchExclusions : nil) { _, exclusions in

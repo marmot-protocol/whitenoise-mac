@@ -27,7 +27,8 @@ struct SettingsWindowView: View {
                         isAccountMutationInProgress: workspace.isAccountMutationInProgress,
                         preferredLocale: workspace.preferredLocale,
                         signedInAccounts: workspace.signedInAccounts,
-                        onSelectAccount: { workspace.selectAccount($0) }
+                        onSelectAccount: { workspace.selectAccount($0) },
+                        attentionModel: scope.attentionModel
                     )
                     .navigationSplitViewColumnWidth(MessagesLayout.settingsSidebarWidth)
                     .toolbar(removing: .sidebarToggle)

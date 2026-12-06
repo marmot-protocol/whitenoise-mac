@@ -506,6 +506,8 @@ struct SettingsTests: WorkspaceTestSupport {
         let chat = try #require(state.selectedChat)
         var openedPages: [SettingsPage] = []
         var mainWindowRequests = 0
+        let addProfile = AddProfileSheetModel()
+        router.installAddProfileAction { addProfile.begin(in: state) }
         router.installPresentationActions(
             showSettings: { [weak router] in if let router { openedPages.append(router.page) } },
             showMain: { mainWindowRequests += 1 }
@@ -517,6 +519,9 @@ struct SettingsTests: WorkspaceTestSupport {
 
         router.beginAddProfile()
         #expect(state.phase == .onboarding)
+        // Settings' Add Profile opens the sheet over the main window, not the full-window welcome,
+        // even though the window actions were reinstalled after the add-profile action.
+        #expect(addProfile.isPresented(in: state, onboarding: nil))
         #expect(router.accountID == nil)
         #expect(mainWindowRequests == 1)
         router.open(at: .profile)

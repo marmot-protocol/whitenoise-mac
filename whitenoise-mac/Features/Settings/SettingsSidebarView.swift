@@ -3,7 +3,7 @@
 //  whitenoise-mac
 //
 //  Native macOS Settings sidebar (S01): a profile card at the top (the active profile with its QR,
-//  then Add Profile… or Switch Profile, as on iOS), the #1036 category list in a native sidebar `List(selection:)`, clearly separated destructive
+//  then Add Profile… or Switch Profile, as on iOS; Switch Profile drops the chat list's profile panel down under the card), the #1036 category list in a native sidebar `List(selection:)`, clearly separated destructive
 //  account actions at the bottom, and the app version footer.
 //
 
@@ -12,6 +12,7 @@ import SwiftUI
 
 struct SettingsSidebarView: View {
     @Environment(\.locale) private var locale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let coordinator: SettingsWindowCoordinator
     let account: AccountItem
     let devicesAvailable: Bool
@@ -22,6 +23,20 @@ struct SettingsSidebarView: View {
     var signedInAccounts: [AccountItem] = []
     /// Selects another signed-in profile the way the chat list's profile switcher does.
     var onSelectAccount: (AccountItem) -> Void = { _ in }
+    /// Unread counts for the profile panel's rows, as the chat list's switcher shows them.
+    var attentionModel: AccountAttentionViewModel? = nil
+
+    /// Switch Profile's panel, the chat list's switcher panel dropped down under the profile card.
+    /// Hosted over the whole list rather than in the card's row, so it draws over the rows below.
+    @State private var isSwitcherOpen = false
+    /// Opened from the keyboard: the panel starts with its first row highlighted, as a menu does.
+    @State private var switcherOpenedByKeyboard = false
+    /// When a click outside last closed the panel. That click's mouse-down closes it before its
+    /// mouse-up reaches Switch Profile, which must then not open it again.
+    @State private var switcherClosedAt: TimeInterval = 0
+    /// The profile card's and the list's frames, to place the panel under the card.
+    @State private var cardFrame: CGRect = .zero
+    @State private var listFrame: CGRect = .zero
 
     /// Hosted here rather than on the Sign Out row: a sheet anchored to a list row scrolls the
     /// list to reveal that row when it opens, which pushes the identity row under the window
@@ -44,11 +59,15 @@ struct SettingsSidebarView: View {
                 SettingsSidebarProfileCard(
                     account: account,
                     signedInAccounts: signedInAccounts,
-                    isAccountMutationInProgress: isAccountMutationInProgress,
                     preferredLocale: preferredLocale,
-                    onSelectAccount: onSelectAccount,
+                    onOpenSwitcher: openSwitcher,
                     onAddProfile: coordinator.beginAddProfile
                 )
+                .onGeometryChange(for: CGRect.self) {
+                    $0.frame(in: .global)
+                } action: {
+                    cardFrame = $0
+                }
             }
 
             ForEach(
@@ -92,9 +111,97 @@ struct SettingsSidebarView: View {
         .textSelection(.disabled)
         .accessibilityIdentifier("settings.sidebar")
         .settingsSidebarScrollEdges()
+        .onGeometryChange(for: CGRect.self) {
+            $0.frame(in: .global)
+        } action: {
+            listFrame = $0
+        }
+        .overlay(alignment: .topLeading) {
+            // Only the panel animates: a transaction over the whole sidebar would also animate
+            // the card's row as the list updates, and its avatars blinked.
+            ZStack(alignment: .topLeading) {
+                if isSwitcherOpen {
+                    let top = cardFrame.maxY - listFrame.minY + Self.switcherPanelGap
+                    SidebarProfileSwitcherPanel(
+                        entries: switcherEntries,
+                        activeAccountId: account.id,
+                        isAccountMutationInProgress: isAccountMutationInProgress,
+                        highlightsFirstRow: switcherOpenedByKeyboard,
+                        maxHeight: max(0, listFrame.height - top - Self.switcherPanelGap),
+                        showsSettings: false,
+                        // The card's corners, so the two read as one family rather than stitched.
+                        cornerRadius: SettingsSidebarProfileCardMetrics.cornerRadius,
+                        onChoose: chooseInSwitcher,
+                        onDismiss: dismissSwitcher,
+                        onResign: { setSwitcherOpen(false) }
+                    )
+                    // The profile card's own surface, so the panel reads as part of it.
+                    .background(
+                        Color(nsColor: .controlBackgroundColor),
+                        in: RoundedRectangle(cornerRadius: SettingsSidebarProfileCardMetrics.cornerRadius, style: .continuous)
+                    )
+                    .fixedSize(horizontal: false, vertical: true)
+                    .shadow(color: Color(nsColor: .shadowColor).opacity(0.18), radius: 16, y: 4)
+                    .frame(width: cardFrame.width)
+                    .offset(x: cardFrame.minX - listFrame.minX, y: top)
+                    // Drops down from under the card, as a pop-up menu opens from its control.
+                    .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
+                }
+            }
+            .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: isSwitcherOpen)
+        }
         .sheet(isPresented: $isSigningOut) {
             SignOutSheet(account: account)
                 .environment(\.locale, preferredLocale)
+        }
+    }
+
+    /// Between the profile card's bottom edge and the panel under it.
+    private static let switcherPanelGap: CGFloat = 6
+
+    private var switcherEntries: [SidebarProfileSwitcherPanel.AccountEntry] {
+        let attention = SidebarProfileAttentionSummary.compute(
+            signedInAccounts: signedInAccounts,
+            activeAccountId: account.id,
+            unreadCountForAccountIdHex: { attentionModel?.unreadCount(accountIdHex: $0) }
+        )
+        return signedInAccounts.map {
+            SidebarProfileSwitcherPanel.AccountEntry(account: $0, unreadCount: attention.unreadCount(for: $0))
+        }
+    }
+
+    private func openSwitcher() {
+        // The mouse-up of the click that just closed the panel from outside it.
+        if ProcessInfo.processInfo.systemUptime - switcherClosedAt < 0.5 { return }
+        switcherOpenedByKeyboard = NSApp.currentEvent?.type == .keyDown
+        setSwitcherOpen(true)
+    }
+
+    private func dismissSwitcher() {
+        // Only an open panel's close counts: a monitor still winding down with the closed panel
+        // must not make the next click on Switch Profile look like the one that closed it.
+        guard isSwitcherOpen else { return }
+        // The outside-click monitor runs before the click becomes the current event, so the clock,
+        // not the event, says when.
+        switcherClosedAt = ProcessInfo.processInfo.systemUptime
+        setSwitcherOpen(false)
+    }
+
+    private func setSwitcherOpen(_ open: Bool) {
+        guard open != isSwitcherOpen else { return }
+        isSwitcherOpen = open
+    }
+
+    private func chooseInSwitcher(_ item: SidebarProfileSwitcherPanel.Item) {
+        setSwitcherOpen(false)
+        switch item {
+        case .account(let id):
+            guard id != account.id, let chosen = signedInAccounts.first(where: { $0.id == id }) else { return }
+            onSelectAccount(chosen)
+        case .addProfile:
+            coordinator.beginAddProfile()
+        case .settings:
+            break
         }
     }
 
@@ -119,9 +226,8 @@ struct SettingsSidebarView: View {
 private struct SettingsSidebarProfileCard: View {
     let account: AccountItem
     let signedInAccounts: [AccountItem]
-    let isAccountMutationInProgress: Bool
     let preferredLocale: Locale
-    let onSelectAccount: (AccountItem) -> Void
+    let onOpenSwitcher: () -> Void
     let onAddProfile: () -> Void
 
     var body: some View {
@@ -136,14 +242,7 @@ private struct SettingsSidebarProfileCard: View {
             if otherAccounts.isEmpty {
                 SettingsSidebarAddProfileRow(onAddProfile: onAddProfile)
             } else {
-                SettingsSidebarSwitchProfileRow(
-                    activeAccount: account,
-                    signedInAccounts: signedInAccounts,
-                    otherAccounts: otherAccounts,
-                    isAccountMutationInProgress: isAccountMutationInProgress,
-                    onSelectAccount: onSelectAccount,
-                    onAddProfile: onAddProfile
-                )
+                SettingsSidebarSwitchProfileRow(otherAccounts: otherAccounts, onOpen: onOpenSwitcher)
             }
         }
         .padding(.vertical, SettingsSidebarProfileCardMetrics.verticalPadding)
@@ -251,42 +350,12 @@ private struct SettingsSidebarAddProfileRow: View {
 /// a profile runs the same switch as the chat list's profile switcher.
 private struct SettingsSidebarSwitchProfileRow: View {
     @Environment(\.locale) private var locale
-    let activeAccount: AccountItem
-    let signedInAccounts: [AccountItem]
     let otherAccounts: [AccountItem]
-    let isAccountMutationInProgress: Bool
-    let onSelectAccount: (AccountItem) -> Void
-    let onAddProfile: () -> Void
+    /// Opens the profile panel under the card (hosted by the sidebar, over the list).
+    let onOpen: () -> Void
 
     var body: some View {
-        Menu {
-            Section {
-                ForEach(signedInAccounts) { account in
-                    let isActive = account.id == activeAccount.id
-                    Button {
-                        guard !isActive else { return }
-                        onSelectAccount(account)
-                    } label: {
-                        if isActive {
-                            Label(account.displayName, systemImage: "checkmark")
-                        } else {
-                            Text(account.displayName)
-                        }
-                    }
-                    .disabled(isAccountMutationInProgress)
-                }
-            }
-
-            Divider()
-
-            Button(action: onAddProfile) {
-                Label(
-                    L10n.string("Add Profile…", locale: locale),
-                    systemImage: SettingsSidebarRowMetrics.addProfileSymbol
-                )
-            }
-            .disabled(isAccountMutationInProgress)
-        } label: {
+        Button(action: onOpen) {
             HStack(spacing: SettingsSidebarProfileCardMetrics.columnSpacing) {
                 SettingsSidebarStackedAvatars(accounts: otherAccounts)
                     .frame(width: SettingsSidebarProfileCardMetrics.leadingColumnWidth)
@@ -308,10 +377,16 @@ private struct SettingsSidebarSwitchProfileRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .menuStyle(.button)
-        .buttonStyle(.plain)
-        .menuIndicator(.hidden)
+        // No pressed dimming: the row opens a panel, as a pop-up button does, and stays still.
+        .buttonStyle(SettingsSidebarStillButtonStyle())
         .accessibilityIdentifier("settings.sidebar.switch-profile")
+    }
+}
+
+/// A plain button that does not dim while pressed.
+private struct SettingsSidebarStillButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
     }
 }
 
@@ -600,9 +675,8 @@ extension View {
     SettingsSidebarProfileCard(
         account: AccountItem.samples[0],
         signedInAccounts: [AccountItem.samples[0]],
-        isAccountMutationInProgress: false,
         preferredLocale: .current,
-        onSelectAccount: { _ in },
+        onOpenSwitcher: {},
         onAddProfile: {}
     )
     .environment(WorkspaceState.preview())
@@ -614,9 +688,8 @@ extension View {
     SettingsSidebarProfileCard(
         account: AccountItem.samples[0],
         signedInAccounts: AccountItem.samples,
-        isAccountMutationInProgress: false,
         preferredLocale: .current,
-        onSelectAccount: { _ in },
+        onOpenSwitcher: {},
         onAddProfile: {}
     )
     .environment(WorkspaceState.preview())
@@ -625,14 +698,7 @@ extension View {
 }
 
 #Preview("Settings switch profile row") {
-    SettingsSidebarSwitchProfileRow(
-        activeAccount: AccountItem.samples[0],
-        signedInAccounts: AccountItem.samples,
-        otherAccounts: Array(AccountItem.samples.dropFirst()),
-        isAccountMutationInProgress: false,
-        onSelectAccount: { _ in },
-        onAddProfile: {}
-    )
+    SettingsSidebarSwitchProfileRow(otherAccounts: Array(AccountItem.samples.dropFirst()), onOpen: {})
     .frame(width: 270)
 }
 

@@ -25,6 +25,9 @@ enum OnboardingActionTier {
 /// `OnboardingLayout.actionLabelHeight` so a stacked pair of buttons always comes out level at
 /// `OnboardingLayout.actionHeight`.
 struct OnboardingActionButton: View {
+    /// In the Add Profile sheet the button sits in a footer row at the native large size, so it
+    /// hugs its title instead of filling the column (M-31).
+    @Environment(\.onboardingPresentation) private var presentation
     /// Already resolved by the caller, in-flight wording included — `Creating...` rather than
     /// `Sign Up` while the identity is being made.
     let title: String
@@ -38,8 +41,8 @@ struct OnboardingActionButton: View {
     }
 
     private var label: some View {
-        OnboardingActionLabel(title: title, isLoading: isLoading)
-            .frame(minHeight: OnboardingLayout.actionLabelHeight)
+        OnboardingActionLabel(title: title, isLoading: isLoading, fillsWidth: presentation == .window)
+            .frame(minHeight: presentation == .window ? OnboardingLayout.actionLabelHeight : nil)
     }
 }
 

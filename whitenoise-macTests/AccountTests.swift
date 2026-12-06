@@ -1418,22 +1418,18 @@ struct AccountTests: WorkspaceTestSupport {
         ])
     }
 
-    /// The avatar's selection ring and drop shadow are both drawn outside the frame they are
-    /// applied to, so every clipping container has to be told how far they reach. Pinned to the
-    /// effects that produce it: a hand-written literal that stopped tracking `selectedScale`
-    /// would hand those containers a slack that no longer covers the ring.
+    /// The avatar's selection ring is drawn outside the frame it is applied to, so every clipping
+    /// container has to be told how far it reaches. Pinned to the effect that produces it: a
+    /// hand-written literal that stopped tracking `selectedScale` would hand those containers a
+    /// slack that no longer covers the ring.
     @MainActor
-    @Test func avatarChromeOverhangCoversTheSelectionRingAndTheShadow() {
+    @Test func avatarChromeOverhangCoversTheSelectionRing() {
         let size: CGFloat = 32
         // `scaleEffect` grows about the center, so each side moves out by half the added width.
         let ringReach = size * (AvatarChromeModifier.selectedScale - 1) / 2
 
         #expect(ringReach > 0)
-        #expect(
-            AvatarChromeModifier.overhang(forAvatarSize: size)
-                == ringReach + AvatarChromeModifier.shadowRadius)
-        // The shadow's blur is on top of the ring, not inside it.
-        #expect(AvatarChromeModifier.overhang(forAvatarSize: size) > ringReach)
+        #expect(AvatarChromeModifier.overhang(forAvatarSize: size) == ringReach)
         // A bigger avatar's ring reaches further, so the slack it needs has to scale with it.
         #expect(
             AvatarChromeModifier.overhang(forAvatarSize: 64)
@@ -3332,7 +3328,7 @@ struct AccountTests: WorkspaceTestSupport {
             .components(separatedBy: .whitespacesAndNewlines).joined()
         #expect(
             normalized.contains(
-                "if!workspace.showsMessengerChrome{OnboardingView(model:session.accountScope?.onboarding)}else{"
+                "}elseifworkspace.activeAccount?.signedOut!=false{OnboardingView(model:session.accountScope?.onboarding)}else{"
             )
         )
     }

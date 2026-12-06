@@ -466,6 +466,53 @@ struct ChatListTests: WorkspaceTestSupport {
                     for: Date(timeIntervalSince1970: TimeInterval(sentAt)), now: now))
     }
 
+    /// M-21: a chat row names yesterday and the weekdays of the week before in words, and dates
+    /// anything older numerically, so a row a week old never reads as today's weekday.
+    @Test func chatRowTimestampUsesDayWordsWithinAWeekAndANumericDateAfter() throws {
+        let calendar = Calendar.autoupdatingCurrent
+        let locale = Locale(identifier: "en_US")
+        let now = try #require(calendar.date(byAdding: .hour, value: 12, to: calendar.startOfDay(for: Date())))
+        func daysAgo(_ days: Int) throws -> Date {
+            try #require(calendar.date(byAdding: .day, value: -days, to: now))
+        }
+
+        #expect(DisplayText.relativeTimestamp(for: try daysAgo(1), now: now, locale: locale) == "Yesterday")
+        let sixDaysAgo = try daysAgo(6)
+        #expect(
+            DisplayText.relativeTimestamp(for: sixDaysAgo, now: now, locale: locale)
+                == sixDaysAgo.formatted(Date.FormatStyle.dateTime.weekday(.wide).locale(locale)))
+        let aWeekAgo = try daysAgo(7)
+        #expect(
+            DisplayText.relativeTimestamp(for: aWeekAgo, now: now, locale: locale)
+                == aWeekAgo.formatted(Date.FormatStyle(date: .numeric, time: .omitted).locale(locale)))
+
+        // Calendar days, not 24-hour spans: twenty minutes across midnight is already yesterday.
+        let justAfterMidnight = try #require(
+            calendar.date(byAdding: .minute, value: 10, to: calendar.startOfDay(for: now)))
+        let justBeforeMidnight = try #require(calendar.date(byAdding: .minute, value: -20, to: justAfterMidnight))
+        #expect(
+            DisplayText.relativeTimestamp(for: justBeforeMidnight, now: justAfterMidnight, locale: locale)
+                == "Yesterday")
+
+        // A day that starts at 01:00 (Chile's clocks went forward at midnight on 2026-09-06) is
+        // still the day after the one before it.
+        var santiago = Calendar(identifier: .gregorian)
+        santiago.timeZone = try #require(TimeZone(identifier: "America/Santiago"))
+        let lateOnSaturday = try #require(
+            santiago.date(from: DateComponents(year: 2026, month: 9, day: 5, hour: 23, minute: 50)))
+        let earlyOnSunday = try #require(
+            santiago.date(from: DateComponents(year: 2026, month: 9, day: 6, hour: 1, minute: 10)))
+        #expect(
+            DisplayText.relativeTimestamp(for: lateOnSaturday, now: earlyOnSunday, calendar: santiago, locale: locale)
+                == "Yesterday")
+
+        // A later day (a skewed clock) is dated, never named as a weekday.
+        let twoDaysAhead = try daysAgo(-2)
+        #expect(
+            DisplayText.relativeTimestamp(for: twoDaysAhead, now: now, locale: locale)
+                == twoDaysAhead.formatted(Date.FormatStyle(date: .numeric, time: .omitted).locale(locale)))
+    }
+
     /// Membership rows count as unread activity only in a chat MarmotKit classifies as `.group`.
     /// An unnamed chat the other person left is reclassified `.group` while the app still
     /// remembers that peer and calls it direct, so the read marker must follow MarmotKit's kind,
