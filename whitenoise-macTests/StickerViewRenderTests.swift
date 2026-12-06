@@ -1,4 +1,5 @@
 import AppKit
+import Vision
 import MarmotKit
 import SwiftUI
 import Testing
@@ -140,10 +141,11 @@ import os
         let empty = try #require(await host.steadyDrawing())
         #expect(DrawnPixels.fixturePixels(in: empty) == 0)
 
-        // The header's Sticker Packs button opens the browser, which lists the pack as text: more
-        // drawn than the empty state, still without loading any artwork.
-        host.clickHeaderTrailingControl()
-        let browser = await host.settleDrawing { DrawnPixels.inkedRows($0) > DrawnPixels.inkedRows(empty) + 40 }
+        // The empty page's Browse Sticker Packs button opens the browser, which lists the pack as
+        // text, still without loading any artwork. The browser is told by its own section title,
+        // not by drawing more than the empty page, whose height is the empty state's to choose.
+        Self.openBrowser(in: host, library: library)
+        let browser = await host.settleDrawing { DrawnText.contains(L10n.string("Add by Link"), in: $0) }
         #expect(browser != nil)
         #expect(runtime.fetchStickerAssetRequests.isEmpty)
 
@@ -181,11 +183,10 @@ import os
         }
 
         let empty = try #require(await host.steadyDrawing())
-        host.clickHeaderTrailingControl()
-        let browser = try #require(
-            await host.settleDrawing { DrawnPixels.inkedRows($0) > DrawnPixels.inkedRows(empty) + 20 }
+        Self.openBrowser(in: host, library: library)
+        _ = try #require(
+            await host.settleDrawing { DrawnText.contains(L10n.string("Add by Link"), in: $0) }
         )
-        #expect(DrawnText.contains("Add by Link", in: browser))
 
         // Paste a pack coordinate into the Add by Link field and submit it.
         let linkField = try #require(
@@ -358,6 +359,43 @@ import os
         return runtime
     }
 
+    /// Opens the pack browser the way a person does: the header's Sticker Packs button beside an
+    /// installed pack, or the empty page's Browse Sticker Packs, the one button that page draws
+    /// (the header leaves its own out there, so the two never compete).
+    private static func openBrowser(in host: HostedViewWindow, library: StickerLibrary) {
+        guard library.installed.isEmpty else {
+            host.clickHeaderTrailingControl()
+            return
+        }
+        // Found by its drawn title and clicked there: a capsule push button (C15) is drawn by
+        // SwiftUI rather than hosted as an `NSButton`, so the view tree has none to press.
+        let title = L10n.string("Browse Sticker Packs")
+        let point = host.snapshot().flatMap { centerOfText(title, in: $0) }
+        #expect(point != nil, "the empty picker offers Browse Sticker Packs")
+        if let point { host.click(at: point) }
+    }
+
+    /// The centre, in points from the window's top-left corner, of the first recognized line that
+    /// contains `phrase`.
+    private static func centerOfText(_ phrase: String, in rep: NSBitmapImageRep) -> CGPoint? {
+        guard let image = rep.cgImage else { return nil }
+        let target = phrase.lowercased()
+        for level in [VNRequestTextRecognitionLevel.accurate, .fast] {
+            let request = VNRecognizeTextRequest()
+            request.recognitionLevel = level
+            request.usesLanguageCorrection = false
+            try? VNImageRequestHandler(cgImage: image).perform([request])
+            for observation in request.results ?? [] {
+                guard observation.topCandidates(1).first?.string.lowercased().contains(target) == true else { continue }
+                let box = observation.boundingBox
+                return CGPoint(
+                    x: box.midX * CGFloat(image.width) / HostedViewWindow.scale,
+                    y: (1 - box.midY) * CGFloat(image.height) / HostedViewWindow.scale)
+            }
+        }
+        return nil
+    }
+
     /// The pack browser, reached the way a person reaches it — the picker's Sticker Packs button —
     /// once `predicate` holds for its inked rows and those of the picker it replaced.
     private static func browserDrawing(
@@ -371,7 +409,7 @@ import os
         _ = await host.settle { !library.isSyncing }
         let pickerRows = DrawnPixels.inkedRows(try #require(host.snapshot()))
         let fetched = runtime.fetchStickerAssetRequests.count
-        host.clickHeaderTrailingControl()
+        openBrowser(in: host, library: library)
         _ = try #require(await host.settleDrawing { predicate(DrawnPixels.inkedRows($0), pickerRows) })
         // Every row's own tasks have run by the time the drawing stops changing.
         let drawing = try #require(await host.steadyDrawing())

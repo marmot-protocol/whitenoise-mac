@@ -367,7 +367,7 @@ private struct GiphyPlaybackContent: View {
             VStack(spacing: 8) {
                 Image(systemName: "photo.badge.exclamationmark")
                     .wnFont(.medium18)
-                Text(L10n.string("This GIF isn't supported."))
+                Text(L10n.string("This GIF isn’t supported."))
                     .wnFont(.semiBold12)
                     .multilineTextAlignment(.center)
             }
@@ -390,7 +390,7 @@ private struct GiphyPlaybackContent: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(state == .failed ? L10n.string("This GIF couldn't be loaded.") : L10n.string("Load GIF"))
+            .help(state == .failed ? L10n.string("This GIF couldn’t be loaded.") : L10n.string("Load GIF"))
         }
     }
 }
@@ -411,18 +411,13 @@ struct GiphySearchView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                PickerSearchField(
-                    prompt: L10n.string("Search GIPHY"),
-                    text: $model.query,
-                    focusOnAppear: true,
-                    accessibilityIdentifier: "giphy.search"
-                )
-                if model.isLoading {
-                    ProgressView()
-                        .controlSize(.small)
-                }
-            }
+            // The results area carries the one progress indicator while a search runs.
+            PickerSearchField(
+                prompt: L10n.string("Search GIPHY"),
+                text: $model.query,
+                focusOnAppear: true,
+                accessibilityIdentifier: "giphy.search"
+            )
 
             Text(
                 L10n.string("Your search and IP address are sent to GIPHY. Opening a received GIF also contacts GIPHY.")
@@ -442,6 +437,7 @@ struct GiphySearchView: View {
                 GiphySearchResultsContent(model: model, columns: columns, onDismiss: onDismiss)
                     .frame(maxWidth: .infinity)
             }
+            .pickerScrollEdgeFade()
             .frame(height: 320)
 
             HStack {
@@ -469,21 +465,25 @@ private struct GiphySearchResultsContent: View {
     let onDismiss: () -> Void
 
     var body: some View {
-        if model.isLoading && model.results.isEmpty {
-            ProgressView()
-                .frame(maxWidth: .infinity, minHeight: 220)
-        } else if let errorMessage = model.errorMessage {
-            WNEmptyStateView(
-                title: L10n.string("Couldn't search GIFs"),
-                description: errorMessage,
-                systemImage: "exclamationmark.magnifyingglass"
-            )
-            .frame(maxWidth: .infinity, minHeight: 220)
-        } else if model.trimmedQuery.isEmpty {
+        if model.trimmedQuery.isEmpty {
             WNEmptyStateView(
                 title: L10n.string("Search GIPHY"),
                 description: L10n.string("Find a GIF to send to this conversation."),
                 systemImage: "magnifyingglass"
+            )
+            .frame(maxWidth: .infinity, minHeight: 220)
+        } else if !model.hasCompletedCurrentQuery || (model.isLoading && model.results.isEmpty) {
+            // One progress state from the first keystroke until this query's search lands, debounce
+            // included: never a premature "No Results", and never the previous query's GIFs to pick.
+            // A retry of the same query (a failed one with a space added) also clears the error
+            // before it lands, so an empty, loading result is progress too.
+            ProgressView()
+                .frame(maxWidth: .infinity, minHeight: 220)
+        } else if let errorMessage = model.errorMessage {
+            WNEmptyStateView(
+                title: L10n.string("Couldn’t search GIFs"),
+                description: errorMessage,
+                systemImage: "exclamationmark.magnifyingglass"
             )
             .frame(maxWidth: .infinity, minHeight: 220)
         } else if model.results.isEmpty {
@@ -510,7 +510,7 @@ private struct GiphySearchResultButton: View {
 
     var body: some View {
         let preview = model.preview(for: result)
-        let label = preview == .unsupported ? L10n.string("This GIF isn't supported.") : result.title
+        let label = preview == .unsupported ? L10n.string("This GIF isn’t supported.") : result.title
         Button {
             Task {
                 if await model.select(result) { onDismiss() }

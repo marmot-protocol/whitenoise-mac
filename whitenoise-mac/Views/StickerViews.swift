@@ -72,7 +72,7 @@ private struct StickerPlaceholder: View {
         case .waitingForClick, .failed:
             Button(action: onLoad) {
                 VStack(spacing: 6) {
-                    Image(systemName: phase == .failed ? "exclamationmark.triangle" : "face.dashed")
+                    Image(systemName: phase == .failed ? "exclamationmark.triangle" : "seal")
                         .font(.title3)
                         .foregroundStyle(
                             phase == .failed
@@ -155,6 +155,7 @@ struct StickerPickerPopover: View {
             }
         }
         .frame(width: StickerMetrics.popoverWidth, height: StickerMetrics.popoverHeight)
+        .pickerContentBackground()
     }
 }
 
@@ -189,7 +190,6 @@ struct StickerPageHeader<Trailing: View>: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .overlay(alignment: .bottom) { Divider() }
     }
 }
 
@@ -206,19 +206,20 @@ private struct StickerPickerPage: View {
     var body: some View {
         VStack(spacing: 0) {
             StickerPageHeader(title: L10n.string("Stickers")) {
-                Button(action: onBrowse) {
-                    Label(L10n.string("Sticker Packs"), systemImage: "plus")
+                // Everywhere but the empty page, which offers Browse Sticker Packs itself: two
+                // buttons to the same page would compete. Kept while the packs load, so a read
+                // that never finishes still leaves a way into the browser.
+                if isWaitingForPacks || currentPack != nil {
+                    Button(action: onBrowse) {
+                        Label(L10n.string("Sticker Packs"), systemImage: "plus")
+                    }
+                    .wnSecondaryButtonStyle()
+                    .controlSize(.small)
+                    .accessibilityIdentifier("stickers.browse")
                 }
-                .wnSecondaryButtonStyle()
-                .controlSize(.small)
-                .accessibilityIdentifier("stickers.browse")
             }
 
-            // A new account's default packs land after the first sync, so wait for them rather
-            // than flashing "No Stickers".
-            if !library.hasLoadedInstalled
-                || (library.installed.isEmpty && (library.isSyncing || library.isInstallingDefaults))
-            {
+            if isWaitingForPacks {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let pack = currentPack {
@@ -240,12 +241,14 @@ private struct StickerPickerPage: View {
                     }
                     .padding(14)
                 }
+                // The page's 14 pt padding sits under the fade at rest; scrolled rows dissolve at the header.
+                .pickerScrollEdgeFade(top: 6, bottom: 6, reservesMargins: false)
             } else {
                 VStack(spacing: 12) {
                     WNEmptyStateView(
                         title: L10n.string("No Stickers"),
                         description: L10n.string("Add a sticker pack to send stickers."),
-                        systemImage: "face.dashed"
+                        systemImage: "seal"
                     )
                     Button(L10n.string("Browse Sticker Packs"), action: onBrowse)
                         .wnSecondaryButtonStyle()
@@ -258,6 +261,13 @@ private struct StickerPickerPage: View {
             try? await library.sync()
             await library.installDefaultPacksIfNeeded()
         }
+    }
+
+    /// A new account's default packs land after the first sync, so the page waits for them rather
+    /// than flashing "No Stickers".
+    private var isWaitingForPacks: Bool {
+        !library.hasLoadedInstalled
+            || (library.installed.isEmpty && (library.isSyncing || library.isInstallingDefaults))
     }
 
     private var currentPack: StickerPackFfi? {
@@ -299,7 +309,6 @@ private struct StickerPackTabs: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
         }
-        .overlay(alignment: .bottom) { Divider() }
     }
 }
 
@@ -315,13 +324,13 @@ private struct StickerPackTab: View {
                 if let cover = pack.cover ?? pack.stickers.first {
                     StickerImage(store: store, sticker: StickerKey(cover), loadsAutomatically: true)
                 } else {
-                    Image(systemName: "face.dashed")
+                    Image(systemName: "seal")
                 }
             }
             .frame(width: StickerMetrics.packTabSide, height: StickerMetrics.packTabSide)
             .padding(5)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                Circle()
                     .fill(isSelected ? WNColor.fillSecondary : .clear)
             )
         }
@@ -426,13 +435,21 @@ private struct StickerPackBrowserPage: View {
                         footer: L10n.string("Paste a Sonar sticker pack link or an naddr.")
                     ) {
                         HStack(spacing: 8) {
-                            TextField(L10n.string("Sticker pack link"), text: $link)
-                                .textFieldStyle(.roundedBorder)
-                                .onSubmit(lookUp)
-                                .accessibilityIdentifier("stickers.link")
+                            // The pickers' capsule field, without the magnifying glass: this takes a
+                            // link rather than searching.
+                            PickerSearchField(
+                                prompt: L10n.string("Sticker pack link"),
+                                text: $link,
+                                showsSearchIcon: false,
+                                accessibilityIdentifier: "stickers.link"
+                            )
+                            .onSubmit(lookUp)
                             Button(L10n.string("Open Link"), action: lookUp)
                                 .wnSecondaryButtonStyle()
-                                .controlSize(.small)
+                                // A regular capsule, the field's own height and shape beside it.
+                                .wnButtonShape(.capsule)
+                                .buttonBorderShape(.capsule)
+                                .controlSize(.regular)
                                 .disabled(StickerPackPresentation.lookupInput(link) == nil || lookupRequest != nil)
                         }
                     }
@@ -460,8 +477,7 @@ private struct StickerPackBrowserPage: View {
                     ) {
                         PickerSearchField(
                             prompt: L10n.string("Search sticker packs"),
-                            text: $search,
-                            showsSearchIcon: false
+                            text: $search
                         )
                         StickerDiscoverList(
                             state: StickerPackPresentation.discoveryState(
@@ -475,6 +491,8 @@ private struct StickerPackBrowserPage: View {
                 }
                 .padding(14)
             }
+            // The page's 14 pt padding sits under the fade at rest; scrolled rows dissolve at the header.
+            .pickerScrollEdgeFade(top: 6, bottom: 6, reservesMargins: false)
         }
         .pickerEscapeHandler {
             if !search.isEmpty {
@@ -731,11 +749,15 @@ struct StickerPackDetailPage: View {
                 }
                 .padding(14)
             }
+            // The page's 14 pt padding sits under the fade at rest; scrolled rows dissolve at the header.
+            .pickerScrollEdgeFade(top: 6, bottom: 6, reservesMargins: false)
         }
         .onDisappear {
             copyResetTask?.cancel()
             copyResetTask = nil
         }
+        // Escape steps back to the previous page, like the Back button, rather than closing the picker.
+        .pickerEscapeHandler(onBack)
     }
 
     /// MDK builds the link locally, with the relay hints it kept for the pack, so this contacts no

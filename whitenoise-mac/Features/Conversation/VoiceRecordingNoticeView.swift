@@ -10,7 +10,7 @@ extension VoiceRecordingStartFailure {
     var message: String {
         switch self {
         case .sentAlone:
-            L10n.string("A voice message is sent on its own")
+            L10n.string("A voice message is sent on its own.")
         case .microphoneDenied:
             L10n.string("Microphone access is needed to record voice messages.")
         case .couldNotStart:

@@ -14,27 +14,10 @@ struct GroupLifecycleComposerNotice: View {
     let lifecycle: GroupLifecycle
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Image(systemName: lifecycle.symbolName ?? "")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-
-            Text(lifecycle.composerNotice ?? "")
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(.primary)
-                .fixedSize(horizontal: false, vertical: true)
-
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-        .background(WNColor.backgroundPrimary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(WNColor.borderTertiary, lineWidth: 1)
-        }
-        .accessibilityIdentifier("composer.groupLifecycle")
+        // The same unboxed, centred footer as a membership that ended: either way nothing can be
+        // sent here any more.
+        ComposerEndedFooter(title: lifecycle.composerNotice ?? "", systemImage: lifecycle.symbolName)
+            .accessibilityIdentifier("composer.groupLifecycle")
     }
 }
 

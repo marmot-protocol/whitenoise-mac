@@ -86,6 +86,8 @@ struct VoiceRecordingWaveformView: View {
 
     private func fillColor(atIndex index: Int, of count: Int) -> Color {
         guard let playback else { return barColor }
+        // Nothing has played yet, so not even the first bar counts as passed.
+        guard playback.progress > 0 else { return barColor }
         let position = CGFloat(index) / CGFloat(max(1, count - 1))
         return position <= playback.progress ? playback.playedColor : barColor
     }
@@ -103,7 +105,7 @@ struct VoiceRecordingWaveformView: View {
         VoiceRecordingWaveformView(
             levels: levels,
             window: .stopped(recordedSeconds: 4.5),
-            barColor: Color(nsColor: .tertiaryLabelColor),
+            barColor: Color(nsColor: .secondaryLabelColor),
             playback: VoiceRecordingWaveformView.PlaybackTint(
                 progress: 0.45,
                 playedColor: WNColor.textPrimary

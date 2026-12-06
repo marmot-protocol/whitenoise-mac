@@ -30,6 +30,9 @@ nonisolated struct DictationEngine {
         ) async throws -> DictationSession
 
     static var live: DictationEngine {
+        #if DEBUG
+            if let scripted = uiFixtureScripted { return scripted }
+        #endif
         if #available(macOS 26.0, *) {
             return DictationEngine(start: SpeechAnalyzerDictation.start)
         }

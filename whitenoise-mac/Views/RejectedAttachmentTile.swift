@@ -55,11 +55,11 @@ struct RejectedAttachmentTile: View {
             .padding(.horizontal, 8)
             .frame(width: tileSize.width, height: tileSize.height)
             .background {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: ComposerFieldLayout.innerCornerRadius, style: .continuous)
                     .fill(WNColor.intentionErrorBackground)
             }
             .overlay {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                RoundedRectangle(cornerRadius: ComposerFieldLayout.innerCornerRadius, style: .continuous)
                     .strokeBorder(WNColor.borderDestructiveSecondary, lineWidth: 1)
             }
             // The one free corner: the strip's dismiss X takes the top trailing one, and a bottom
@@ -74,7 +74,7 @@ struct RejectedAttachmentTile: View {
         .buttonStyle(.plain)
         .help(reason)
         .accessibilityLabel(
-            "\(rejection.displayName(locale: locale)), \(L10n.string("This file wasn't attached", locale: locale))"
+            "\(rejection.displayName(locale: locale)), \(L10n.string("This file wasn’t attached", locale: locale))"
         )
         .accessibilityHint(reason)
         .popover(isPresented: $isExplanationPresented, arrowEdge: .top) {
@@ -105,7 +105,7 @@ struct RejectedAttachmentExplanation: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(L10n.string("This file wasn't attached", locale: locale))
+            Text(L10n.string("This file wasn’t attached", locale: locale))
                 .font(.headline)
                 .foregroundStyle(WNColor.intentionErrorContent)
             Text(rejection.displayName(locale: locale))

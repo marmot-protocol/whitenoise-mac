@@ -15,9 +15,12 @@ struct ComposerNotice: View {
     let onDismiss: () -> Void
 
     var body: some View {
-        HStack(alignment: .center, spacing: 6) {
+        // On the field's own columns: the symbol in the + column, the text on the text column and
+        // the ✕ in the trailing control column, with the notice's edges on the field's.
+        HStack(alignment: .center, spacing: ComposerFieldLayout.columnSpacing) {
             Image(systemName: "exclamationmark.circle.fill")
                 .foregroundStyle(WNColor.intentionErrorContent)
+                .frame(width: MessagesLayout.composerInlineControlSize)
                 .accessibilityHidden(true)
             Text(message)
                 .font(.subheadline)
@@ -32,17 +35,22 @@ struct ComposerNotice: View {
             }
             Button(action: onDismiss) {
                 Image(systemName: "xmark")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .frame(width: 22, height: 22)
-                    .contentShape(Rectangle())
+                    .composerInlineControlLabel()
             }
-            .buttonStyle(.borderless)
+            .buttonStyle(.plain)
             .help(L10n.string("Dismiss"))
             .accessibilityLabel(L10n.string("Dismiss"))
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
+        .padding(.horizontal, ComposerFieldLayout.edgeInset)
+        .padding(.vertical, 4)
+        // The notice floats over the transcript in the composer's footer, so its text sits on a
+        // quiet material backing of its own to stay readable over scrolled messages. No border; a
+        // capsule as tall as the field on one line, keeping its corners when a long message wraps.
+        .background(
+            .regularMaterial,
+            in: RoundedRectangle(cornerRadius: MessagesLayout.composerFieldCornerRadius, style: .continuous)
+        )
+        .padding(.vertical, 2)
         .onAppear { AccessibilityNotification.Announcement(message).post() }
         .onChange(of: message) { _, message in AccessibilityNotification.Announcement(message).post() }
     }

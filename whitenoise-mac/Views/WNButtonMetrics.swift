@@ -35,7 +35,7 @@ enum WNButtonShape: Sendable {
 }
 
 private struct WNButtonShapeKey: EnvironmentKey {
-    static let defaultValue: WNButtonShape = .rounded
+    static let defaultValue: WNButtonShape = .capsule  // C15, M-80: every push button is a pill.
 }
 
 extension EnvironmentValues {
