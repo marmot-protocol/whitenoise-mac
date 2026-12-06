@@ -315,7 +315,10 @@ private struct MessageEditHistoryVersionRow: View {
     private var polarity: MessageBubblePolarity { MessageBubblePolarity(isOutgoing: isOutgoing) }
     private var alignment: HorizontalAlignment { isOutgoing ? .trailing : .leading }
     private var frameAlignment: Alignment { isOutgoing ? .trailing : .leading }
-    static let earlierVersionOpacity: Double = 0.6
+    /// An earlier version's bubble fill, as a share of the ordinary fill: quieter than Current
+    /// while still reading as a bubble on the sheet. Its text takes the bubble's secondary colour.
+    static let earlierVersionFillOpacity: Double = 0.75
+    private var isEarlier: Bool { kind != .current }
 
     var body: some View {
         VStack(alignment: alignment, spacing: 4) {
@@ -332,19 +335,20 @@ private struct MessageEditHistoryVersionRow: View {
 
             Text(version.plaintext)
                 .font(MessageTypography.body)
-                .foregroundStyle(polarity.content)
+                // Earlier versions are muted with the bubble's secondary text on a quieter fill,
+                // set apart rather than faded as a layer, so selection and contrast stay intact.
+                .foregroundStyle(isEarlier ? polarity.secondaryContent : polarity.content)
                 .tint(polarity.content)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background { BubbleBackground(polarity: polarity) }
+                .background {
+                    BubbleBackground(polarity: polarity)
+                        .opacity(isEarlier ? Self.earlierVersionFillOpacity : 1)
+                }
                 .environment(\.messageBubblePolarity, polarity)
-                // Earlier versions are muted as a whole, fill and text together, so the current
-                // text is the one that reads at full strength in either direction and appearance.
-                .compositingGroup()
-                .opacity(kind == .current ? 1 : Self.earlierVersionOpacity)
         }
         // The opposite side keeps a margin, as the transcript does, so the bubble reads as sent or
         // received rather than as a full-width card.
