@@ -17,7 +17,6 @@ import SwiftUI
 struct PickerSearchField: View {
     let prompt: String
     @Binding var text: String
-    var showsSearchIcon = true
     var focusOnAppear = false
     var accessibilityIdentifier: String? = nil
 
@@ -25,12 +24,10 @@ struct PickerSearchField: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            if showsSearchIcon {
-                Image(systemName: "magnifyingglass")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-            }
+            Image(systemName: "magnifyingglass")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             TextField(prompt, text: $text)
                 .textFieldStyle(.plain)
                 .font(.body)

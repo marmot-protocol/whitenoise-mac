@@ -26,11 +26,12 @@ struct ComposerEmojiInsertion: Equatable {
     var draftKey: WorkspaceState.ComposerDraftKey?
     var editedMessageID: String?
     var expectedText: String?
+    /// An emoji pick returns to typing. A speech update respects the current first responder.
+    var requestsFocus = true
 }
 
 /// Where the field's caret is, kept outside SwiftUI's observation: it changes with every caret move
-/// and nothing redraws from it. Dictation reads it when it starts: its words go in there (M-180,
-/// M-194).
+/// and nothing redraws from it. Dictation reads it when it starts: its words go in there (M-180).
 @MainActor
 final class ComposerCaretTracker {
     private var selection = NSRange(location: NSNotFound, length: 0)
@@ -59,7 +60,7 @@ final class ComposerCaretTracker {
 
 /// Where a draft taller than the field is scrolled to, for the field's own scroll knob: the text
 /// view's system scroller is off, because it would take a column beside the text and draw a track
-/// (M-195). The text view reports here; the knob reads it and drags through it.
+///. The text view reports here; the knob reads it and drags through it.
 @MainActor @Observable
 final class ComposerTextScroll {
     /// The draft is taller than the field.
@@ -93,7 +94,7 @@ final class ComposerTextScroll {
     }
 }
 
-/// The field's scroll knob while the draft is taller than the field (M-195): a thin gray capsule on
+/// The field's scroll knob while the draft is taller than the field: a thin gray capsule on
 /// the field's trailing edge, no track, 4 pt in from the edge like the attachment tiles. Dragging
 /// it, or clicking where it runs, scrolls the draft.
 struct ComposerScrollKnob: View {
@@ -360,14 +361,12 @@ enum ComposerFieldLayout {
     static let innerCornerRadius: CGFloat = MessagesLayout.composerFieldCornerRadius - innerInset
     /// Above and below the text line inside the field.
     static let textLineInset: CGFloat = 4
-    /// From the field's top to the edit line: the text's own distance from the field's bottom.
-    static let editLineTopInset: CGFloat = textLineInset + textVerticalInset
     /// From the composer's leading edge to the field's, while the `+` circle is beside it.
     static let fieldLeadingWithAttachmentButton: CGFloat = MessagesLayout.composerControlSize + attachmentButtonSpacing
 }
 
-/// The tab above the composer field that gives the draft sixteen lines and folds it back
-/// (M-184, M-190, M-194), after Signal's: a small flat pill of translucent gray with a chevron, centred
+/// The tab above the composer field that expands an overflowing draft and folds it back
+/// (M-184, M-190), after Signal's: a small flat pill of translucent gray with a chevron, centred
 /// over the field and clear of it. Flat, because glass over the field's glass reads as mud.
 struct ComposerExpandPill: View {
     /// Between the pill and the field's top edge.
@@ -390,7 +389,7 @@ struct ComposerExpandPill: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 28, height: 14)
                 .background(Color(nsColor: .secondarySystemFill), in: Capsule())
-                // The composer controls' hover wash, laid over the pill's own fill (M-194).
+                // The composer controls' hover wash, laid over the pill's own fill.
                 .background(Color.primary.opacity(isHovering ? 0.07 : 0), in: Capsule())
                 // A larger target than the drawn pill, as the composer's ✕ has.
                 .padding(Self.hitPadding)
@@ -707,7 +706,7 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         let scrollView = NSScrollView()
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
-        // No system scroller: the field draws its own knob on its trailing edge (M-195). The
+        // No system scroller: the field draws its own knob on its trailing edge. The
         // draft still scrolls with the wheel, the trackpad and the caret.
         scrollView.hasVerticalScroller = false
         scrollView.contentView.postsBoundsChangedNotifications = true
@@ -730,7 +729,7 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         textView.font = Self.typingFont
         textView.textColor = WNNSColor.textPrimary
         textView.insertionPointColor = WNNSColor.textPrimary
-        // Selection in ink: black under white text in Light, white under black in Dark (M-195).
+        // Selection in ink: black under white text in Light, white under black in Dark.
         textView.selectedTextAttributes = [
             .backgroundColor: NSColor(name: nil) {
                 $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .white : .black
@@ -751,7 +750,7 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         configureHandlers(for: textView, coordinator: context.coordinator)
         // Selection stops at each line's last character, as in Signal, instead of running to the
-        // field's edge on every line but the last (M-195).
+        // field's edge on every line but the last.
         textView.textContainer?.replaceLayoutManager(ComposerTightSelectionLayoutManager())
 
         scrollView.documentView = textView
@@ -884,7 +883,7 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
                 textView.insertText(insertion.emoji, replacementRange: selectedRange)
                 text.wrappedValue = textView.string
                 updateMeasuredHeight(for: textView)
-                textView.window?.makeFirstResponder(textView)
+                if insertion.requestsFocus { textView.window?.makeFirstResponder(textView) }
                 onEmojiInsertionConsumed(insertion.id)
             }
         }
@@ -1108,18 +1107,13 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
             let usedHeight = layoutManager.usedRect(for: textContainer).height
             let insetHeight = textView.textContainerInset.height * 2
             let contentHeight = ceil(usedHeight + insetHeight)
-            // Expanded, the field never takes more than half the window, so a short window keeps
-            // the conversation in view (M-190), and it holds that height whatever the draft's
-            // length: expanding an empty or short draft gives it the room to write in (M-194).
+            // An overflowing draft can expand up to 16 lines or half the window (T08, M-190).
             let isExpandedField = maxHeight > ComposerMessageInputMetrics.maxHeight
             var cap = maxHeight
             if isExpandedField, let window = textView.window {
                 cap = max(ComposerMessageInputMetrics.maxHeight, min(maxHeight, window.contentLayoutRect.height / 2))
             }
-            let height =
-                isExpandedField
-                ? cap
-                : min(cap, max(ComposerMessageInputMetrics.minHeight, contentHeight))
+            let height = min(cap, max(ComposerMessageInputMetrics.minHeight, contentHeight))
             if abs(measuredHeight.wrappedValue - height) > 0.5 {
                 measuredHeight.wrappedValue = height
             }
@@ -1459,7 +1453,7 @@ struct PendingMediaDraftStrip: View {
 
     var body: some View {
         ScrollView(.horizontal) {
-            // Tiles stand as far apart as the strip stands from the field's edge (M-194).
+            // Tiles stand as far apart as the strip stands from the field's edge.
             HStack(spacing: ComposerFieldLayout.innerInset) {
                 ForEach(attachments) { attachment in
                     ZStack(alignment: .topTrailing) {
@@ -1579,7 +1573,7 @@ struct ComposerDismissDisc: View {
 enum PendingMediaDraftTileMetrics {
     static let cornerControlSize: CGFloat = 20
     /// Puts the 16 pt disc 4 pt from the tile's top and trailing edges, the tile's own inset in the
-    /// field (M-194).
+    /// field.
     static let cornerControlInset: CGFloat =
         ComposerFieldLayout.innerInset - (cornerControlSize - ComposerDismissDisc.discSize) / 2
 }
@@ -2360,31 +2354,28 @@ enum ComposerReplyTitle {
     }
 }
 
-/// The edit being composed: the pencil and "Editing message" alone, on the field's text column
-/// (M-194). The message itself is already in the field below, so the line does not quote it again,
-/// and the field's trailing ✕ cancels the edit, beside Save (M-189).
+/// The edit card names the mode and uses the same inset surface as a reply (T08). The
+/// field's trailing controls own Save and Cancel (M-189).
 struct EditComposerContextView: View {
     let context: MessageEditContext
     var isEmbedded = false
 
     var body: some View {
-        // No card (M-194): the field's trailing ✕ ends the edit, so the line only names the mode,
-        // in the gray of a section title so it never reads as part of the message below it.
-        HStack(spacing: ComposerFieldLayout.columnSpacing) {
+        ComposerContextCard(
+            isEmbedded: isEmbedded,
+            cancelTitle: L10n.string("Cancel edit"),
+            cancel: nil
+        ) {
             Image(systemName: "pencil")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
+        } content: {
             Text(L10n.string("Editing message"))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(WNColor.textPrimary)
                 .lineLimit(1)
         }
-        .font(.subheadline.weight(.semibold))
-        .foregroundStyle(.secondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, isEmbedded ? ComposerFieldLayout.textColumn : 0)
-        // From the field's top as far as the text sits from its bottom (the text line's 4 pt plus
-        // its own inset); the text line drops its top 4 pt under it, so the field keeps its height
-        // and the line sits closer to the text it belongs to (M-195).
-        .padding(.top, isEmbedded ? ComposerFieldLayout.editLineTopInset : 0)
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -2415,7 +2406,7 @@ struct ComposerDraftContextView: View {
 /// iOS's reply card (M-182): a filled rounded box holding the quote bar, the text, and the
 /// composer's ✕ disc in the top trailing corner. Inside the field it sits 4 pt from the field's
 /// edges, as the Send disc does, with corners concentric to the field's (M-188); the bar stands as
-/// far from the text as from the card's edge, and the ✕ 4 pt in from its corner (M-194).
+/// far from the text as from the card's edge, and the ✕ 4 pt in from its corner.
 private struct ComposerContextCard<Mark: View, Content: View>: View {
     let isEmbedded: Bool
     let cancelTitle: String
@@ -2425,7 +2416,7 @@ private struct ComposerContextCard<Mark: View, Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        // The mark stands as far from the text as from the card's edge (M-194).
+        // The mark stands as far from the text as from the card's edge.
         HStack(alignment: .center, spacing: ComposerContextCardMetrics.markInset) {
             mark
                 .fixedSize(horizontal: true, vertical: false)
@@ -2458,7 +2449,7 @@ private struct ComposerContextCard<Mark: View, Content: View>: View {
 
 private enum ComposerContextCardMetrics {
     /// The ✕'s click area, laid flush in the card's corner so the 16 pt disc sits 4 pt from the
-    /// card's top and trailing edges, as the card sits in the field (M-194).
+    /// card's top and trailing edges, as the card sits in the field.
     static let cancelHitSize: CGFloat = ComposerDismissDisc.discSize + 2 * ComposerFieldLayout.innerInset
     /// The card's edge to the quote bar, and the bar to the text.
     static let markInset: CGFloat = ComposerFieldLayout.textColumn - ComposerFieldLayout.innerInset

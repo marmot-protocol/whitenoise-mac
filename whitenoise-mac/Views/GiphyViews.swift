@@ -367,7 +367,7 @@ private struct GiphyPlaybackContent: View {
             VStack(spacing: 8) {
                 Image(systemName: "photo.badge.exclamationmark")
                     .wnFont(.medium18)
-                Text(L10n.string("This GIF isn’t supported."))
+                Text(L10n.string("This GIF isn't supported."))
                     .wnFont(.semiBold12)
                     .multilineTextAlignment(.center)
             }
@@ -510,7 +510,7 @@ private struct GiphySearchResultButton: View {
 
     var body: some View {
         let preview = model.preview(for: result)
-        let label = preview == .unsupported ? L10n.string("This GIF isn’t supported.") : result.title
+        let label = preview == .unsupported ? L10n.string("This GIF isn't supported.") : result.title
         Button {
             Task {
                 if await model.select(result) { onDismiss() }

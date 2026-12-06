@@ -166,7 +166,7 @@ extension View {
 }
 
 /// A floating composer surface in a window of its own, over the conversation, in AppKit's glass:
-/// the material of the Chat Info Custom… panel and the system's menus (M-194). SwiftUI's glass,
+/// the material of the Chat Info Custom… panel and the system's menus. SwiftUI's glass,
 /// drawn inside the conversation, bends whatever lies right under its rim, so the transcript's dark
 /// bubbles showed as jagged dark lines along the panel's edge; a window's glass blends with what
 /// is behind the window instead. Before macOS 26, the menu material.

@@ -222,7 +222,7 @@ private enum ChatEmojiRailSelection: Hashable {
 private let chatEmojiGridCoordinateSpace = "chatEmojiGrid"
 
 /// Works out the rail's section from where every drawn section sits in the grid, on each scroll
-/// step (M-194): the section spanning a line just inside the grid's top edge, and at the end of the
+/// step: the section spanning a line just inside the grid's top edge, and at the end of the
 /// grid, where the last sections can never reach the top, the last one in view. A rail tap pins its
 /// section there until the grid scrolls away from the end. Earlier the sections reported only as
 /// they crossed the top line, so the rail stuck on a section a fast scroll skipped past, and at the
@@ -652,7 +652,7 @@ private struct ChatEmojiEditQuickReactionsCell: View {
         let title = L10n.string("Edit Quick Reactions in Settings")
         Button(action: action) {
             // An outlined symbol with the composer controls' circular wash under the pointer, so it
-            // reads as a control beside the emoji, like Emoji, Voice and Dictate (M-195).
+            // reads as a control beside the emoji, like Emoji, Voice and Dictate.
             // Drawn at the emoji's own size (24 pt) so it lines up with the row.
             Image(systemName: "ellipsis.circle")
                 .font(.system(size: 22))

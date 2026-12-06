@@ -214,21 +214,13 @@ private struct EmojiSetBrowserPage: View {
                         footer: L10n.string("Paste an emoji set’s naddr or address.")
                     ) {
                         HStack(spacing: 8) {
-                            // The pickers' capsule field, without the magnifying glass: this takes an
-                            // address rather than searching.
-                            PickerSearchField(
-                                prompt: L10n.string("Emoji set address"),
-                                text: $link,
-                                showsSearchIcon: false,
-                                accessibilityIdentifier: "emojiSets.link"
-                            )
-                            .onSubmit(lookUp)
+                            TextField(L10n.string("Emoji set address"), text: $link)
+                                .textFieldStyle(.roundedBorder)
+                                .onSubmit(lookUp)
+                                .accessibilityIdentifier("emojiSets.link")
                             Button(L10n.string("Open Link"), action: lookUp)
                                 .wnSecondaryButtonStyle()
-                                // A regular capsule, the field's own height and shape beside it.
-                                .wnButtonShape(.capsule)
-                                .buttonBorderShape(.capsule)
-                                .controlSize(.regular)
+                                .controlSize(.small)
                                 .disabled(EmojiSetPresentation.lookupInput(link) == nil || lookupRequest != nil)
                         }
                     }

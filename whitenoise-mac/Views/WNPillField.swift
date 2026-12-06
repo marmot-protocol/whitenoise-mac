@@ -7,10 +7,12 @@ import SwiftUI
 /// fields are pills; every other text field is Apple's own `.roundedBorder` field.
 enum WNPillFieldMetrics {
     static let horizontalPadding: CGFloat = 12
-    /// The soft focus halo (M-42): the values `capsuleFocusHalo` uses on the sidebar search, kept
+    /// The focus cue (M-42, owner decision 2026-12-02): a 1 pt line just outside the field at 30%
+    /// primary opacity, replacing the earlier 2.5 pt halo at 18%. The sidebar search's
+    /// `MessagesLayout.focusHaloWidth` / `focusHaloOpacity` carry the same values; they are kept
     /// here so the pill family does not depend on that branch. Converge on one when both land.
-    static let focusHaloWidth: CGFloat = 2.5
-    static let focusHaloOpacity: Double = 0.18
+    static let focusHaloWidth: CGFloat = 1
+    static let focusHaloOpacity: Double = 0.3
 
     static func height(for controlSize: ControlSize) -> CGFloat {
         switch controlSize {
@@ -102,48 +104,4 @@ private struct WNPillFocusHalo: View {
         .padding(-inset)
         .allowsHitTesting(false)
     }
-}
-
-/// A read-only value with its actions as one pill (C15): a key with Copy, QR or Reveal.
-///
-/// The value is selectable text; the actions are the caller's borderless glyph buttons, which keep
-/// their own help and accessibility labels.
-struct WNPillValueRow<Actions: View>: View {
-    let value: String
-    var monospaced = true
-    @ViewBuilder let actions: Actions
-
-    @Environment(\.controlSize) private var controlSize
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Text(verbatim: value)
-                .font(monospaced ? .body.monospaced() : .body)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            actions
-                .buttonStyle(.borderless)
-        }
-        .padding(.leading, WNPillFieldMetrics.horizontalPadding)
-        .padding(.trailing, 8)
-        .frame(minHeight: WNPillFieldMetrics.height(for: controlSize))
-        .background { MessagesSearchFieldBackground() }
-    }
-}
-
-#Preview("Pill value row") {
-    WNPillValueRow(value: "npub1qy88wumn8ghj7mn0wvhxcmmv9uq3zamnwvaz7tmwdaehgu3wd3skuep0") {
-        Button {
-        } label: {
-            Image(systemName: "doc.on.doc")
-        }
-        Button {
-        } label: {
-            Image(systemName: "qrcode")
-        }
-    }
-    .padding()
 }

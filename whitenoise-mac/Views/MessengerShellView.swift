@@ -778,7 +778,7 @@ private struct ConversationView: View {
     /// it runs to completion and only loses the right to touch the notice.
     @State private var latestAttachmentStagingBatch: UUID?
     @State private var isComposerEmojiPickerPresented = false
-    /// The words dictation has written into the field so far (M-194); nil while not dictating.
+    /// The words dictation has written into the field so far; nil while not dictating.
     @State private var dictationInsertion: ComposerDictationInsertion?
     @State private var composerEmojiInsertion: ComposerEmojiInsertion?
     @State private var composerMentionContext: ComposerMentionContext?
@@ -1222,13 +1222,12 @@ private struct ConversationView: View {
                     }
                 }
                 .overlay(alignment: .bottom) {
-                    // A flat pill just above the field while the pointer is over it, whatever the
-                    // draft's length (M-184, M-190, M-194): up gives the field sixteen lines, down
-                    // folds it back. Sending folds it back too.
+                    // An overflowing draft shows an expand pill on hover (T08, M-184, M-190).
+                    // An expanded draft keeps its collapse control. Sending folds it back too.
                     // Drawn here, over the conversation, because the footer clips what reaches past
                     // its top edge; centred on the field, which starts after the `+`. Its click area
                     // reaches down to the field, so the pointer never crosses a gap to reach it.
-                    if isExpandPillShown || isComposerExpanded,
+                    if (isExpandPillShown && composerTextScroll.overflows) || isComposerExpanded,
                         composerMentionContext.map({ mentionCandidates(for: $0).isEmpty }) ?? true,
                         attachmentMenuOptions == nil,
                         !workspace.isTimelineSelectionMode,
@@ -1287,7 +1286,7 @@ private struct ConversationView: View {
                 }
                 .overlay(alignment: .bottomTrailing) {
                     // The emoji panel stands over the transcript above the field's trailing end,
-                    // with no tail (M-178), in a glass window of its own (M-194); like the mention
+                    // with no tail (M-178), in a glass window of its own; like the mention
                     // picker it never changes the footer's height. An edit is saved as plain text,
                     // so it offers only the standard emoji: custom emoji go out with their images,
                     // which only a new message carries.
@@ -1624,7 +1623,7 @@ private struct ConversationView: View {
 
         // Reply, edit and attachments sit inside the field, above the text. A recording bar takes
         // the field's place, so there they stay stacked above it. Dictation keeps the field: its
-        // words arrive at the caret as they are heard (M-194).
+        // words arrive at the caret as they are heard.
         let showsTextField = !workspace.isRecordingVoiceMessage && workspace.stagedVoiceMessage == nil
         let showsDraftContext = workspace.editingMessageContext != nil || workspace.replyDraftContext != nil
         let composerOwnsEscape =
@@ -1866,17 +1865,11 @@ private struct ConversationView: View {
                         }
                         .padding(.leading, ComposerFieldLayout.textColumn)
                         .padding(.trailing, ComposerFieldLayout.edgeInset)
-                        // Under the edit line the line's own top inset takes this 4 pt (M-195).
-                        .padding(
-                            .top,
-                            workspace.editingMessageContext != nil && !showsAttachmentStrip
-                                ? 0 : ComposerFieldLayout.textLineInset
-                        )
-                        .padding(.bottom, ComposerFieldLayout.textLineInset)
+                        .padding(.vertical, ComposerFieldLayout.textLineInset)
                         .frame(minHeight: MessagesLayout.composerControlSize)
                         // A draft taller than the field: a thin knob on the field's far edge, 4 pt
                         // in from it, from where the field's top corner meets its straight edge
-                        // (or 4 pt below what stands above the text) to 4 pt above Send (M-195).
+                        // (or 4 pt below what stands above the text) to 4 pt above Send.
                         .overlay(alignment: .topTrailing) {
                             if composerTextScroll.overflows {
                                 ComposerScrollKnob(
@@ -1907,7 +1900,7 @@ private struct ConversationView: View {
                 .onHover { hovering in
                     withAnimation(.easeOut(duration: 0.15)) { isHoveringComposerField = hovering }
                 }
-                // Dictated words reach the field as they are heard (M-194).
+                // Dictated words reach the field as they are heard.
                 .onChange(of: model.dictation.transcript) { _, transcript in
                     writeDictation(transcript.text)
                 }
@@ -2000,7 +1993,7 @@ private struct ConversationView: View {
         ComposerEmojiInsertion(
             emoji: emoji, range: range, draftKey: workspace.selectedComposerDraftKey,
             editedMessageID: workspace.editingMessageContext?.targetMessageId,
-            expectedText: workspace.draftText
+            expectedText: workspace.draftText, requestsFocus: range == nil
         )
     }
 
@@ -2020,7 +2013,7 @@ private struct ConversationView: View {
     }
 
     /// Listens into this chat's composer. The field stays as it is and the words go in at the caret
-    /// as they are heard (M-180, M-194), replacing a selection, so the next part of a sentence can
+    /// as they are heard (M-180), replacing a selection, so the next part of a sentence can
     /// be dictated into the middle of a draft. Typing, sending or picking an emoji meanwhile keeps
     /// what was heard so far and stops listening; Escape takes the words back. Switching chats or
     /// edits cancels it.
@@ -2675,7 +2668,7 @@ extension ConversationView {
     }
 }
 
-/// The words dictation has written into one draft (M-194): where they go, how much of the field
+/// The words dictation has written into one draft: where they go, how much of the field
 /// they cover now, and the draft as it stood after the last write, so a change made by anyone else
 /// is noticed.
 private struct ComposerDictationInsertion {
