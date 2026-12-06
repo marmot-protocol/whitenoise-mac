@@ -1399,6 +1399,10 @@ struct MessageBubble: View {
                         attachment: attachment,
                         isOutgoing: message.isOutgoing
                     )
+                    // Natural width is the shell's, so the column, which takes its widest part's
+                    // natural width, spans the shell instead of shrinking to a file name or to a
+                    // waveform's minimum and leaving the bubble's fill empty beside it.
+                    .frame(idealWidth: MessageVisualMediaGrid.width, maxWidth: .infinity, alignment: .leading)
                     .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
                 }
             }
