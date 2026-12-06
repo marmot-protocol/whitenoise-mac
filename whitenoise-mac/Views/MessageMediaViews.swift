@@ -1440,10 +1440,12 @@ struct MessageBubble: View {
                     // Under photos or a GIF the card spans the shell they set. A bubble of files
                     // alone hugs its widest part instead — the file name, the caption or the quote —
                     // between `fileCardMinWidth` and the album's width, so no empty fill sits beside
-                    // a short name.
+                    // a short name. The card's own width comes from the message's file name, never
+                    // from what the card shows now, so loading, ready and staged agree.
                     .frame(
-                        minWidth: media.isFilesOnly ? MessageBubbleMedia.fileCardMinWidth : nil,
-                        idealWidth: media.isFilesOnly ? nil : MessageVisualMediaGrid.width,
+                        idealWidth: media.isFilesOnly
+                            ? MessageBubbleMedia.fileCardWidth(fileName: attachment.fileName)
+                            : MessageVisualMediaGrid.width,
                         maxWidth: .infinity,
                         alignment: .leading
                     )
@@ -2136,6 +2138,19 @@ struct MessageBubbleMedia {
     /// The narrowest a file card gets, so a short name still reads as a card, not a chip.
     static let fileCardMinWidth: CGFloat = 200
 
+    /// A files-only card's width, from the message's file name alone: the card's insets, symbol,
+    /// gaps and the trailing slot every state reserves, around the name in the card's semibold
+    /// body, between `fileCardMinWidth` and the album's width. Narrower panes still offer less,
+    /// and the card then takes what it is offered.
+    static func fileCardWidth(fileName: String) -> CGFloat {
+        let font = NSFont.systemFont(
+            ofSize: NSFont.preferredFont(forTextStyle: .body).pointSize, weight: .semibold)
+        let nameWidth = (fileName as NSString).size(withAttributes: [.font: font]).width.rounded(.up)
+        let chrome = MessageAttachmentStatusRow.horizontalPadding * 2 + MessageAttachmentStatusRow.symbolWidth
+            + MessageAttachmentStatusRow.spacing * 2 + MessageAttachmentStatusRow.trailingSlotWidth
+        return min(max(nameWidth + chrome, fileCardMinWidth), MessageVisualMediaGrid.width)
+    }
+
     /// The widest a files-only shell's content grows: the album's width, as every other shell.
     var fileShellMaxWidth: CGFloat? {
         isFilesOnly ? MessageVisualMediaGrid.width : nil
@@ -2461,7 +2476,8 @@ struct MessageMediaDownloadFailedPlaceholder: View {
                     .foregroundStyle(WNColor.textPrimary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(WNColor.fillTertiary, in: .capsule)
+                    // The page colour on the tile's tertiary fill: `fillTertiary` is transparent at rest.
+                    .background(WNColor.backgroundPrimary, in: .capsule)
             }
             .padding(12)
         }
@@ -2801,11 +2817,18 @@ struct MessageAttachmentStatusRow: View {
     var showsDisclosure = false
     var retryAction: (() -> Void)?
 
+    static let horizontalPadding: CGFloat = 10
+    static let symbolWidth: CGFloat = 24
+    static let spacing: CGFloat = 8
+    /// The trailing glyph's 20 × 24 slot and its 4 pt inset, reserved in every state — chevron,
+    /// spinner, Retry or nothing — so a card never changes width as a file loads or lands.
+    static let trailingSlotWidth: CGFloat = 24
+
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Self.spacing) {
             Image(systemName: systemImage)
                 .font(.title2.weight(.medium))
-                .frame(width: 24, alignment: .leading)
+                .frame(width: Self.symbolWidth, alignment: .leading)
                 .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
@@ -2820,24 +2843,27 @@ struct MessageAttachmentStatusRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            if isLoading {
-                ProgressView()
-                    .controlSize(.small)
-                    .tint(AttachmentRowPalette.content(isOutgoing: isOutgoing))
-            } else if let retryAction {
-                Button(action: retryAction) {
-                    MessageAttachmentTrailingGlyph(systemName: "arrow.clockwise")
+            Group {
+                if isLoading {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(AttachmentRowPalette.content(isOutgoing: isOutgoing))
+                } else if let retryAction {
+                    Button(action: retryAction) {
+                        MessageAttachmentTrailingGlyph(systemName: "arrow.clockwise")
+                    }
+                    .buttonStyle(.plain)
+                    .help(L10n.string("Retry"))
+                    .accessibilityLabel(L10n.string("Retry"))
+                } else if showsDisclosure {
+                    MessageAttachmentTrailingGlyph(systemName: "chevron.right")
                 }
-                .buttonStyle(.plain)
-                .help(L10n.string("Retry"))
-                .accessibilityLabel(L10n.string("Retry"))
-            } else if showsDisclosure {
-                MessageAttachmentTrailingGlyph(systemName: "chevron.right")
             }
+            .frame(width: Self.trailingSlotWidth, alignment: .leading)
         }
         .foregroundStyle(AttachmentRowPalette.content(isOutgoing: isOutgoing))
         // Clear of the card's 12 pt corners on both sides.
-        .padding(.horizontal, 10)
+        .padding(.horizontal, Self.horizontalPadding)
         .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(

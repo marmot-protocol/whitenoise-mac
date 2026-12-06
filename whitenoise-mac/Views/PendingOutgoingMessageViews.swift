@@ -91,7 +91,10 @@ struct PendingOutgoingMessageBubble: View {
                 ) {
                     ForEach(message.nonvisualAttachments) { attachment in
                         PendingOutgoingMediaAttachmentRow(attachment: attachment)
-                            .frame(minWidth: MessageBubbleMedia.fileCardMinWidth, maxWidth: .infinity, alignment: .leading)
+                            // The committed card's width rule, so the bubble keeps its width when the send lands.
+                            .frame(
+                                idealWidth: MessageBubbleMedia.fileCardWidth(fileName: attachment.fileName),
+                                maxWidth: .infinity, alignment: .leading)
                             .opacity(dimsForSend ? 0.55 : 1)
                             .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
                     }
