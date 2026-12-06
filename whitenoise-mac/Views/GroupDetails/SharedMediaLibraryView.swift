@@ -104,7 +104,7 @@ struct SharedMediaLibraryView: View {
             .sharedMediaHeaderFallbackBackground()
         }
         .onChange(of: handlesEscape, initial: true) { _, canGoBack in
-            if canGoBack { backHasFocus = true }
+            backHasFocus = canGoBack
         }
         .onExitCommand(perform: handlesEscape ? onBack : nil)
         .sharedMediaTopScrollEdgeEffect()
@@ -141,8 +141,9 @@ private struct SharedMediaLibraryHeader: View {
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
                 }
-                .focused(backFocus)
                 .buttonStyle(.borderless)
+                .focusable(interactions: .automatic)
+                .focused(backFocus)
                 .help(L10n.string("Back", locale: locale))
                 .accessibilityLabel(L10n.string("Back", locale: locale))
                 .accessibilityIdentifier("details.topbar.back")

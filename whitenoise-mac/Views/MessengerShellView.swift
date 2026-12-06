@@ -1189,12 +1189,11 @@ private struct ConversationView: View {
                 SharedMediaLibraryView(
                     model: attachmentModel,
                     category: $sharedMediaCategory,
-                    handlesEscape: sharedMediaViewer == nil && session.accountScope?.chatListSelection.isActive != true
-                        && workspace.editingMessageContext == nil && workspace.replyDraftContext == nil
-                        && !workspace.isRecordingVoiceMessage,
+                    handlesEscape: libraryCanHandleEscape,
                     onBack: { isSharedMediaLibraryPresented = false },
                     onOpenMedia: { sharedMediaViewer = $0 }
                 )
+                .disabled(sharedMediaViewer != nil)
                 .background { MessagesTranscriptBackground() }
                 .zIndex(3)
             }
@@ -1745,6 +1744,14 @@ private struct ConversationView: View {
                 workspace.hiddenMessageIds(accountId: $0, groupIdHex: chat.id)
             } ?? []
         )
+    }
+
+    private var libraryCanHandleEscape: Bool {
+        sharedMediaViewer == nil && !model.search.isActive && !model.dictation.isActive
+            && !workspace.isNewChatComposerVisible && !workspace.isTimelineSelectionMode
+            && session.accountScope?.chatListSelection.isActive != true
+            && workspace.editingMessageContext == nil && workspace.replyDraftContext == nil
+            && !workspace.isRecordingVoiceMessage
     }
 
     /// Search within this chat, offered by the header button and Edit ▸ Find in Conversation.
