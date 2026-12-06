@@ -542,23 +542,12 @@ struct MessageReactionDetailsView: View {
             case .details(let details, let refreshFailed):
                 let selection = MessageReactionDetailsPresentation.selection(
                     selectedEmoji, availableEmojis: details.reactions.map(\.emoji))
-                HStack(spacing: 0) {
-                    MessageReactionFilterRow(
-                        details: details,
-                        selectedEmoji: selection,
-                        emojiImage: dependencies.emojiImage
-                    ) { selectedEmoji = $0 }
-                    if let react = dependencies.react {
-                        MessageReactionAddButton(
-                            quickReactions: dependencies.quickReactions,
-                            selectedEmojis: details.selectedEmojis,
-                            customEmoji: dependencies.customEmoji
-                        ) { emoji in
-                            react(details.pick(emoji))
-                        }
-                        .padding(.trailing, 14)
-                    }
-                }
+                // Filters only: reacting is the hover strip's and the menu's job, not the list's.
+                MessageReactionFilterRow(
+                    details: details,
+                    selectedEmoji: selection,
+                    emojiImage: dependencies.emojiImage
+                ) { selectedEmoji = $0 }
                 Divider()
                 if refreshFailed {
                     MessageReactionRefreshFailedRow { model.retry() }
@@ -670,48 +659,6 @@ private struct MessageReactionFilterRow: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-        }
-    }
-}
-
-/// Opens the same quick-reaction picker as the hover React control. It sits outside the filters'
-/// scroll view so it stays reachable however many emoji kinds the message carries.
-private struct MessageReactionAddButton: View {
-    @State private var isPickerPresented = false
-    @State private var isHovering = false
-    let quickReactions: [String]
-    let selectedEmojis: Set<String>
-    let customEmoji: CustomEmojiPickerContent?
-    let onPick: (String) -> Void
-
-    var body: some View {
-        Button {
-            isPickerPresented = true
-        } label: {
-            Image(systemName: "face.smiling")
-                .font(.caption.weight(.semibold))
-                // A filter pill at rest: a button on a `background*` surface takes the
-                // fill/fill-content pair.
-                .foregroundStyle(WNColor.fillContentSecondary)
-                .frame(width: 30, height: 30)
-                .background(isHovering ? WNColor.fillSecondaryHover : WNColor.fillSecondary, in: Circle())
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovering = $0 }
-        .accessibilityLabel(L10n.string("React"))
-        .help(L10n.string("React"))
-        // Above, in the same tail-less glass as the details around it.
-        .messageGlassPanel(
-            isPresented: isPickerPresented, placement: .above, isDense: false,
-            cornerRadius: QuickReactionPicker.capsuleRadius, onClose: { isPickerPresented = false }
-        ) {
-            QuickReactionPicker(
-                emojis: quickReactions, selectedEmojis: selectedEmojis, customEmoji: customEmoji
-            ) { emoji in
-                isPickerPresented = false
-                onPick(emoji)
-            }
         }
     }
 }
