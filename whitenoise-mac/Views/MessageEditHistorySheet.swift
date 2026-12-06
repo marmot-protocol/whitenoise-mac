@@ -32,10 +32,9 @@ private struct MessageEditHistoryModifier: ViewModifier {
             }
             .sheet(
                 item: $presented,
-                onDismiss: { workspace.messagePendingEditHistory = nil }
-            ) { loaded in
-                MessageEditHistoryView(loaded: loaded, model: model)
-            }
+                onDismiss: { workspace.messagePendingEditHistory = nil },
+                content: { loaded in MessageEditHistoryView(loaded: loaded, model: model) }
+            )
     }
 }
 
