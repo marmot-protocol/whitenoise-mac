@@ -14,6 +14,10 @@ struct MessengerShellView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let settings: SettingsWindowCoordinator
+    /// True while a confirmed bulk message delete runs. Owned here, above the Settings/chat branch,
+    /// because opening Settings replaces the conversation and its toolbar, and the flag must outlive
+    /// them so Delete stays disabled until the batch finishes.
+    @State private var isDeletingMessageSelection = false
 
     private var sidebarVisibility: Binding<NavigationSplitViewVisibility> {
         Binding(
@@ -106,7 +110,7 @@ struct MessengerShellView: View {
                             .id(scope.account.id)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                         } else {
-                            DetailPaneView(settings: settings)
+                            DetailPaneView(settings: settings, isDeletingMessageSelection: $isDeletingMessageSelection)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     }
@@ -118,7 +122,7 @@ struct MessengerShellView: View {
                     }
                 }
             } else {
-                DetailPaneView(settings: settings)
+                DetailPaneView(settings: settings, isDeletingMessageSelection: $isDeletingMessageSelection)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .safeAreaInset(edge: .top, spacing: 0) {
                         if workspace.isOffline {
@@ -205,6 +209,7 @@ private struct DetailPaneView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(SessionState.self) private var session
     let settings: SettingsWindowCoordinator
+    @Binding var isDeletingMessageSelection: Bool
 
     var body: some View {
         Group {
@@ -268,7 +273,8 @@ private struct DetailPaneView: View {
                                     accountDevicesModel: scope.accountDevicesModel(groupIdHex: chat.id),
                                     deviceLinking: scope.deviceLinking,
                                     blockedUsersModel: scope.blockedUsers,
-                                    avatarAssets: scope.avatarAssets
+                                    avatarAssets: scope.avatarAssets,
+                                    isDeletingMessageSelection: $isDeletingMessageSelection
                                 )
                             } else {
                                 ConversationSwitchingPlaceholderView(
@@ -793,6 +799,11 @@ private struct ConversationView: View {
     /// Avatar bytes for the snapshot's identities, so the mention picker draws the same pictures
     /// the transcript does.
     let avatarAssets: AvatarAssetStore
+    /// Owned by `MessengerShellView` so it survives Settings replacing this view.
+    @Binding var isDeletingMessageSelection: Bool
+    /// The selection the open Delete confirmation describes: asked for by the selection bar,
+    /// shown by the toolbar, which stays when the bar leaves with selection mode (M-1).
+    @State private var pendingSelectionDeletion: SelectedMessagesDeletion?
 
     private var inspectorPresented: Binding<Bool> {
         Binding(
@@ -1085,9 +1096,10 @@ private struct ConversationView: View {
                             // Selection's bar takes the composer's place and margins (M-20).
                             ConversationSelectionBar(
                                 messenger: messengerContext,
-                                chatId: chat.id,
-                                conversationModel: model,
-                                escapeEndsMessageSelection: escapeEndsMessageSelection
+                                chat: chat,
+                                isDeletingSelection: isDeletingMessageSelection,
+                                escapeEndsMessageSelection: escapeEndsMessageSelection,
+                                requestDeletion: { pendingSelectionDeletion = $0 }
                             )
                             .padding(.horizontal, 16)
                             .padding(.bottom, 14)
@@ -1224,7 +1236,9 @@ private struct ConversationView: View {
             onSearch: openSearch,
             onCloseSearch: closeSearch,
             // Find is off while selecting; the two never stack (see `searchCommand` above).
-            canSearch: hasTranscriptMessages && !workspace.isTimelineSelectionMode
+            canSearch: hasTranscriptMessages && !workspace.isTimelineSelectionMode,
+            pendingSelectionDeletion: $pendingSelectionDeletion,
+            isDeletingSelection: $isDeletingMessageSelection
         )
         // Native trailing inspector beside the selected conversation (N06, #1042). Attached after
         // `.conversationToolbar` so the conversation toolbar stays cleanly scoped to the chat pane
