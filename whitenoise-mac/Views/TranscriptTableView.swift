@@ -967,9 +967,10 @@ where Row.ID == String {
         case .center(let id):
             guard let index = rows.firstIndex(where: { $0.id == id }) else { return false }
             let rect = tableView.rect(ofRow: index + 1)
-            // Centred in the part of the viewport below the toolbar.
+            // Center a row that fits. A taller row starts immediately below the toolbar.
             let readableHeight = scrollView.contentView.bounds.height - topInset
-            scroll(toY: rect.midY - topInset - readableHeight / 2)
+            let spaceAboveRow = max(0, (readableHeight - rect.height) / 2)
+            scroll(toY: rect.minY - topInset - spaceAboveRow)
         }
         return true
     }
