@@ -5181,9 +5181,10 @@ struct GroupsTests: WorkspaceTestSupport {
     }
 
     /// The chooser's "Start new conversation" must not be handed the existing chat back, so it
-    /// creates the group itself and promotes the peer the way MDK's direct-chat call would.
+    /// founds the chat through `createGroupWithOptions` with the peer in `initialAdmins` rather
+    /// than issuing a follow-up `promoteAdminDetailed` commit.
     @MainActor
-    @Test func startingAnAdditionalDirectChatStillMakesThePeerAnAdmin() async throws {
+    @Test func startingAnAdditionalDirectChatFoundsWithPeerAsInitialAdmin() async throws {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         let state = WorkspaceState(clientFactory: { runtime })
@@ -5194,8 +5195,8 @@ struct GroupsTests: WorkspaceTestSupport {
 
         #expect(runtime.startDirectConversationPeers.isEmpty)
         #expect(runtime.createdGroupMemberRefs == ["npub1p0p"])
-        #expect(runtime.promoteAdminDetailedCallCount == 1)
-        #expect(runtime.promotedAdminRef == "npub1p0p")
+        #expect(runtime.createdGroupOptions?.initialAdmins == ["npub1p0p"])
+        #expect(runtime.promoteAdminDetailedCallCount == 0)
         #expect(state.selection == .chat("created-group"))
     }
 
@@ -5420,23 +5421,25 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(state.selection == .chat("backup-chat"))
     }
 
-    /// The promotion is a second commit after the chat already exists, so its refusal must not
-    /// read as a failure to start the chat: the creator can still promote from chat info.
+    /// An unavailable recipient on the separate direct-chat path creates nothing, makes no
+    /// promotion commit, and shows the existing invite notice.
     @MainActor
-    @Test func aRefusedPeerPromotionStillOpensTheDirectChat() async throws {
+    @Test func startingAnAdditionalDirectChatWithUnavailablePeerCreatesNothingAndShowsNotice() async throws {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.promoteAdminError = FakeMarmotRuntimeError.unused
+        runtime.missingKeyPackageAccountIdHexByMemberRef["npub1p0p"] = Self.bobAccountIdHex
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
         state.showNewChat()
+        state.newChatQuery = "npub1p0p"
         await state.startDirectChat(with: Self.bobDraftRecipient(), reusingExisting: false)
 
-        #expect(runtime.promoteAdminDetailedCallCount == 1)
-        #expect(state.selection == .chat("created-group"))
-        #expect(state.lastError == nil)
-        #expect(state.visibleStartChatInvitePrompt == nil)
+        #expect(runtime.startDirectConversationPeers.isEmpty)
+        #expect(runtime.createdGroupOptions == nil)
+        #expect(runtime.promoteAdminDetailedCallCount == 0)
+        #expect(state.selection == nil)
+        #expect(state.visibleStartChatInvitePrompt?.query == "npub1p0p")
     }
 
     @MainActor
