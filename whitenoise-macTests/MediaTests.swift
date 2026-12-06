@@ -5564,6 +5564,11 @@ struct MediaTests: WorkspaceTestSupport {
                 == L10n.string("Open image")
         )
         #expect(MessageVisualMediaTileInteraction.accessibilityLabel(for: .none) == nil)
+        // A GIF tile says what it opens rather than reading as one more photo.
+        #expect(
+            MessageVisualMediaTileInteraction.accessibilityLabel(for: .openImageGallery, isGIF: true)
+                == L10n.string("Open GIF")
+        )
     }
 
     @MainActor
@@ -5603,7 +5608,7 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(normalizedTileSource.contains(".buttonStyle(.plain)"))
         #expect(
             normalizedTileSource.contains(
-                "MessageVisualMediaTileInteraction.accessibilityLabel(for:tapAction)"
+                "MessageVisualMediaTileInteraction.accessibilityLabel(for:tapAction,"
             )
         )
         #expect(!tileSource.contains(".onTapGesture"))

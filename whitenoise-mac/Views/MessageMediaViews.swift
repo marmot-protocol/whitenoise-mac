@@ -1103,7 +1103,7 @@ struct MessageBubble: View {
     /// side, as iOS's bubbles do (M-197), and moves its text back in by the difference, so the text
     /// keeps the plain bubble's insets: a caption sits under the media on the text column.
     private var usesInsetShell: Bool {
-        media.fillsShell || message.replyContext != nil
+        media.fillsShell || message.replyContext != nil || message.remoteGiphyMedia != nil
     }
 
     /// The bubble's padding: the inset shell's, or the plain text bubble's.
@@ -1448,7 +1448,9 @@ struct MessageBubble: View {
                         )
                     }
                 }
-                .padding(.horizontal, textHorizontalInset)
+                // A GIPHY tile sits at the shell's inset like any media; its credit line keeps
+                // the text column itself.
+                .padding(.horizontal, message.remoteGiphyMedia == nil ? textHorizontalInset : 0)
                 .padding(.bottom, textBottomInset)
             }
         }
@@ -2096,7 +2098,8 @@ struct MessageBubbleMedia {
     /// bubble with no media, which hugs its text.
     var shellWidth: CGFloat? {
         guard fillsShell else { return nil }
-        if album.count == 1, !inline.contains(where: isGIF) {
+        // A GIF or file under a lone photo spans the album's width, so the photo does not narrow it.
+        if album.count == 1, inline.isEmpty {
             return MessageVisualMediaGrid.layout(for: album).size.width
         }
         return MessageVisualMediaGrid.width
@@ -2134,12 +2137,12 @@ enum MessageVisualMediaTileInteraction {
         return attachmentKind == .image ? .openImageGallery : .none
     }
 
-    static func accessibilityLabel(for action: MessageVisualMediaTileTapAction) -> String? {
+    static func accessibilityLabel(for action: MessageVisualMediaTileTapAction, isGIF: Bool = false) -> String? {
         switch action {
         case .retryDownload:
             return L10n.string("Retry download")
         case .openImageGallery:
-            return L10n.string("Open image")
+            return isGIF ? L10n.string("Open GIF") : L10n.string("Open image")
         case .none:
             return nil
         }
@@ -2178,6 +2181,9 @@ struct MessageVisualMediaGrid: View {
     var body: some View {
         let layout = Self.layout(for: attachments)
         let visible = Array(attachments.prefix(layout.frames.count))
+        // The "+N" tile opens the album at the first hidden photo when it is a video itself, so
+        // the count never promises photos its click cannot reach.
+        let firstHiddenImage = attachments.dropFirst(visible.count).first { $0.kind == .image }
         ZStack(alignment: .topLeading) {
             ForEach(Array(visible.enumerated()), id: \.element.id) { index, attachment in
                 let frame = layout.frames[index]
@@ -2188,6 +2194,7 @@ struct MessageVisualMediaGrid: View {
                     isOutgoing: isOutgoing,
                     size: frame.size,
                     hiddenCount: index == visible.count - 1 ? layout.overflowCount : 0,
+                    overflowImage: index == visible.count - 1 ? firstHiddenImage : nil,
                     onOpenImageGallery: onOpenImageGallery
                 )
                 .position(x: frame.midX, y: frame.midY)
@@ -2233,16 +2240,15 @@ struct MessageVisualMediaTile: View {
     let isOutgoing: Bool
     let size: CGSize
     let hiddenCount: Int
+    /// On the "+N" tile, the first photo it hides: where the album opens when this tile is a video.
+    var overflowImage: MessageMediaAttachment? = nil
     let onOpenImageGallery: (MessageImageGalleryPresentation) -> Void
 
     /// Only a GIF reads this: an off-screen tile stops animating.
     @State private var isVisible = false
 
     var body: some View {
-        let tapAction = MessageVisualMediaTileInteraction.tapAction(
-            downloadState: downloadState.state,
-            attachmentKind: attachment.kind
-        )
+        let tapAction = self.tapAction
         Group {
             if tapAction == .none {
                 tileBody
@@ -2253,8 +2259,10 @@ struct MessageVisualMediaTile: View {
                 .buttonStyle(.plain)
                 .pointerStyle(.link)
                 .accessibilityLabel(
-                    MessageVisualMediaTileInteraction.accessibilityLabel(for: tapAction) ?? ""
+                    MessageVisualMediaTileInteraction.accessibilityLabel(
+                        for: tapAction, isGIF: AttachmentGIF.isGIF(mediaType: attachment.mediaType)) ?? ""
                 )
+                .accessibilityValue(hiddenCount > 0 ? Text(verbatim: "+\(hiddenCount)") : Text(verbatim: ""))
             }
         }
         .accessibilityIdentifier("message.media.visualTile.\(attachment.id)")
@@ -2296,17 +2304,22 @@ struct MessageVisualMediaTile: View {
         return true
     }
 
-    private func performPrimaryAction() {
-        switch MessageVisualMediaTileInteraction.tapAction(
+    private var tapAction: MessageVisualMediaTileTapAction {
+        let own = MessageVisualMediaTileInteraction.tapAction(
             downloadState: downloadState.state,
             attachmentKind: attachment.kind
-        ) {
+        )
+        return own == .none && overflowImage != nil ? .openImageGallery : own
+    }
+
+    private func performPrimaryAction() {
+        switch tapAction {
         case .retryDownload:
             Task { await workspace.loadMediaAttachment(attachment, for: message) }
         case .openImageGallery:
             if let gallery = MessageImageGalleryPresentation(
                 message: message,
-                initialAttachment: attachment
+                initialAttachment: attachment.kind == .image ? attachment : (overflowImage ?? attachment)
             ) {
                 onOpenImageGallery(gallery)
             }
@@ -2741,7 +2754,9 @@ struct MessageAttachmentStatusRow: View {
             }
         }
         .foregroundStyle(AttachmentRowPalette.content(isOutgoing: isOutgoing))
-        .padding(6)
+        // Clear of the card's 12 pt corners on both sides.
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             MessageBubblePolarity(isOutgoing: isOutgoing).cardFill,
