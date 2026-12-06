@@ -24,6 +24,7 @@ struct WindowDragBand: NSViewRepresentable {
 final class WindowDragBandView: NSView {
     /// Set while finding the view under the band, so the band does not find itself.
     private var isPassingThrough = false
+    private var dragStart: (mouse: NSPoint, origin: NSPoint)?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -46,30 +47,30 @@ final class WindowDragBandView: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func mouseDown(with event: NSEvent) {
-        guard let window else { return }
+        dragStart = nil
+        guard let window, !window.styleMask.contains(.fullScreen) else { return }
         if event.clickCount == 2 {
             Self.performTitleBarDoubleClick(in: window)
-        } else {
-            Self.trackMove(of: window)
+        } else if window.isMovable {
+            dragStart = (NSEvent.mouseLocation, window.frame.origin)
         }
     }
 
-    /// Moves the window with the pointer until the button is released. `performDrag(with:)` does
-    /// nothing here: the click reaches the band only after the toolbar has passed it on, and the
-    /// window server no longer starts a move for it.
-    private static func trackMove(of window: NSWindow) {
-        let startMouse = NSEvent.mouseLocation
-        let startOrigin = window.frame.origin
-        while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]),
-            next.type == .leftMouseDragged
-        {
-            let mouse = NSEvent.mouseLocation
-            var frame = window.frame
-            frame.origin = NSPoint(
-                x: startOrigin.x + mouse.x - startMouse.x,
-                y: startOrigin.y + mouse.y - startMouse.y)
-            window.setFrameOrigin(window.constrainFrameRect(frame, to: window.screen).origin)
-        }
+    /// The toolbar has already passed on this click, so `performDrag(with:)` cannot start a
+    /// window-server drag. Let AppKit deliver each drag event through its regular event loop.
+    override func mouseDragged(with event: NSEvent) {
+        guard let dragStart, let window, window.isMovable, !window.styleMask.contains(.fullScreen) else { return }
+        let mouse = NSEvent.mouseLocation
+        var frame = window.frame
+        frame.origin = NSPoint(
+            x: dragStart.origin.x + mouse.x - dragStart.mouse.x,
+            y: dragStart.origin.y + mouse.y - dragStart.mouse.y)
+        let screen = NSScreen.screens.first { $0.frame.contains(mouse) } ?? window.screen
+        window.setFrameOrigin(window.constrainFrameRect(frame, to: screen).origin)
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        dragStart = nil
     }
 
     override func scrollWheel(with event: NSEvent) {

@@ -923,7 +923,8 @@ where Row.ID == String {
 
     private func currentAnchor() -> Anchor? {
         guard let tableView, let scrollView, !rows.isEmpty else { return nil }
-        let visible = scrollView.contentView.bounds
+        let visible = Self.readableRect(of: scrollView.contentView.bounds, topInset: topInset)
+        guard !visible.isEmpty else { return nil }
         let range = tableView.rows(in: visible)
         guard range.length > 0 else { return nil }
         let anchorsPosition = configuration?.anchorsPosition ?? { _ in true }
@@ -942,12 +943,15 @@ where Row.ID == String {
     /// The row's top, relative to the viewport's, while it has a place in the table.
     private func anchor(forRowId id: String) -> Anchor? {
         guard let tableView, let scrollView, let index = rows.firstIndex(where: { $0.id == id }) else { return nil }
-        return Anchor(id: id, offset: tableView.rect(ofRow: index + 1).minY - scrollView.contentView.bounds.minY)
+        let visible = Self.readableRect(of: scrollView.contentView.bounds, topInset: topInset)
+        guard !visible.isEmpty else { return nil }
+        return Anchor(id: id, offset: tableView.rect(ofRow: index + 1).minY - visible.minY)
     }
 
     private func restore(_ anchor: Anchor) {
-        guard let tableView, let index = rows.firstIndex(where: { $0.id == anchor.id }) else { return }
-        scroll(toY: tableView.rect(ofRow: index + 1).minY - anchor.offset)
+        guard let tableView, let scrollView, let index = rows.firstIndex(where: { $0.id == anchor.id }) else { return }
+        let inset = min(topInset, scrollView.contentView.bounds.height)
+        scroll(toY: tableView.rect(ofRow: index + 1).minY - anchor.offset - inset)
     }
 
     /// Scrolls to `target`. Returns false when its row is not in the transcript.
