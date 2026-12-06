@@ -26,7 +26,12 @@ struct PendingOutgoingMessageBubble: View {
 
     var body: some View {
         content
-        .overlay(alignment: .leading) { overflowControl }
+        .overlay(alignment: .leading) { retryControl }
+        .contextMenu {
+            if message.state == .failed, !workspace.isTimelineSelectionMode {
+                MessageOverflowMenu(actions: MessageRowAction.all(for: message, workspace: workspace))
+            }
+        }
         .animation(.smooth(duration: 0.12), value: showsOverflowControl)
         .frame(maxWidth: maxContentWidth, alignment: .trailing)
         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -41,13 +46,11 @@ struct PendingOutgoingMessageBubble: View {
         .onHover { isHovering = $0 }
     }
 
-    /// The recovery menu for a send that never reached the core, in the ⋯ control every other row
-    /// in the transcript carries. This was the one failed row with no ⋯ at all, whichever way its
-    /// retry went: a failed retry lands it back on `.failed`, so it stayed a bubble whose only
-    /// actions were the link row under it.
-    private var overflowControl: some View {
-        PendingOutgoingOverflowControl(isVisible: showsOverflowControl) {
-            MessageRowAction.all(for: message, workspace: workspace)
+    /// Retry on hover for a send that never reached the core, as a committed failed row has it;
+    /// Retry and Remove are in the right-click menu too.
+    private var retryControl: some View {
+        PendingOutgoingRetryControl(isVisible: showsOverflowControl) {
+            workspace.retryPendingOutgoingMediaMessage(message.id)
         }
     }
 
@@ -76,61 +79,73 @@ struct PendingOutgoingMessageBubble: View {
             // same send announced twice, and the dim would fade the inline one along with the row.
             // The committed row's media shell (M-197): media, then the caption on the text
             // column, 6 pt in from the sent bubble's edge.
-            VStack(alignment: .leading, spacing: MessageReplyMediaLayout.outerInset) {
-                if let audio = message.inlineLoadingAudioAttachment {
-                    PendingOutgoingAudioRow(
-                        attachment: audio,
-                        isFailed: message.state == .failed,
-                        onRetry: { workspace.retryPendingOutgoingMediaMessage(message.id) }
-                    )
-                } else {
-                    attachments
-                        .opacity(dimsForSend ? 0.55 : 1)
-                        .overlay(alignment: .center) {
-                            if dimsForSend {
-                                PendingOutgoingUploadIndicator()
-                            }
-                        }
-                }
-
-                if !message.caption.isEmpty {
-                    PendingOutgoingMessageCaption(caption: message.caption)
-                        .opacity(dimsForSend ? 0.55 : 1)
-                }
-            }
-            .frame(width: shellWidth, alignment: .leading)
-            .padding(MessageReplyMediaLayout.outerInset)
-            .background {
-                MessageBubbleShape()
-                    .fill(MessagesPalette.sentBubble)
-            }
-
-            // Under the message on its outer side, as the committed row draws it (M-196), with a
-            // failed send's Retry on the same line.
-            HStack(spacing: 6) {
-                metadata
-                    .opacity(dimsForSend ? 0.55 : 1)
-                if showsRetry {
-                    // Retry only, and in both places deliberately: the ⋯ has to be reached for, and
-                    // a failed send is worth answering where the failure already is. Remove stays in
-                    // the menu with the other destructive actions. Not while selecting, where a
-                    // click is meant to select rather than act, as on a committed row. Not for a
-                    // lone audio row either: its retry already sits in the well the play button
-                    // lands in.
-                    MessageSendFailureActions {
-                        workspace.retryPendingOutgoingMediaMessage(message.id)
+            if isFilesOnly {
+                // Files alone, as the committed row: the shell hugs the widest file name or the
+                // caption, between the card's minimum and the album's width.
+                MessageBubbleColumn(
+                    spacing: MessageReplyMediaLayout.outerInset, maxWidth: MessageVisualMediaGrid.width
+                ) {
+                    ForEach(message.nonvisualAttachments) { attachment in
+                        PendingOutgoingMediaAttachmentRow(attachment: attachment)
+                            .frame(minWidth: MessageBubbleMedia.fileCardMinWidth, maxWidth: .infinity, alignment: .leading)
+                            .opacity(dimsForSend ? 0.55 : 1)
+                            .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
+                    }
+                    if !message.caption.isEmpty {
+                        PendingOutgoingMessageCaption(caption: message.caption)
+                            .opacity(dimsForSend ? 0.55 : 1)
+                            .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
                     }
                 }
+                .overlay(alignment: .center) {
+                    if dimsForSend {
+                        PendingOutgoingUploadIndicator()
+                    }
+                }
+                .padding(MessageReplyMediaLayout.outerInset)
+                .background {
+                    MessageBubbleShape()
+                        .fill(MessagesPalette.sentBubble)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: MessageReplyMediaLayout.outerInset) {
+                    if let audio = message.inlineLoadingAudioAttachment {
+                        PendingOutgoingAudioRow(
+                            attachment: audio,
+                            isFailed: message.state == .failed,
+                            onRetry: { workspace.retryPendingOutgoingMediaMessage(message.id) }
+                        )
+                    } else {
+                        attachments
+                            .opacity(dimsForSend ? 0.55 : 1)
+                            .overlay(alignment: .center) {
+                                if dimsForSend {
+                                    PendingOutgoingUploadIndicator()
+                                }
+                            }
+                    }
+
+                    if !message.caption.isEmpty {
+                        PendingOutgoingMessageCaption(caption: message.caption)
+                            .opacity(dimsForSend ? 0.55 : 1)
+                    }
+                }
+                .frame(width: shellWidth, alignment: .leading)
+                .padding(MessageReplyMediaLayout.outerInset)
+                .background {
+                    MessageBubbleShape()
+                        .fill(MessagesPalette.sentBubble)
+                }
             }
+
+            // Under the message on its outer side, as the committed row draws it (M-196). It says
+            // what happened; Retry is on the hover strip and first in the right-click menu.
+            metadata
+                .opacity(dimsForSend ? 0.55 : 1)
             .font(MessageTypography.footer)
             .padding(.trailing, MessageRowContentStack.sideInset)
             .padding(.top, MessageRowContentStack.footerGap - 6)
         }
-    }
-
-    private var showsRetry: Bool {
-        message.state == .failed && !workspace.isTimelineSelectionMode
-            && message.inlineLoadingAudioAttachment == nil
     }
 
     private var dimsForSend: Bool {
@@ -165,6 +180,12 @@ struct PendingOutgoingMessageBubble: View {
     /// Photos and videos, as the committed row's album.
     private var album: [PendingMediaAttachment] {
         message.visualAttachments.filter { !($0.kind == .image && AttachmentGIF.isGIF(mediaType: $0.mediaType)) }
+    }
+
+    /// Files and nothing visual, as the committed row's `MessageBubbleMedia.isFilesOnly`.
+    private var isFilesOnly: Bool {
+        message.visualAttachments.isEmpty && !message.nonvisualAttachments.isEmpty
+            && message.nonvisualAttachments.allSatisfy { $0.kind == .file }
     }
 
     /// The shell's content width, as the committed row's `MessageBubbleMedia.shellWidth`.
@@ -406,23 +427,21 @@ struct PendingOutgoingTextBubble: View {
             bubble
 
             // Below the bubble, on its outer side, as on every committed row (M-196): the marker,
-            // "Not delivered" or the time, and Retry on the same line.
-            HStack(spacing: 6) {
-                PendingOutgoingMessageMetadata(
-                    createdAt: message.createdAt,
-                    isFailed: message.state == .failed,
-                    timestampReferenceDate: timestampReferenceDate,
-                    timestampLocale: timestampLocale
-                )
-                if message.state == .failed, !workspace.isTimelineSelectionMode {
-                    MessageSendFailureActions {
-                        workspace.retryPendingOutgoingTextMessage(message.id)
-                    }
-                }
-            }
+            // then "Not delivered" or the time. Retry is on the hover strip and in the menu.
+            PendingOutgoingMessageMetadata(
+                createdAt: message.createdAt,
+                isFailed: message.state == .failed,
+                timestampReferenceDate: timestampReferenceDate,
+                timestampLocale: timestampLocale
+            )
             .padding(.trailing, MessageRowContentStack.sideInset)
         }
-        .overlay(alignment: .leading) { overflowControl }
+        .overlay(alignment: .leading) { retryControl }
+        .contextMenu {
+            if message.state == .failed, !workspace.isTimelineSelectionMode {
+                MessageOverflowMenu(actions: MessageRowAction.all(for: message, workspace: workspace))
+            }
+        }
         .animation(.smooth(duration: 0.12), value: showsOverflowControl)
         .frame(maxWidth: maxContentWidth, alignment: .trailing)
         .frame(maxWidth: .infinity, alignment: .trailing)
@@ -458,9 +477,9 @@ struct PendingOutgoingTextBubble: View {
         .frame(maxWidth: 540, alignment: .trailing)
     }
 
-    private var overflowControl: some View {
-        PendingOutgoingOverflowControl(isVisible: showsOverflowControl) {
-            MessageRowAction.all(for: message, workspace: workspace)
+    private var retryControl: some View {
+        PendingOutgoingRetryControl(isVisible: showsOverflowControl) {
+            workspace.retryPendingOutgoingTextMessage(message.id)
         }
     }
 
@@ -489,36 +508,29 @@ struct PendingOutgoingTextBubble: View {
     }
 }
 
-/// The ⋯ control both pending bubbles wear, revealed on hover, opening the same native menu as a
-/// committed row's (`MessageOverflowMenu`).
+/// The Retry control both pending bubbles wear on hover, where a committed row has its hover
+/// strip: a failed send offers Retry alone there, as a committed failed row does. Retry and Remove
+/// are in the bubble's right-click menu (`MessageOverflowMenu`).
 ///
-/// One implementation for the media and text bubbles because the two had drifted into a copy each,
-/// down to a private gap constant apiece. The visibility gate stays with the caller — each bubble
-/// animates on it, so it has to be readable from the bubble's own body — and the measured width
+/// The visibility gate stays with the caller — each bubble animates on it — and the measured width
 /// stays here, where the control that is measured lives.
-private struct PendingOutgoingOverflowControl: View {
+private struct PendingOutgoingRetryControl: View {
     let isVisible: Bool
-    /// Built when the menu opens rather than on every body pass, which is the contract
-    /// `MessageRowAction.all` documents for its clock-sensitive actions.
-    let actions: () -> [MessageRowAction]
+    let onRetry: () -> Void
 
     @State private var overflowWidth: CGFloat = 0
 
-    /// Breathing room between the ⋯ control and the bubble edge, matching `MessageBubble`.
+    /// Breathing room between the control and the bubble edge, matching `MessageBubble`.
     private static let overflowBubbleGap: CGFloat = 8
 
     var body: some View {
         if isVisible {
-            Menu {
-                MessageOverflowMenu(actions: actions())
-            } label: {
-                MessageInlineActionIcon(systemName: "ellipsis", label: L10n.string("More"))
+            Button(action: onRetry) {
+                MessageInlineActionIcon(systemName: "arrow.clockwise", label: L10n.string("Retry"))
             }
-            .menuStyle(.button)
             .buttonStyle(.plain)
-            .menuIndicator(.hidden)
             .fixedSize()
-            .help(L10n.string("More"))
+            .help(L10n.string("Retry"))
             // Pushed clear of the bubble by the width SwiftUI measured, the way `MessageBubble`
             // places its own hover strip — `.alignmentGuide` does not survive the `ViewBuilder`
             // conditional above it, and would leave the control drawn on top of the message.

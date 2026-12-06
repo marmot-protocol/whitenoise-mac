@@ -769,7 +769,7 @@ struct MessageBubble: View {
 
             // Every kind of message carries its status, time and Edited on one line under it, on
             // its outer side, as on iOS (M-196): never inside the bubble or on a photo's corner.
-            if showsBubbleMetadata || showsRetryAction {
+            if showsBubbleMetadata {
                 compactMetadata()
                     .layoutValue(key: MessageRowFooterKey.self, value: true)
             }
@@ -1242,7 +1242,9 @@ struct MessageBubble: View {
                 moderation: moderationActions,
                 discardFailedSend: discardFailedSend,
                 customEmoji: .conversation(conversationModel),
-                foldsDownloadIntoMenu: foldsDownloadIntoMenu
+                foldsDownloadIntoMenu: foldsDownloadIntoMenu,
+                isUndeliveredSend: isUndeliveredSend,
+                onRetry: showsRetryAction ? { Task { await workspace.retryDelivery(of: message) } } : nil
             )
             // The strip is an overlay on the bubble's edge, pushed clear of it by the width
             // SwiftUI measured — not by a count of the controls kept in step with the row's `if`
@@ -1272,21 +1274,21 @@ struct MessageBubble: View {
         }
     }
 
-    /// Retry under a failed own send.
-    ///
-    /// The red footer glyph and its tooltip are the whole of the failure story otherwise, and a
-    /// tooltip is not an affordance. Retry is in the row's ⋯ menu too, where every other thing that
-    /// can be done to a message lives — but a failure is worth answering without making the user go
-    /// looking, so this one action is answered twice on purpose. Delete is not: it is destructive
-    /// and belongs with the rest of the menu. Suppressed during multi-select, where the row is a
-    /// checkbox target rather than a message.
+    /// Retry on the hover strip of a failed own send, in place of every other control: nobody
+    /// received the message, so reacting, replying or forwarding would act on nothing. Only where
+    /// the core can re-drive the send (`offersDeliveryRetry`).
     ///
     /// Gated on `deliveryIndicator`, which reads `.sending` again while a retry runs — so this
-    /// stands down for that window and the bubble shows the same clock a first attempt shows,
-    /// inside its own footer, instead of a progress line hanging underneath it.
+    /// stands down for that window and the footer shows the same clock a first attempt shows.
     private var showsRetryAction: Bool {
-        message.canRetryDelivery(at: deliveryClock) && deliveryIndicator == .failed
+        message.offersDeliveryRetry(at: deliveryClock) && deliveryIndicator == .failed
             && !workspace.isTimelineSelectionMode
+    }
+
+    /// A send nobody received: the hover strip, the hold bar and the menu drop everything that
+    /// would answer it.
+    private var isUndeliveredSend: Bool {
+        message.isUndeliveredSend(at: deliveryClock)
     }
 
     /// Breathing room between the hover strip and the bubble edge.
@@ -1347,14 +1349,17 @@ struct MessageBubble: View {
         MessageReactionHoldModifier(
             presentation: $inlineActionPresentation,
             message: message,
-            isEnabled: message.supportsChatActions && message.canReact && !workspace.isTimelineSelectionMode,
+            isEnabled: message.supportsChatActions && message.canReact && !workspace.isTimelineSelectionMode
+                && !isUndeliveredSend,
             customEmoji: .conversation(conversationModel),
             onReactionPick: pickReaction
         )
     }
 
     private var standardBubbleContent: some View {
-        MessageBubbleColumn(spacing: usesInsetShell ? MessageReplyMediaLayout.outerInset : 8) {
+        MessageBubbleColumn(
+            spacing: usesInsetShell ? MessageReplyMediaLayout.outerInset : 8, maxWidth: media.fileShellMaxWidth
+        ) {
             if showsDebugMetadata {
                 MessageDebugMetadataView(message: message, isOutgoing: message.isOutgoing)
             }
@@ -1399,10 +1404,16 @@ struct MessageBubble: View {
                         attachment: attachment,
                         isOutgoing: message.isOutgoing
                     )
-                    // Natural width is the shell's, so the column, which takes its widest part's
-                    // natural width, spans the shell instead of shrinking to a file name or to a
-                    // waveform's minimum and leaving the bubble's fill empty beside it.
-                    .frame(idealWidth: MessageVisualMediaGrid.width, maxWidth: .infinity, alignment: .leading)
+                    // Under photos or a GIF the card spans the shell they set. A bubble of files
+                    // alone hugs its widest part instead — the file name, the caption or the quote —
+                    // between `fileCardMinWidth` and the album's width, so no empty fill sits beside
+                    // a short name.
+                    .frame(
+                        minWidth: media.isFilesOnly ? MessageBubbleMedia.fileCardMinWidth : nil,
+                        idealWidth: media.isFilesOnly ? nil : MessageVisualMediaGrid.width,
+                        maxWidth: .infinity,
+                        alignment: .leading
+                    )
                     .layoutValue(key: MessageBubbleFillsWidthKey.self, value: true)
                 }
             }
@@ -1488,24 +1499,18 @@ struct MessageBubble: View {
         Self.footerVisibility(cluster: cluster, message: message, indicator: footerIndicator).showsClusterFooter
     }
 
-    /// Whether the footer slot renders at all: either the grouped timestamp footer or this
-    /// message's own disappearing countdown (T11, #1040). Keeping the countdown independent of
-    /// `showsClusterFooter` ensures earlier messages in a run keep their own expiry indicator
-    /// without re-showing grouped timestamps.
+    /// Whether the footer slot renders at all. A message's own expiry no longer earns a footer: as
+    /// on iOS it is in Message Info (and the time's tooltip), and the chat's timer is in the header.
     private var showsBubbleMetadata: Bool {
         Self.footerVisibility(cluster: cluster, message: message, indicator: footerIndicator).showsAnyMetadata
     }
 
-    /// Per-row footer visibility split into grouped timestamp/status vs per-message disappearing
-    /// countdown, so grouped messages keep timestamp grouping while each disappearing message
-    /// shows its own expiry pie.
+    /// Per-row footer visibility: a run of messages shows its time and status once, on its last
+    /// row. A disappearing message draws no countdown of its own in the footer.
     nonisolated struct FooterVisibility: Equatable {
         let showsClusterFooter: Bool
-        let showsRetentionCountdown: Bool
 
-        var showsAnyMetadata: Bool {
-            showsClusterFooter || showsRetentionCountdown
-        }
+        var showsAnyMetadata: Bool { showsClusterFooter }
     }
 
     static func footerVisibility(
@@ -1519,8 +1524,7 @@ struct MessageBubble: View {
                 isEdited: message.isEdited,
                 hasReports: message.hasReports,
                 indicator: indicator
-            ),
-            showsRetentionCountdown: MessageRetentionCountdown(message: message) != nil
+            )
         )
     }
 
@@ -1551,11 +1555,6 @@ struct MessageBubble: View {
     /// The deleted label is quieter than a message, as on iOS, in the bubble's own secondary role.
     private var bodyColor: Color {
         message.isDeleted ? bubblePolarity.secondaryContent : bubblePolarity.content
-    }
-
-    /// This message's own disappearing countdown, when the core gives it a finite expiry.
-    private var retentionCountdown: MessageRetentionCountdown? {
-        MessageRetentionCountdown(message: message)
     }
 
     /// What a hidden footer would have said, kept for VoiceOver.
@@ -1623,21 +1622,14 @@ struct MessageBubble: View {
     }
 
     /// The footer under the message, in iOS's order (M-196): delivery marker, then the time (or the
-    /// failure notice), the message's own expiry countdown, the reported mark, then "· Edited", and
-    /// a failed send's Retry last. It always sits on the transcript, so it takes the transcript's
+    /// failure notice), the reported mark, then "· Edited". A failed send's Retry is on the hover
+    /// strip and first in the menu, not here; the footer only says what happened. It always sits on the transcript, so it takes the transcript's
     /// secondary ink whatever the bubble's polarity. The chat's timer setting stays in the
     /// conversation header, and the exact expiry stays in the tooltip and the spoken label.
     private func compactMetadata() -> some View {
         let tint = WNColor.messageReceivedSecondaryContent
-        return HStack(spacing: 6) {
-            footerMetadata(tint: tint)
-            if showsRetryAction {
-                MessageSendFailureActions {
-                    Task { await workspace.retryDelivery(of: message) }
-                }
-            }
-        }
-        .font(MessageTypography.footer)
+        return footerMetadata(tint: tint)
+            .font(MessageTypography.footer)
     }
 
     private func footerMetadata(tint: Color) -> some View {
@@ -1666,16 +1658,12 @@ struct MessageBubble: View {
                     .monospacedDigit()
                     .help(message.timestampHelp(locale: timestampLocale))
             }
-            if let retentionCountdown {
-                MessageRetentionIndicator(countdown: retentionCountdown)
-                    .help(message.retentionExpirationLabel(locale: timestampLocale) ?? "")
-            }
             if showsClusterFooter, message.hasReports {
                 Image(systemName: "exclamationmark.bubble")
                     .help(L10n.string("Report submitted"))
             }
             if showsEditedLabel {
-                if showsFooterTime || retentionCountdown != nil {
+                if showsFooterTime {
                     Text(verbatim: "·")
                 }
                 MessageEditedLabel(
@@ -1950,7 +1938,9 @@ private struct BubbleBackground: View {
     var body: some View {
         switch (polarity, isHighlighted) {
         case (.sent, true):
-            MessageBubbleShape().fill(WNColor.fillPrimaryHover)
+            // Two steps up the ramp, not the hover step: a menu covers most of a short bubble, so
+            // the edge left showing has to read as marked at a glance.
+            MessageBubbleShape().fill(Self.sentHighlightFill)
         case (.received, true):
             // The system fill ladder's next step is too close to the resting gray to read as the
             // target, so the received bubble takes a wash of the label color over its own fill:
@@ -1966,6 +1956,8 @@ private struct BubbleBackground: View {
     }
 
     static let receivedHighlightWash = Color(nsColor: .labelColor).opacity(0.08)
+    static let sentHighlightFill = Color(
+        nsColor: .wnDynamic("wn.sentBubbleActionTarget", light: WNColorRamp.neutral700, dark: WNColorRamp.neutral300))
 }
 
 /// A bubble's parts stacked at its leading edge, as a leading `VStack` would, except that a part
@@ -1975,11 +1967,15 @@ private struct BubbleBackground: View {
 /// like `MessageRowContentStack` (whitenoise-mac#205).
 struct MessageBubbleColumn: Layout {
     let spacing: CGFloat
+    /// Caps the width the column hands its parts, so a shell that follows its content (files
+    /// alone) still stops at the album's width. Nil leaves the offer as it is.
+    var maxWidth: CGFloat? = nil
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = Self.columnWidth(of: subviews, offeredWidth: proposal.width)
+        let offered = cappedWidth(proposal.width)
+        let width = Self.columnWidth(of: subviews, offeredWidth: offered)
         let height = subviews.map {
-            $0.sizeThatFits(Self.proposal(for: $0, columnWidth: width, offeredWidth: proposal.width)).height
+            $0.sizeThatFits(Self.proposal(for: $0, columnWidth: width, offeredWidth: offered)).height
         }
         .reduce(0, +)
         return CGSize(width: width, height: height + spacing * CGFloat(max(0, subviews.count - 1)))
@@ -1987,11 +1983,17 @@ struct MessageBubbleColumn: Layout {
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var y = bounds.minY
+        let offered = cappedWidth(proposal.width)
         for subview in subviews {
-            let offer = Self.proposal(for: subview, columnWidth: bounds.width, offeredWidth: proposal.width)
+            let offer = Self.proposal(for: subview, columnWidth: bounds.width, offeredWidth: offered)
             subview.place(at: CGPoint(x: bounds.minX, y: y), anchor: .topLeading, proposal: offer)
             y += subview.sizeThatFits(offer).height + spacing
         }
+    }
+
+    private func cappedWidth(_ offered: CGFloat?) -> CGFloat? {
+        guard let maxWidth else { return offered }
+        return offered.map { min($0, maxWidth) } ?? maxWidth
     }
 
     /// A stretched part is offered the column's width; every other part the width the column was.
@@ -2062,11 +2064,24 @@ struct MessageBubbleMedia {
         !album.isEmpty || !inline.isEmpty
     }
 
+    /// Files and nothing visual: the shell follows its widest part rather than the album's width.
+    var isFilesOnly: Bool {
+        album.isEmpty && !inline.isEmpty && inline.allSatisfy { $0.kind == .file }
+    }
+
+    /// The narrowest a file card gets, so a short name still reads as a card, not a chip.
+    static let fileCardMinWidth: CGFloat = 200
+
+    /// The widest a files-only shell's content grows: the album's width, as every other shell.
+    var fileShellMaxWidth: CGFloat? {
+        isFilesOnly ? MessageVisualMediaGrid.width : nil
+    }
+
     /// The shell's content width: a lone photo or video at its own width, as iOS's
     /// `MessageVisualMediaBubblePresentation.contentWidth`, else the album's full width. Nil for a
     /// bubble with no media, which hugs its text.
     var shellWidth: CGFloat? {
-        guard fillsShell else { return nil }
+        guard fillsShell, !isFilesOnly else { return nil }
         // A GIF, file or voice note under a lone photo spans the album's width, so the photo does
         // not narrow it.
         if album.count == 1, inline.isEmpty {
@@ -2304,7 +2319,7 @@ struct MessageVisualMediaTile: View {
         case .idle, .loading:
             placeholder(systemImage: attachment.kind == .video ? "play.rectangle" : "photo", isLoading: true)
         case .failed:
-            placeholder(systemImage: "arrow.clockwise", isLoading: false, label: L10n.string("Retry"))
+            MessageMediaDownloadFailedPlaceholder(isVideo: attachment.kind == .video)
         case .loaded(let download):
             switch attachment.kind {
             case .image:
@@ -2361,6 +2376,40 @@ struct MessageVisualMediaTile: View {
             }
         }
     }
+}
+
+/// A photo or video that would not download: what went wrong, then Retry, on the tile's own
+/// placeholder fill and in its fixed frame, so the row keeps its height. The whole tile retries
+/// (`MessageVisualMediaTileTapAction.retryDownload`); the small Retry capsule says where to click
+/// without being a second target.
+struct MessageMediaDownloadFailedPlaceholder: View {
+    let isVideo: Bool
+
+    var body: some View {
+        ZStack {
+            WNColor.backgroundTertiary
+            VStack(spacing: 8) {
+                Text(isVideo ? L10n.string("Couldn't download video") : L10n.string("Couldn't download photo"))
+                    .font(.subheadline)
+                    .foregroundStyle(WNColor.messageReceivedSecondaryContent)
+                    .multilineTextAlignment(.center)
+                Label(L10n.string("Retry"), systemImage: "arrow.clockwise")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(WNColor.textPrimary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(WNColor.fillTertiary, in: .capsule)
+            }
+            .padding(12)
+        }
+    }
+}
+
+#Preview("Media download failed") {
+    MessageMediaDownloadFailedPlaceholder(isVideo: false)
+        .frame(width: 360, height: 240)
+        .clipShape(.rect(cornerRadius: 10))
+        .padding()
 }
 
 /// The "GIF" label at a loaded GIF's bottom-leading corner: iOS's 12 pt caption (the Mac's
@@ -3643,6 +3692,10 @@ struct MessageInlineActions: View {
     var customEmoji: CustomEmojiPickerContent?
     /// The room beside the message is too narrow for every control: Download moves into More.
     var foldsDownloadIntoMenu = false
+    /// A send nobody received: the strip shows Retry alone, or nothing when the core cannot
+    /// re-drive it (the menu still offers Copy Text and Remove).
+    var isUndeliveredSend = false
+    var onRetry: (() -> Void)?
 
     static let spacing: CGFloat = 4
 
@@ -3654,78 +3707,88 @@ struct MessageInlineActions: View {
     var body: some View {
         let download = MessageMediaDownloadAction(message: message, workspace: workspace)
         HStack(spacing: Self.spacing) {
-            if message.canReact {
-                Button {
-                    presentation.setPresented(true, .reactionPicker, for: message.id)
-                } label: {
-                    MessageInlineActionIcon(systemName: "face.smiling", label: L10n.string("React"))
-                }
-                .buttonStyle(.plain)
-                // Sideways into the open transcript, as the full picker opens: past a received
-                // message's trailing edge, a sent one's leading edge. Above, it would cover the
-                // previous message and this one's sender name. AppKit moves it to another edge
-                // only when that side lacks the room.
-                .popover(
-                    isPresented: isPresented(.reactionPicker),
-                    arrowEdge: message.isOutgoing ? .leading : .trailing
-                ) {
-                    MessageEmojiPickerPopover(
-                        selectedEmojis: MessageReactionPick.selectedEmojis(in: message.reactions),
-                        customEmoji: customEmoji,
-                        onMoreEmoji: {
-                            $presentation.handOffToFullEmojiPicker(from: .reactionPicker, for: message.id)
-                        }
-                    ) { [message] emoji in
-                        // Only the message that opened the picker takes its pick.
-                        guard presentation.acceptsReactionPick(for: message.id) else { return }
-                        presentation.setPresented(false, .reactionPicker, for: message.id)
-                        onReactionPick(emoji)
+            if isUndeliveredSend {
+                if let onRetry {
+                    Button(action: onRetry) {
+                        MessageInlineActionIcon(systemName: "arrow.clockwise", label: L10n.string("Retry"))
                     }
+                    .buttonStyle(.plain)
+                    .help(L10n.string("Retry"))
                 }
-                .help(L10n.string("React"))
-            }
+            } else {
+                if message.canReact {
+                    Button {
+                        presentation.setPresented(true, .reactionPicker, for: message.id)
+                    } label: {
+                        MessageInlineActionIcon(systemName: "face.smiling", label: L10n.string("React"))
+                    }
+                    .buttonStyle(.plain)
+                    // Sideways into the open transcript, as the full picker opens: past a received
+                    // message's trailing edge, a sent one's leading edge. Above, it would cover the
+                    // previous message and this one's sender name. AppKit moves it to another edge
+                    // only when that side lacks the room.
+                    .popover(
+                        isPresented: isPresented(.reactionPicker),
+                        arrowEdge: message.isOutgoing ? .leading : .trailing
+                    ) {
+                        MessageEmojiPickerPopover(
+                            selectedEmojis: MessageReactionPick.selectedEmojis(in: message.reactions),
+                            customEmoji: customEmoji,
+                            onMoreEmoji: {
+                                $presentation.handOffToFullEmojiPicker(from: .reactionPicker, for: message.id)
+                            }
+                        ) { [message] emoji in
+                            // Only the message that opened the picker takes its pick.
+                            guard presentation.acceptsReactionPick(for: message.id) else { return }
+                            presentation.setPresented(false, .reactionPicker, for: message.id)
+                            onReactionPick(emoji)
+                        }
+                    }
+                    .help(L10n.string("React"))
+                }
 
-            if message.canReply {
-                Button {
-                    workspace.startReply(to: message)
-                    composerFocusRequester.request()
-                } label: {
-                    MessageInlineActionIcon(systemName: "arrowshape.turn.up.left", label: L10n.string("Reply"))
+                if message.canReply {
+                    Button {
+                        workspace.startReply(to: message)
+                        composerFocusRequester.request()
+                    } label: {
+                        MessageInlineActionIcon(systemName: "arrowshape.turn.up.left", label: L10n.string("Reply"))
+                    }
+                    .buttonStyle(.plain)
+                    .help(L10n.string("Reply"))
                 }
-                .buttonStyle(.plain)
-                .help(L10n.string("Reply"))
-            }
 
-            // Sits beside the overflow control rather than inside it: with media on the message
-            // this is the action people reach for, and burying it one popover deep is the same
-            // mistake the retry affordance made.
-            if let download, !foldsDownloadIntoMenu {
-                Button(action: download.perform) {
-                    MessageInlineActionIcon(systemName: "square.and.arrow.down", label: download.title)
+                // Sits beside the overflow control rather than inside it: with media on the message
+                // this is the action people reach for, and burying it one popover deep is the same
+                // mistake the retry affordance made.
+                if let download, !foldsDownloadIntoMenu {
+                    Button(action: download.perform) {
+                        MessageInlineActionIcon(systemName: "square.and.arrow.down", label: download.title)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(download.isInFlight)
+                    .help(download.title)
                 }
-                .buttonStyle(.plain)
-                .disabled(download.isInFlight)
-                .help(download.title)
-            }
 
-            if message.supportsChatActions {
-                // A native menu, so the actions read, group and take the keyboard as the
-                // right-click menu does (M-30).
-                Menu {
-                    MessageOverflowMenuItems(
-                        message: message,
-                        moderation: moderation,
-                        discardFailedSend: discardFailedSend,
-                        download: foldsDownloadIntoMenu ? download : nil
-                    )
-                } label: {
-                    MessageInlineActionIcon(systemName: "ellipsis", label: L10n.string("More"))
+                if message.supportsChatActions {
+                    // A native menu, so the actions read, group and take the keyboard as the
+                    // right-click menu does (M-30).
+                    Menu {
+                        MessageOverflowMenuItems(
+                            message: message,
+                            moderation: moderation,
+                            discardFailedSend: discardFailedSend,
+                            download: foldsDownloadIntoMenu ? download : nil
+                        )
+                    } label: {
+                        MessageInlineActionIcon(systemName: "ellipsis", label: L10n.string("More"))
+                    }
+                    .menuStyle(.button)
+                    .buttonStyle(.plain)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .help(L10n.string("More"))
                 }
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help(L10n.string("More"))
             }
         }
         .fixedSize(horizontal: true, vertical: true)
@@ -4121,11 +4184,11 @@ struct MessageRowAction: Identifiable {
         dismiss: @escaping () -> Void = {}
     ) -> [MessageRowAction] {
         var actions: [MessageRowAction] = []
+        let isUndelivered = message.isUndeliveredSend(at: now)
         // Dropped rather than disabled while a retry is already running, so this list agrees with
-        // the bubble's own recovery row — which trades Retry for a progress line for that window.
-        // `retryDelivery` would refuse the second call anyway; the point is not to offer a click
-        // that does nothing.
-        if message.canRetryDelivery(at: now), !workspace.isRetryingDelivery(of: message) {
+        // the hover strip's Retry, which stands down for that window too. `retryDelivery` would
+        // refuse the second call anyway; the point is not to offer a click that does nothing.
+        if message.offersDeliveryRetry(at: now), !workspace.isRetryingDelivery(of: message) {
             actions.append(
                 MessageRowAction(
                     kind: .retry,
@@ -4144,7 +4207,10 @@ struct MessageRowAction: Identifiable {
                     dismiss()
                 })
         }
-        if message.canForward {
+        // An undelivered send keeps only what still works on it: Retry, Copy Text, and Delete or
+        // Remove. Forwarding, editing, inspecting or selecting a message the group never had would
+        // all act on something nobody received.
+        if !isUndelivered, message.canForward {
             actions.append(
                 MessageRowAction(
                     kind: .forward, title: L10n.string("Forward…"), systemImage: "arrowshape.turn.up.right", role: nil
@@ -4153,7 +4219,7 @@ struct MessageRowAction: Identifiable {
                     dismiss()
                 })
         }
-        if message.canEdit {
+        if !isUndelivered, message.canEdit {
             actions.append(
                 MessageRowAction(kind: .edit, title: L10n.string("Edit"), systemImage: "pencil", role: nil) {
                     workspace.startEditingMessage(message)
@@ -4161,21 +4227,23 @@ struct MessageRowAction: Identifiable {
                     focusComposer()
                 })
         }
-        actions.append(
-            MessageRowAction(kind: .info, title: L10n.string("Message Info…"), systemImage: nil, role: nil) {
-                workspace.showMessageInfo(message)
-                dismiss()
-            })
+        if !isUndelivered {
+            actions.append(
+                MessageRowAction(kind: .info, title: L10n.string("Message Info…"), systemImage: nil, role: nil) {
+                    workspace.showMessageInfo(message)
+                    dismiss()
+                })
+        }
         // Offered only where selection mode would offer the row, so a deleted message never
         // starts a selection it cannot be part of.
-        if ConversationMessageRow.isSelectable(message) {
+        if !isUndelivered, ConversationMessageRow.isSelectable(message) {
             actions.append(
                 MessageRowAction(kind: .select, title: L10n.string("Select"), systemImage: nil, role: nil) {
                     workspace.beginMessageSelection(message)
                     dismiss()
                 })
         }
-        if let moderation, moderation.eligibility.canReport {
+        if !isUndelivered, let moderation, moderation.eligibility.canReport {
             actions.append(
                 MessageRowAction(
                     kind: .report,
@@ -4187,7 +4255,7 @@ struct MessageRowAction: Identifiable {
                     moderation.report()
                 })
         }
-        if let moderation, moderation.eligibility.canBlockAuthor {
+        if !isUndelivered, let moderation, moderation.eligibility.canBlockAuthor {
             // Not destructive: a block is confirmed first and can be undone, so it stays out of
             // the last group, which is for what cannot be taken back (M-30).
             actions.append(
@@ -4263,6 +4331,11 @@ struct MessageRowAction: Identifiable {
             MessageRowAction(kind: .retry, title: L10n.string("Retry"), systemImage: nil, role: nil) {
                 dismiss()
                 workspace.retryPendingOutgoingTextMessage(message.id)
+            },
+            // The words are all the user has of a send that never got out; let them take them.
+            MessageRowAction(kind: .copy, title: L10n.string("Copy Text"), systemImage: "doc.on.doc", role: nil) {
+                dismiss()
+                workspace.copyText(message.text)
             },
             MessageRowAction(kind: .delete, title: L10n.string("Remove"), systemImage: nil, role: .destructive) {
                 dismiss()
@@ -4404,10 +4477,13 @@ struct MessageContextMenuItems: View {
         // right-click menu as the only path to it for a document or an audio file — neither of
         // which opens a viewer with a save control of its own. Same action value as the bar's, so
         // the two cannot disagree about when it is offered.
-        let download = MessageMediaDownloadAction(message: message, workspace: workspace)
+        // A send nobody received keeps only its recovery actions (`MessageRowAction.all`): no
+        // reactions, Reply or Download to answer a message the group never had.
+        let isUndelivered = message.isUndeliveredSend(at: .now)
+        let download = isUndelivered ? nil : MessageMediaDownloadAction(message: message, workspace: workspace)
 
         Group {
-            if message.canReact {
+            if message.canReact, !isUndelivered {
                 Section {
                     // A native menu palette, the Mac form of the iOS reaction row. Each emoji is
                     // drawn as a non-template image so it keeps its own colors, and a reaction the
@@ -4448,7 +4524,7 @@ struct MessageContextMenuItems: View {
                 // The hover bar's Reply is only there while the pointer is on the row; the menu is
                 // the path that does not depend on hovering (keyboard, VoiceOver, a trackpad
                 // right-click).
-                let showsReply = section == .compose && message.canReply
+                let showsReply = section == .compose && message.canReply && !isUndelivered
                 let sectionDownload = section == .manage ? download : nil
                 if showsReply || sectionDownload != nil || !actions.isEmpty {
                     Section {
@@ -4521,6 +4597,18 @@ struct MessageReplyContextView: View {
         MessageBubblePolarity(isOutgoing: isOutgoing)
     }
 
+    /// The quoted message's first paragraph with its soft line breaks joined, so a quote of a
+    /// message that opens with one line and a blank line hugs that line instead of spending its
+    /// second line on the gap.
+    nonisolated static func excerpt(of body: String) -> String {
+        let paragraphs = body.components(separatedBy: "\n\n")
+        let first = paragraphs.lazy
+            .map { $0.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) } }
+            .map { $0.filter { !$0.isEmpty }.joined(separator: " ") }
+            .first { !$0.isEmpty }
+        return first ?? body
+    }
+
     var body: some View {
         Button(action: onOpen) {
             HStack(spacing: 8) {
@@ -4536,7 +4624,7 @@ struct MessageReplyContextView: View {
                         .foregroundStyle(polarity.content)
                         .lineLimit(1)
 
-                    Text(context.body)
+                    Text(Self.excerpt(of: context.body))
                         .font(MessageTypography.quoteBody)
                         .foregroundStyle(polarity.secondaryContent)
                         .lineLimit(2)
@@ -4580,8 +4668,9 @@ struct TimelineDayHeaderView: View {
 
     /// Extra room above the header, past the gap between two runs.
     static let leadingSpace: CGFloat = 8
-    /// Taken back from the cell's 12 pt gap under the header, leaving 8 pt to the day's first item.
-    static let trailingOverlap: CGFloat = 4
+    /// Added to the cell's 12 pt gap under the header, so the day's first item sits as far below
+    /// the date as the previous day's last item sits above it.
+    static let trailingSpace: CGFloat = 12
 
     var body: some View {
         Text(title)
@@ -4590,7 +4679,7 @@ struct TimelineDayHeaderView: View {
             .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
             .padding(.top, Self.leadingSpace)
-            .padding(.bottom, -Self.trailingOverlap)
+            .padding(.bottom, Self.trailingSpace)
             .accessibilityAddTraits(.isHeader)
     }
 }

@@ -3601,6 +3601,21 @@ nonisolated struct MessageItem: Identifiable, Hashable {
         return deliveryIndicator(at: now) == .failed
     }
 
+    /// An own send nobody has received: its marker reads failed (an in-flight retry included, which
+    /// the workspace folds back to "Sending"). Such a row offers only what still works on it —
+    /// Retry where the core can re-drive it, Copy Text, and Delete or Remove — and none of the
+    /// actions that would answer a message the group never had (react, reply, edit, forward).
+    func isUndeliveredSend(at now: Date) -> Bool {
+        isOutgoing && deliveryIndicator(at: now) == .failed
+    }
+
+    /// Whether Retry is worth offering: a send the core still holds as pending. A
+    /// `local_publish_failed` row wears the same marker, but `retryGroupConvergence` cannot revive
+    /// it (see `canRetryDelivery`), so it gets no Retry control rather than one that cannot work.
+    func offersDeliveryRetry(at now: Date) -> Bool {
+        canRetryDelivery(at: now) && !isLocalPublishFailure
+    }
+
     /// The core's own verdict that this send never left the device — the one invalidation that is
     /// a real send failure rather than convergence retiring a message some members may still have.
     nonisolated var isLocalPublishFailure: Bool {
