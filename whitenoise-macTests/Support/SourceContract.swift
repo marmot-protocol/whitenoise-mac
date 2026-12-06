@@ -83,7 +83,6 @@ enum SourceContract {
                     "GroupDetails/GroupMemberBadge.swift",
                     "GroupDetails/GroupMembersSection.swift",
                     "GroupDetails/GroupMembershipStatusSections.swift",
-                    "GroupDetails/GroupProfileEditorSheet.swift",
                     "GroupDetails/GroupsInCommonSection.swift",
                 ]
             case .messageMedia: ["MessageMediaViews.swift"]
