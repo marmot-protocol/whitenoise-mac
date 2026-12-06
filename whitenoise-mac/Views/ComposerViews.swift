@@ -103,7 +103,7 @@ struct ComposerScrollKnob: View {
             let length = max(Self.minLength, proxy.size.height * proportion)
             let travel = max(0, proxy.size.height - length)
             Capsule()
-                .fill(Color.primary.opacity(0.25))
+                .fill(Color.primary.opacity(0.3))
                 .frame(width: Self.width, height: length)
                 .offset(y: travel * position)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
