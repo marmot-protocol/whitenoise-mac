@@ -171,6 +171,7 @@ nonisolated struct MessageReactionChipRow: Equatable {
 struct MessageRowContentStack: Layout {
     let isOutgoing: Bool
     let spacing: CGFloat
+    var hasSurfaceForReactions = true
 
     /// How far the pills reach up over the message's bottom edge (iOS: 7 of the 22 pt pill).
     static let reactionOverlap: CGFloat = 7
@@ -190,7 +191,7 @@ struct MessageRowContentStack: Layout {
         let width = proposal.width.map { min($0, natural) } ?? natural
         let layout = Self.frames(
             sizes: sizes, roles: roles, in: CGRect(x: 0, y: 0, width: width, height: 0),
-            isOutgoing: isOutgoing, spacing: spacing)
+            isOutgoing: isOutgoing, spacing: spacing, hasSurfaceForReactions: hasSurfaceForReactions)
         return CGSize(width: width, height: layout.height)
     }
 
@@ -198,7 +199,7 @@ struct MessageRowContentStack: Layout {
         let sizes = Self.sizes(of: subviews, width: bounds.width)
         let layout = Self.frames(
             sizes: sizes, roles: subviews.map(Self.role(of:)), in: bounds, isOutgoing: isOutgoing,
-            spacing: spacing)
+            spacing: spacing, hasSurfaceForReactions: hasSurfaceForReactions)
         for (subview, frame) in zip(subviews, layout.frames) {
             subview.place(
                 at: frame.origin, anchor: .topLeading,
@@ -214,7 +215,7 @@ struct MessageRowContentStack: Layout {
         let sizes = Self.sizes(of: subviews, width: bounds.width)
         let layout = Self.frames(
             sizes: sizes, roles: subviews.map(Self.role(of:)), in: bounds, isOutgoing: isOutgoing,
-            spacing: spacing)
+            spacing: spacing, hasSurfaceForReactions: hasSurfaceForReactions)
         if guide == .messageRowContentBottom {
             return layout.bodyBottom
         }
@@ -240,7 +241,8 @@ struct MessageRowContentStack: Layout {
 
     /// Every part's frame. Pure, so the row's geometry is testable without rendering.
     nonisolated static func frames(
-        sizes: [CGSize], roles: [Role], in bounds: CGRect, isOutgoing: Bool, spacing: CGFloat
+        sizes: [CGSize], roles: [Role], in bounds: CGRect, isOutgoing: Bool, spacing: CGFloat,
+        hasSurfaceForReactions: Bool = true
     ) -> Frames {
         // The pills and the footer hang off the message body (the last part before them), not
         // the widest part: a sender name wider than a short bubble must not pull them past it.
@@ -271,7 +273,9 @@ struct MessageRowContentStack: Layout {
                     in: bounds.minX...bounds.maxX, contentWidth: contentWidth, reactionsWidth: size.width,
                     isOutgoing: isOutgoing, inset: sideInset)
                 frame = CGRect(
-                    origin: CGPoint(x: x, y: placedContent ? anchor - reactionOverlap : anchor), size: size)
+                    origin: CGPoint(
+                        x: x, y: anchor + (placedContent ? (hasSurfaceForReactions ? -reactionOverlap : spacing) : 0)),
+                    size: size)
                 reactionsFrame = frame
                 placedHanging = true
             case .footer:

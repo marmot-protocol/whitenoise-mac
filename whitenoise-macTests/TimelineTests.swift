@@ -203,6 +203,14 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(named.frames[2].maxX == 48)
     }
 
+    @Test func stickerKeepsItsArtworkClearOfReactionChips() {
+        let layout = MessageRowContentStack.frames(
+            sizes: [CGSize(width: 60, height: 60), CGSize(width: 34, height: 22)],
+            roles: [.content, .reactions], in: CGRect(x: 0, y: 0, width: 100, height: 0),
+            isOutgoing: false, spacing: 4, hasSurfaceForReactions: false)
+        #expect(layout.frames[1].minY == layout.frames[0].maxY + 4)
+    }
+
     @Test func reactionChipsDrawOnePillPerEmojiRatherThanOneMergedCluster() {
         // The tally arrives already grouped by emoji, and each group is its own pill: a row that
         // merges them (👍❤️😂 over a total of 4) says four people reacted without saying that two

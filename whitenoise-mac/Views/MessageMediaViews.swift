@@ -732,7 +732,10 @@ struct MessageBubble: View {
         // of those per row while resolving the bottom scroll anchor. Frame-alignment is a
         // single deterministic pass with the same result: bubble pinned to its side, the strip's reserve
         // gutter opposite. See whitenoise-mac#205 (scroll-layout hangs).
-        MessageRowContentStack(isOutgoing: message.isOutgoing, spacing: Self.contentSpacing) {
+        MessageRowContentStack(
+            isOutgoing: message.isOutgoing, spacing: Self.contentSpacing,
+            hasSurfaceForReactions: stickerEmoji == nil && customStickerEmoji == nil
+        ) {
             if showsSenderIdentity, cluster.startsCluster {
                 if showsSenderContactLink {
                     Button {

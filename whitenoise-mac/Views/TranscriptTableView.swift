@@ -788,6 +788,7 @@ where Row.ID == String {
     }
 
     func detach() {
+        lastTopRow = nil
         observers.forEach(NotificationCenter.default.removeObserver)
         observers = []
         widthSettle?.cancel()
@@ -1342,7 +1343,7 @@ where Row.ID == String {
         // only its id and index cross into the deferred closure.
         let index = tableRow - 1
         DispatchQueue.main.async { [weak self] in
-            guard let self, let configuration = self.configuration else { return }
+            guard let self, self.lastTopRow == topRow, let configuration = self.configuration else { return }
             let current: Row?
             if let id = topRow.id {
                 current =
