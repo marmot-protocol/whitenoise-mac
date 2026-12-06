@@ -2981,6 +2981,9 @@ struct MessageAudioAttachmentPlaceholder: View {
     var retryAction: (() -> Void)?
     /// What the retry control's tooltip says. A download is retried; a send that never left is not.
     var retryHelp: String = L10n.string("Retry download")
+    /// A staged send that failed: nothing is in flight, and its Retry is beside the bubble, so the
+    /// well shows an inert play glyph rather than a spinner.
+    var isSettled = false
 
     var body: some View {
         MessageAudioRow(
@@ -2998,6 +3001,13 @@ struct MessageAudioAttachmentPlaceholder: View {
                     .buttonStyle(.plain)
                     .pointerStyle(.link)
                     .help(retryHelp)
+                    .accessibilityLabel(retryHelp)
+                } else if isSettled {
+                    Image(systemName: "play.fill")
+                        .font(.subheadline.weight(.bold))
+                        .opacity(0.4)
+                        .audioRowControlChrome(isOutgoing: isOutgoing)
+                        .accessibilityHidden(true)
                 } else {
                     ProgressView()
                         .controlSize(.small)
@@ -3069,6 +3079,7 @@ struct MessageAudioAttachmentPlayer: View {
                 .buttonStyle(.plain)
                 .pointerStyle(.link)
                 .help(isPlaying || isPreparingPlayback ? L10n.string("Stop") : L10n.string("Play"))
+                .accessibilityLabel(isPlaying || isPreparingPlayback ? L10n.string("Stop") : L10n.string("Play"))
             },
             speedControl: {
                 Button(action: cycleSpeed) {

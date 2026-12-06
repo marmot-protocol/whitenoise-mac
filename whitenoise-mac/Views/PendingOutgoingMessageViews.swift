@@ -113,11 +113,7 @@ struct PendingOutgoingMessageBubble: View {
             } else {
                 VStack(alignment: .leading, spacing: MessageReplyMediaLayout.outerInset) {
                     if let audio = message.inlineLoadingAudioAttachment {
-                        PendingOutgoingAudioRow(
-                            attachment: audio,
-                            isFailed: message.state == .failed,
-                            onRetry: { workspace.retryPendingOutgoingMediaMessage(message.id) }
-                        )
+                        PendingOutgoingAudioRow(attachment: audio, isFailed: message.state == .failed)
                     } else {
                         attachments
                             .opacity(dimsForSend ? 0.55 : 1)
@@ -371,8 +367,9 @@ private struct PendingOutgoingMediaTile: View {
 private struct PendingOutgoingAudioRow: View {
     let attachment: PendingMediaAttachment
     let isFailed: Bool
-    let onRetry: () -> Void
 
+    /// No Retry in the play well: a failed send has one send-retry control, on hover beside the
+    /// bubble and first in its menu, as every other staged send. The well keeps its spinner slot.
     var body: some View {
         MessageAudioAttachmentPlaceholder(
             isOutgoing: true,
@@ -380,8 +377,8 @@ private struct PendingOutgoingAudioRow: View {
             bars: bars,
             durationLabel: attachment.durationSeconds.map(MediaDurationLabel.string(for:))
                 ?? MediaDurationLabel.placeholder,
-            retryAction: isFailed ? onRetry : nil,
-            retryHelp: L10n.string("Retry")
+            retryAction: nil,
+            isSettled: isFailed
         )
     }
 

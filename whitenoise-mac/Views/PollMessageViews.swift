@@ -188,7 +188,8 @@ private struct PollMessageCardContent: View {
                     .font(MessageTypography.bodySemibold)
                     .foregroundStyle(polarity.content)
                     .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
+                // Not selectable: a selectable question would take the right-click for its own
+                // Copy / Look Up menu, and the card's menu (View Votes…, Message Info…) never open.
             }
             .font(MessageTypography.body)
 
