@@ -296,9 +296,10 @@ struct GroupDetailsSheet: View {
         // back starts the groups in common afresh, as the pane rebuilt on return used to, so a
         // group left or archived meanwhile is not still offered.
         .onChange(of: workspace.contactDetailsTarget == nil) { wasClosed, isClosed in
-            if isClosed, !wasClosed, workspace.isGroupDetailsPresented {
-                refreshingGroupsInCommon = GroupsInCommonViewModel()
-            }
+            guard isClosed, !wasClosed, workspace.isGroupDetailsPresented,
+                let snapshot = workspace.groupDetailsSnapshot, directPeerAccountIdHex(in: snapshot) != nil
+            else { return }
+            refreshingGroupsInCommon = GroupsInCommonViewModel()
         }
         .onChange(of: endingGroupIds, initial: true) { _, ids in
             commitEnvironment.endingGroupIds = ids
