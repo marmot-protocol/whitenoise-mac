@@ -950,9 +950,10 @@ private struct ConversationView: View {
                             // pickers draw over it, and centred in the space above the footer.
                             if !hasTranscriptMessages {
                                 ConversationPlaceholder(
-                                    isLoading: isLoadingInitialPage, isAwaitingInvitation: chat.pendingConfirmation)
-                                    .padding(.bottom, nativeScrollEdges ? floatingComposerHeight : 0)
-                                    .allowsHitTesting(false)
+                                    isLoading: isLoadingInitialPage, isAwaitingInvitation: chat.pendingConfirmation
+                                )
+                                .padding(.bottom, nativeScrollEdges ? floatingComposerHeight : 0)
+                                .allowsHitTesting(false)
                             }
 
                             // From macOS 26 the table runs under the toolbar, so messages scroll

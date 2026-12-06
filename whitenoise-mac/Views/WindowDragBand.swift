@@ -61,11 +61,13 @@ final class WindowDragBandView: NSView {
         let startMouse = NSEvent.mouseLocation
         let startOrigin = window.frame.origin
         while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]),
-              next.type == .leftMouseDragged {
+            next.type == .leftMouseDragged
+        {
             let mouse = NSEvent.mouseLocation
             var frame = window.frame
-            frame.origin = NSPoint(x: startOrigin.x + mouse.x - startMouse.x,
-                                   y: startOrigin.y + mouse.y - startMouse.y)
+            frame.origin = NSPoint(
+                x: startOrigin.x + mouse.x - startMouse.x,
+                y: startOrigin.y + mouse.y - startMouse.y)
             window.setFrameOrigin(window.constrainFrameRect(frame, to: window.screen).origin)
         }
     }

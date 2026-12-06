@@ -277,9 +277,10 @@ final class TranscriptTableHost<Row: Identifiable & Equatable, Cell: View> where
     /// Keeps the scroll knob's travel between the toolbar and the footer, clear of the bands where
     /// rows pass under them.
     func updateScrollerBand() {
-        let footerHeight = bottomBarHost.map {
-            max(0, $0.frame.height - TranscriptTableView<Row, Cell>.footerShadowAllowance)
-        } ?? 0
+        let footerHeight =
+            bottomBarHost.map {
+                max(0, $0.frame.height - TranscriptTableView<Row, Cell>.footerShadowAllowance)
+            } ?? 0
         scrollView?.setKnobBand(
             top: scrollerTopInset,
             bottom: footerHeight > 0 ? footerHeight + TranscriptScroller.footerClearance : 0
@@ -748,7 +749,7 @@ where Row.ID == String {
         }
         // The held row has grown to its new height; from here the transcript behaves as usual,
         // and reaching the foot again pins it.
-        if id == topHeldRowId { topHeldRowId = nil }
+        if let heldID = topHeldRowId, ids.contains(heldID) { topHeldRowId = nil }
     }
 
     // MARK: Heights
