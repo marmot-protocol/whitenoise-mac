@@ -45,7 +45,7 @@ private struct MessageDeletionConfirmationModifier: ViewModifier {
         let message =
             capability.canDeleteForMe && capability.canDeleteForEveryone
             ? L10n.string(
-                "Delete for Me hides it only on this device. Delete for Everyone removes it for all members.",
+                "Delete for Me hides it only on this Mac. Delete for Everyone removes it for all members.",
                 locale: locale)
             : workspace.messageDeletionScopeExplanation(target)
         return NoDefaultConfirmationContent(

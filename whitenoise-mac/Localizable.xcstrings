@@ -37121,67 +37121,67 @@
         }
       }
     },
-    "Delete for Me hides it only on this device. Delete for Everyone removes it for all members." : {
+    "Delete for Me hides it only on this Mac. Delete for Everyone removes it for all members." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "„Nur für mich löschen“ blendet die Nachricht nur auf diesem Gerät aus. „Für alle löschen“ entfernt sie für alle Mitglieder."
+            "value" : "„Nur für mich löschen“ blendet die Nachricht nur auf diesem Mac aus. „Für alle löschen“ entfernt sie für alle Mitglieder."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "«Eliminar solo para mí» lo oculta solo en este dispositivo. «Eliminar para todos» lo elimina para todos los miembros."
+            "value" : "«Eliminar solo para mí» lo oculta solo en este Mac. «Eliminar para todos» lo elimina para todos los miembros."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "”Poista minulta” piilottaa viestin vain tällä laitteella. ”Poista kaikilta” poistaa sen kaikilta jäseniltä."
+            "value" : "”Poista minulta” piilottaa viestin vain tällä Macilla. ”Poista kaikilta” poistaa sen kaikilta jäseniltä."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "« Supprimer pour moi » le masque uniquement sur cet appareil. « Supprimer pour tout le monde » le supprime pour tous les membres."
+            "value" : "« Supprimer pour moi » le masque uniquement sur ce Mac. « Supprimer pour tout le monde » le supprime pour tous les membres."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "«Elimina solo per me» lo nasconde solo su questo dispositivo. «Elimina per tutti» lo elimina per tutti i membri."
+            "value" : "«Elimina solo per me» lo nasconde solo su questo Mac. «Elimina per tutti» lo elimina per tutti i membri."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“Excluir só para mim” a oculta apenas neste dispositivo. “Excluir para todos” a remove para todos os membros."
+            "value" : "“Excluir só para mim” a oculta apenas neste Mac. “Excluir para todos” a remove para todos os membros."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "«Удалить только у меня» скрывает сообщение только на этом устройстве. «Удалить у всех» удаляет его у всех участников."
+            "value" : "«Удалить только у меня» скрывает сообщение только на этом Mac. «Удалить у всех» удаляет его у всех участников."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“Yalnızca benden sil” mesajı yalnızca bu cihazda gizler. “Herkesten sil” mesajı tüm üyeler için kaldırır."
+            "value" : "“Yalnızca benden sil” mesajı yalnızca bu Mac’te gizler. “Herkesten sil” mesajı tüm üyeler için kaldırır."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "“仅为我删除”只会在此设备上隐藏该消息。“为所有人删除”会为所有成员删除该消息。"
+            "value" : "“仅为我删除”只会在这台 Mac 上隐藏该消息。“为所有人删除”会为所有成员删除该消息。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「僅為我刪除」只會在此裝置上隱藏該訊息。「為所有人刪除」會為所有成員刪除該訊息。"
+            "value" : "「僅為我刪除」只會在這台 Mac 上隱藏該訊息。「為所有人刪除」會為所有成員刪除該訊息。"
           }
         }
       }
