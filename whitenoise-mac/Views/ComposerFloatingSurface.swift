@@ -425,7 +425,7 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
             case .aboveTrailingCorner:
                 let point = parent.convertPoint(toScreen: NSPoint(x: anchorRect.maxX, y: anchorRect.maxY))
                 frame = NSRect(x: point.x - size.width, y: point.y, width: size.width, height: size.height).integral
-            case .beside, .above, .aboveAligned:
+            case .beside, .above, .aboveAligned, .aboveCentered:
                 // The outermost window's content area, so a surface opened from another one is kept
                 // inside the conversation's window rather than inside its opener.
                 let root = sequence(first: parent, next: { $0.parent }).reduce(parent) { $1 }
@@ -497,8 +497,12 @@ enum ComposerGlassPlacement: Equatable {
     /// `lift` raises the bar over a line drawn above the anchor that it must not cover — the
     /// sender's name over the first message of a run; the flip below ignores it.
     case aboveAligned(HorizontalEdge, lift: CGFloat = 0)
+    /// Centred over the anchor, `tightGap` above it, flipping below when the readable area above is
+    /// too short: the quick reactions, over the hover strip's React button.
+    case aboveCentered
 
     static let anchorGap: CGFloat = 8
+    static let tightGap: CGFloat = 4
     static let windowMargin: CGFloat = 8
 
     /// The frame, in screen coordinates, of a window of `size` placed against `anchor` and kept
@@ -518,6 +522,11 @@ enum ComposerGlassPlacement: Equatable {
             // Below the anchor when the room above is too short, as the quick reactions flip.
             let above = anchor.maxY + gap
             let below = anchor.minY - gap - size.height
+            y = above + size.height > inner.maxY && below >= inner.minY ? below : above
+        case .aboveCentered:
+            x = anchor.midX - size.width / 2
+            let above = anchor.maxY + Self.tightGap
+            let below = anchor.minY - Self.tightGap - size.height
             y = above + size.height > inner.maxY && below >= inner.minY ? below : above
         case .aboveAligned(let edge, let lift):
             let alignsLeft = (edge == .leading) == isLeftToRight

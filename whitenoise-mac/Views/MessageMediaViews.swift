@@ -1297,8 +1297,7 @@ struct MessageBubble: View {
                 customEmoji: .conversation(conversationModel),
                 foldsDownloadIntoMenu: foldsDownloadIntoMenu,
                 isUndeliveredSend: isUndeliveredSend,
-                onRetry: showsRetryAction ? { Task { await workspace.retryDelivery(of: message) } } : nil,
-                pickerLift: quickReactionLift
+                onRetry: showsRetryAction ? { Task { await workspace.retryDelivery(of: message) } } : nil
             )
             // The strip is an overlay on the bubble's edge, pushed clear of it by the width
             // SwiftUI measured — not by a count of the controls kept in step with the row's `if`
@@ -3569,8 +3568,6 @@ struct MessageInlineActions: View {
     /// re-drive it (the menu still offers Copy Text and Remove).
     var isUndeliveredSend = false
     var onRetry: (() -> Void)?
-    /// How far the quick reactions rise over the sender's name drawn above the bubble.
-    var pickerLift: CGFloat = 0
 
     static let spacing: CGFloat = 4
 
@@ -3592,13 +3589,37 @@ struct MessageInlineActions: View {
                 }
             } else {
                 if message.canReact {
+                    let isPickerOpen = presentation.isPresented(.reactionPicker, for: message.id)
                     Button {
                         presentation.setPresented(true, .reactionPicker, for: message.id)
                     } label: {
-                        MessageInlineActionIcon(systemName: "face.smiling", label: L10n.string("React"))
+                        // Held in its pressed look while the quick reactions it opened are up, as the
+                        // composer's Emoji while its panel is open.
+                        MessageInlineActionIcon(systemName: "face.smiling", label: L10n.string("React"), isActive: isPickerOpen)
                     }
                     .buttonStyle(.plain)
                     .help(L10n.string("React"))
+                    // Centred over the button that opened it, 4 pt above, as one stable bar drawn
+                    // over the transcript; below it when the message sits too near the top.
+                    .messageGlassPanel(
+                        isPresented: isPickerOpen,
+                        placement: .aboveCentered,
+                        cornerRadius: QuickReactionPicker.capsuleRadius,
+                        onClose: { [message] in presentation.setPresented(false, .reactionPicker, for: message.id) }
+                    ) {
+                        MessageEmojiPickerPopover(
+                            selectedEmojis: MessageReactionPick.selectedEmojis(in: message.reactions),
+                            customEmoji: customEmoji,
+                            onMoreEmoji: {
+                                $presentation.handOffToFullEmojiPicker(from: .reactionPicker, for: message.id)
+                            }
+                        ) { [message] emoji in
+                            // Only the message that opened the picker takes its pick.
+                            guard presentation.acceptsReactionPick(for: message.id) else { return }
+                            presentation.setPresented(false, .reactionPicker, for: message.id)
+                            onReactionPick(emoji)
+                        }
+                    }
                 }
 
                 if message.canReply {
@@ -3646,29 +3667,6 @@ struct MessageInlineActions: View {
             }
         }
         .fixedSize(horizontal: true, vertical: true)
-        // Above the whole strip, as Signal holds it: flush with the strip's outer end and reaching
-        // back over the message's open side, so it covers neither Reply nor More. Below, when the
-        // message sits too near the top of the transcript; kept inside the transcript either way.
-        .messageGlassPanel(
-            isPresented: presentation.isPresented(.reactionPicker, for: message.id),
-            placement: .aboveAligned(message.isOutgoing ? .leading : .trailing, lift: pickerLift),
-            isDense: false,
-            cornerRadius: QuickReactionPicker.capsuleRadius,
-            onClose: { [message] in presentation.setPresented(false, .reactionPicker, for: message.id) }
-        ) {
-            MessageEmojiPickerPopover(
-                selectedEmojis: MessageReactionPick.selectedEmojis(in: message.reactions),
-                customEmoji: customEmoji,
-                onMoreEmoji: {
-                    $presentation.handOffToFullEmojiPicker(from: .reactionPicker, for: message.id)
-                }
-            ) { [message] emoji in
-                // Only the message that opened the picker takes its pick.
-                guard presentation.acceptsReactionPick(for: message.id) else { return }
-                presentation.setPresented(false, .reactionPicker, for: message.id)
-                onReactionPick(emoji)
-            }
-        }
         // The strip can overhang a short bubble's row; pointing at that part keeps it up too.
         .onHover { presentation.isHoveringStrip = $0 }
         // Only the hover flag: an open popover belongs to the bubble and survives the strip.
@@ -3681,6 +3679,8 @@ struct MessageInlineActionIcon: View {
     @State private var isHovering = false
     let systemName: String
     let label: String
+    /// The control's popover is open: drawn as pointed at until it closes.
+    var isActive = false
 
     /// About a one-line bubble's height, so the strip centres on it (M-198); the reaction bar's More
     /// circle is the same size.
@@ -3691,14 +3691,14 @@ struct MessageInlineActionIcon: View {
             .font(.title3)
             .symbolRenderingMode(.monochrome)
             .foregroundStyle(
-                isHovering ? WNColor.textPrimary : WNColor.messageReceivedSecondaryContent
+                isHovering || isActive ? WNColor.textPrimary : WNColor.messageReceivedSecondaryContent
             )
             // The disc is the whole target, so the strip sits tight against the bubble and centres
             // on a single-line one.
             .frame(width: Self.size, height: Self.size)
             .background {
                 Circle()
-                    .fill(isHovering ? WNColor.fillTertiaryHover : WNColor.fillTertiary)
+                    .fill(isHovering || isActive ? WNColor.fillTertiaryHover : WNColor.fillTertiary)
             }
             .contentShape(Circle())
             .accessibilityLabel(label)
@@ -3928,7 +3928,7 @@ struct QuickReactionPicker: View {
             QuickReactionButtons(emojis: emojis, selectedEmojis: selectedEmojis, onPick: onPick) { emoji, isSelected in
                 QuickReactionButtonLabel(emoji: emoji, isSelected: isSelected)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(QuickReactionStillButtonStyle())
 
             Button {
                 if let onMoreEmoji {
@@ -3946,7 +3946,7 @@ struct QuickReactionPicker: View {
                     .background(isMoreHovering ? WNColor.fillSecondaryHover : WNColor.fillSecondary, in: Circle())
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(QuickReactionStillButtonStyle())
             .onHover { isMoreHovering = $0 }
             .help(L10n.string("More Emoji"))
             .accessibilityLabel(L10n.string("More Emoji"))
@@ -3987,12 +3987,21 @@ private struct QuickReactionButtonLabel: View {
                     Circle()
                         .fill(WNColor.reactionChipOwnFill)
                 } else if isHovering {
+                    // The emoji panel's hover, so an emoji reads the same wherever it is picked.
                     Circle()
-                        .fill(WNColor.fillTertiaryHover)
+                        .fill(WNColor.fillSecondaryHover)
                 }
             }
             .contentShape(Circle())
             .onHover { isHovering = $0 }
+    }
+}
+
+/// A plain button that does not dim while pressed: a pick closes the bar, so a dim would only
+/// flash on the way out.
+private struct QuickReactionStillButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
     }
 }
 
