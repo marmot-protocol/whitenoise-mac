@@ -557,14 +557,14 @@ struct TranscriptRowHighlight: View {
     static let selectionPadding: CGFloat = 10
     /// The band's padding above and below the message: tighter than at the sides, so a run of
     /// selected messages reads as a list rather than as boxes (M-213).
-    static let verticalSelectionPadding: CGFloat = 4
+    nonisolated static let verticalSelectionPadding: CGFloat = 4
     /// How far every row's content steps in from the leading side line while selecting, so the
     /// band, which keeps its place, holds the mark column at its leading end before the avatar or
     /// bubble.
     static let contentStepIn: CGFloat = selectionPadding + MessageSelectionMark.columnWidth - horizontalReach
     /// The least room a row keeps above and below its content while selecting: the band's padding
     /// and a hairline gap from the next row's band.
-    static let selectionRowInset: CGFloat = verticalSelectionPadding + 2
+    nonisolated static let selectionRowInset: CGFloat = verticalSelectionPadding + 2
 
     private var fillColor: Color {
         if isVisible { return WNColor.fillSecondaryHover }
@@ -2081,7 +2081,7 @@ struct MessageBubbleColumn: Layout {
 }
 
 /// Marks a part a `MessageBubbleColumn` stretches to the column's width.
-struct MessageBubbleFillsWidthKey: LayoutValueKey {
+nonisolated struct MessageBubbleFillsWidthKey: LayoutValueKey {
     static let defaultValue = false
 }
 

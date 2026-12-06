@@ -710,7 +710,7 @@ struct GlassCapsuleBackground: View {
 /// one-line bubble is exactly the case the clamp is for.
 struct MessageBubbleShape: Shape {
     /// The resting radius, for content tall enough to take it.
-    static let cornerRadius: CGFloat = 18
+    nonisolated static let cornerRadius: CGFloat = 18
 
     func path(in rect: CGRect) -> Path {
         RoundedRectangle(

@@ -344,23 +344,23 @@ struct MessageRowContentStack: Layout {
 }
 
 /// Marks the footer (status, time, Edited) inside a `MessageRowContentStack`.
-struct MessageRowFooterKey: LayoutValueKey {
+nonisolated struct MessageRowFooterKey: LayoutValueKey {
     static let defaultValue = false
 }
 
 /// Marks the reaction pills inside a `MessageRowContentStack`.
-struct MessageRowReactionsKey: LayoutValueKey {
+nonisolated struct MessageRowReactionsKey: LayoutValueKey {
     static let defaultValue = false
 }
 
 /// Marks the message itself inside a `MessageRowContentStack` (its bubble, media, sticker or
 /// attachments), as opposed to the sender's name above it and the reactions and status under it.
-struct MessageRowBodyKey: LayoutValueKey {
+nonisolated struct MessageRowBodyKey: LayoutValueKey {
     static let defaultValue = false
 }
 
 /// The widest a part of a `MessageRowContentStack` is offered; nil offers it the row's width.
-struct MessageRowMaxWidthKey: LayoutValueKey {
+nonisolated struct MessageRowMaxWidthKey: LayoutValueKey {
     static let defaultValue: CGFloat? = nil
 }
 
