@@ -393,8 +393,8 @@ final class SettingsWindowCoordinator {
         if resolved != page {
             step = nil
             page = resolved
-            trimHistory()
         }
+        trimHistory()
     }
 
     /// Reconciles a Settings window opened directly by AppKit (e.g. macOS window restoration)

@@ -717,9 +717,13 @@ struct SettingsTests: WorkspaceTestSupport {
 
         state.developerMode = true
         router.navigate(to: .quarantinedGroups)
+        router.goBack()
+        #expect(router.page == .developerMode)
+        #expect(router.canGoForward)
         state.developerMode = false
         router.synchronize()
         #expect(router.page == .developerMode)
+        #expect(!router.canGoForward)
 
         router.navigate(to: .relays)
         state.developerMode = true
