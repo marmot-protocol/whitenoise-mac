@@ -307,6 +307,7 @@ private struct SharedMediaViewerPage: View {
     @State private var phase = Phase.loading
     @State private var player: AVPlayer?
     @State private var videoURL: URL?
+    @State private var isHoveringVideo = false
 
     private enum Phase {
         case loading
@@ -337,6 +338,10 @@ private struct SharedMediaViewerPage: View {
             case .video:
                 if let player {
                     VideoPlayer(player: player)
+                        .overlay {
+                            VideoHoverPlayPauseButton(player: player, isHovering: isHoveringVideo)
+                        }
+                        .onHover { isHoveringVideo = $0 }
                         .onAppear { player.play() }
                 }
             case .failed:
@@ -414,7 +419,7 @@ private struct SharedMediaViewerPage: View {
             // A new retained reference reruns this load over a video already on screen.
             releaseVideo()
             videoURL = url
-            player = AVPlayer(url: url)
+            player = AVPlayer.attachmentPlayer(url: url)
             phase = .video
             let size = await SharedMediaViewerMediaSize.video(at: url)
             guard !Task.isCancelled else { return }
