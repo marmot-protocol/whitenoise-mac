@@ -32,8 +32,10 @@ struct FittedSheetScrollView<Content: View>: View {
     }
 }
 
-/// Sizes its one subview to the subview's ideal height, capped at `maximumHeight` and at the height
-/// the container offers. A `ScrollView`'s ideal height is the height of its content.
+/// Sizes its one subview to the subview's ideal height, capped at `maximumHeight`. A `ScrollView`'s
+/// ideal height is the height of its content. The height the sheet offers is ignored on purpose: it
+/// is the sheet's current height, so clamping to it would keep a sheet that opened before its list
+/// loaded (Poll Votes) at that first, empty height instead of letting it grow to fit.
 private struct FittedHeightLayout: Layout {
     let maximumHeight: CGFloat
 
@@ -43,7 +45,7 @@ private struct FittedHeightLayout: Layout {
         let fitted = min(ideal.height, maximumHeight)
         return CGSize(
             width: proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? ideal.width,
-            height: proposal.height.map { min($0, fitted) } ?? fitted
+            height: fitted
         )
     }
 
