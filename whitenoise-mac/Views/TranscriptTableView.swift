@@ -191,6 +191,7 @@ where Row.ID == String {
         let host = context.coordinator
         host.contentID = contentID
         host.scrollerTopInset = topObscuredHeight
+        host.scrollerBottomFallback = bottomObscuredHeight
         let scrollView = makeTable(for: host.table)
         host.scrollView = scrollView
         let tableController = NSViewController()
@@ -243,6 +244,7 @@ where Row.ID == String {
             applyFade(to: container, host: host)
         }
         host.scrollerTopInset = topObscuredHeight
+        host.scrollerBottomFallback = bottomObscuredHeight
         // Where the table also hosts the footer it outlives a chat, and stands behind an empty
         // one. The transcript inside it still lives as it did when it was mounted per chat and
         // only with rows: another chat, or the last row going, replaces the scroll view, table
@@ -536,6 +538,9 @@ final class TranscriptTableHost<Row: Identifiable & Equatable, Cell: View> where
     weak var scrollView: TranscriptScrollView?
     /// The band at the top the knob keeps out of: the toolbar's overlap (`topObscuredHeight`).
     var scrollerTopInset: CGFloat = 0
+    /// Before macOS 26 the composer floats over the table rather than in a footer it hosts, so the
+    /// knob keeps above the height it covers (`bottomObscuredHeight`) instead.
+    var scrollerBottomFallback: CGFloat = 0
     var footerFrameObserver: NSObjectProtocol?
 
     /// Keeps the scroll knob's travel between the toolbar and the footer, clear of the bands where
@@ -546,7 +551,9 @@ final class TranscriptTableHost<Row: Identifiable & Equatable, Cell: View> where
         } ?? 0
         scrollView?.setKnobBand(
             top: scrollerTopInset,
-            bottom: footerHeight > 0 ? footerHeight + TranscriptScroller.footerClearance : 0
+            bottom: footerHeight > 0
+                ? footerHeight + TranscriptScroller.footerClearance
+                : max(0, scrollerBottomFallback)
         )
     }
 
