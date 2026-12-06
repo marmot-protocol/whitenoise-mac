@@ -138,9 +138,14 @@ struct SelectedMessagesDeletionTests {
 
         workspace.activeAccountId = AccountItem.samples[1].id
         workspace.selectChat(original)
+        workspace.messageTimelineStores[original.id] = .loaded(with: [message("same-id", in: original, failed: true)])
         workspace.selectedTimelineMessageIds = ["same-id"]
-        #expect(workspace.selectedChat?.id == original.id)
-        await answer.deleteIfCurrent(in: commands(workspace)) { _ in Issue.record("discarded from another account") }
+        let newContext = commands(workspace)
+        #expect(newContext.activeChat(matching: original.id) != nil)
+        let newAnswer = SelectedMessagesDeletion(workspace: workspace, chat: original)
+        #expect(newAnswer.unsentIds == answer.unsentIds && newAnswer.selectedIds == answer.selectedIds)
+        #expect(newAnswer.accountId != answer.accountId)
+        await answer.deleteIfCurrent(in: newContext) { _ in Issue.record("discarded from another account") }
         #expect(workspace.selectedTimelineMessageIds == ["same-id"])
     }
 
