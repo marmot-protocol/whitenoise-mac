@@ -1,16 +1,11 @@
-import AppKit
 import SwiftUI
 
-/// Sizes for the pill search fields (C15, M-81).
-///
-/// One height per control size, so a field and the push buttons beside it line up. Only search
-/// fields are pills; every other text field is Apple's own `.roundedBorder` field.
+/// Matching heights for capsule fields and their adjacent buttons (C15).
 enum WNPillFieldMetrics {
     static let horizontalPadding: CGFloat = 12
-    /// The soft focus halo (M-42): the values `capsuleFocusHalo` uses on the sidebar search, kept
-    /// here so the pill family does not depend on that branch. Converge on one when both land.
-    static let focusHaloWidth: CGFloat = 2.5
-    static let focusHaloOpacity: Double = 0.18
+    /// The focus line sits just outside the field (C15, M-96).
+    static let focusHaloWidth: CGFloat = 1
+    static let focusHaloOpacity: Double = 0.3
 
     static func height(for controlSize: ControlSize) -> CGFloat {
         switch controlSize {
@@ -61,29 +56,33 @@ private struct WNPillFieldChrome: ViewModifier {
                     .textFieldStyle(.bordered)
                     .textInputBorderShape(.capsule)
             } else {
-                fallback(content)
+                drawnField(content)
             }
         #else
-            fallback(content)
+            drawnField(content)
         #endif
     }
 
-    private func fallback(_ content: Content) -> some View {
+    private func drawnField(_ content: Content) -> some View {
         content
             .textFieldStyle(.plain)
             .focused($isFocused)
             .padding(.horizontal, WNPillFieldMetrics.horizontalPadding)
             .frame(minHeight: WNPillFieldMetrics.height(for: controlSize))
-            .background { MessagesSearchFieldBackground() }
-            .contentShape(Capsule(style: .continuous))
+            .background {
+                MessagesSearchFieldBackground()
+                    .contentShape(Capsule(style: .continuous))
+                    .onTapGesture { isFocused = true }
+            }
             .overlay {
                 if isFocused { WNPillFocusHalo(cornerRadius: nil) }
             }
     }
 }
 
-/// The soft focus halo, just outside the field and concentric with it: half the halo's width
-/// outside the edge, with the radius grown by the same amount. `nil` is a capsule.
+/// The focus line, just outside the field and concentric with it: the stroke's path runs half
+/// its width outside the edge, with the radius grown by the same amount, so the whole line sits
+/// outside the field. `nil` is a capsule.
 private struct WNPillFocusHalo: View {
     let cornerRadius: CGFloat?
 
@@ -104,46 +103,9 @@ private struct WNPillFocusHalo: View {
     }
 }
 
-/// A read-only value with its actions as one pill (C15): a key with Copy, QR or Reveal.
-///
-/// The value is selectable text; the actions are the caller's borderless glyph buttons, which keep
-/// their own help and accessibility labels.
-struct WNPillValueRow<Actions: View>: View {
-    let value: String
-    var monospaced = true
-    @ViewBuilder let actions: Actions
-
-    @Environment(\.controlSize) private var controlSize
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Text(verbatim: value)
-                .font(monospaced ? .body.monospaced() : .body)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            actions
-                .buttonStyle(.borderless)
-        }
-        .padding(.leading, WNPillFieldMetrics.horizontalPadding)
-        .padding(.trailing, 8)
-        .frame(minHeight: WNPillFieldMetrics.height(for: controlSize))
-        .background { MessagesSearchFieldBackground() }
-    }
-}
-
-#Preview("Pill value row") {
-    WNPillValueRow(value: "npub1qy88wumn8ghj7mn0wvhxcmmv9uq3zamnwvaz7tmwdaehgu3wd3skuep0") {
-        Button {
-        } label: {
-            Image(systemName: "doc.on.doc")
-        }
-        Button {
-        } label: {
-            Image(systemName: "qrcode")
-        }
-    }
-    .padding()
+#Preview("Capsule search field") {
+    @Previewable @State var query = ""
+    TextField(L10n.string("Search"), text: $query)
+        .wnPillField()
+        .padding()
 }

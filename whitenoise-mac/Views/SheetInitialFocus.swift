@@ -21,6 +21,10 @@ extension View {
 private struct InitialFieldFocusResigner: NSViewRepresentable {
     func makeNSView(context: Context) -> InitialFieldFocusResignerView { InitialFieldFocusResignerView() }
     func updateNSView(_ view: InitialFieldFocusResignerView, context: Context) {}
+
+    static func dismantleNSView(_ view: InitialFieldFocusResignerView, coordinator: ()) {
+        view.stopWatchingInteraction()
+    }
 }
 
 final class InitialFieldFocusResignerView: NSView {
@@ -31,7 +35,7 @@ final class InitialFieldFocusResignerView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        guard let window else {
+        guard window != nil else {
             stopWatchingInteraction()
             return
         }
@@ -58,7 +62,7 @@ final class InitialFieldFocusResignerView: NSView {
         }
     }
 
-    private func stopWatchingInteraction() {
+    fileprivate func stopWatchingInteraction() {
         if let interactionMonitor { NSEvent.removeMonitor(interactionMonitor) }
         interactionMonitor = nil
     }

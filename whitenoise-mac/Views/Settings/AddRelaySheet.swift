@@ -141,7 +141,7 @@ private struct AddRelaySheetForm: View {
             ForEach(Array(RelayRole.allCases.enumerated()), id: \.element) { index, role in
                 SettingsSection(
                     title: index == 0 ? L10n.string("Use for") : nil,
-                    footer: role.explanation
+                    footer: role.explanation, keepsFooterBelowControls: true
                 ) {
                     WNToggle(
                         role.label,
