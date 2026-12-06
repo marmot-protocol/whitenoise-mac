@@ -51,7 +51,7 @@ struct OnboardingSignInView: View {
     var body: some View {
         @Bindable var workspace = workspace
 
-        OnboardingScaffold(exit: .back { workspace.cancelLogin() }) {
+        OnboardingScaffold(exit: workspace.isAuthenticating ? nil : .back { workspace.cancelLogin() }) {
             VStack(alignment: .leading, spacing: 8) {
                 // Primary, and inset to the key's first character, as `whitenoise-ios` draws its
                 // section label. The hint-or-error line below takes the same inset.

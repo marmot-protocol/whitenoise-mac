@@ -1781,6 +1781,7 @@ private struct ConversationView: View {
     }
 
     private func closeSearch() {
+        coveredFindToRefresh = nil
         searchRevealTask?.cancel()
         searchRevealTask = nil
         model.search.end()
@@ -1857,6 +1858,7 @@ private struct ConversationView: View {
     }
 
     private func resetForNewChat() {
+        coveredFindToRefresh = nil
         searchRevealTask?.cancel()
         searchRevealTask = nil
         if let openedSearch, openedSearch !== model.search { openedSearch.end() }

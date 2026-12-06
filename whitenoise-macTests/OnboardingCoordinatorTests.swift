@@ -3,6 +3,7 @@
 //  whitenoise-macTests
 //
 
+import Foundation
 import MarmotKit
 import Testing
 
@@ -15,6 +16,9 @@ import Testing
 
     @Test(arguments: [false, true])
     func explicitSignInAfterCancellingSetupFollowsTheChosenAccount(choosesDifferentAccount: Bool) async throws {
+        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
+        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
+
         func account(_ name: String, hex: String) -> AccountSummaryFfi {
             AccountSummaryFfi(
                 label: name, accountIdHex: String(repeating: hex, count: 64), localSigning: true,
@@ -54,6 +58,14 @@ import Testing
         let previousSubscription = try #require(runtime.onboardingSubscription)
         #expect(await previous.cancel())
         #expect(await waitFor { previous.hasReadCheckpoint && previous.snapshot == nil && !previous.isObserving })
+
+        // Back can run before the sign-in button's queued task starts. It must not consume
+        // the cancelled account's next explicit sign-in or hand the sheet a new checkpoint.
+        workspace.showLogin()
+        workspace.cancelLogin()
+        await sheet.signIn(in: workspace, session: session, presentationID: presentationID)
+        #expect(runtime.begunOnboardingIdentities == ["nsec1b"])
+        #expect(previous.hasReadCheckpoint && previous.snapshot == nil && !previous.isObserving)
 
         await signIn(selected, revision: 1)
         let current = try #require(session.accountScope?.onboarding)
