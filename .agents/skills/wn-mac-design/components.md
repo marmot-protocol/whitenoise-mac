@@ -15,7 +15,7 @@ A screen never mixes two answers for the same role.
 | Secondary action | `.wnSecondaryButtonStyle()` (C02) |
 | Confirmed destructive action | `.wnDestructiveButtonStyle()` with `role: .destructive` (C04) |
 | Button pair shape | `.wnButtonShape(_:)` on the container |
-| Copy | `CopyToClipboardButton`. Public identifiers use regular text in the rounded field with a copy icon (C15, S02). |
+| Copy | `CopyToClipboardButton`. Show public identifiers in a rounded field with regular text and a copy icon (C15, S02). The direct-chat hero shows its public key in a copy pill below the name (S05). |
 | Text input | On develop, use native `.textFieldStyle(.roundedBorder)` for regular fields. Redesign branches that supply `.wnRoundedField()` use its 1 pt focus line (C15, M-142). `WNInput` serves onboarding’s large fields. |
 | Search | sidebar and sheets: `MessagesSearchField`; pickers: `PickerSearchField` (N08, C13) |
 | On/off | `WNToggle`: `.switch` for independent rows, `.checkbox` for option lists (C06) |
