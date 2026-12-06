@@ -21,7 +21,7 @@ struct SelectedMessagesDeletionTests {
         let body = answer.message(locale: english)
         #expect(body.contains("removed for everyone in") && body.contains(chat.title))
         #expect(body.contains("1 unsent message will be removed from this device only"))
-        #expect(body.contains("the rest of the selection will stay"))
+        #expect(body.contains("1 other selected message will stay"))
 
         workspace.selectedTimelineMessageIds = [incoming.id]
         #expect(!SelectedMessagesDeletion(workspace: workspace, chat: chat).hasEligibleMessages)
@@ -86,6 +86,22 @@ struct SelectedMessagesDeletionTests {
 
         await pending.deleteIfCurrent(in: commands(workspace)) { _ in Issue.record("discarded an unconfirmed send") }
         #expect(workspace.selectedTimelineMessageIds == [replacement.id])
+    }
+
+    @Test func exchangingSkippedRowsRequiresANewDestructiveAnswer() async {
+        let chat = ChatItem.samples[0]
+        let failed = message("failed-send", in: chat, failed: true)
+        let first = message("first-peer-message", in: chat, outgoing: false)
+        let replacement = message("other-peer-message", in: chat, outgoing: false)
+        let workspace = selection(in: chat, messages: [failed, first, replacement])
+        workspace.selectedTimelineMessageIds = [failed.id, first.id]
+        let answer = SelectedMessagesDeletion(workspace: workspace, chat: chat)
+        workspace.selectedTimelineMessageIds = [failed.id, replacement.id]
+
+        await answer.deleteIfCurrent(in: commands(workspace)) { _ in
+            Issue.record("discarded against a changed selection")
+        }
+        #expect(workspace.selectedTimelineMessageIds == [failed.id, replacement.id])
     }
 
     @Test func deliveryAndPermissionChangesInvalidateAPendingAnswer() async {

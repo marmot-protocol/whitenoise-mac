@@ -514,8 +514,9 @@ struct SelectedMessagesDeletion: Equatable {
     let sharedIds: Set<String>
     /// Failed sends nobody received, discarded on this device only.
     let unsentIds: Set<String>
-    /// Selected messages the delete leaves alone.
-    let skippedCount: Int
+    /// Includes the selected messages the action leaves alone. Replacing any of them requires a new confirmation.
+    let selectedIds: Set<String>
+    private var skippedCount: Int { selectedIds.count - sharedIds.count - unsentIds.count }
 
     init(workspace: WorkspaceState, chat: ChatItem) {
         let messages = workspace.selectedTimelineMessagesForAction
@@ -525,7 +526,7 @@ struct SelectedMessagesDeletion: Equatable {
         subject = chat.confirmationSubject
         sharedIds = Set(eligible.filter { !$0.isLocalPublishFailure }.map(\.id))
         unsentIds = Set(eligible.filter(\.isLocalPublishFailure).map(\.id))
-        skippedCount = messages.count - eligible.count
+        selectedIds = workspace.selectedTimelineMessageIds
     }
 
     var hasEligibleMessages: Bool { !sharedIds.isEmpty || !unsentIds.isEmpty }
@@ -543,7 +544,7 @@ struct SelectedMessagesDeletion: Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.accountId == rhs.accountId && lhs.chatId == rhs.chatId
             && lhs.sharedIds == rhs.sharedIds && lhs.unsentIds == rhs.unsentIds
-            && lhs.skippedCount == rhs.skippedCount
+            && lhs.selectedIds == rhs.selectedIds
             && (lhs.sharedIds.isEmpty || lhs.subject == rhs.subject)
     }
 
@@ -606,21 +607,16 @@ struct SelectedMessagesDeletion: Equatable {
     private func note(locale: Locale) -> String? {
         // The unsent messages are the consequence itself when nothing else is deleted.
         let unsentCount = sharedIds.isEmpty ? 0 : unsentIds.count
-        switch (unsentCount > 0, skippedCount > 0) {
-        case (true, true):
-            return L10n.plural(
-                "%lld unsent messages will be removed from this device only, and the rest of the selection will stay.",
-                Int64(unsentCount),
-                locale: locale
-            )
-        case (true, false):
-            return L10n.plural(
-                "%lld unsent messages will be removed from this device only.", Int64(unsentCount), locale: locale)
-        case (false, true):
-            return L10n.plural("%lld other selected messages will stay.", Int64(skippedCount), locale: locale)
-        case (false, false):
-            return nil
+        var notes: [String] = []
+        if unsentCount > 0 {
+            notes.append(
+                L10n.plural(
+                    "%lld unsent messages will be removed from this device only.", Int64(unsentCount), locale: locale))
         }
+        if skippedCount > 0 {
+            notes.append(L10n.plural("%lld other selected messages will stay.", Int64(skippedCount), locale: locale))
+        }
+        return notes.isEmpty ? nil : notes.joined(separator: " ")
     }
 }
 

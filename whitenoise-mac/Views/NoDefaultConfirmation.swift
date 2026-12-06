@@ -40,6 +40,9 @@ extension View {
                 { ended in
                     if item.wrappedValue == ended { item.wrappedValue = nil }
                 }
+                .onDisappear {
+                    if item.wrappedValue == pending { item.wrappedValue = nil }
+                }
             }
         }
     }
