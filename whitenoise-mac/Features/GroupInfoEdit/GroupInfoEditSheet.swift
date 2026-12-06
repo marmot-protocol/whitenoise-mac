@@ -1,0 +1,253 @@
+//
+//  GroupInfoEditSheet.swift
+//  whitenoise-mac
+//
+//  Editing a group's picture, name and description in one sheet, opened from group info's Edit
+//  button, its avatar, or its "Add Description" link. Ported from the iOS client's
+//  `GroupInfoEditSheet`.
+//
+
+import SwiftUI
+
+/// The group's picture, name and description, and the Save that publishes them to everyone in it.
+///
+/// Nothing reaches the group until Save: the picture is picked with the New group panel's
+/// `GroupImageSourcePicker` (a file, or an image found on the web, through `AvatarCropSheet`) and
+/// waits here as a draft. The sheet sits over the inspector and leaves
+/// it open whatever the save does, so the group's info reads back where it was edited.
+struct GroupInfoEditSheet<CurrentAvatar: View>: View {
+    @Environment(\.dismiss) private var dismiss
+    @Bindable var model: GroupInfoEditViewModel
+    /// Seeds the initials avatar drawn once the picture is removed.
+    let avatarSeed: String
+    /// Where **Find image on web** searches.
+    let searchClient: any GroupImageSearchClient
+    /// What downloads the result picked from the web search into the crop editor.
+    let imageSourceLoader: any GroupImageSourceLoading
+    /// The group's published picture at a given size, drawn while the edit leaves it alone.
+    let currentAvatar: (CGFloat) -> CurrentAvatar
+
+    init(
+        model: GroupInfoEditViewModel,
+        avatarSeed: String,
+        searchClient: any GroupImageSearchClient,
+        imageSourceLoader: any GroupImageSourceLoading,
+        @ViewBuilder currentAvatar: @escaping (CGFloat) -> CurrentAvatar
+    ) {
+        self.model = model
+        self.avatarSeed = avatarSeed
+        self.searchClient = searchClient
+        self.imageSourceLoader = imageSourceLoader
+        self.currentAvatar = currentAvatar
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(L10n.string("Edit Group Info"))
+                .font(.headline)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20)
+                .padding(.top, 16)
+
+            GroupInfoEditAvatarPicker(
+                name: model.name,
+                avatarSeed: avatarSeed,
+                imageEdit: model.imageEdit,
+                showsImage: model.showsImage,
+                isEnabled: !model.isSaving,
+                searchClient: searchClient,
+                imageSourceLoader: imageSourceLoader,
+                currentAvatar: currentAvatar,
+                onPick: { [model] in model.chooseImage($0) },
+                onPickError: { [model] in model.reportPickError($0) },
+                onRemove: { model.removeImage() }
+            )
+            .padding(.top, 12)
+
+            Form {
+                SettingsSection(
+                    footer: L10n.string(
+                        "Everyone in the group will see this name and description. Leave the description blank to remove it."
+                    )
+                ) {
+                    TextField(L10n.string("Group name"), text: $model.name)
+                    TextField(L10n.string("Description"), text: $model.description, axis: .vertical)
+                        .lineLimit(3...6)
+                    SettingsErrorView(error: model.error)
+                }
+            }
+            .formStyle(.grouped)
+            .scrollDisabled(true)
+            .disabled(model.isSaving)
+
+            GroupInfoEditFooter(
+                isSaving: model.isSaving,
+                canSave: model.canSave,
+                onCancel: { dismiss() },
+                onSave: {
+                    Task {
+                        if await model.save() { dismiss() }
+                    }
+                }
+            )
+        }
+        .frame(width: 440)
+        .interactiveDismissDisabled(model.isSaving)
+        .groupChangeAdvisoryAlert(model.advisory)
+        .onDisappear { model.cancel() }
+    }
+}
+
+/// Sizes the sheet shares with whoever draws the group's current picture into it.
+enum GroupInfoEditLayout {
+    /// The New group panel's avatar size, so the two pictures read as one control.
+    static let avatarSize: CGFloat = GroupDraftImagePicker.avatarSize
+}
+
+/// The picture at the top of the sheet, with the New group panel's pills underneath: Add photo
+/// when there is none, otherwise Change photo with Remove photo beside it.
+private struct GroupInfoEditAvatarPicker<CurrentAvatar: View>: View {
+    let name: String
+    let avatarSeed: String
+    let imageEdit: GroupInfoEditViewModel.ImageEdit
+    let showsImage: Bool
+    let isEnabled: Bool
+    let searchClient: any GroupImageSearchClient
+    let imageSourceLoader: any GroupImageSourceLoading
+    let currentAvatar: (CGFloat) -> CurrentAvatar
+    let onPick: @MainActor (GroupDraftImage) -> Void
+    let onPickError: (String) -> Void
+    let onRemove: () -> Void
+
+    var body: some View {
+        VStack(spacing: 10) {
+            GroupInfoEditAvatar(
+                name: name, avatarSeed: avatarSeed, imageEdit: imageEdit, showsImage: showsImage,
+                size: GroupInfoEditLayout.avatarSize, currentAvatar: currentAvatar)
+
+            HStack(spacing: 8) {
+                GroupImageSourcePicker(
+                    hasImage: showsImage,
+                    searchClient: searchClient,
+                    imageSourceLoader: imageSourceLoader,
+                    accessibilityIdentifier: "groupInfoEdit.image.choose",
+                    onPick: onPick,
+                    onError: onPickError
+                ) {
+                    GroupInfoEditAvatar(
+                        name: name, avatarSeed: avatarSeed, imageEdit: imageEdit, showsImage: showsImage,
+                        size: GroupImageSourcePickerLayout.searchAvatarSize, currentAvatar: currentAvatar)
+                }
+
+                if showsImage {
+                    Button(L10n.string("Remove photo"), action: onRemove)
+                        .accessibilityIdentifier("groupInfoEdit.image.remove")
+                }
+            }
+            .wnSecondaryButtonStyle()
+            .controlSize(.small)
+        }
+        .disabled(!isEnabled)
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// The group's picture as the edit stands: the picked draft, the published picture while the edit
+/// leaves it alone, else initials.
+private struct GroupInfoEditAvatar<CurrentAvatar: View>: View {
+    let name: String
+    let avatarSeed: String
+    let imageEdit: GroupInfoEditViewModel.ImageEdit
+    let showsImage: Bool
+    let size: CGFloat
+    let currentAvatar: (CGFloat) -> CurrentAvatar
+
+    private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        Group {
+            switch imageEdit {
+            case .replaced(let draft):
+                ProfileImageAvatarView(
+                    seed: avatarSeed,
+                    initials: trimmedName,
+                    sanitizedPictureURL: nil,
+                    localImagePayload: draft.preview,
+                    size: size,
+                    isSelected: false
+                )
+            case .unchanged where showsImage:
+                currentAvatar(size)
+            case .unchanged, .removed:
+                AvatarView(seed: avatarSeed, initials: trimmedName, size: size, isSelected: false)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(L10n.string("Group image"))
+    }
+}
+
+private struct GroupInfoEditFooter: View {
+    let isSaving: Bool
+    let canSave: Bool
+    let onCancel: () -> Void
+    let onSave: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Spacer()
+            if isSaving {
+                ProgressView()
+                    .controlSize(.small)
+            }
+            Button(L10n.string("Cancel"), role: .cancel, action: onCancel)
+                .wnSecondaryButtonStyle()
+                .keyboardShortcut(.cancelAction)
+                .disabled(isSaving)
+            Button(L10n.string("Save"), action: onSave)
+                .wnPrimaryButtonStyle()
+                .keyboardShortcut(.defaultAction)
+                .disabled(!canSave)
+        }
+        .padding(.horizontal, 20)
+        .padding(.bottom, 16)
+    }
+}
+
+// The previews run on the fake core, which only DEBUG builds contain.
+#if DEBUG
+    #Preview("Named, with a picture") {
+        GroupInfoEditSheet(
+            model: GroupInfoEditViewModel(
+                accountRef: "preview",
+                groupIdHex: "design-crew",
+                published: .init(
+                    name: "Design Crew", description: "Where the mockups go to be argued about.",
+                    hasEncryptedImage: true, hasLegacyURLAvatar: false),
+                runtime: FakeMarmotRuntime(accounts: [], storageRootPath: NSTemporaryDirectory())
+            ),
+            avatarSeed: "design-crew",
+            searchClient: OpenverseGroupImageSearchClient(),
+            imageSourceLoader: SecureGroupImageSourceLoader()
+        ) { size in
+            AvatarView(seed: "teal", initials: "DC", size: size, isSelected: false)
+        }
+    }
+
+    #Preview("Unnamed, no picture") {
+        GroupInfoEditSheet(
+            model: GroupInfoEditViewModel(
+                accountRef: "preview",
+                groupIdHex: "unnamed",
+                published: .init(name: "", description: "", hasEncryptedImage: false, hasLegacyURLAvatar: false),
+                runtime: FakeMarmotRuntime(accounts: [], storageRootPath: NSTemporaryDirectory())
+            ),
+            avatarSeed: "unnamed",
+            searchClient: OpenverseGroupImageSearchClient(),
+            imageSourceLoader: SecureGroupImageSourceLoader()
+        ) { _ in
+            EmptyView()
+        }
+    }
+#endif

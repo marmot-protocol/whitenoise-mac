@@ -129,6 +129,19 @@ struct MarmotKit014AdoptionTests {
         #expect(await request.value == false)
     }
 
+    /// A closed prompter has no alert host left, so it declines the waiting prompt and every later
+    /// one without ever showing it.
+    @Test func closeDeclinesTheWaitingPromptAndEveryLaterOne() async {
+        let prompter = GroupChangeAdvisoryPrompter()
+        let request = Task { await prompter.requestConsent(for: .catchingUp, isInvite: false) }
+        _ = await Self.awaitPrompt(prompter)
+        prompter.close()
+        #expect(await request.value == false)
+
+        #expect(await prompter.requestConsent(for: .commitUndelivered, isInvite: false) == false)
+        #expect(prompter.prompt == nil)
+    }
+
     /// A caller that is already cancelled is declined without ever setting a prompt, so its alert
     /// never flashes up.
     @Test func anAlreadyCancelledRequestNeverShowsAPrompt() async {
