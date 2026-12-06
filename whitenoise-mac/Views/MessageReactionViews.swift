@@ -58,16 +58,17 @@ struct MessageReactionChips: View {
 }
 
 extension MessageReactionChips {
-    /// The visible pill, sized as iOS sizes it.
-    static let pillHeight: CGFloat = 22
-    /// A lone emoji's pill stays round-ended rather than shrinking to a circle (iOS: 34).
-    static let pillMinWidth: CGFloat = 34
-    static let horizontalInset: CGFloat = 7
-    /// iOS's 14 pt emoji and 12 pt bold count, in points: the pill is a fixed 22 pt.
-    static let emojiSize: CGFloat = 14
-    static let countFont = Font.system(size: 12, weight: .bold).monospacedDigit()
-    /// A custom emoji's image, a little larger than the text emoji, as iOS caps it (20).
-    static let customEmojiSize: CGFloat = 18
+    /// The visible pill: a step under iOS's 22 pt, because a Mac transcript is read at arm's length
+    /// in a pointer-sized type scale, where iOS's touch-sized pill reads oversized.
+    static let pillHeight: CGFloat = 20
+    /// A lone emoji's pill stays round-ended rather than shrinking to a circle.
+    static let pillMinWidth: CGFloat = 28
+    static let horizontalInset: CGFloat = 5
+    /// 12 pt emoji and an 11 pt semibold count, in points: the pill is a fixed 20 pt.
+    static let emojiSize: CGFloat = 12
+    static let countFont = Font.system(size: 11, weight: .semibold).monospacedDigit()
+    /// A custom emoji's image, a little larger than the text emoji.
+    static let customEmojiSize: CGFloat = 14
     /// Gap between adjacent pills. Tight enough that the row still reads as one attachment to the
     /// bubble rather than as separate buttons.
     static let pillSpacing: CGFloat = 3
