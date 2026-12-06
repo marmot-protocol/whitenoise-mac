@@ -49,7 +49,10 @@ struct PendingOutgoingMessageBubble: View {
     /// Retry on hover for a send that never reached the core, as a committed failed row has it;
     /// Retry and Remove are in the right-click menu too.
     private var retryControl: some View {
-        PendingOutgoingRetryControl(isVisible: showsOverflowControl) {
+        PendingOutgoingRetryControl(
+            isVisible: showsOverflowControl,
+            removal: MessageRowAction.all(for: message, workspace: workspace).first { $0.kind == .delete }
+        ) {
             workspace.retryPendingOutgoingMediaMessage(message.id)
         }
     }
@@ -464,7 +467,10 @@ struct PendingOutgoingTextBubble: View {
     }
 
     private var retryControl: some View {
-        PendingOutgoingRetryControl(isVisible: showsOverflowControl) {
+        PendingOutgoingRetryControl(
+            isVisible: showsOverflowControl,
+            removal: MessageRowAction.all(for: message, workspace: workspace).first { $0.kind == .delete }
+        ) {
             workspace.retryPendingOutgoingTextMessage(message.id)
         }
     }
@@ -495,13 +501,15 @@ struct PendingOutgoingTextBubble: View {
 }
 
 /// The Retry control both pending bubbles wear on hover, where a committed row has its hover
-/// strip: a failed send offers Retry alone there, as a committed failed row does. Retry and Remove
-/// are in the bubble's right-click menu (`MessageOverflowMenu`).
+/// strip: a failed send offers Retry and Remove there, as a committed failed row does (M-214). Both
+/// are in the bubble's right-click menu too (`MessageOverflowMenu`).
 ///
 /// The visibility gate stays with the caller — each bubble animates on it — and the measured width
 /// stays here, where the control that is measured lives.
 private struct PendingOutgoingRetryControl: View {
     let isVisible: Bool
+    /// The menu's own Remove, one click away; nil leaves Retry alone.
+    var removal: MessageRowAction?
     let onRetry: () -> Void
 
     @State private var overflowWidth: CGFloat = 0
@@ -511,12 +519,21 @@ private struct PendingOutgoingRetryControl: View {
 
     var body: some View {
         if isVisible {
-            Button(action: onRetry) {
-                MessageInlineActionIcon(systemName: "arrow.clockwise", label: L10n.string("Retry"))
+            HStack(spacing: MessageInlineActions.spacing) {
+                Button(action: onRetry) {
+                    MessageInlineActionIcon(systemName: "arrow.clockwise", label: L10n.string("Retry"))
+                }
+                .buttonStyle(.plain)
+                .help(L10n.string("Retry"))
+                if let removal {
+                    Button(action: removal.run) {
+                        MessageInlineActionIcon(systemName: "trash", label: removal.title)
+                    }
+                    .buttonStyle(.plain)
+                    .help(removal.title)
+                }
             }
-            .buttonStyle(.plain)
             .fixedSize()
-            .help(L10n.string("Retry"))
             // Pushed clear of the bubble by the width SwiftUI measured, the way `MessageBubble`
             // places its own hover strip — `.alignmentGuide` does not survive the `ViewBuilder`
             // conditional above it, and would leave the control drawn on top of the message.

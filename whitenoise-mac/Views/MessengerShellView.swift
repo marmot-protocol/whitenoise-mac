@@ -732,9 +732,10 @@ private enum JumpToLatestLayout {
     /// The least room above the window's bottom edge, when nothing is measured below the transcript.
     static let minimumBottomInset: CGFloat = 18
 
-    /// While selecting, the button also clears the column the selection marks are drawn in.
+    /// The same in selection mode: the marks sit at the leading edge (M-213), so nothing on the
+    /// trailing side needs clearing.
     static func trailingInset(isSelecting: Bool) -> CGFloat {
-        trailing + (isSelecting ? MessageSelectionMark.columnWidth : 0)
+        trailing
     }
 
     /// Above the footer: the composer, or whatever stands in its place.

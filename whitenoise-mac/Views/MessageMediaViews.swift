@@ -264,7 +264,7 @@ struct ConversationMessageRow: View {
         // A message deleted after it was selected keeps its mark until it is deselected, so the
         // count in the toolbar never includes a row the reader cannot take back.
         if workspace.isTimelineSelectionMode, Self.isSelectable(message) || isSelected {
-            // The bubble draws its mark inside the band's trailing end
+            // The bubble draws its mark inside the band's leading end
             // (`MessageSelectionMark`); the row only adds the quiet selection fill. While
             // selecting, the row is the only click target: a click on a reaction, a quote, a link
             // or an attachment selects the message instead of acting on it. The target reaches as
@@ -528,7 +528,7 @@ struct AdminDeletedMessageRow: View {
 /// The quiet rounded fill behind a row selected in selection mode: the lighter secondary fill
 /// step, so a gray received bubble keeps a visible edge against it. Like the sidebar's selected
 /// row, it is inset from the transcript's edges with continuous corners, and it holds the
-/// selection mark drawn in its trailing end. A message whose menu or reaction picker is open marks
+/// selection mark drawn in its leading end. A message whose menu or reaction picker is open marks
 /// its bubble instead (`BubbleBackground`).
 struct TranscriptRowHighlight: View {
     let isVisible: Bool
@@ -549,11 +549,11 @@ struct TranscriptRowHighlight: View {
     /// The rounded rectangle the system sidebar draws for its selected row (M-22).
     static let cornerRadius: CGFloat = 10
     /// The band's padding at its sides: before the selection mark at its leading end, and after a
-    /// sent bubble at its trailing end (M-212). Rows step in on entering selection mode to make
+    /// sent bubble at its trailing end (M-213). Rows step in on entering selection mode to make
     /// that room (`contentStepIn`), so checking a row moves nothing.
     static let selectionPadding: CGFloat = 10
     /// The band's padding above and below the message: tighter than at the sides, so a run of
-    /// selected messages reads as a list rather than as boxes (M-212).
+    /// selected messages reads as a list rather than as boxes (M-213).
     static let verticalSelectionPadding: CGFloat = 4
     /// How far every row's content steps in from the leading side line while selecting, so the
     /// band, which keeps its place, holds the mark column at its leading end before the avatar or
@@ -578,7 +578,7 @@ struct TranscriptRowHighlight: View {
 }
 
 /// Selection mode's mark, drawn in one fixed column inside the selection band's leading end, so
-/// every row's mark lines up at the window's left, sent and received alike (M-212). Every row
+/// every row's mark lines up at the window's left, sent and received alike (M-213). Every row
 /// steps in by `TranscriptRowHighlight.contentStepIn` to make room for the column; sent bubbles,
 /// which end on the trailing side line at rest, step in by `contentClearance` so the band keeps
 /// its padding after them.
@@ -1496,13 +1496,14 @@ struct MessageBubble: View {
                             isEnabled: reactionHold.isEnabled
                         )
                     )
+                    // The hover-gated selection gate sits on the text alone (and on the quote
+                    // above): the switch between selectable and not rebuilds what it wraps, so
+                    // around the bubble it reloaded photos, link and event previews and GIFs on
+                    // every pass of the pointer and they blinked. Only the active bubble
+                    // (`isSelectable`) is backed by a selection NSView. See whitenoise-mac#205.
+                    .textSelectable(isSelectable)
                 }
             }
-            // The hover-gated selection gate sits on the text alone (and on the quote above): the
-            // switch between selectable and not rebuilds what it wraps, so wrapped around the whole
-            // bubble it reloaded the photos on every pass of the pointer and they blinked. Only the
-            // active bubble (`isSelectable`) is backed by a selection NSView. See whitenoise-mac#205.
-            .textSelectable(isSelectable)
             .padding(.horizontal, textHorizontalInset)
             .padding(.bottom, textBottomInset)
         }
