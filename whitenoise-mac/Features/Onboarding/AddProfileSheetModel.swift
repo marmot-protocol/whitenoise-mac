@@ -1,7 +1,7 @@
 import Observation
 
 /// Whether Add Profile, opened from a signed-in workspace, shows as a sheet over the main window
-/// instead of replacing it (M-13, M-14).
+/// including the newly added profile’s setup (S08, M-108).
 ///
 /// Owned by the app shell, which presents the sheet. The onboarding flow underneath is unchanged:
 /// `begin(in:)` opens it exactly as before through `WorkspaceState.showAccountOnboarding()`, and
@@ -10,27 +10,32 @@ import Observation
 @MainActor
 @Observable
 final class AddProfileSheetModel {
-    private(set) var isRequested = false
+    private var isRequested = false
+    private var originAccountID: String?
 
     /// The one way into Add Profile from a signed-in workspace: the profile switcher, the profile
     /// chooser and Settings all come through here.
     func begin(in workspace: WorkspaceState) {
+        originAccountID = workspace.activeAccountId
         isRequested = true
         workspace.showAccountOnboarding()
     }
 
-    /// The sheet shows while the flow can still go back to the workspace behind it. A new profile's
-    /// account setup takes the whole window, as a first profile's does.
-    func isPresented(in workspace: WorkspaceState, onboarding: OnboardingCoordinator?) -> Bool {
-        isRequested && workspace.canLeaveAccountOnboarding && !OnboardingView.showsAccountSetup(onboarding)
+    func isPresented(in workspace: WorkspaceState) -> Bool {
+        isRequested && workspace.canLeaveAccountOnboarding
     }
 
-    /// Forgets the request once the flow has ended (cancelled, finished, or left with nothing
-    /// signed in) or a new profile's account setup has taken the window, so leaving that setup
-    /// never brings the sheet back without a new Add Profile.
-    func synchronize(with workspace: WorkspaceState, onboarding: OnboardingCoordinator?) {
-        if !workspace.canLeaveAccountOnboarding || OnboardingView.showsAccountSetup(onboarding) {
+    /// After sign-in changes the active identity, setup belongs to that identity. The source
+    /// account's chats and the pre-sign-in Welcome/Cancel controls no longer apply.
+    func showsNewProfileSetup(in workspace: WorkspaceState) -> Bool {
+        isPresented(in: workspace) && workspace.activeAccount?.signedOut == false
+            && workspace.activeAccountId != originAccountID
+    }
+
+    func synchronize(with workspace: WorkspaceState) {
+        if !workspace.canLeaveAccountOnboarding {
             isRequested = false
+            originAccountID = nil
         }
     }
 }

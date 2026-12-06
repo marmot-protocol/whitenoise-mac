@@ -138,21 +138,17 @@ struct whitenoise_macApp: App {
         // window. Both windows use the same scope and observe the same account event streams.
         .onChange(of: workspace.phase) {
             settings.synchronize()
-            addProfile.synchronize(with: workspace, onboarding: session.accountScope?.onboarding)
+            addProfile.synchronize(with: workspace)
             notificationResponses.phaseDidChange()
         }
         .onChange(of: workspace.showsMessengerChrome, initial: true) { settings.synchronize() }
-        // A new profile's account setup takes the whole window; the sheet's request ends there.
-        .onChange(of: OnboardingView.showsAccountSetup(session.accountScope?.onboarding)) {
-            addProfile.synchronize(with: workspace, onboarding: session.accountScope?.onboarding)
-        }
         .onChange(of: workspace.isOffline, initial: true) {
             session.updateConnectivity(available: !workspace.isOffline)
         }
         .onChange(of: workspace.developerMode) { settings.synchronize() }
         .onChange(of: workspace.signedInAccounts.map(\.id)) {
             settings.synchronize()
-            addProfile.synchronize(with: workspace, onboarding: session.accountScope?.onboarding)
+            addProfile.synchronize(with: workspace)
         }
         .onChange(of: applicationBadgeCount, initial: true) { _, count in
             dockBadge.apply(count: count)

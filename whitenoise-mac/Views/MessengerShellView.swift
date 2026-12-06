@@ -18,11 +18,12 @@ struct MessengerShellView: View {
 
     /// Add Profile is a sheet over this window, so what it was opened from stays underneath.
     private var isCoveredByAddProfile: Bool {
-        addProfile.isPresented(in: workspace, onboarding: session.accountScope?.onboarding)
+        addProfile.isPresented(in: workspace)
     }
 
     private var showsChatsUnderAddProfile: Bool {
-        isCoveredByAddProfile && workspace.activeAccount?.signedOut == false
+        isCoveredByAddProfile && !addProfile.showsNewProfileSetup(in: workspace)
+            && workspace.activeAccount?.signedOut == false
     }
 
     private var sidebarVisibility: Binding<NavigationSplitViewVisibility> {
@@ -186,7 +187,8 @@ private struct DetailPaneView: View {
     /// Under the Add Profile sheet the pane keeps what it showed before: the chats, or the profile
     /// chooser it was opened from.
     private var shownPhase: WorkspaceState.Phase {
-        addProfile.isPresented(in: workspace, onboarding: session.accountScope?.onboarding) ? .ready : workspace.phase
+        addProfile.isPresented(in: workspace) && !addProfile.showsNewProfileSetup(in: workspace)
+            ? .ready : workspace.phase
     }
 
     var body: some View {
@@ -195,7 +197,12 @@ private struct DetailPaneView: View {
             case .bootstrapping:
                 StartupView()
             case .onboarding:
-                OnboardingView(model: session.accountScope?.onboarding)
+                if addProfile.showsNewProfileSetup(in: workspace) {
+                    // The new profile’s setup is in the sheet until the existing flow enters chats.
+                    Color.clear
+                } else {
+                    OnboardingView(model: session.accountScope?.onboarding)
+                }
             case .failed(let message):
                 FailureView(message: message)
             case .ready:

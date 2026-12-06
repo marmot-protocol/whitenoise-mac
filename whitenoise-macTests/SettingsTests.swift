@@ -495,7 +495,46 @@ struct SettingsTests: WorkspaceTestSupport {
         router.navigate(to: .deleteProfile)
         closeWindow()
         router.open(show: {})
-        #expect(router.page == .overview)
+        #expect(router.title(in: Locale(identifier: "en")) == "Profile")
+        router.navigate(to: .profile)
+        #expect(!router.canGoBack)
+    }
+
+    @MainActor
+    @Test func addProfileLeavesAnExistingMainWindowPromptInFront() {
+        let state = WorkspaceState.preview()
+        let router = SettingsWindowCoordinator(workspace: state)
+        var mainRequests = 0
+        router.installPresentationActions(showSettings: {}, showMain: { mainRequests += 1 })
+        router.open(at: .relays)
+        state.isImprovementsPromptPresented = true
+
+        router.beginAddProfile()
+
+        #expect(mainRequests == 1)
+        #expect(router.page == .relays)
+        #expect(router.isPresented)
+        #expect(state.isImprovementsPromptPresented)
+        #expect(state.phase == .ready)
+    }
+
+    @MainActor
+    @Test func addProfileKeepsTheSheetForTheNewIdentityUntilChatsOpen() throws {
+        let state = WorkspaceState.preview()
+        let nextAccount = try #require(state.signedInAccounts.first { $0.id != state.activeAccountId })
+        let sheet = AddProfileSheetModel()
+        sheet.begin(in: state)
+        #expect(!sheet.showsNewProfileSetup(in: state))
+
+        // Sign-in installs the new identity before its account-scoped checkpoint arrives.
+        state.activeAccountId = nextAccount.id
+        sheet.synchronize(with: state)
+        #expect(sheet.isPresented(in: state))
+        #expect(sheet.showsNewProfileSetup(in: state))
+
+        state.phase = .ready
+        sheet.synchronize(with: state)
+        #expect(!sheet.isPresented(in: state))
     }
 
     @MainActor
@@ -521,7 +560,7 @@ struct SettingsTests: WorkspaceTestSupport {
         #expect(state.phase == .onboarding)
         // Settings' Add Profile opens the sheet over the main window, not the full-window welcome,
         // even though the window actions were reinstalled after the add-profile action.
-        #expect(addProfile.isPresented(in: state, onboarding: nil))
+        #expect(addProfile.isPresented(in: state))
         #expect(router.accountID == nil)
         #expect(mainWindowRequests == 1)
         router.open(at: .profile)
@@ -684,7 +723,7 @@ struct SettingsTests: WorkspaceTestSupport {
         if case .settings = state.selection {
             Issue.record("Settings handoff must not take over the main window selection")
         }
-        #expect(router.page == .overview)
+        #expect(router.page == .profile)
         #expect(router.accountID == secondary.label)
     }
 

@@ -22,11 +22,15 @@ struct OnboardingView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let model: OnboardingCoordinator?
+    var showsNewProfileSetup = false
 
     var body: some View {
         Group {
-            if let model, Self.showsAccountSetup(model) {
+            if let model, Self.showsAccountSetup(model) || (showsNewProfileSetup && model.error != nil) {
                 AccountSetupView(model: model)
+            } else if showsNewProfileSetup {
+                // The new account owns the sheet while its existing checkpoint loads.
+                ProgressView()
             } else {
                 switch workspace.authenticationMode {
                 case .landing:
