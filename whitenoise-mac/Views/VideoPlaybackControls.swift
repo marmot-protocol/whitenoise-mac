@@ -34,14 +34,14 @@ struct VideoPlaybackDisc: View {
 
         var diameter: CGFloat {
             switch self {
-            case .tile: 44
+            case .tile: 52
             case .viewer: 72
             }
         }
 
         var glyph: CGFloat {
             switch self {
-            case .tile: 20
+            case .tile: 24
             case .viewer: 30
             }
         }
