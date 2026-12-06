@@ -16,7 +16,7 @@ A screen never mixes two answers for the same role.
 | Confirmed destructive action | `.wnDestructiveButtonStyle()` with `role: .destructive` (C04) |
 | Button pair shape | `.wnButtonShape(_:)` on the container |
 | Copy | `CopyToClipboardButton`; public identifiers: `WNCopyCard` |
-| Text input | Native `.textFieldStyle(.roundedBorder)` for regular fields (C15). Use `WNInput` for large card fields (C10). |
+| Text input | Native `.textFieldStyle(.roundedBorder)` for regular fields (C15). Use `WNInput` for onboarding’s large fields (C15). |
 | Search | sidebar and sheets: `MessagesSearchField`; pickers: `PickerSearchField` (N08, C13) |
 | On/off | `WNToggle`: `.switch` for independent rows, `.checkbox` for option lists (C06) |
 | Pick one value | `Picker(.menu)`, `.radioGroup` or `.segmented`, as C07–C09 say |
@@ -41,13 +41,13 @@ A screen never mixes two answers for the same role.
 | `GlassCircleCloseButton` | The close ✕ or back ‹ in column chrome (Shared Media, pushed panes). | Also the ✕ of a sheet or card with nothing to commit (M-136) and onboarding's ✕ and Back (S08); not for content actions. | `Views/MessengerDesign.swift` |
 | `.nativeGlassButtonStyle()` / `.nativeGlassCircleButtonStyle()` | Floating controls: glass on macOS 26, `.bordered` on 15.6. | Never inside cards or forms (F03). | `Views/MessengerDesign.swift` |
 | `MessagesCircleControlBackground` | The disc behind header icon controls. | Not inside the composer field: its controls are plain symbols (T08). | `Views/MessengerDesign.swift` |
-| `CopyToClipboardButton` / `CopyConfirmation` | Any copy action; the glyph flips to a checkmark briefly (E05). | `concealed` defaults to true for messenger content. | `Views/CopyToClipboardButton.swift` |
+| `CopyToClipboardButton` / `CopyConfirmation` | Use the confirmation Boolean passed to the label to show a checkmark or “Copied” (E05). | `concealed` defaults to true for messenger content. | `Views/CopyToClipboardButton.swift` |
 
 ## Inputs
 
 | Component | Use it for | Notes | Path |
 | --- | --- | --- | --- |
-| `WNInput` | A labeled text field or area: label above, filled box, validation message below, trailing accessory. | The filled field for cards (C10). Not for search. | `Views/WNInput.swift` |
+| `WNInput` | A labeled text field or area: label above, filled box, validation message below, trailing accessory. | Use for onboarding’s large fields (C15). C10 describes field styling in custom cards. | `Views/WNInput.swift` |
 | `OnboardingKeyField` | The private-key field with reveal and paste-or-clear. | Key entry only. | `Views/Onboarding/OnboardingKeyField.swift` |
 | `WNToggle` | Boolean settings: `.switch` or `.checkbox`. | Use it instead of a raw `Toggle`. | `Views/WNToggle.swift` |
 | `WNSelectRow` | Legacy iOS-style checkmark rows. | Don't adopt in new work: use `Picker(.menu)`, `.radioGroup` or segmented (C07–C09). | `Views/WNSelect.swift` |

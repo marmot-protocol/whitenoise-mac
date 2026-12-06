@@ -7,8 +7,8 @@ description: "Review a White Noise Mac screen, flow or UI diff against the patte
 
 A focused review of UI against [the patterns guide](../../../docs/macos-ui-patterns.md), its design
 decisions and [wn-mac-design](../wn-mac-design/SKILL.md) (identity, restraint, polish checklist).
-Read `AGENTS.md` and the request first. A review request allows inspection, not fixes, GitHub
-comments, builds or launching the app.
+Read `AGENTS.md` and the request first. A review request authorizes inspection. Fixes, GitHub comments, builds, app launches and
+screenshot capture each need authorization from the requester.
 
 ## Evidence
 
@@ -55,7 +55,7 @@ existing accessibility support.
 ## Findings
 
 For each verified finding: the screen and element, what is non-native, inconsistent or unfinished,
-the guide entry it breaks (ID, and the decision number when one applies), the evidence (file:line or
+the applicable guide entry and decision number, or the relevant checklist item or API availability row, the evidence (file:line or
 the supplied capture), and the smallest fix within scope. Keep defects apart from taste and from what
 only the running app can show. One finding per shared cause. Say plainly when nothing actionable
 remains, and list only checks you actually ran.

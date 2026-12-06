@@ -46,8 +46,8 @@ description; it isn't a rule until the designer approves it.
 - **Monochrome.** State and emphasis are black in Light and white in Dark: switches, checkboxes,
   selected segments, primary buttons, badges. A switch uses neutral gray when white would hide its
   native white thumb in Dark. Selected rows are never ink (chat rows: a translucent fill, T01; other lists: the system's quiet gray).
-  Color only where it carries meaning: destructive red, system focus, links, avatars, emoji, media
-  (F01, F07).
+  Follow F07 for color. Red marks destructive actions, failed sends, active voice recording,
+  a potentially compromised key or required setup fix. Keep system focus, links, avatars, emoji and media colors.
 - Apple text styles, never fixed point sizes. Apple punctuation: "…", never three periods.
 - Glass belongs to the control layer (toolbars, floating controls), never to content (bubbles, rows,
   cards), and never glass on glass except where the guide names an exception (F03, M10).
