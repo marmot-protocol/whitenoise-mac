@@ -279,9 +279,20 @@
             hex64(offset &* 97 &+ 3)
         }
 
+        private static let longMessageIndices: Set<Int> = [891, messageCount - 1]
+
         private static func messageBody(index: Int, usesMarkdown: Bool, hasMedia: Bool) -> String {
             if hasMedia, index % 4 == 0 {
                 return ""
+            }
+
+            // Long enough to collapse behind Read more: the newest row, received, so opening it
+            // at the transcript's foot shows the message growing downward; and an own one above.
+            if longMessageIndices.contains(index) {
+                return (1...16).map { paragraph in
+                    "Long fixture message \(index), paragraph \(paragraph): this row is long enough to collapse "
+                        + "behind Read more, so opening it can be checked against the scroll position."
+                }.joined(separator: "\n\n")
             }
 
             if usesMarkdown {

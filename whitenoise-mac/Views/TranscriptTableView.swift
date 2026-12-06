@@ -181,6 +181,11 @@ where Row.ID == String {
     /// The row under the top edge of the viewport, and whether its top has scrolled above that
     /// edge. Reported only when either changes, for the floating date at the top of the transcript.
     var onTopRowChanged: ((Row?, Bool) -> Void)?
+    /// Whether a row that changes from the first value to the second keeps its top where it is
+    /// while it re-heights, even at the foot: it grows downward rather than pushing what is above it
+    /// up. True for a message the reader opens with "Read more", so they continue reading from
+    /// where the preview stopped.
+    var holdsTop: (_ old: Row, _ new: Row) -> Bool = { _, _ in false }
     @ViewBuilder let cell: (Row) -> Cell
 
     func makeCoordinator() -> TranscriptTableHost<Row, Cell> {
@@ -546,9 +551,10 @@ final class TranscriptTableHost<Row: Identifiable & Equatable, Cell: View> where
     /// Keeps the scroll knob's travel between the toolbar and the footer, clear of the bands where
     /// rows pass under them.
     func updateScrollerBand() {
-        let footerHeight = bottomBarHost.map {
-            max(0, $0.frame.height - TranscriptTableView<Row, Cell>.footerShadowAllowance)
-        } ?? 0
+        let footerHeight =
+            bottomBarHost.map {
+                max(0, $0.frame.height - TranscriptTableView<Row, Cell>.footerShadowAllowance)
+            } ?? 0
         scrollView?.setKnobBand(
             top: scrollerTopInset,
             bottom: footerHeight > 0
@@ -679,6 +685,10 @@ where Row.ID == String {
     /// the top visible row still, as the transcript does for any other change. That is deliberate:
     /// the request is still the reader's position until they move.
     private var heldTarget: TranscriptScrollTarget?
+    /// A row growing downward from its top (`TranscriptTableView.holdsTop`): every relayout keeps
+    /// its top where it is, until its cell has reported its new height, the reader scrolls, or the
+    /// rows themselves change.
+    private var topHeldRowId: String?
     /// Performed requests the SwiftUI side has not been told about yet, oldest first. Confirmation
     /// waits for a viewport with a size: the conversation starts reading and paging from the first
     /// confirmed position, which a zero-size viewport does not have. A request superseded before
@@ -805,6 +815,15 @@ where Row.ID == String {
             // A held foot covers rows settling, not rows arriving: holding it through a newer page
             // in a window that does not follow the tail would reach the foot again and page again.
             if !sameIds, heldTarget == .bottom { heldTarget = nil }
+            if sameIds, let holdsTop = configuration?.holdsTop,
+                let index = newRows.indices.first(where: { holdsTop(rows[$0], newRows[$0]) && isVisible(rows[$0].id) })
+            {
+                // The reader's own move, like a scroll: it ends any position held for them.
+                topHeldRowId = newRows[index].id
+                heldTarget = nil
+            } else if !sameIds {
+                topHeldRowId = nil
+            }
             relayout {
                 if sameIds {
                     let changed = IndexSet(newRows.indices.filter { newRows[$0] != rows[$0] }.map { $0 + 1 })
@@ -844,8 +863,9 @@ where Row.ID == String {
     /// exactly where it was.
     private func relayout(_ change: () -> Void) {
         guard let tableView else { return }
-        let pinnedToBottom = isAtBottom && followsBottom
-        let anchor = pinnedToBottom ? nil : currentAnchor()
+        let topHold = topHeldRowId.flatMap(anchor(forRowId:))
+        let pinnedToBottom = topHold == nil && isAtBottom && followsBottom
+        let anchor = topHold ?? (pinnedToBottom ? nil : currentAnchor())
         // Rows and the scroll origin move together, never animated: a resize that AppKit animates
         // (Chat Info sliding in) would otherwise animate the rows' frames behind the scroll origin,
         // clipping bubbles and moving the transcript up and down (M-148).
@@ -915,6 +935,7 @@ where Row.ID == String {
         if let bounds = scrollView?.contentView.bounds {
             if !isMovingProgrammatically, bounds.size == lastClipBounds.size, bounds.origin != lastClipBounds.origin {
                 heldTarget = nil
+                topHeldRowId = nil
                 if configuration?.onReaderScrolled != nil {
                     report { $0.onReaderScrolled?() }
                 }
@@ -1033,6 +1054,9 @@ where Row.ID == String {
         relayout {
             tableView.noteHeightOfRows(withIndexesChanged: indexes)
         }
+        // The held row has grown to its new height; from here the transcript behaves as usual,
+        // and reaching the foot again pins it.
+        if let heldID = topHeldRowId, ids.contains(heldID) { topHeldRowId = nil }
     }
 
     // MARK: Heights
@@ -1206,7 +1230,8 @@ where Row.ID == String {
 
     private func currentAnchor() -> Anchor? {
         guard let tableView, let scrollView, !rows.isEmpty else { return nil }
-        let visible = scrollView.contentView.bounds
+        let visible = Self.readableRect(of: scrollView.contentView.bounds, topInset: topInset)
+        guard !visible.isEmpty else { return nil }
         let range = tableView.rows(in: visible)
         guard range.length > 0 else { return nil }
         let anchorsPosition = configuration?.anchorsPosition ?? { _ in true }
@@ -1222,9 +1247,18 @@ where Row.ID == String {
         return fallback
     }
 
+    /// The row's top, relative to the viewport's, while it has a place in the table.
+    private func anchor(forRowId id: String) -> Anchor? {
+        guard let tableView, let scrollView, let index = rows.firstIndex(where: { $0.id == id }) else { return nil }
+        let visible = Self.readableRect(of: scrollView.contentView.bounds, topInset: topInset)
+        guard !visible.isEmpty else { return nil }
+        return Anchor(id: id, offset: tableView.rect(ofRow: index + 1).minY - visible.minY)
+    }
+
     private func restore(_ anchor: Anchor) {
-        guard let tableView, let index = rows.firstIndex(where: { $0.id == anchor.id }) else { return }
-        scroll(toY: tableView.rect(ofRow: index + 1).minY - anchor.offset)
+        guard let tableView, let scrollView, let index = rows.firstIndex(where: { $0.id == anchor.id }) else { return }
+        let inset = min(topInset, scrollView.contentView.bounds.height)
+        scroll(toY: tableView.rect(ofRow: index + 1).minY - anchor.offset - inset)
     }
 
     /// Scrolls to `target`. Returns false when its row is not in the transcript.
@@ -1240,9 +1274,10 @@ where Row.ID == String {
         case .center(let id):
             guard let index = rows.firstIndex(where: { $0.id == id }) else { return false }
             let rect = tableView.rect(ofRow: index + 1)
-            // Centred in the part of the viewport below the toolbar.
+            // Center a row that fits. A taller row starts immediately below the toolbar.
             let readableHeight = scrollView.contentView.bounds.height - topInset
-            scroll(toY: rect.midY - topInset - readableHeight / 2)
+            let spaceAboveRow = max(0, (readableHeight - rect.height) / 2)
+            scroll(toY: rect.minY - topInset - spaceAboveRow)
         }
         return true
     }
