@@ -190,6 +190,14 @@ struct TimelineTests: WorkspaceTestSupport {
         let crowded = layout(footerWidth: 100)
         #expect(crowded.frames[2].minY == 57)
         #expect(crowded.height == 73)
+
+        // An incoming 60 pt bubble under a 180 pt sender name: the pills hang off the bubble's
+        // trailing edge, not the name's, so they never float beside empty space.
+        let named = MessageRowContentStack.frames(
+            sizes: [CGSize(width: 180, height: 16), CGSize(width: 60, height: 40), CGSize(width: 34, height: 22)],
+            roles: [.content, .content, .reactions],
+            in: CGRect(x: 0, y: 0, width: 300, height: 0), isOutgoing: false, spacing: 4)
+        #expect(named.frames[2].maxX == 48)
     }
 
     @Test func reactionChipsDrawOnePillPerEmojiRatherThanOneMergedCluster() {

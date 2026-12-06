@@ -47,19 +47,30 @@ nonisolated enum MessageMentionPill {
 /// Written from the renderer, which SwiftUI may run off the main thread, hence the lock.
 nonisolated final class MessageLinkRegions: Sendable {
     private let regions = Mutex<[String: [CGRect]]>([:])
-    private let mentions = Mutex<[String: [CGRect]]>([:])
+    private let mentions = Mutex<[String: (signature: Int, rects: [CGRect])]>([:])
+    private let widths = Mutex<[String: CGFloat]>([:])
 
     func record(_ rects: [CGRect], layoutID: String) {
         regions.withLock { $0[layoutID] = rects }
     }
 
-    func recordMentions(_ rects: [CGRect], layoutID: String) {
-        mentions.withLock { $0[layoutID] = rects }
+    func recordMentions(_ rects: [CGRect], signature: Int, layoutID: String) {
+        mentions.withLock { $0[layoutID] = (signature, rects) }
     }
 
-    /// Where the text's mention pills were last drawn, for the selectable state's backdrop.
-    func mentionRects(layoutID: String) -> [CGRect] {
-        mentions.withLock { $0[layoutID] ?? [] }
+    /// The width the text was last drawn at by the renderer.
+    func recordWidth(_ width: CGFloat, layoutID: String) {
+        widths.withLock { $0[layoutID] = width }
+    }
+
+    /// Where the text's mention pills were last drawn, for the selectable state's backdrop — only
+    /// while they still describe it: the same text (`signature`) at the same width. An edit or a
+    /// reflow while the text stays selectable leaves no rects rather than pills in old places.
+    func mentionRects(layoutID: String, signature: Int, width: CGFloat) -> [CGRect] {
+        guard let recorded = mentions.withLock({ $0[layoutID] }), recorded.signature == signature,
+            let recordedWidth = widths.withLock({ $0[layoutID] }), abs(recordedWidth - width) < 0.5
+        else { return [] }
+        return recorded.rects
     }
 
     func linkRects(layoutID: String) -> [CGRect] {
@@ -84,6 +95,8 @@ nonisolated struct MessageLinkRegionRecorder: TextRenderer {
     let layoutID: String
     let regions: MessageLinkRegions
     var mentionFill: Color = .clear
+    /// Which text the recorded mention rects belong to; see `MessageLinkRegions.mentionRects`.
+    var signature: Int = 0
 
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
         var rects: [CGRect] = []
@@ -100,19 +113,21 @@ nonisolated struct MessageLinkRegionRecorder: TextRenderer {
             context.draw(line)
         }
         regions.record(rects, layoutID: layoutID)
-        regions.recordMentions(mentionRects, layoutID: layoutID)
+        regions.recordMentions(mentionRects, signature: signature, layoutID: layoutID)
     }
 }
 
 /// The mention pills behind a selectable text, which AppKit draws without the renderer. The
 /// rects are the ones the renderer recorded for the same text at the same width.
 struct MessageMentionPillBackdrop: View {
-    let rects: [CGRect]
+    let regions: MessageLinkRegions
+    let layoutID: String
+    let signature: Int
     let fill: Color
 
     var body: some View {
-        Canvas { context, _ in
-            for rect in rects {
+        Canvas { context, size in
+            for rect in regions.mentionRects(layoutID: layoutID, signature: signature, width: size.width) {
                 context.fill(MessageMentionPill.path(around: rect), with: .color(fill))
             }
         }
@@ -187,12 +202,23 @@ struct MessageLinkText: View {
             // Color only: the runs, and so the line breaks the row was measured with, are unchanged.
             let styled = MessageLinkStyle.recoloring(text, to: bubblePolarity?.link)
             let mentionFill = (bubblePolarity ?? .received).mentionFill
+            let signature = styled.hashValue
             appendingTrailing(to: .markingLinks(styled, glyphs: glyphs))
-                .textRenderer(MessageLinkRegionRecorder(layoutID: layoutID, regions: regions, mentionFill: mentionFill))
+                .textRenderer(
+                    MessageLinkRegionRecorder(
+                        layoutID: layoutID, regions: regions, mentionFill: mentionFill, signature: signature))
                 .background {
                     if isSelectable {
-                        MessageMentionPillBackdrop(rects: regions.mentionRects(layoutID: layoutID), fill: mentionFill)
+                        MessageMentionPillBackdrop(
+                            regions: regions, layoutID: layoutID, signature: signature, fill: mentionFill)
                     }
+                }
+                // The width the renderer drew at, so the backdrop can tell its rects went stale.
+                // Nil while selectable, so the renderer's next unselectable draw always records anew.
+                .onGeometryChange(for: CGFloat?.self) { [isSelectable] proxy in
+                    isSelectable ? nil : proxy.size.width
+                } action: { width in
+                    if let width { regions.recordWidth(width, layoutID: layoutID) }
                 }
                 .onContinuousHover(coordinateSpace: .local) { phase in
                     cursor.sync(isOverLink: Self.isOverLink(phase, in: regions, layoutID: layoutID))

@@ -240,7 +240,10 @@ struct MessageRowContentStack: Layout {
     nonisolated static func frames(
         sizes: [CGSize], roles: [Role], in bounds: CGRect, isOutgoing: Bool, spacing: CGFloat
     ) -> Frames {
-        let contentWidth = zip(sizes, roles).filter { $0.1 == .content }.map(\.0.width).max() ?? 0
+        // The pills and the footer hang off the message body (the last part before them), not
+        // the widest part: a sender name wider than a short bubble must not pull them past it.
+        let firstHanging: Int = roles.firstIndex { $0 != .content } ?? roles.count
+        let contentWidth: CGFloat = firstHanging > 0 ? sizes[firstHanging - 1].width : 0
         let contentMinX = isOutgoing ? bounds.maxX - contentWidth : bounds.minX
         let contentMaxX = contentMinX + contentWidth
         var frames: [CGRect] = []
