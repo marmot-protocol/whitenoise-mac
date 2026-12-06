@@ -40,11 +40,20 @@ final class ConversationHoverSelectionCoordinator {
     private var activeMessageID: String?
     private var registrations: [String: Binding<Bool>] = [:]
     private var menuTargets: [String: Binding<Bool>] = [:]
+    /// Clears a row's hover strip. A menu's tracking loop delivers no hover exits, so a row the
+    /// pointer last crossed would keep its strip beside the open menu as a second set of controls.
+    private var hoverResets: [String: () -> Void] = [:]
     private var secondaryClickMonitor: Any?
 
-    func register(messageID: String, isSelectable: Binding<Bool>, isMenuTarget: Binding<Bool>? = nil) {
+    func register(
+        messageID: String,
+        isSelectable: Binding<Bool>,
+        isMenuTarget: Binding<Bool>? = nil,
+        resetHover: (() -> Void)? = nil
+    ) {
         registrations[messageID] = isSelectable
         isSelectable.wrappedValue = activeMessageID == messageID
+        if let resetHover { hoverResets[messageID] = resetHover }
         if let isMenuTarget {
             menuTargets[messageID] = isMenuTarget
             installSecondaryClickMonitorIfNeeded()
@@ -57,6 +66,7 @@ final class ConversationHoverSelectionCoordinator {
         }
         registrations.removeValue(forKey: messageID)
         menuTargets.removeValue(forKey: messageID)
+        hoverResets.removeValue(forKey: messageID)
         if menuTargets.isEmpty, let secondaryClickMonitor {
             NSEvent.removeMonitor(secondaryClickMonitor)
             self.secondaryClickMonitor = nil
@@ -124,6 +134,7 @@ final class ConversationHoverSelectionCoordinator {
             }
         }
         isMenuTarget.wrappedValue = true
+        for (otherID, resetHover) in hoverResets where otherID != messageID { resetHover() }
         // The menu opens a frame later, not from inside this event: SwiftUI commits the target's
         // fill on a later pass of the run loop, and the menu's modal tracking loop would start
         // before that pass ran, leaving the row unmarked for as long as the menu is open.
@@ -292,9 +303,11 @@ struct ConversationMessageRow: View {
         }
     }
 
-    /// Whether selection mode offers this row: a chat bubble that still has its message.
-    static func isSelectable(_ message: MessageItem) -> Bool {
-        message.presentation.isChatBubble && !message.isDeleted
+    /// Whether selection mode offers this row: a chat bubble that still has its message, and not an
+    /// own send nobody received, whose own menu offers no Select either. A row already selected
+    /// keeps its mark (the caller checks `isSelected` too), so it can still be taken back.
+    static func isSelectable(_ message: MessageItem, at now: Date = .now) -> Bool {
+        message.presentation.isChatBubble && !message.isDeleted && !message.isUndeliveredSend(at: now)
     }
 
     @ViewBuilder
@@ -915,7 +928,11 @@ struct MessageBubble: View {
         }
         .onAppear {
             hoverSelectionCoordinator.register(
-                messageID: message.id, isSelectable: $isSelectable, isMenuTarget: $isMenuTarget)
+                messageID: message.id, isSelectable: $isSelectable, isMenuTarget: $isMenuTarget,
+                resetHover: { [$inlineActionPresentation] in
+                    $inlineActionPresentation.wrappedValue.isHoveringRow = false
+                    $inlineActionPresentation.wrappedValue.isHoveringStrip = false
+                })
         }
         .onDisappear {
             hoverSelectionCoordinator.unregister(messageID: message.id)
@@ -963,7 +980,9 @@ struct MessageBubble: View {
         MessageInlineActionPresentation.Eligibility(
             messageID: message.id,
             supportsChatActions: message.supportsChatActions,
-            canReact: message.canReact,
+            // An undelivered own send takes no reaction: a picker already open when the grace
+            // window runs out closes, since `reconcile` sees this turn false.
+            canReact: message.canReact && !message.isUndeliveredSend(at: deliveryClock),
             isSelectionMode: workspace.isTimelineSelectionMode
         )
     }
@@ -1010,6 +1029,7 @@ struct MessageBubble: View {
     /// menu's palette already offered the quick reactions. On the next turn, so the menu has
     /// closed before the popover opens.
     private func showReactionPicker() {
+        guard !message.isUndeliveredSend(at: .now) else { return }
         let messageID = message.id
         Task { @MainActor in
             inlineActionPresentation.setPresented(true, .fullEmojiPicker, for: messageID)
@@ -1026,6 +1046,9 @@ struct MessageBubble: View {
     /// the account's other reactions with it. `completeRead` is the details popover's model when
     /// the pick was resolved against its complete list.
     private func handleReactionPick(_ pick: MessageReactionPick, completeRead: MessageReactionsViewModel?) {
+        // Re-checked at the pick: a picker opened during the grace window may still be on screen
+        // for the turn in which the send turned undelivered.
+        guard !message.isUndeliveredSend(at: .now) else { return }
         // A custom emoji goes out with its image, so clients without it still draw it.
         if case .add(let emoji) = pick,
             let sendable = CustomEmojiSendCatalog.sendable(
@@ -4339,19 +4362,39 @@ struct MessageRowAction: Identifiable {
         dismiss: @escaping () -> Void = {}
     ) -> [MessageRowAction] {
         guard message.state == .failed else { return [] }
-        return [
+        var actions = [
             MessageRowAction(kind: .retry, title: L10n.string("Retry"), systemImage: nil, role: nil) {
                 dismiss()
                 workspace.retryPendingOutgoingMediaMessage(message.id)
-            },
+            }
+        ]
+        // A caption is the words of a send that never got out, as a staged text's are.
+        let caption = resolvedMentions(in: message.caption, workspace: workspace)
+        if !caption.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            actions.append(
+                MessageRowAction(kind: .copy, title: L10n.string("Copy Text"), systemImage: "doc.on.doc", role: nil) {
+                    dismiss()
+                    workspace.copyText(caption)
+                })
+        }
+        actions.append(
             // "Remove", not "Delete": nothing has been committed anywhere yet, so dropping the
             // bubble takes the message with it rather than hiding a message the group has. It also
             // skips the deletion confirmation the committed rows go through, for the same reason.
             MessageRowAction(kind: .delete, title: L10n.string("Remove"), systemImage: nil, role: .destructive) {
                 dismiss()
                 workspace.discardPendingOutgoingMediaMessage(message.id)
-            },
-        ]
+            })
+        return actions
+    }
+
+    /// Wire-form mention tokens read back as the names the bubble shows, so Copy Text copies what
+    /// the reader sees rather than `@npub1…`.
+    @MainActor
+    private static func resolvedMentions(in text: String, workspace: WorkspaceState) -> String {
+        guard let groupIdHex = workspace.selectedChat?.id else { return text }
+        return MentionDisplayResolver.resolve(
+            in: text, mentionNames: workspace.cachedMentionNames(groupIdHex: groupIdHex))
     }
 
     /// The same two recovery actions again, for a text message that never got out. Text reaches this
@@ -4372,7 +4415,7 @@ struct MessageRowAction: Identifiable {
             // The words are all the user has of a send that never got out; let them take them.
             MessageRowAction(kind: .copy, title: L10n.string("Copy Text"), systemImage: "doc.on.doc", role: nil) {
                 dismiss()
-                workspace.copyText(message.text)
+                workspace.copyText(resolvedMentions(in: message.text, workspace: workspace))
             },
             MessageRowAction(kind: .delete, title: L10n.string("Remove"), systemImage: nil, role: .destructive) {
                 dismiss()
@@ -4543,7 +4586,13 @@ struct MessageContextMenuItems: View {
                         // reads as a seventh emoji.
                         if let onShowReactionPicker {
                             Button(action: onShowReactionPicker) {
-                                Label(L10n.string("More Emoji"), systemImage: "plus")
+                                Label {
+                                    Text(L10n.string("More Emoji"))
+                                } icon: {
+                                    Image(
+                                        nsImage: MessageReactionMenuGlyph.moreImage(
+                                            accessibilityDescription: L10n.string("More Emoji")))
+                                }
                             }
                             .help(L10n.string("More Emoji"))
                         }
@@ -4616,6 +4665,26 @@ nonisolated enum MessageReactionMenuGlyph {
         image.accessibilityDescription = emoji
         return image
     }
+
+    /// The palette's More Emoji plus in the menu's enabled label color. As a template it would take
+    /// the palette's monochrome selection tint, which nearly vanishes on dark menu glass and reads
+    /// as a disabled item. Drawn when the menu draws, so it follows the menu's appearance.
+    static func moreImage(accessibilityDescription: String) -> NSImage {
+        let configuration = NSImage.SymbolConfiguration(textStyle: .body, scale: .large)
+        guard
+            let symbol = NSImage(systemSymbolName: "plus", accessibilityDescription: accessibilityDescription)?
+                .withSymbolConfiguration(configuration)
+        else { return NSImage() }
+        let image = NSImage(size: symbol.size, flipped: false) { rect in
+            symbol.draw(in: rect)
+            NSColor.labelColor.set()
+            rect.fill(using: .sourceAtop)
+            return true
+        }
+        image.isTemplate = false
+        image.accessibilityDescription = accessibilityDescription
+        return image
+    }
 }
 
 struct MessageReplyContextView: View {
@@ -4638,12 +4707,18 @@ struct MessageReplyContextView: View {
     /// message that opens with one line and a blank line hugs that line instead of spending its
     /// second line on the gap.
     nonisolated static func excerpt(of body: String) -> String {
-        let paragraphs = body.components(separatedBy: "\n\n")
-        let first = paragraphs.lazy
-            .map { $0.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) } }
-            .map { $0.filter { !$0.isEmpty }.joined(separator: " ") }
-            .first { !$0.isEmpty }
-        return first ?? body
+        // Any line break counts (LF, CRLF, a line or paragraph separator), and a line of only
+        // spaces is a paragraph break, as an empty one is.
+        var collected: [String] = []
+        for line in body.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty {
+                if collected.isEmpty { continue }
+                break
+            }
+            collected.append(trimmed)
+        }
+        return collected.isEmpty ? body : collected.joined(separator: " ")
     }
 
     var body: some View {

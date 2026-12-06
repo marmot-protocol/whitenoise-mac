@@ -434,7 +434,6 @@ struct PendingOutgoingTextBubble: View {
             )
             .padding(.trailing, MessageRowContentStack.sideInset)
         }
-        .overlay(alignment: .leading) { retryControl }
         .contextMenu {
             if message.state == .failed, !workspace.isTimelineSelectionMode {
                 MessageOverflowMenu(actions: MessageRowAction.all(for: message, workspace: workspace))
@@ -472,6 +471,9 @@ struct PendingOutgoingTextBubble: View {
             MessageBubbleShape()
                 .fill(MessagesPalette.sentBubble)
         }
+        // On the painted bubble, not the row: a short text's footer is wider than its bubble, and
+        // Retry belongs 8 pt off the bubble's open side, as a committed row's hover strip is.
+        .overlay(alignment: .leading) { retryControl }
         .frame(maxWidth: 540, alignment: .trailing)
     }
 
