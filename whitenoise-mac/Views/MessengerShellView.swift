@@ -2325,7 +2325,7 @@ private struct ConversationFooter<Composer: View>: View {
             if isSelectionMode, let selectionBar {
                 selectionBar
                     .padding(.horizontal, 16)
-                    .padding(.bottom, 14)
+                    .padding(.bottom, 16) // The composer's bottom inset once mac-composer lands (ConversationFooterLayout.bottomInset).
             } else if !isSelectionMode {
                 VStack(spacing: 8) {
                     // The core rejects sends to a group the local account left or was
