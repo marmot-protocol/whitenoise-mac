@@ -286,9 +286,11 @@ struct ChatListDrawerView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .ignoresSafeArea(.container, edges: .bottom)
                 }
-                // One foot over the list, which scrolls on and blurs out under it: the profile
-                // switcher, opening upward over the list. A multi-selection is acted on from a
-                // selected row's context menu, so the foot never changes (M-47).
+                // One foot over the list, which scrolls on under it and fades out above it: the
+                // profile switcher, or while selecting the batch bar in its place.
+                // At the foot of the sidebar, opening upward over the list, which scrolls on under
+                // it and fades out above it. A multi-selection is acted on from a selected row's
+                // context menu, so the foot never changes (M-47).
                 .sidebarFootBar {
                     SidebarProfileSwitcherView(
                         signedInAccounts: workspace.signedInAccounts,
@@ -484,54 +486,41 @@ extension ChatListDrawerView {
 /// and Left chats (N08, C07, #1037).
 extension View {
     /// The sidebar's foot: the profile switcher, or another bar that takes its slot. The list runs on
-    /// under it and blurs out (fades, before macOS 26), so rows never meet the foot at a hard line.
+    /// under it and fades out just above it, so rows never meet the foot at a hard line.
     fileprivate func sidebarFootBar<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         modifier(SidebarFootModifier(foot: content()))
     }
 }
 
-/// Hosts the foot at the bottom of the list. On macOS 26 the foot is a safe-area bar and the rows
-/// blur out under it with the system's soft scroll edge, the same as under the toolbar; nothing
-/// masks the list, since a mask over it also weakens the toolbar's top edge. Before macOS 26, a
-/// clear inset of the foot's resting height lets the last row scroll clear of it and a mask fades
-/// the rows out over the band just above the foot.
+/// Hosts the foot over the bottom of the list. A clear safe-area inset of the foot's resting height
+/// lets the last row scroll clear of it; a mask fades the rows out over the band just above the foot,
+/// so nothing is cut by a line. The system's own bottom scroll edge effect is turned off on macOS 26,
+/// where it drew a hairline across the column above the foot.
 private struct SidebarFootModifier<Foot: View>: ViewModifier {
-    let foot: Foot
-
-    func body(content: Content) -> some View {
-        // The transcript's thin knob over the list: no rail, no widening on hover.
-        let list = content.thinOverlayScroller()
-        if #available(macOS 26.0, *) {
-            list
-                .scrollEdgeEffectStyle(.soft, for: .bottom)
-                .safeAreaBar(edge: .bottom, spacing: 0) { foot }
-        } else {
-            SidebarFootFade(content: list, foot: foot)
-        }
-    }
-}
-
-/// The foot before macOS 26, which has no scroll edge effect: the foot over the list, with the rows
-/// fading out above it.
-private struct SidebarFootFade<List: View, Foot: View>: View {
-    let content: List
     let foot: Foot
     /// The foot's resting height. The switcher's panel is drawn over the list, not in its layout, so
     /// opening it does not move the list.
     @State private var footHeight: CGFloat = 0
     /// While the switcher's panel is open, how much of the column it covers, measured up from the
     /// foot's bottom edge (published by the switcher as `SidebarFootPanelHeightKey`; 0 when closed).
+    /// The rows fade out above the panel as they do above the resting bar, so the panel sits over
+    /// the list rather than cutting through its rows.
     @State private var panelHeight: CGFloat = 0
     /// How far above the foot the rows fade out.
     private let fadeHeight: CGFloat = 24
 
-    var body: some View {
+    func body(content: Content) -> some View {
+        // Rows are fully gone across the whole foot, the glass's transparent margins included, and
+        // fade over the band just above it, so nothing shows inside the bar's top edge.
         let covered = max(footHeight, panelHeight)
         content
+            // The transcript's thin knob over the list: no rail, no widening on hover.
+            .thinOverlayScroller()
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 // Past the fade too, so the last row comes to rest fully clear of it.
                 Color.clear.frame(height: footHeight + fadeHeight)
             }
+            .sidebarBottomEdgeEffectHiddenIfAvailable()
             .mask {
                 VStack(spacing: 0) {
                     Color.black
@@ -539,12 +528,25 @@ private struct SidebarFootFade<List: View, Foot: View>: View {
                         .frame(height: fadeHeight)
                     Color.clear.frame(height: covered)
                 }
+                // Under the toolbar too: a mask that stops at the safe area hides the system's soft
+                // top edge, and rows ran sharp under the toolbar.
                 .ignoresSafeArea()
             }
             .overlay(alignment: .bottom) {
                 foot.onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { footHeight = $0 }
             }
             .onPreferenceChange(SidebarFootPanelHeightKey.self) { panelHeight = $0 }
+    }
+}
+
+extension View {
+    @ViewBuilder
+    fileprivate func sidebarBottomEdgeEffectHiddenIfAvailable() -> some View {
+        if #available(macOS 26.0, *) {
+            scrollEdgeEffectHidden(true, for: .bottom)
+        } else {
+            self
+        }
     }
 }
 
