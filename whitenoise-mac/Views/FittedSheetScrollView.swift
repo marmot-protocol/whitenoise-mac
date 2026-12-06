@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Widths and scroll caps of the read-only sheets that size to their contents (M-9, M-31). Short
@@ -15,27 +16,52 @@ enum FittedSheetSize {
 
 /// Keep a sheet's header and actions visible while long content scrolls between them. The scroll
 /// view is as tall as its content up to `maximumHeight`, decided in layout from the content's ideal
-/// height, with no separate measuring pass. Content that loads after the sheet opens still changes
-/// its height.
+/// height, with no separate measuring pass. SwiftUI fits a sheet's window only when it opens, so
+/// when the content's height changes afterwards (Poll Votes loads its voters after opening) the
+/// window is refitted to the sheet's new ideal size.
 struct FittedSheetScrollView<Content: View>: View {
     let maximumHeight: CGFloat
     @ViewBuilder let content: () -> Content
+    @State private var contentHeight: CGFloat = 0
 
     var body: some View {
         FittedHeightLayout(maximumHeight: maximumHeight) {
             ScrollView {
                 content()
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
             }
             .scrollBounceBehavior(.basedOnSize)
+        }
+        .background(SheetWindowRefitter(contentHeight: contentHeight))
+    }
+}
+
+/// Resizes the sheet window around it to the sheet's ideal height whenever `contentHeight` changes,
+/// keeping the top edge in place. Outside a sheet (a preview) it does nothing.
+private struct SheetWindowRefitter: NSViewRepresentable {
+    let contentHeight: CGFloat
+
+    func makeNSView(context: Context) -> NSView { NSView() }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        _ = contentHeight
+        // After this update's layout, so the hosting view reports the new ideal size.
+        DispatchQueue.main.async {
+            guard let window = view.window, window.isSheet, let hosting = window.contentView else { return }
+            let fitting = hosting.fittingSize.height
+            let current = hosting.frame.height
+            guard fitting > 0, abs(fitting - current) > 0.5 else { return }
+            var frame = window.frame
+            frame.origin.y -= fitting - current
+            frame.size.height += fitting - current
+            window.setFrame(frame, display: true, animate: true)
         }
     }
 }
 
-/// Sizes its one subview to the subview's ideal height, capped at `maximumHeight`. A `ScrollView`'s
-/// ideal height is the height of its content. The height the sheet offers is ignored on purpose: it
-/// is the sheet's current height, so clamping to it would keep a sheet that opened before its list
-/// loaded (Poll Votes) at that first, empty height instead of letting it grow to fit.
+/// Sizes its one subview to the subview's ideal height, capped at `maximumHeight` and at the height
+/// the container offers. A `ScrollView`'s ideal height is the height of its content.
 private struct FittedHeightLayout: Layout {
     let maximumHeight: CGFloat
 
@@ -45,7 +71,7 @@ private struct FittedHeightLayout: Layout {
         let fitted = min(ideal.height, maximumHeight)
         return CGSize(
             width: proposal.width.flatMap { $0.isFinite ? $0 : nil } ?? ideal.width,
-            height: fitted
+            height: proposal.height.map { min($0, fitted) } ?? fitted
         )
     }
 
