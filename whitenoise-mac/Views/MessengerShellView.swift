@@ -1075,9 +1075,10 @@ private struct ConversationView: View {
                                         ? (transcriptToolbarOverlap ?? proxy.safeAreaInsets.top)
                                             + transcriptTopGap + TranscriptPinnedDateView.restingRampHeight : 0,
                                     topFadeRampHeight: nativeScrollEdges ? TranscriptPinnedDateView.restingRampHeight : 0,
-                                    // Rows fade out before the composer's top edge, so none shows
-                                    // through its glass; selection hides the composer.
-                                    bottomObscuredHeight: isSelecting ? 0 : floatingComposerHeight,
+                                    // Rows fade out before the footer's top edge, so none shows
+                                    // through its glass. The footer is measured in every mode, so
+                                    // selection's own bar in the composer's place is cleared too.
+                                    bottomObscuredHeight: floatingComposerHeight,
                                     // The jump button floats over the rows like the composer's
                                     // glass; only hover actions beneath it are withheld.
                                     floatingControl: showsJumpToLatest
