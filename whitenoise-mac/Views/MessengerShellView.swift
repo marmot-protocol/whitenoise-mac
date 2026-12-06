@@ -865,6 +865,20 @@ private struct ConversationView: View {
         chat.canUseComposer && !isBlockedDirectPeer
     }
 
+    private var messengerContext: MessengerCommandContext {
+        MessengerCommandContext(
+            workspace: workspace,
+            accountID: workspace.activeAccountId ?? "",
+            selectedConversation: { model },
+            isMessengerWindowTarget: { true }
+        )
+    }
+
+    /// Escape ends message selection unless the sidebar's chat selection is the one Escape ends.
+    private var escapeEndsMessageSelection: Bool {
+        session.accountScope?.chatListSelection.isActive != true
+    }
+
     var body: some View {
         @Bindable var workspace = workspace
         // Agent items in a loaded subagent thread go to that thread, and every agent row carries
@@ -902,7 +916,7 @@ private struct ConversationView: View {
             searchMatchMessageId: searchMatchMessageId,
             searchHighlight: searchHighlight,
             context: rowContext,
-            footerHeight: workspace.isTimelineSelectionMode ? 28 : max(28, floatingComposerHeight + 10)
+            footerHeight: max(28, floatingComposerHeight + 10)
         )
         let threadRows = openThreadId.map { id in
             TranscriptRow.threadRows(
@@ -910,7 +924,7 @@ private struct ConversationView: View {
                 searchMatchMessageId: searchMatchMessageId,
                 searchHighlight: searchHighlight,
                 context: rowContext,
-                footerHeight: workspace.isTimelineSelectionMode ? 28 : max(28, floatingComposerHeight + 10)
+                footerHeight: max(28, floatingComposerHeight + 10)
             )
         }
         // On macOS 26 the footer renders in its own `NSHostingView`, which sees this view's state
@@ -932,7 +946,15 @@ private struct ConversationView: View {
             },
             isDecliningInvite: workspace.isDecliningGroupInvite,
             isAcceptingInvite: workspace.isAcceptingGroupInvite,
-            measuredHeight: $floatingComposerHeight
+            measuredHeight: $floatingComposerHeight,
+            selectionBar: workspace.isTimelineSelectionMode
+                ? ConversationSelectionBar(
+                    messenger: messengerContext,
+                    chatId: chat.id,
+                    conversationModel: model,
+                    escapeEndsMessageSelection: escapeEndsMessageSelection
+                )
+                : nil
         ) {
             if agentTranscript.hasAgentActivity || model.agents.failure != nil {
                 AgentActivityBar(
@@ -1169,7 +1191,7 @@ private struct ConversationView: View {
                         .buttonStyle(.plain)
                         .help(L10n.string("Jump to latest message"))
                         .padding(.trailing, 18)
-                        .padding(.bottom, workspace.isTimelineSelectionMode ? 18 : floatingComposerHeight + 12)
+                        .padding(.bottom, floatingComposerHeight + 12)
                         .transition(.opacity.combined(with: .scale(scale: 0.9)))
                     }
                 }
@@ -1222,12 +1244,7 @@ private struct ConversationView: View {
             }
         }
         .conversationToolbar(
-            messenger: MessengerCommandContext(
-                workspace: workspace,
-                accountID: workspace.activeAccountId ?? "",
-                selectedConversation: { model },
-                isMessengerWindowTarget: { true }
-            ),
+            messenger: messengerContext,
             chat: chat,
             model: model,
             metadata: workspace.conversationMetadataByChat[chat.id],
@@ -1240,8 +1257,8 @@ private struct ConversationView: View {
             isGroupImagePickerPresented: $workspace.isGroupImagePickerPresented,
             onSearch: openSearch,
             onCloseSearch: closeSearch,
-            canSearch: hasTranscriptMessages,
-            escapeEndsMessageSelection: session.accountScope?.chatListSelection.isActive != true
+            // Find is off while selecting; the two never stack (see `searchCommand` above).
+            canSearch: hasTranscriptMessages && !workspace.isTimelineSelectionMode
         )
         // Native trailing inspector beside the selected conversation (N06, #1042). Attached after
         // `.conversationToolbar` so the conversation toolbar stays cleanly scoped to the chat pane
@@ -2249,6 +2266,8 @@ private struct ConversationFooter<Composer: View>: View {
     /// An invitation is being accepted, which holds every decline until it finishes.
     let isAcceptingInvite: Bool
     @Binding var measuredHeight: CGFloat
+    /// Message selection's bar, which takes the composer's place and margins while selecting (M-20).
+    let selectionBar: ConversationSelectionBar?
     let composer: Composer
 
     init(
@@ -2263,6 +2282,7 @@ private struct ConversationFooter<Composer: View>: View {
         isDecliningInvite: Bool,
         isAcceptingInvite: Bool,
         measuredHeight: Binding<CGFloat>,
+        selectionBar: ConversationSelectionBar? = nil,
         @ViewBuilder composer: () -> Composer
     ) {
         self.chat = chat
@@ -2276,6 +2296,7 @@ private struct ConversationFooter<Composer: View>: View {
         self.isDecliningInvite = isDecliningInvite
         self.isAcceptingInvite = isAcceptingInvite
         self._measuredHeight = measuredHeight
+        self.selectionBar = selectionBar
         // Built by the caller's body, so the state the composer reads is that view's dependency
         // wherever the footer is hosted.
         self.composer = composer()
@@ -2286,7 +2307,11 @@ private struct ConversationFooter<Composer: View>: View {
             ChatHistoryReceivingNotice(model: deviceLinking, groupIdHex: chat.id)
                 .padding(.horizontal, 16)
 
-            if !isSelectionMode {
+            if isSelectionMode, let selectionBar {
+                selectionBar
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 14)
+            } else if !isSelectionMode {
                 VStack(spacing: 8) {
                     // The core rejects sends to a group the local account left or was
                     // removed from (`invalid_transition`), so the whole composer —
