@@ -431,7 +431,10 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
         /// transcript marks where messages stop being copied from another device.
         importedAbove: MessageImportSource? = nil,
         /// Where the row sits in its run of messages from one person (`MessageClusterProjection`).
-        cluster: MessageClusterPosition = .standalone
+        cluster: MessageClusterPosition = .standalone,
+        /// The reader opened this long message with "Read more". Part of the row's value so the
+        /// table re-measures the row when it opens.
+        isBodyExpanded: Bool = false
     )
     case loadingNewer(isLoading: Bool)
     case pending(PendingOutgoingMessageRow, cluster: MessageClusterPosition = .standalone)
@@ -446,10 +449,22 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
         }
     }
 
+    /// A message the reader just opened with "Read more" grows downward from where its top is,
+    /// even at the foot of the transcript, so reading continues from where the preview stopped
+    /// (`TranscriptTableView.holdsTop`). A search match is opened by the search instead
+    /// (`ConversationViewModel.searchMatchDidChange(to:)`), and is already drawn whole: the search
+    /// places it on screen itself, so it holds nothing.
+    static func holdsTop(from old: TranscriptRow, to new: TranscriptRow) -> Bool {
+        guard case .message(_, _, let oldHighlight, _, _, _, let wasExpanded) = old,
+            case .message(_, _, let newHighlight, _, _, _, let isExpanded) = new
+        else { return false }
+        return !wasExpanded && isExpanded && oldHighlight == nil && newHighlight == nil
+    }
+
     var id: String {
         switch self {
         case .loadingOlder: "transcript-loading-older"
-        case .message(let item, _, _, _, _, _): item.message.id
+        case .message(let item, _, _, _, _, _, _): item.message.id
         case .loadingNewer: "transcript-loading-newer"
         case .pending(let row, _): "transcript-pending-\(row.id.uuidString)"
         case .footer: "transcript-footer"
@@ -461,11 +476,12 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
         case (.loadingOlder(let a), .loadingOlder(let b)), (.loadingNewer(let a), .loadingNewer(let b)):
             return a == b
         case (
-            .message(let a, let dividerA, let matchA, let contextA, let importedA, let clusterA),
-            .message(let b, let dividerB, let matchB, let contextB, let importedB, let clusterB)
+            .message(let a, let dividerA, let matchA, let contextA, let importedA, let clusterA, let expandedA),
+            .message(let b, let dividerB, let matchB, let contextB, let importedB, let clusterB, let expandedB)
         ):
             return a.message == b.message && a.dayLabel == b.dayLabel && dividerA == dividerB
                 && matchA == matchB && contextA == contextB && importedA == importedB && clusterA == clusterB
+                && expandedA == expandedB
         case (.pending(let a, let clusterA), .pending(let b, let clusterB)):
             return a == b && clusterA == clusterB
         case (.footer(let a), .footer(let b)):
@@ -484,6 +500,7 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
         searchMatchMessageId: String?,
         searchHighlight: MessageSearchHighlight?,
         context: TranscriptRowContext,
+        expandedBodies: ExpandedMessageBodies = ExpandedMessageBodies(),
         footerHeight: CGFloat = 28
     ) -> [TranscriptRow] {
         rows(
@@ -494,6 +511,7 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
             searchMatchMessageId: searchMatchMessageId,
             searchHighlight: searchHighlight,
             context: context,
+            expandedBodies: expandedBodies,
             footerHeight: footerHeight
         )
     }
@@ -506,6 +524,7 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
         searchMatchMessageId: String? = nil,
         searchHighlight: MessageSearchHighlight? = nil,
         context: TranscriptRowContext,
+        expandedBodies: ExpandedMessageBodies = ExpandedMessageBodies(),
         footerHeight: CGFloat = 28
     ) -> [TranscriptRow] {
         var rows: [TranscriptRow] = []
@@ -520,7 +539,8 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
                     showsUnreadDivider: item.message.id == unreadDividerMessageId,
                     searchHighlight: item.message.id == searchMatchMessageId ? searchHighlight : nil,
                     context: context,
-                    importedAbove: importSource == nil ? previousImport : nil
+                    importedAbove: importSource == nil ? previousImport : nil,
+                    isBodyExpanded: expandedBodies.contains(item.message.id)
                 ))
             previousImport = importSource
         }
@@ -534,7 +554,7 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
     /// What this row groups as, or nil when it breaks a run of messages.
     private var clusterEntry: MessageClusterProjection.Entry? {
         switch self {
-        case .message(let item, let showsUnreadDivider, _, _, let importedAbove, _):
+        case .message(let item, let showsUnreadDivider, _, _, let importedAbove, _, _):
             MessageClusterProjection.Entry(
                 message: item.message,
                 followsBoundary: showsUnreadDivider || importedAbove != nil
@@ -548,14 +568,17 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
 
     private func placed(in cluster: MessageClusterPosition) -> TranscriptRow {
         switch self {
-        case .message(let item, let showsUnreadDivider, let searchHighlight, let context, let importedAbove, _):
+        case .message(
+            let item, let showsUnreadDivider, let searchHighlight, let context, let importedAbove, _, let isBodyExpanded
+        ):
             .message(
                 item,
                 showsUnreadDivider: showsUnreadDivider,
                 searchHighlight: searchHighlight,
                 context: context,
                 importedAbove: importedAbove,
-                cluster: cluster
+                cluster: cluster,
+                isBodyExpanded: isBodyExpanded
             )
         case .pending(let row, _):
             .pending(row, cluster: cluster)
@@ -569,7 +592,7 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
     var verticalInsets: (top: CGFloat, bottom: CGFloat) {
         let cluster: MessageClusterPosition
         switch self {
-        case .message(_, _, _, _, _, let position), .pending(_, let position):
+        case .message(_, _, _, _, _, let position, _), .pending(_, let position):
             cluster = position
         case .loadingOlder, .loadingNewer, .footer:
             return (Self.standardInset, Self.standardInset)
@@ -610,7 +633,8 @@ private struct TranscriptRowCell: View {
             case .loadingOlder(let isLoading), .loadingNewer(let isLoading):
                 TimelinePageLoadingRow(isLoading: isLoading)
             case .message(
-                let item, let showsUnreadDivider, let searchHighlight, let context, let importedAbove, let cluster
+                let item, let showsUnreadDivider, let searchHighlight, let context, let importedAbove, let cluster,
+                let isBodyExpanded
             ):
                 VStack(spacing: 12) {
                     if let importedAbove {
@@ -634,6 +658,7 @@ private struct TranscriptRowCell: View {
                         timestampReferenceDate: timestampReferenceDate,
                         timestampLocale: locale,
                         cluster: cluster,
+                        isBodyExpanded: isBodyExpanded,
                         onOpenImageGallery: onOpenImageGallery,
                         onNavigateToMessage: onNavigateToMessage
                     )
@@ -836,6 +861,7 @@ private struct ConversationView: View {
             searchMatchMessageId: searchMatchMessageId,
             searchHighlight: searchHighlight,
             context: rowContext,
+            expandedBodies: model.expandedBodies,
             footerHeight: workspace.isTimelineSelectionMode ? 28 : max(28, floatingComposerHeight + 10)
         )
         let threadRows = openThreadId.map { id in
@@ -844,6 +870,7 @@ private struct ConversationView: View {
                 searchMatchMessageId: searchMatchMessageId,
                 searchHighlight: searchHighlight,
                 context: rowContext,
+                expandedBodies: model.expandedBodies,
                 footerHeight: workspace.isTimelineSelectionMode ? 28 : max(28, floatingComposerHeight + 10)
             )
         }
@@ -892,6 +919,7 @@ private struct ConversationView: View {
                             },
                             onScrollRequestApplied: scrollRequestApplied,
                             anchorsPosition: \.anchorsPosition,
+                            holdsTop: TranscriptRow.holdsTop(from:to:),
                             cell: { row in
                                 TranscriptRowCell(
                                     row: row,
@@ -1005,6 +1033,9 @@ private struct ConversationView: View {
                     workspace.completePendingMessageNavigation(target)
                 }
                 .focusedSceneValue(\.conversationSearch, searchCommand)
+                .onChange(of: model.search.isActive ? model.search.currentMatchMessageId : nil) { _, messageId in
+                    model.searchMatchDidChange(to: messageId)
+                }
                 .onChange(of: model.search.navigation) { _, navigation in
                     guard let navigation else { return }
                     revealSearchMatch(navigation)
