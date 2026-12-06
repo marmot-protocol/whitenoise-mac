@@ -54,6 +54,7 @@ struct whitenoise_macApp: App {
     static let mainWindowID = "main"
 
     init() {
+        ThinOverlayScroller.installAppWide()
         let configuration = AppLaunchConfiguration.current
         let workspace = configuration.makeWorkspace()
         let session = SessionState()
