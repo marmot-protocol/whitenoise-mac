@@ -26,13 +26,13 @@ struct ContentView: View {
     let settings: SettingsWindowCoordinator
     @State private var timestampReferenceDate = Date()
 
-    /// The window's minimum width: the chat list and Chat Info (300 pt each) and a 300 pt
+    /// The window's minimum width: the chat list (300 pt), Chat Info (340 pt) and a 300 pt
     /// transcript between them (M-148).
-    private static let minimumWindowWidth: CGFloat = 900
+    private static let minimumWindowWidth: CGFloat = 940
 
     /// SwiftUI hosts Chat Info beside this whole view, so while it shows, this view gives it its
-    /// 300 pt and the window's minimum stays the same. Asking for all 900 here as well would make
-    /// the window need 1,200 pt: opening Chat Info in a narrower window then slid everything off the
+    /// 340 pt and the window's minimum stays the same. Asking for all 940 here as well would make
+    /// the window need 1,280 pt: opening Chat Info in a narrower window then slid everything off the
     /// leading edge and snapped it back once the pane was in.
     private var minimumContentWidth: CGFloat {
         let showsChatInfo =
