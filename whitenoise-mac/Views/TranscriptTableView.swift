@@ -342,17 +342,16 @@ where Row.ID == String {
     }
 }
 
-/// Holds the transcript's scroll view on macOS 26 and later and fades rows out above the composer.
+/// Holds the transcript's scroll view on macOS 26 and later and fades rows out at both edges.
 ///
-/// At the bottom, rows would show through the floating composer's glass and in the margin below
-/// it, so they fade out in the gap above the composer, gone by its top edge; the last row at rest
-/// above the foot is never faded (M-51). At the top the rows run on under the toolbar, where the
-/// system's own soft scroll edge effect blurs them behind the title and buttons.
-///
-/// The fade is a layer mask on the scroll view's clip view (the rows), not on this container: a
-/// mask over the scroll view also covers the system's edge effect and turns it into a hard cut.
-/// `topHiddenHeight` and `topRampHeight` still describe the band under the toolbar that landings and
-/// floating surfaces keep clear of; they no longer mask anything.
+/// The toolbar's title has no glass behind it (M-20), so without a fade a message scrolled under
+/// the toolbar reads straight through the chat's name; at the bottom, rows show through the
+/// floating composer's glass and in the margin below it. The fade is a mask on this container, so
+/// it moves with nothing: rows are hidden under the toolbar and fade in over a short ramp below it,
+/// and fade out in the gap above the composer, gone by its top edge. While the pinned date shows,
+/// its strip is added below the toolbar and rows are hidden under it; at rest the strip
+/// is not reserved. A row at rest below the band, or the last row above the foot, is never faded
+/// (M-51).
 final class TranscriptEdgeFadeContainer: NSView {
     /// The gap the foot row keeps between the newest message and the composer's top edge; rows
     /// fade out across it, so the newest message at rest stays at full contrast. Long enough that
@@ -387,20 +386,14 @@ final class TranscriptEdgeFadeContainer: NSView {
         }
     }
 
-    /// The mask: one vertical fade across the full width, on the clip view.
+    /// The mask: one vertical fade across the full width.
+    private let maskRoot = CALayer()
     private let fade = CAGradientLayer()
-    /// The clip view wearing the mask, and the observer that moves the mask as it scrolls: the mask
-    /// lives in the clip view's bounds, which shift with the scroll position.
-    private weak var maskedClipView: NSClipView?
-    private var boundsObserver: NSObjectProtocol?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-    }
-
-    isolated deinit {
-        if let boundsObserver { NotificationCenter.default.removeObserver(boundsObserver) }
+        maskRoot.addSublayer(fade)
     }
 
     @available(*, unavailable)
@@ -417,38 +410,20 @@ final class TranscriptEdgeFadeContainer: NSView {
 
     override func layout() {
         super.layout()
-        attachMaskToClipView()
         updateFade()
     }
 
-    /// Puts the fade on the current scroll view's clip view; each chat brings a new scroll view.
-    private func attachMaskToClipView() {
-        guard let clipView = subviews.lazy.compactMap({ ($0 as? NSScrollView)?.contentView }).first,
-            clipView !== maskedClipView
-        else { return }
-        if let boundsObserver { NotificationCenter.default.removeObserver(boundsObserver) }
-        if let old = maskedClipView, old.layer?.mask === fade { old.layer?.mask = nil }
-        maskedClipView = clipView
-        clipView.wantsLayer = true
-        clipView.layer?.mask = fade
-        clipView.postsBoundsChangedNotifications = true
-        boundsObserver = NotificationCenter.default.addObserver(
-            forName: NSView.boundsDidChangeNotification, object: clipView, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.updateFade() }
-        }
-    }
-
     private func updateFade() {
-        guard let clipView = maskedClipView, bounds.height > 0 else { return }
+        guard let layer, bounds.height > 0 else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        fade.frame = clipView.bounds
+        if layer.mask !== maskRoot { layer.mask = maskRoot }
+        maskRoot.frame = layer.bounds
+        fade.frame = maskRoot.bounds
         let height = bounds.height
-        // Rows show all the way up: the system's top edge effect blurs them under the toolbar.
-        let topStart: CGFloat = 0
-        let topEnd: CGFloat = 0
+        let topStart = min(max(0, topHiddenHeight), height)
+        let topEnd = min(topStart + max(0, topRampHeight), height)
         let bottomReach = max(0, bottomFadeEnd)
         let bottomEnd = bottomReach > 0 ? max(topEnd, height - bottomReach) : height
         let bottomStart = max(
@@ -466,8 +441,9 @@ final class TranscriptEdgeFadeContainer: NSView {
         fade.colors = stops.map { NSColor.black.withAlphaComponent($0.1).cgColor }
         fade.locations = stops.map { NSNumber(value: Double($0.0 / height)) }
 
-        // The clip view's layer runs y downward when the clip view is flipped (the table is).
-        let topIsZero = clipView.isFlipped
+        // The mask's unit space follows the layer tree's orientation, which AppKit may or may not
+        // flip; run the gradients from whichever end is the top on screen.
+        let topIsZero = layer.contentsAreFlipped()
         fade.startPoint = CGPoint(x: 0.5, y: topIsZero ? 0 : 1)
         fade.endPoint = CGPoint(x: 0.5, y: topIsZero ? 1 : 0)
     }
