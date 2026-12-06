@@ -518,9 +518,8 @@ private struct SidebarFootModifier<Foot: View>: ViewModifier {
                 // Past the fade too, so the last row comes to rest fully clear of it.
                 Color.clear.frame(height: footHeight + fadeHeight)
             }
-            .sidebarBottomEdgeEffectHiddenIfAvailable()
-            // On the rows only: hidden under the toolbar, where the system's top edge effect keeps its
-            // blur just below the controls, and fading out above the foot.
+            .sidebarScrollEdgeEffectsIfAvailable()
+            // On the rows only, so the system's top edge effect under the toolbar keeps its blur.
             .sidebarRowFade(fadeHeight: fadeHeight, coveredHeight: covered)
             .overlay(alignment: .bottom) {
                 foot.onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { footHeight = $0 }
@@ -530,10 +529,14 @@ private struct SidebarFootModifier<Foot: View>: ViewModifier {
 }
 
 extension View {
+    /// The list's scroll edges on macOS 26: the hard style under the toolbar, a frosted band with a
+    /// defined lower edge that the controls sit on, and none at the bottom, where the row fade above
+    /// the foot takes its place.
     @ViewBuilder
-    fileprivate func sidebarBottomEdgeEffectHiddenIfAvailable() -> some View {
+    fileprivate func sidebarScrollEdgeEffectsIfAvailable() -> some View {
         if #available(macOS 26.0, *) {
-            scrollEdgeEffectHidden(true, for: .bottom)
+            scrollEdgeEffectStyle(.hard, for: .top)
+                .scrollEdgeEffectHidden(true, for: .bottom)
         } else {
             self
         }
