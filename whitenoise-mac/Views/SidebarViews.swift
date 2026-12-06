@@ -211,6 +211,8 @@ struct ChatListDrawerView: View {
                     }
                 }
                 .listStyle(.sidebar)
+                // The transcript's thin knob: no rail, no widening on hover.
+                .thinOverlayScroller()
                 .textSelection(.disabled)
                 .toolbar {
                     ToolbarItem(placement: .automatic) {
