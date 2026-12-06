@@ -806,11 +806,10 @@ private struct ConversationView: View {
     /// Measured height of the floating Liquid Glass composer overlay, fed into `TranscriptRow.footer`
     /// so the newest message rests above the composer while scrolled messages pass behind it.
     @State private var floatingComposerHeight: CGFloat = 68
-    /// From the Emoji button's centre to the footer's trailing edge, so its picker can open
-    /// inward rather than past the conversation's edge.
     /// Whether the emoji panel opened from the + menu's Custom Emoji, scrolled to them.
     @State private var composerEmojiPickerStartsAtCustom = false
-    @State private var composerEmojiPickerClosedAt = Date.distantPast
+    @State private var emojiButtonAnchor = ComposerControlAnchor()
+    @State private var attachmentButtonAnchor = ComposerControlAnchor()
     @State private var isComposerExpanded = false
     @State private var isHoveringComposerField = false
     /// The pointer over the draft's text, which SwiftUI's hover cannot see (an AppKit text view).
@@ -1230,6 +1229,8 @@ private struct ConversationView: View {
                     // its top edge; centred on the field, which starts after the `+`. Its click area
                     // reaches down to the field, so the pointer never crosses a gap to reach it.
                     if isExpandPillShown || isComposerExpanded,
+                        composerMentionContext.map({ mentionCandidates(for: $0).isEmpty }) ?? true,
+                        attachmentMenuOptions == nil,
                         !workspace.isTimelineSelectionMode,
                         !workspace.isRecordingVoiceMessage, workspace.stagedVoiceMessage == nil,
                         ConversationFooterLayout.showsComposer(for: chat, isBlockedDirectPeer: isBlockedDirectPeer)
@@ -1266,7 +1267,7 @@ private struct ConversationView: View {
                 .overlay(alignment: .bottomLeading) {
                     // The `+` menu (M-179, M-191): a panel of its own above the `+` circle, its
                     // leading edge on the circle's, clear of the circle by a small gap.
-                    if let options = attachmentMenuOptions {
+                    if let options = attachmentMenuOptions, canShowAttachmentMenu {
                         ComposerAttachmentPanel(
                             options: options,
                             highlighted: $attachmentMenuHighlight,
@@ -1274,7 +1275,7 @@ private struct ConversationView: View {
                                 closeAttachmentMenu()
                                 attachmentMenuChoice = option
                             },
-                            onClose: closeAttachmentMenu
+                            onClose: closeAttachmentMenu, opener: attachmentButtonAnchor
                         )
                         .padding(.leading, ConversationFooterLayout.horizontalInset)
                         .padding(
@@ -1296,15 +1297,15 @@ private struct ConversationView: View {
                             && workspace.stagedVoiceMessage == nil
                             && ConversationFooterLayout.showsComposer(
                                 for: chat, isBlockedDirectPeer: isBlockedDirectPeer),
-                        pageOpacity: 0.9,
-                        onOutsideClick: closeComposerEmojiPicker
+                        pageOpacity: 0.9, opener: emojiButtonAnchor,
+                        onOutsideClick: { isComposerEmojiPickerPresented = false }
                     ) {
                         ChatEmojiPicker(
                             custom: workspace.editingMessageContext == nil
                                 ? CustomEmojiPickerContent.conversation(model) : nil,
                             quickReactions: workspace.quickReactions,
                             onEditQuickReactions: {
-                                closeComposerEmojiPicker()
+                                isComposerEmojiPickerPresented = false
                                 openPreferences()
                             },
                             startsAtCustomEmoji: composerEmojiPickerStartsAtCustom,
@@ -1320,11 +1321,8 @@ private struct ConversationView: View {
                     .padding(.bottom, floatingComposerHeight + 6)
                 }
                 .animation(.snappy(duration: 0.2), value: isComposerEmojiPickerPresented)
-                // A chat switch takes the panel away with the composer it belonged to.
-                .onChange(of: chat.id) { _, _ in
-                    isComposerEmojiPickerPresented = false
-                    isComposerExpanded = false
-                    attachmentMenuOptions = nil
+                .onChange(of: canShowAttachmentMenu) { _, canShow in
+                    if !canShow { dismissAttachmentMenu() }
                 }
             }
             .overlay {
@@ -1529,7 +1527,25 @@ private struct ConversationView: View {
         }
     }
 
+    private var canShowAttachmentMenu: Bool {
+        !workspace.isTimelineSelectionMode && !workspace.isRecordingVoiceMessage
+            && workspace.stagedVoiceMessage == nil && workspace.editingMessageContext == nil
+            && ConversationFooterLayout.showsComposer(for: chat, isBlockedDirectPeer: isBlockedDirectPeer)
+    }
+
+    private func dismissAttachmentMenu() {
+        attachmentMenuOptions = nil
+        attachmentMenuHighlight = nil
+        attachmentMenuChoice = nil
+    }
+
     private func invalidateConversationPresentation() {
+        composerEmojiInsertion = nil
+        cancelDictation(restoringDraft: false)
+        isComposerEmojiPickerPresented = false
+        isComposerExpanded = false
+        composerCaret.reset()
+        dismissAttachmentMenu()
         isPollComposerPresented = false
         imageGallery = nil
         isSharedMediaLibraryPresented = false
@@ -1611,11 +1627,15 @@ private struct ConversationView: View {
         // words arrive at the caret as they are heard (M-194).
         let showsTextField = !workspace.isRecordingVoiceMessage && workspace.stagedVoiceMessage == nil
         let showsDraftContext = workspace.editingMessageContext != nil || workspace.replyDraftContext != nil
+        let composerOwnsEscape =
+            !model.search.isActive && !workspace.isNewChatComposerVisible
+            && session.accountScope?.globalMessageSearch.isActive != true && imageGallery == nil
+            && !isSharedMediaLibraryPresented && sharedMediaViewer == nil && !workspace.isTimelineSelectionMode
         let draftContext = ComposerDraftContextView(
             editing: workspace.editingMessageContext,
             reply: workspace.replyDraftContext,
             isEmbedded: showsTextField,
-            replyClaimsEscape: workspace.isRecordingVoiceMessage && !model.search.isActive,
+            replyClaimsEscape: workspace.isRecordingVoiceMessage && composerOwnsEscape,
             onCancelReply: { workspace.cancelReply() }
         )
 
@@ -1675,8 +1695,9 @@ private struct ConversationView: View {
                             isEditing: workspace.editingMessageContext != nil
                         ) ? { isPollComposerPresented = true } : nil,
                         menuRequest: $attachmentMenuOptions,
-                        chosenOption: $attachmentMenuChoice
+                        chosenOption: $attachmentMenuChoice, anchor: attachmentButtonAnchor
                     )
+                    .id(workspace.selectedComposerDraftKey)
                 }
 
                 // One container, so the strip keeps its identity and scroll position while a
@@ -1821,6 +1842,7 @@ private struct ConversationView: View {
                                 showsSend: !workspace.canRecordVoiceMessage || workspace.isSending,
                                 isEditing: workspace.editingMessageContext != nil,
                                 canSend: workspace.canSend && editHasChanges(),
+                                emojiAnchor: emojiButtonAnchor,
                                 onEmoji: {
                                     if isComposerEmojiPickerPresented {
                                         closeComposerEmojiPicker()
@@ -1911,7 +1933,7 @@ private struct ConversationView: View {
                 durationSeconds: workspace.voiceRecordingDurationSeconds,
                 // As dictation does: Escape stops the take unless the search strip's field binds it,
                 // or a reply above still takes it first.
-                claimsEscape: !model.search.isActive && workspace.replyDraftContext == nil,
+                claimsEscape: composerOwnsEscape && workspace.replyDraftContext == nil,
                 onStop: {
                     Task { await workspace.finishVoiceRecording() }
                 },
@@ -1958,9 +1980,6 @@ private struct ConversationView: View {
 
     /// Opens the field's emoji panel above the composer, at the custom emoji when the + menu asked.
     private func openComposerEmojiPicker(atCustomEmoji: Bool) {
-        // A click on Emoji while the panel is open closes it as an outside click first; that same
-        // click must not open it again.
-        guard Date().timeIntervalSince(composerEmojiPickerClosedAt) > 0.35 else { return }
         composerEmojiPickerStartsAtCustom = atCustomEmoji
         isComposerEmojiPickerPresented = true
     }
@@ -1974,7 +1993,6 @@ private struct ConversationView: View {
     private func closeComposerEmojiPicker() {
         guard isComposerEmojiPickerPresented else { return }
         isComposerEmojiPickerPresented = false
-        composerEmojiPickerClosedAt = Date()
         composerFocusRequester.request()
     }
 
@@ -2202,6 +2220,7 @@ private struct ConversationView: View {
     private func sendComposer() {
         // Return follows Save: an edit whose text is unchanged has nothing to save.
         guard editHasChanges() else { return }
+        cancelDictation(restoringDraft: false)
         withAnimation(.snappy(duration: 0.22)) { isComposerExpanded = false }
         Task {
             switch await CustomEmojiComposerSend.send(workspace: workspace, conversation: model) {

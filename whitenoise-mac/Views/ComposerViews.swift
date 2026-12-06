@@ -36,6 +36,11 @@ final class ComposerCaretTracker {
     private var selection = NSRange(location: NSNotFound, length: 0)
     private var textLength = 0
 
+    func reset() {
+        selection = NSRange(location: NSNotFound, length: 0)
+        textLength = 0
+    }
+
     func update(selection: NSRange, textLength: Int) {
         self.selection = selection
         self.textLength = textLength
@@ -799,6 +804,12 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
             guard let coordinator, let textView else { return }
             coordinator.handleReturnKeySend(in: textView)
         }
+        textView.windowResizeHandler = { [weak coordinator, weak textView] in
+            guard let coordinator, let textView, coordinator.maxHeight > ComposerMessageInputMetrics.maxHeight else {
+                return
+            }
+            coordinator.updateMeasuredHeight(for: textView)
+        }
         textView.windowAttachHandler = { [weak coordinator, weak textView] in
             guard let coordinator, let textView else { return }
             coordinator.retryPendingFocus(in: textView)
@@ -1290,6 +1301,11 @@ final class ComposerTightSelectionLayoutManager: NSLayoutManager {
         for index in 0..<rectCount {
             var rect = rectArray[index]
             let point = NSPoint(x: rect.minX - origin.x + 0.5, y: rect.midY - origin.y)
+            if extraLineFragmentTextContainer === container, extraLineFragmentRect.contains(point) {
+                rect.size.width = min(rect.width, Self.emptyLineWidth)
+                rects.append(rect)
+                continue
+            }
             let glyph = glyphIndex(for: point, in: container)
             let used = lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
             let textEnd = used.maxX + origin.x
@@ -1308,6 +1324,7 @@ final class ComposerPasteInterceptingTextView: NSTextView {
     var mediaPasteHandler: (() -> Bool)?
     var returnKeySendHandler: (() -> Void)?
     var windowAttachHandler: (() -> Void)?
+    var windowResizeHandler: (() -> Void)?
     /// Whether the key being handled arrived while text was marked. The input context ends the
     /// composition before the key's command reaches the delegate, so `hasMarkedText()` is
     /// already false by then.
@@ -1315,7 +1332,16 @@ final class ComposerPasteInterceptingTextView: NSTextView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didResizeNotification, object: nil)
+        if let window {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(windowResized), name: NSWindow.didResizeNotification, object: window)
+        }
         windowAttachHandler?()
+    }
+
+    @objc private func windowResized() {
+        windowResizeHandler?()
     }
 
     override func paste(_ sender: Any?) {

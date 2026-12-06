@@ -254,6 +254,11 @@ private final class ChatEmojiRailTracker {
         resolve()
     }
 
+    func remove(key: String) {
+        entries.removeValue(forKey: key)
+        resolve()
+    }
+
     func scrolled(viewportHeight: CGFloat, isAtEnd: Bool) {
         self.viewportHeight = viewportHeight
         self.isAtEnd = isAtEnd
@@ -400,9 +405,6 @@ struct ChatEmojiPicker: View {
                     }
                 }
                 .pickerEscapeHandler(handleEscape)
-                // In the composer's glass window, Escape arrives as the window's cancel command,
-                // which the shortcut above never sees.
-                .onExitCommand(perform: handleEscape)
             }
         }
         .frame(width: ChatEmojiPickerMetrics.width, height: ChatEmojiPickerMetrics.height)
@@ -427,6 +429,7 @@ struct ChatEmojiPicker: View {
         // A query replaces the sections and clearing it rebuilds them at the top, so the rail starts
         // again from the first section until the grid reports otherwise.
         .onChange(of: query) { railTracker.reset() }
+        .onChange(of: isBrowsingEmojiSets) { railTracker.reset() }
         .onAppear {
             railTracker.onChange = { visibleSection = $0 }
         }
@@ -814,6 +817,7 @@ extension View {
         } action: { frame in
             tracker.sectionMoved(key: key, section: section, order: order, frame: frame)
         }
+        .onDisappear { tracker.remove(key: key) }
     }
 }
 

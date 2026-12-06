@@ -55,22 +55,30 @@ private struct WNPillFieldChrome: ViewModifier {
     @FocusState private var isFocused: Bool
 
     func body(content: Content) -> some View {
-        if rendering == .automatic, #available(macOS 27.0, *) {
-            content
-                .textFieldStyle(.bordered)
-                .textInputBorderShape(.capsule)
-        } else {
-            content
-                .textFieldStyle(.plain)
-                .focused($isFocused)
-                .padding(.horizontal, WNPillFieldMetrics.horizontalPadding)
-                .frame(minHeight: WNPillFieldMetrics.height(for: controlSize))
-                .background { MessagesSearchFieldBackground() }
-                .contentShape(Capsule(style: .continuous))
-                .overlay {
-                    if isFocused { WNPillFocusHalo(cornerRadius: nil) }
-                }
-        }
+        #if compiler(>=6.4)
+            if rendering == .automatic, #available(macOS 27.0, *) {
+                content
+                    .textFieldStyle(.bordered)
+                    .textInputBorderShape(.capsule)
+            } else {
+                fallback(content)
+            }
+        #else
+            fallback(content)
+        #endif
+    }
+
+    private func fallback(_ content: Content) -> some View {
+        content
+            .textFieldStyle(.plain)
+            .focused($isFocused)
+            .padding(.horizontal, WNPillFieldMetrics.horizontalPadding)
+            .frame(minHeight: WNPillFieldMetrics.height(for: controlSize))
+            .background { MessagesSearchFieldBackground() }
+            .contentShape(Capsule(style: .continuous))
+            .overlay {
+                if isFocused { WNPillFocusHalo(cornerRadius: nil) }
+            }
     }
 }
 

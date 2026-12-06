@@ -18,17 +18,20 @@ import SwiftUI
 struct ComposerSurfaceEventMonitor: NSViewRepresentable {
     /// A click anywhere in the window outside this view's frame.
     let onOutsideClick: () -> Void
+    var opener: ComposerControlAnchor? = nil
     /// A key press. Return true to consume it.
     var onKeyDown: (NSEvent) -> Bool = { _ in false }
 
     func makeNSView(context: Context) -> MonitorView {
         let view = MonitorView()
+        view.opener = opener
         view.onOutsideClick = onOutsideClick
         view.onKeyDown = onKeyDown
         return view
     }
 
     func updateNSView(_ view: MonitorView, context: Context) {
+        view.opener = opener
         view.onOutsideClick = onOutsideClick
         view.onKeyDown = onKeyDown
     }
@@ -40,12 +43,15 @@ struct ComposerSurfaceEventMonitor: NSViewRepresentable {
     final class MonitorView: NSView {
         var onOutsideClick: () -> Void = {}
         var onKeyDown: (NSEvent) -> Bool = { _ in false }
+        var opener: ComposerControlAnchor?
         private var monitor: Any?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             stopMonitoring()
-            guard window != nil else { return }
+            guard let window else { return }
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(windowResignedKey), name: NSWindow.didResignKeyNotification, object: window)
             monitor = NSEvent.addLocalMonitorForEvents(
                 matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]
             ) { [weak self] event in
@@ -54,16 +60,20 @@ struct ComposerSurfaceEventMonitor: NSViewRepresentable {
                     return self.onKeyDown(event) ? nil : event
                 }
                 let point = self.convert(event.locationInWindow, from: nil)
-                if !self.bounds.contains(point) {
-                    // After the event, so a click on the control that opened the surface is not
-                    // read as a second open.
+                if !self.bounds.contains(point), self.opener?.contains(event) != true {
+                    // Let the clicked control handle its event before dismissing the panel.
                     DispatchQueue.main.async { self.onOutsideClick() }
                 }
                 return event
             }
         }
 
+        @objc private func windowResignedKey() {
+            onOutsideClick()
+        }
+
         func stopMonitoring() {
+            NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
             if let monitor {
                 NSEvent.removeMonitor(monitor)
             }
@@ -171,6 +181,7 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
     /// dense surface (the emoji grid): dark bubbles behind it would otherwise show through as bands
     /// between the rows. The glass keeps its rim and shadow around it.
     var pageOpacity: Double = 0
+    var opener: ComposerControlAnchor? = nil
     let onOutsideClick: () -> Void
     @ViewBuilder let content: () -> Content
 
@@ -184,6 +195,7 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
 
     func updateNSView(_ view: AnchorView, context: Context) {
         let coordinator = context.coordinator
+        coordinator.opener = opener
         coordinator.onOutsideClick = onOutsideClick
         if isPresented {
             let shape = RoundedRectangle(cornerRadius: ComposerGlassPanel.cornerRadius, style: .continuous)
@@ -230,6 +242,7 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
     @MainActor
     final class Coordinator {
         var onOutsideClick: () -> Void = {}
+        var opener: ComposerControlAnchor?
         private var panel: NSPanel?
         private var hosting: NSHostingView<AnyView>?
         private weak var anchor: NSView?
@@ -293,20 +306,26 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]) {
                 [weak self] event in
                 MainActor.assumeIsolated {
-                    guard let self, let panel = self.panel, event.window !== panel else { return }
-                    // After the event, so a click on the control that opened the surface is not
-                    // read as a second open.
+                    guard let self, let panel = self.panel, let target = event.window,
+                        target !== panel, target.sheetParent !== panel, target.parent !== panel,
+                        panel.attachedSheet == nil, target.level.rawValue < NSWindow.Level.popUpMenu.rawValue,
+                        self.opener?.contains(event) != true
+                    else { return }
+                    // Let the clicked control handle its event before dismissing the panel.
                     DispatchQueue.main.async { self.onOutsideClick() }
                 }
                 return event
             }
-            for name in [NSWindow.didResignKeyNotification, NSWindow.willCloseNotification] {
+            for window in [parent, panel] {
                 observers.append(
-                    NotificationCenter.default.addObserver(forName: name, object: parent, queue: .main) {
-                        [weak self] _ in
-                        MainActor.assumeIsolated {
-                            // The surface taking key from its window is not a reason to close.
-                            guard let self, NSApp.keyWindow !== self.panel else { return }
+                    NotificationCenter.default.addObserver(
+                        forName: NSWindow.didResignKeyNotification, object: window, queue: .main
+                    ) { [weak self, weak panel, weak parent] _ in
+                        DispatchQueue.main.async {
+                            guard let self, let panel, self.panel === panel, panel.attachedSheet == nil,
+                                NSApp.keyWindow !== panel, NSApp.keyWindow !== parent,
+                                NSApp.keyWindow?.sheetParent !== panel, NSApp.keyWindow?.parent !== panel
+                            else { return }
                             self.onOutsideClick()
                         }
                     })
@@ -325,7 +344,15 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
             let size = hosting.fittingSize
             let point = parent.convertPoint(
                 toScreen: anchor.convert(NSPoint(x: anchor.bounds.maxX, y: anchor.bounds.maxY), to: nil))
-            let frame = NSRect(x: point.x - size.width, y: point.y, width: size.width, height: size.height).integral
+            let bounds = parent.screen.map { parent.frame.intersection($0.visibleFrame) } ?? parent.frame
+            guard !bounds.isNull, !bounds.isEmpty else { return }
+            let width = min(size.width, bounds.width)
+            let height = min(size.height, bounds.height)
+            let frame = NSRect(
+                x: max(bounds.minX, min(point.x - width, bounds.maxX - width)),
+                y: max(bounds.minY, min(point.y, bounds.maxY - height)),
+                width: width, height: height
+            ).integral
             if panel.frame != frame {
                 panel.setFrame(frame, display: true)
                 panel.invalidateShadow()

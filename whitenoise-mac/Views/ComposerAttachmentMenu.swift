@@ -114,10 +114,7 @@ struct ComposerAttachmentMenu: View {
     @Binding var chosenOption: ComposerAttachmentOption?
 
     @State private var popoverPage: ComposerAttachmentPopoverPage?
-    /// When the panel last closed. A click on the circle's ✕ closes the panel as an outside click
-    /// first; that same click must not open it again.
-    @State private var menuClosedAt = Date.distantPast
-    @State private var anchor = ComposerAttachmentMenuAnchor()
+    var anchor = ComposerControlAnchor()
 
     private var availableOptions: [ComposerAttachmentOption] {
         ComposerAttachmentOption.available(
@@ -153,14 +150,11 @@ struct ComposerAttachmentMenu: View {
         .onChange(of: isDisabled) { _, disabled in
             if disabled { menuRequest = nil }
         }
-        .onChange(of: menuRequest == nil) { _, closed in
-            if closed { menuClosedAt = Date() }
-        }
         .onChange(of: chosenOption) { _, option in
             guard let option else { return }
             chosenOption = nil
-            // Once the panel has gone, so a picker or panel never opens over it still fading.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { select(option) }
+            guard !isDisabled, availableOptions.contains(option) else { return }
+            select(option)
         }
     }
 
@@ -169,7 +163,6 @@ struct ComposerAttachmentMenu: View {
             withAnimation(.snappy(duration: 0.24)) { menuRequest = nil }
             return
         }
-        guard Date().timeIntervalSince(menuClosedAt) > 0.35 else { return }
         open()
     }
 
@@ -215,7 +208,7 @@ struct ComposerAttachmentMenu: View {
 /// The `+`'s 36 pt glass circle, the size of the one-line field beside it. While the menu is
 /// open the `+` turns into a ✕ in place, which closes it (M-191).
 private struct ComposerAttachmentCircle: View {
-    let anchor: ComposerAttachmentMenuAnchor
+    let anchor: ComposerControlAnchor
     let isDisabled: Bool
     let isMenuOpen: Bool
     let open: () -> Void
@@ -233,7 +226,7 @@ private struct ComposerAttachmentCircle: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .background(ComposerAttachmentMenuAnchorView(anchor: anchor))
+        .background(ComposerControlAnchorView(anchor: anchor))
         .disabled(isDisabled)
         .help(title)
         .accessibilityLabel(title)
@@ -273,6 +266,7 @@ struct ComposerAttachmentPanel: View {
     @Binding var highlighted: ComposerAttachmentOption?
     let onSelect: (ComposerAttachmentOption) -> Void
     let onClose: () -> Void
+    var opener: ComposerControlAnchor? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -295,7 +289,7 @@ struct ComposerAttachmentPanel: View {
         .frame(width: ComposerAttachmentPanelMetrics.width, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .background {
-            ComposerSurfaceEventMonitor(onOutsideClick: onClose, onKeyDown: handleKey)
+            ComposerSurfaceEventMonitor(onOutsideClick: onClose, opener: opener, onKeyDown: handleKey)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.string("Add attachment"))
@@ -380,8 +374,13 @@ private struct ComposerAttachmentPanelRow: View {
 
 /// Holds the AppKit view the `+` menu is positioned from, and builds and runs the menu.
 @MainActor
-private final class ComposerAttachmentMenuAnchor {
+final class ComposerControlAnchor {
     weak var view: NSView?
+
+    func contains(_ event: NSEvent) -> Bool {
+        guard let view, let window = view.window, event.window === window else { return false }
+        return view.bounds.contains(view.convert(event.locationInWindow, from: nil))
+    }
 
     /// Between the control's top edge and the menu's bottom edge.
     private static let gap: CGFloat = 6
@@ -448,8 +447,8 @@ private final class ComposerAttachmentMenuTarget: NSObject {
 }
 
 /// A zero-content view behind the `+` control, so the menu can be positioned from its frame.
-private struct ComposerAttachmentMenuAnchorView: NSViewRepresentable {
-    let anchor: ComposerAttachmentMenuAnchor
+struct ComposerControlAnchorView: NSViewRepresentable {
+    let anchor: ComposerControlAnchor
 
     func makeNSView(context: Context) -> NSView {
         let view = NSView(frame: .zero)

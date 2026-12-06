@@ -24,6 +24,7 @@ struct ComposerTrailingControls: View {
     let showsSend: Bool
     let isEditing: Bool
     let canSend: Bool
+    var emojiAnchor: ComposerControlAnchor? = nil
     let onEmoji: () -> Void
     let onVoiceMessage: () -> Void
     let onDictate: () -> Void
@@ -41,6 +42,9 @@ struct ComposerTrailingControls: View {
                 accessibilityIdentifier: "composer.emoji",
                 action: onEmoji
             )
+            .background {
+                if let emojiAnchor { ComposerControlAnchorView(anchor: emojiAnchor) }
+            }
 
             if showsVoiceMessage, !isEditing {
                 // The iOS composer's voice symbol; the microphone is Dictate's.

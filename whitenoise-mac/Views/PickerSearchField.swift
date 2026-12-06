@@ -80,6 +80,7 @@ extension View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
+        .onExitCommand(perform: action)
     }
 
     /// An opaque system page behind a picker popover's content, so the transcript's high-contrast
