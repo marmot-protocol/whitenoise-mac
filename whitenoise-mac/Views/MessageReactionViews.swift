@@ -425,6 +425,10 @@ nonisolated struct MessageInlineActionPresentation: Equatable, Sendable {
     var isHoveringRow = false
     /// The pointer is over the strip itself, which can overhang the row's edge on a short bubble.
     var isHoveringStrip = false
+    /// When the quick reactions last closed. A click on the held React closes them through the
+    /// panel's outside-click monitor before the button's own action runs, so the button ignores a
+    /// press that lands within a moment of that close instead of opening them again.
+    var reactionPickerClosedAt = Date.distantPast
 
     func isPresented(_ popover: Popover, for messageID: String) -> Bool {
         self.popover == popover && self.messageID == messageID

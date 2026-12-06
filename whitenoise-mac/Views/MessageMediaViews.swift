@@ -3614,6 +3614,8 @@ struct MessageInlineActions: View {
                 if message.canReact {
                     let isPickerOpen = presentation.isPresented(.reactionPicker, for: message.id)
                     Button {
+                        // A second click on the held React closes them (the panel already did).
+                        guard Date().timeIntervalSince(presentation.reactionPickerClosedAt) > 0.35 else { return }
                         presentation.setPresented(true, .reactionPicker, for: message.id)
                     } label: {
                         // Held in its pressed look while the quick reactions it opened are up, as the
@@ -3628,7 +3630,10 @@ struct MessageInlineActions: View {
                         isPresented: isPickerOpen,
                         placement: .aboveCentered,
                         cornerRadius: QuickReactionPicker.capsuleRadius,
-                        onClose: { [message] in presentation.setPresented(false, .reactionPicker, for: message.id) }
+                        onClose: { [message] in
+                            presentation.reactionPickerClosedAt = Date()
+                            presentation.setPresented(false, .reactionPicker, for: message.id)
+                        }
                     ) {
                         MessageEmojiPickerPopover(
                             selectedEmojis: MessageReactionPick.selectedEmojis(in: message.reactions),
