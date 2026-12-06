@@ -133,7 +133,11 @@ struct SettingsSidebarView: View {
                     onDismiss: dismissSwitcher,
                     onResign: { setSwitcherOpen(false) }
                 )
-                .sidebarFootGlass(cornerRadius: SettingsSidebarProfileCardMetrics.cornerRadius)
+                // The profile card's own surface, so the panel reads as part of it.
+                .background(
+                    Color(nsColor: .controlBackgroundColor),
+                    in: RoundedRectangle(cornerRadius: SettingsSidebarProfileCardMetrics.cornerRadius, style: .continuous)
+                )
                 .fixedSize(horizontal: false, vertical: true)
                 .shadow(color: Color(nsColor: .shadowColor).opacity(0.18), radius: 16, y: 4)
                 .frame(width: cardFrame.width)
@@ -170,6 +174,9 @@ struct SettingsSidebarView: View {
     }
 
     private func dismissSwitcher() {
+        // Only an open panel's close counts: a monitor still winding down with the closed panel
+        // must not make the next click on Switch Profile look like the one that closed it.
+        guard isSwitcherOpen else { return }
         // The outside-click monitor runs before the click becomes the current event, so the clock,
         // not the event, says when.
         switcherClosedAt = ProcessInfo.processInfo.systemUptime
