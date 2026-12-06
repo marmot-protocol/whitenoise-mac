@@ -61,11 +61,8 @@ struct ContentView: View {
             .modifier(DeviceUnlinkAlertHost(isEnabled: !showsAddProfileSheet))
             // Driven by the onboarding state alone: Cancel and finishing both end it there.
             .sheet(isPresented: .constant(showsAddProfileSheet)) {
-                AddProfileSheet(
-                    onboarding: currentAccountScope?.onboarding,
-                    showsNewProfileSetup: addProfile.showsNewProfileSetup(in: workspace)
-                )
-                .environment(\.locale, workspace.preferredLocale)
+                AddProfileSheet(addProfile: addProfile, onboarding: currentAccountScope?.onboarding)
+                    .environment(\.locale, workspace.preferredLocale)
             }
             .accountWipeReportAlert(session, isEnabled: !showsAddProfileSheet)
             // Held while Add Profile is up, neither shown nor put off, and asked once it closes.
@@ -268,11 +265,12 @@ private struct MainWindowRegistration: NSViewRepresentable {
 
 /// Add Profile and its account setup share the same sheet (S08, M-108).
 private struct AddProfileSheet: View {
+    @Environment(WorkspaceState.self) private var workspace
+    let addProfile: AddProfileSheetModel
     let onboarding: OnboardingCoordinator?
-    let showsNewProfileSetup: Bool
 
     var body: some View {
-        OnboardingView(model: showsNewProfileSetup ? onboarding : nil, showsNewProfileSetup: showsNewProfileSetup)
+        OnboardingView(model: addProfile.showsNewProfileSetup(in: workspace) ? onboarding : nil, addProfile: addProfile)
             .environment(\.onboardingPresentation, .sheet)
             .modifier(DeviceUnlinkAlertHost(isEnabled: true))
             .modifier(AccountWipeReportAlertHost())
@@ -282,7 +280,7 @@ private struct AddProfileSheet: View {
 }
 
 #Preview("Add Profile sheet") {
-    AddProfileSheet(onboarding: nil, showsNewProfileSetup: false)
+    AddProfileSheet(addProfile: AddProfileSheetModel(), onboarding: nil)
         .environment(WorkspaceState.preview())
         .environment(SessionState())
 }

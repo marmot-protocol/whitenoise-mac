@@ -23,6 +23,8 @@ struct OnboardingSignInView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(SessionState.self) private var session
 
+    var addProfile: AddProfileSheetModel?
+
     private var draft: LoginIdentityDraft {
         LoginIdentityDraft(workspace.loginIdentity)
     }
@@ -97,6 +99,8 @@ struct OnboardingSignInView: View {
             // after which signing in again links this Mac anew.
             if let unlinked = await workspace.login() {
                 session.deviceUnlinks.present(unlinked)
+            } else {
+                addProfile?.didFinishSignIn(in: workspace)
             }
         }
     }

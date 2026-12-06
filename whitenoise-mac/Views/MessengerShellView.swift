@@ -22,8 +22,7 @@ struct MessengerShellView: View {
     }
 
     private var showsChatsUnderAddProfile: Bool {
-        isCoveredByAddProfile && !addProfile.showsNewProfileSetup(in: workspace)
-            && workspace.activeAccount?.signedOut == false
+        addProfile.coversOrigin(in: workspace) && workspace.activeAccount?.signedOut == false
     }
 
     private var sidebarVisibility: Binding<NavigationSplitViewVisibility> {
@@ -187,8 +186,7 @@ private struct DetailPaneView: View {
     /// Under the Add Profile sheet the pane keeps what it showed before: the chats, or the profile
     /// chooser it was opened from.
     private var shownPhase: WorkspaceState.Phase {
-        addProfile.isPresented(in: workspace) && !addProfile.showsNewProfileSetup(in: workspace)
-            ? .ready : workspace.phase
+        addProfile.coversOrigin(in: workspace) ? .ready : workspace.phase
     }
 
     var body: some View {
@@ -197,8 +195,8 @@ private struct DetailPaneView: View {
             case .bootstrapping:
                 StartupView()
             case .onboarding:
-                if addProfile.showsNewProfileSetup(in: workspace) {
-                    // The new profile’s setup is in the sheet until the existing flow enters chats.
+                if addProfile.isPresented(in: workspace) {
+                    // Once the origin changes, the active form or setup belongs to the sheet.
                     Color.clear
                 } else {
                     OnboardingView(model: session.accountScope?.onboarding)

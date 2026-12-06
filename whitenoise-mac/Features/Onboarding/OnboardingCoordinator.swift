@@ -8,6 +8,8 @@ import Observation
 @Observable
 final class OnboardingCoordinator {
     private(set) var snapshot: OnboardingSnapshotFfi?
+    /// The initial read may return no checkpoint. Add Profile can then offer sign-in again.
+    private(set) var hasReadCheckpoint = false
     private(set) var recoveryRequired = false
     private(set) var isBusy = false {
         didSet {
@@ -344,6 +346,7 @@ final class OnboardingCoordinator {
                 )
             }
             try Task.checkCancellation()
+            hasReadCheckpoint = true
             guard let restoredSnapshot = restored.0 else {
                 snapshot = nil
                 reviewingStep = nil

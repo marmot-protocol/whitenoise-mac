@@ -540,6 +540,9 @@ struct SettingsTests: WorkspaceTestSupport {
         state.activeAccountId = nextAccount.id
         sheet.synchronize(with: state)
         #expect(sheet.isPresented(in: state))
+        // The same identity change could come from an unlink or a partially completed Sign Up.
+        #expect(!sheet.showsNewProfileSetup(in: state))
+        sheet.didFinishSignIn(in: state)
         #expect(sheet.showsNewProfileSetup(in: state))
 
         state.phase = .ready
