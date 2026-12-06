@@ -695,7 +695,7 @@ private struct MessageReactionAddButton: View {
         .help(L10n.string("React"))
         // Above, in the same tail-less glass as the details around it.
         .messageGlassPanel(
-            isPresented: isPickerPresented, placement: .above, onClose: { isPickerPresented = false }
+            isPresented: isPickerPresented, placement: .above, isDense: false, onClose: { isPickerPresented = false }
         ) {
             QuickReactionPicker(
                 emojis: quickReactions, selectedEmojis: selectedEmojis, customEmoji: customEmoji

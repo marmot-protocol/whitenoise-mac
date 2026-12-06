@@ -3556,28 +3556,6 @@ struct MessageInlineActions: View {
                     MessageInlineActionIcon(systemName: "face.smiling", label: L10n.string("React"))
                 }
                 .buttonStyle(.plain)
-                // Sideways into the open transcript, as the full picker opens: past a received
-                // message's trailing edge, a sent one's leading edge. Above, it would cover the
-                // previous message and this one's sender name. Kept inside the window where that
-                // side lacks the room.
-                .messageGlassPanel(
-                    isPresented: presentation.isPresented(.reactionPicker, for: message.id),
-                    isOutgoing: message.isOutgoing,
-                    onClose: { [message] in presentation.setPresented(false, .reactionPicker, for: message.id) }
-                ) {
-                    MessageEmojiPickerPopover(
-                        selectedEmojis: MessageReactionPick.selectedEmojis(in: message.reactions),
-                        customEmoji: customEmoji,
-                        onMoreEmoji: {
-                            $presentation.handOffToFullEmojiPicker(from: .reactionPicker, for: message.id)
-                        }
-                    ) { [message] emoji in
-                        // Only the message that opened the picker takes its pick.
-                        guard presentation.acceptsReactionPick(for: message.id) else { return }
-                        presentation.setPresented(false, .reactionPicker, for: message.id)
-                        onReactionPick(emoji)
-                    }
-                }
                 .help(L10n.string("React"))
             }
 
@@ -3625,6 +3603,29 @@ struct MessageInlineActions: View {
             }
         }
         .fixedSize(horizontal: true, vertical: true)
+        // Sideways into the open transcript from the whole strip, not the React button: past a
+        // received message's trailing edge, a sent one's leading edge, so it never lands on Reply
+        // or More. Above, it would cover the previous message and this one's sender name. Kept
+        // inside the transcript where that side lacks the room.
+        .messageGlassPanel(
+            isPresented: presentation.isPresented(.reactionPicker, for: message.id),
+            isOutgoing: message.isOutgoing,
+            isDense: false,
+            onClose: { [message] in presentation.setPresented(false, .reactionPicker, for: message.id) }
+        ) {
+            MessageEmojiPickerPopover(
+                selectedEmojis: MessageReactionPick.selectedEmojis(in: message.reactions),
+                customEmoji: customEmoji,
+                onMoreEmoji: {
+                    $presentation.handOffToFullEmojiPicker(from: .reactionPicker, for: message.id)
+                }
+            ) { [message] emoji in
+                // Only the message that opened the picker takes its pick.
+                guard presentation.acceptsReactionPick(for: message.id) else { return }
+                presentation.setPresented(false, .reactionPicker, for: message.id)
+                onReactionPick(emoji)
+            }
+        }
         // The strip can overhang a short bubble's row; pointing at that part keeps it up too.
         .onHover { presentation.isHoveringStrip = $0 }
         // Only the hover flag: an open popover belongs to the bubble and survives the strip.
@@ -3806,6 +3807,7 @@ struct MessageReactionHoldModifier: ViewModifier {
             .messageGlassPanel(
                 isPresented: presentation.isPresented(.reactionBar, for: message.id),
                 isOutgoing: message.isOutgoing,
+                isDense: false,
                 onClose: { [message] in presentation.setPresented(false, .reactionBar, for: message.id) }
             ) {
                 MessageEmojiPickerPopover(

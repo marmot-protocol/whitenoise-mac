@@ -176,6 +176,9 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
     /// Scrolling anywhere in the conversation's window asks to close it too: a surface opened from
     /// a message, which the scroll carries away.
     var closesOnScroll = false
+    /// A hairline in the separator color around the glass, for a light surface opened over the
+    /// transcript, whose rim alone is too faint against the white page.
+    var drawsHairline = false
     let onClose: () -> Void
     @ViewBuilder let content: () -> Content
 
@@ -199,6 +202,11 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
                     content()
                         .background(Color(nsColor: .windowBackgroundColor).opacity(pageOpacity), in: shape)
                         .clipShape(shape)
+                        .overlay {
+                            if drawsHairline {
+                                shape.strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5)
+                            }
+                        }
                         .environment(\.self, context.environment)
                 ),
                 from: view
@@ -332,19 +340,55 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
                         }
                     })
             }
+            // Key moving from the surface to another window (Settings, another app's) closes it too:
+            // the conversation's window already gave key to the surface, so it reports nothing.
+            observers.append(
+                NotificationCenter.default.addObserver(
+                    forName: NSWindow.didResignKeyNotification, object: panel, queue: .main
+                ) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        DispatchQueue.main.async {
+                            guard let self, let panel = self.panel else { return }
+                            let key = NSApp.keyWindow
+                            // Back to the conversation (a click there closes it on its own) or into a
+                            // surface opened from this one keeps it.
+                            if key === parent { return }
+                            if let key, sequence(first: key, next: { $0.parent }).contains(where: { $0 === panel }) {
+                                return
+                            }
+                            self.onClose()
+                        }
+                    }
+                })
+            observers.append(
+                NotificationCenter.default.addObserver(
+                    forName: NSApplication.didResignActiveNotification, object: NSApp, queue: .main
+                ) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.onClose() }
+                })
             observers.append(
                 NotificationCenter.default.addObserver(
                     forName: NSWindow.didResizeNotification, object: parent, queue: .main
                 ) { [weak self] _ in
                     MainActor.assumeIsolated { self?.reposition() }
                 })
-            // A message the surface opened from moves when the transcript scrolls under it.
+            // A message the surface opened from moves when the transcript scrolls under it; one
+            // scrolled out of sight (a jump, a scroller drag) takes the surface with it.
             if let clip = anchor.enclosingScrollView?.contentView {
                 observers.append(
                     NotificationCenter.default.addObserver(
                         forName: NSView.boundsDidChangeNotification, object: clip, queue: .main
                     ) { [weak self] _ in
-                        MainActor.assumeIsolated { self?.reposition() }
+                        MainActor.assumeIsolated {
+                            guard let self, let anchor = self.anchor else { return }
+                            if self.closesOnScroll, !clip.documentVisibleRect.intersects(
+                                anchor.convert(anchor.bounds, to: clip.documentView))
+                            {
+                                self.onClose()
+                            } else {
+                                self.reposition()
+                            }
+                        }
                     })
             }
         }
@@ -363,11 +407,17 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
                 // The outermost window's content area, so a surface opened from another one is kept
                 // inside the conversation's window rather than inside its opener.
                 let root = sequence(first: parent, next: { $0.parent }).reduce(parent) { $1 }
+                var bounds = root.convertToScreen(root.contentLayoutRect)
+                // A message's surface stays over the transcript it opened from, never over the
+                // sidebar beside it (M-200).
+                if closesOnScroll, parent === root, let scroll = anchor.enclosingScrollView {
+                    bounds = bounds.intersection(parent.convertToScreen(scroll.convert(scroll.bounds, to: nil)))
+                }
                 frame = placement.clampedFrame(
                     size: size,
                     anchor: parent.convertToScreen(anchorRect),
                     isLeftToRight: anchor.userInterfaceLayoutDirection == .leftToRight,
-                    bounds: root.convertToScreen(root.contentLayoutRect)
+                    bounds: bounds
                 )
             }
             if panel.frame != frame {
@@ -454,19 +504,24 @@ extension View {
     func messageGlassPanel<Panel: View>(
         isPresented: Bool,
         isOutgoing: Bool,
+        isDense: Bool = true,
         onClose: @escaping () -> Void,
         @ViewBuilder content: @escaping () -> Panel
     ) -> some View {
         messageGlassPanel(
-            isPresented: isPresented, placement: .beside(isOutgoing ? .leading : .trailing),
+            isPresented: isPresented, placement: .beside(isOutgoing ? .leading : .trailing), isDense: isDense,
             onClose: onClose, content: content)
     }
 
     /// `messageGlassPanel` at another placement: a picker opened from inside one of those surfaces.
     /// Scrolling the conversation closes it, as it closes the surface it came from.
+    ///
+    /// `isDense` lays the near-opaque page under a grid or list (the full picker, the details); a
+    /// single row of quick reactions stays clear glass. Both carry the hairline edge.
     func messageGlassPanel<Panel: View>(
         isPresented: Bool,
         placement: ComposerGlassPlacement,
+        isDense: Bool = true,
         onClose: @escaping () -> Void,
         @ViewBuilder content: @escaping () -> Panel
     ) -> some View {
@@ -474,8 +529,9 @@ extension View {
             ComposerGlassWindow(
                 isPresented: isPresented,
                 placement: placement,
-                pageOpacity: 0.9,
+                pageOpacity: isDense ? 0.9 : 0,
                 closesOnScroll: true,
+                drawsHairline: true,
                 onClose: onClose,
                 content: content
             )
