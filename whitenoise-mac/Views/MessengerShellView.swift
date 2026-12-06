@@ -728,17 +728,19 @@ private enum JumpToLatestLayout {
     static let trailing: CGFloat = TranscriptRowHighlight.transcriptSideMargin
     /// Above the composer's top edge.
     static let composerGap: CGFloat = 12
-    /// Above the window's bottom edge while selecting, when the composer is hidden.
-    static let selectingBottomInset: CGFloat = 18
+    /// The least room above the window's bottom edge, when nothing is measured below the transcript.
+    static let minimumBottomInset: CGFloat = 18
 
     /// While selecting, the button also clears the column the selection marks are drawn in.
     static func trailingInset(isSelecting: Bool) -> CGFloat {
         trailing + (isSelecting ? MessageSelectionMark.columnWidth : 0)
     }
 
-    /// Above the composer's top edge or, while selecting, the window's bottom edge.
+    /// Above the footer: the composer, or whatever stands in its place.
     static func bottomInset(isSelecting: Bool, composerHeight: CGFloat) -> CGFloat {
-        isSelecting ? selectingBottomInset : composerHeight + composerGap
+        // The footer is measured in every mode, selection's own bar included, so the button clears
+        // whatever stands in the composer's place.
+        max(minimumBottomInset, composerHeight + composerGap)
     }
 
     /// The button's place over the transcript, for the hover actions it covers.
@@ -924,8 +926,7 @@ private struct ConversationView: View {
             searchMatchMessageId: searchMatchMessageId,
             searchHighlight: searchHighlight,
             context: rowContext,
-            footerHeight: workspace.isTimelineSelectionMode
-                ? 28 : max(28, floatingComposerHeight + TranscriptEdgeFadeContainer.composerClearance)
+            footerHeight: max(28, floatingComposerHeight + TranscriptEdgeFadeContainer.composerClearance)
         )
         let threadRows = openThreadId.map { id in
             TranscriptRow.threadRows(
@@ -933,8 +934,7 @@ private struct ConversationView: View {
                 searchMatchMessageId: searchMatchMessageId,
                 searchHighlight: searchHighlight,
                 context: rowContext,
-                footerHeight: workspace.isTimelineSelectionMode
-                    ? 28 : max(28, floatingComposerHeight + TranscriptEdgeFadeContainer.composerClearance)
+                footerHeight: max(28, floatingComposerHeight + TranscriptEdgeFadeContainer.composerClearance)
             )
         }
         // On macOS 26 the footer renders in its own `NSHostingView`, which sees this view's state
