@@ -22,7 +22,7 @@ struct PendingOutgoingMessageBubble: View {
     let timestampLocale: Locale
 
     private let maxContentWidth: CGFloat = 660
-    private let bubbleGutter: CGFloat = 72
+    private let bubbleGutter = MessageBubble.openSideReserve
 
     var body: some View {
         content
@@ -419,7 +419,7 @@ struct PendingOutgoingTextBubble: View {
     let timestampLocale: Locale
 
     private let maxContentWidth: CGFloat = 660
-    private let bubbleGutter: CGFloat = 72
+    private let bubbleGutter = MessageBubble.openSideReserve
 
     var body: some View {
         VStack(alignment: .trailing, spacing: MessageRowContentStack.footerGap) {
