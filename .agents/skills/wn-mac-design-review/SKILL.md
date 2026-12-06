@@ -47,8 +47,7 @@ Then ask, on the lines the diff touches:
    one already available on 15.6 needs none. Check doubtful ones in Apple's API reference.
 7. **Behavior unchanged:** same actions, consent, account target, drafts, attachments and data.
 
-A documented Mac adaptation in the guide is not an iOS consistency defect. Deliberate color
-exceptions (destructive, focus, links, avatars, emoji) are not monochrome violations. Old mockups and
+A documented Mac adaptation in the guide is not an iOS consistency defect. Use F07 for permitted colors, including the red recording, failed-send and urgent-fix states. Old mockups and
 existing code are evidence of the current state, not requirements. Native controls keep their
 existing accessibility support.
 
