@@ -3252,7 +3252,7 @@ struct MessageRowAction: Identifiable {
                 workspace.beginMessageSelection(message)
                 dismiss()
             })
-        if message.canForward {
+        if message.canForward(at: now) {
             actions.append(
                 MessageRowAction(
                     kind: .forward, title: L10n.string("Forward"), systemImage: "arrowshape.turn.up.right", role: nil
