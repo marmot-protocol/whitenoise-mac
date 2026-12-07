@@ -86,7 +86,9 @@ private struct ConversationSelectionActions: View {
     var body: some View {
         let workspace = messenger.workspace
         let messages = workspace.selectedTimelineMessagesForAction
-        let canForward = messages.contains(where: \.canForward)
+        let deliveryDeadlines = messages.filter(\.isPendingDelivery).map {
+            $0.sentAt.addingTimeInterval(MessageItem.pendingDeliveryGrace)
+        }
         let deletion = SelectedMessagesDeletion(workspace: workspace, chat: chat)
         // Delete acts on the whole selection or not at all: one message the user cannot delete
         // for everyone disables it. Counted against every selected id, so a selected row that has
@@ -97,18 +99,21 @@ private struct ConversationSelectionActions: View {
             && !isDeletingSelection
 
         HStack(spacing: 8) {
-            Button {
-                guard messenger.activeChat(matching: chat.id) != nil else { return }
-                workspace.startForwarding(messages)
-            } label: {
-                ConversationSelectionBarIcon(systemName: "arrowshape.turn.up.right")
+            TimelineView(.explicit(([Date.distantPast] + deliveryDeadlines).sorted())) { _ in
+                let canForward = messages.contains(where: \.canForward)
+                Button {
+                    guard messenger.activeChat(matching: chat.id) != nil else { return }
+                    workspace.startForwarding(workspace.selectedTimelineMessagesForAction)
+                } label: {
+                    ConversationSelectionBarIcon(systemName: "arrowshape.turn.up.right")
+                }
+                .buttonStyle(.plain)
+                .help(L10n.string("Forward", locale: locale))
+                .accessibilityLabel(L10n.string("Forward", locale: locale))
+                .disabled(!canForward)
+                .opacity(canForward ? 1 : 0.45)
+                .accessibilityIdentifier("conversation.selection.forward")
             }
-            .buttonStyle(.plain)
-            .help(L10n.string("Forward", locale: locale))
-            .accessibilityLabel(L10n.string("Forward", locale: locale))
-            .disabled(!canForward)
-            .opacity(canForward ? 1 : 0.45)
-            .accessibilityIdentifier("conversation.selection.forward")
 
             Button {
                 guard messenger.activeChat(matching: chat.id) != nil else { return }
