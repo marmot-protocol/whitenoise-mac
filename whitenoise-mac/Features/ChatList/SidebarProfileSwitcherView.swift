@@ -118,7 +118,8 @@ struct SidebarProfileSwitcherView: View {
                         // A true capsule at rest (C15); the panel keeps its radius and the glass
                         // morphs between the two.
                         .profileSwitcherGlass(
-                            namespace: glassNamespace, cornerRadius: MessagesLayout.sidebarFootBarHeight / 2)
+                            namespace: glassNamespace, cornerRadius: MessagesLayout.sidebarFootBarHeight / 2
+                        )
                         .help(activeAccount?.displayName ?? L10n.string("Choose a profile", locale: locale))
                         .accessibilityLabel(
                             activeAccount?.displayName ?? L10n.string("Choose a profile", locale: locale)
