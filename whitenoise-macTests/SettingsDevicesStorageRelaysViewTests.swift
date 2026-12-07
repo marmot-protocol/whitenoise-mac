@@ -103,6 +103,75 @@ struct SettingsDevicesStorageRelaysViewTests {
         #expect(missing.height > 40)
     }
 
+    @Test func aRefusedRenameKeepsTheEditedDeviceNameForRetry() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.deviceGroupsEnabled = true
+        let slot = String(repeating: "b", count: 64)
+        runtime.deviceLinking.devices = [
+            LinkedDeviceFfi(
+                slotIdHex: slot, isThisDevice: false, label: "Phone", client: "whitenoise", platform: "iOS",
+                linkedAt: 1_760_100_000, linkedBySlotIdHex: nil, status: .active, addToAllChats: true,
+                bringHistory: false, keepWhileInactive: false, lastActiveAt: nil, inactive: false,
+                removalPending: false)
+        ]
+        let model = DeviceLinkingViewModel(accountRef: "a", accountIdHex: "a", runtime: runtime)
+        await model.refreshAll()
+        let host = HostedViewWindow(
+            LinkedDeviceSheet(model: model, slotIdHex: slot, profileName: "Alice"),
+            size: CGSize(width: 460, height: 550))
+        defer { host.close() }
+        let content = try #require(host.window.contentView)
+        func nameField() -> NSTextField? {
+            Self.descendants(of: content, as: NSTextField.self).first { $0.isEditable }
+        }
+        try #require(await host.settle { nameField()?.stringValue == "Phone" })
+        let field = try #require(nameField())
+        try #require(host.window.makeFirstResponder(field))
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        editor.selectAll(nil)
+        editor.insertText("Travel phone", replacementRange: editor.selectedRange())
+
+        runtime.deviceLinking.renameError = MarmotKitError.Runtime(details: "rename refused")
+        try #require(await host.clickLabel("Done"))
+        try #require(await host.settle { model.actionError != nil })
+        #expect(model.device(slotIdHex: slot)?.label == "Phone")
+        #expect(nameField()?.stringValue == "Travel phone")
+        runtime.deviceLinking.renameError = nil
+        try #require(await host.clickLabel("Done"))
+        try #require(await host.settle { model.device(slotIdHex: slot)?.label == "Travel phone" })
+        #expect(runtime.deviceLinking.renames.map(\.slotIdHex) == [slot])
+    }
+
+    @Test func deferringASignInKeepsTheSeparateDeviceWarning() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.deviceGroupsEnabled = true
+        let slot = String(repeating: "e", count: 64)
+        runtime.deviceLinking.signIns = [
+            UnrecognizedSignInFfi(
+                slotIdHex: slot, client: "whitenoise", appearedAt: 1_760_000_000, lastSeenAt: 1_760_000_000,
+                beforeThisDevice: false, signedIn: true, state: .prompt, linkedBySlotIdHex: nil,
+                previouslyLinkedHere: true)
+        ]
+        runtime.deviceLinking.compromiseItems = [
+            CompromiseWarningItemFfi(
+                reason: .rejectedSignIn, slotIdHex: String(repeating: "c", count: 64), keyPackageRefHex: nil,
+                occurredAt: 1_760_000_000)
+        ]
+        let model = DeviceLinkingViewModel(accountRef: "a", accountIdHex: "a", runtime: runtime)
+        let host = HostedViewWindow(
+            DevicesSettingsView(model: model, profileName: "Alice").frame(width: 760, height: 980),
+            size: CGSize(width: 760, height: 980))
+        defer { host.close() }
+
+        try #require(await host.clickLabel("Not Now"))
+        try #require(await host.settle { model.signIns.first?.state == .notNow })
+        #expect(runtime.deviceLinking.answers.map(\.slotIdHex) == [slot])
+        #expect(runtime.deviceLinking.answers.first?.response == .notNow)
+        #expect(runtime.deviceLinking.compromiseDismissCount == 0)
+        #expect(
+            await host.settleDrawing { DrawnText.contains("Someone Else May Have Your Private Key", in: $0) } != nil)
+    }
+
     @Test func groupLinkedDevicesStatusSectionRendersAutomaticActivationShortcutAndBlockers() async {
         // Group Info unified status section:
         // - `.eligible`: "Turning on automatically" + optional "Turn On Now…" admin shortcut
