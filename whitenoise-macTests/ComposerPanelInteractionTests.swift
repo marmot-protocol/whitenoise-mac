@@ -77,13 +77,15 @@ import Testing
         #expect(state.insertions.isEmpty)
     }
 
-    @Test func clearingEmojiSetSearchKeepsTheActiveAddressFieldAndItsText() async throws {
+    @Test func emojiSetsKeepsAddressFocusWhenClearingSearchAndFocusesTheGridOnReturn() async throws {
         let library = EmojiSetLibrary(accountRef: "account", runtime: nil)
         let state = EmojiPanelState()
         let host = HostedViewWindow(
             EmojiPanelFixture(state: state) {
-                EmojiSetBrowser(library: library, onBack: { state.isOpen = false })
-                    .frame(width: 440, height: 500)
+                ChatEmojiPicker(
+                    custom: CustomEmojiPickerContent(sendables: { [] }, emojiSets: library, chatImages: nil),
+                    onDismiss: { state.isOpen = false }, onPick: { state.insertions.append($0) }
+                )
             },
             size: CGSize(width: 700, height: 600)
         )
@@ -91,6 +93,16 @@ import Testing
         state.isOpen = true
         #expect(await host.settle { host.window.childWindows?.isEmpty == false })
         let panel = try #require(host.window.childWindows?.first)
+        let bounds = try #require(panel.contentView?.bounds)
+        #expect(await host.settle { panel.firstResponder is NSTextView })
+        // The Emoji Sets button is at the trailing end of the bottom rail.
+        host.click(at: CGPoint(x: bounds.width - 22.5, y: bounds.height - 20.5), in: panel)
+        #expect(
+            await host.settle {
+                Self.subview(NSTextField.self, in: panel.contentView) {
+                    $0.placeholderString == L10n.string("Emoji set address")
+                } != nil
+            })
         let search = try #require(
             Self.subview(NSTextField.self, in: panel.contentView) {
                 $0.placeholderString == L10n.string("Search emoji sets or paste an npub")
@@ -119,7 +131,18 @@ import Testing
         #expect(panel.firstResponder === addressEditor)
         #expect(addressEditor.string == "my unfinished address")
         NSApp.sendEvent(escape)
-        #expect(await host.settle { !state.isOpen })
+        #expect(
+            await host.settle {
+                guard
+                    let gridSearch = Self.subview(
+                        NSTextField.self, in: panel.contentView,
+                        matching: {
+                            $0.placeholderString == L10n.string("Search emoji")
+                        }), let editor = panel.firstResponder as? NSTextView
+                else { return false }
+                return gridSearch.currentEditor() === editor
+            })
+        #expect(state.isOpen)
     }
 
     @Test func stagedRecordingIgnoresReturnAndOnlySendsOnItsOwnButton() async throws {

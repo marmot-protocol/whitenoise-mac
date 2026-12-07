@@ -18,6 +18,7 @@ struct PickerSearchField: View {
     let prompt: String
     @Binding var text: String
     var focusOnAppear = false
+    var focusInPanelOnAppear = false
     var clearRequest: UUID?
     var accessibilityIdentifier: String? = nil
 
@@ -37,7 +38,9 @@ struct PickerSearchField: View {
                 // Ink, not the accent: the caret and selection stay monochrome like the composer's.
                 .tint(WNColor.textPrimary)
                 .accessibilityIdentifier(accessibilityIdentifier ?? "")
-                .background { PickerSearchEditorClear(request: clearRequest) }
+                .background {
+                    PickerSearchEditor(clearRequest: clearRequest, focusOnMount: focusInPanelOnAppear)
+                }
             if !text.isEmpty {
                 Button {
                     text = ""
@@ -66,13 +69,27 @@ struct PickerSearchField: View {
     }
 }
 
-/// The panel intercepts Escape before AppKit can end editing. Clear the search field's displayed
-/// text in its own window while preserving the active editor and any other field's focus.
-private struct PickerSearchEditorClear: NSViewRepresentable {
-    let request: UUID?
+/// The panel manages its own keyboard focus. Clear the search field in its window without
+/// replacing the editor, and restore focus there when the emoji grid returns from its browser.
+private struct PickerSearchEditor: NSViewRepresentable {
+    let clearRequest: UUID?
+    let focusOnMount: Bool
 
     final class Anchor: NSView {
         var handledRequest: UUID?
+        var focusOnMount = false
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard focusOnMount, let window else { return }
+            // Wait until the returning picker and its field have joined the child panel.
+            DispatchQueue.main.async { [weak self, weak window] in
+                guard let self, let window, self.window === window,
+                    let root = window.contentView, let field = self.searchField(in: root)
+                else { return }
+                window.makeFirstResponder(field)
+            }
+        }
 
         /// SwiftUI places this anchor behind the search TextField. Resolve that control even if
         /// its window's shared field editor has moved to the separate emoji-set address field.
@@ -91,13 +108,14 @@ private struct PickerSearchEditorClear: NSViewRepresentable {
 
     func makeNSView(context: Context) -> Anchor {
         let anchor = Anchor()
-        anchor.handledRequest = request
+        anchor.handledRequest = clearRequest
+        anchor.focusOnMount = focusOnMount
         return anchor
     }
 
     func updateNSView(_ anchor: Anchor, context: Context) {
-        guard let request, anchor.handledRequest != request else { return }
-        anchor.handledRequest = request
+        guard let clearRequest, anchor.handledRequest != clearRequest else { return }
+        anchor.handledRequest = clearRequest
         guard let root = anchor.window?.contentView, let field = anchor.searchField(in: root) else { return }
         let editor = field.currentEditor() as? NSTextView
         guard editor?.hasMarkedText() != true else { return }

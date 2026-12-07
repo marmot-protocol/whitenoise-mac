@@ -377,8 +377,9 @@ struct ChatEmojiPicker: View {
                         PickerSearchField(
                             prompt: L10n.string("Search emoji"),
                             text: $query,
-                            // The composer panel focuses its first field when its own window takes key.
+                            // The floating composer panel owns the field even when returning from Emoji Sets.
                             focusOnAppear: onDismiss == nil,
+                            focusInPanelOnAppear: onDismiss != nil,
                             clearRequest: searchClearRequest
                         )
                         .padding(.horizontal, ChatEmojiPickerMetrics.inset)
