@@ -26,23 +26,34 @@ struct ChatListFilterMenuTests {
         // menu's language, and must move only the highlight until the user commits it.
         try sendKey("l", code: 37, to: window)
         #expect(choices.isEmpty)
-        try sendKey("\r", code: 36, to: window)
-        // The toolbar becomes usable before the previous panel finishes fading away. Another
-        // toolbar action can remove it and reopen the menu while that completion is pending.
         let previousPanel = try #require(window.window.childWindows?.first)
-        try #require(await window.settle { !host.isHandedOff })
-        menu.dismissImmediately()
-        try #require(
-            menu.open(host: host, selection: .unread, locale: Locale(identifier: "fi"), reduceMotion: true) {
-                choices.append($0)
-            })
-        let replacement = try #require(window.window.childWindows?.first)
-        #expect(previousPanel !== replacement)
+        var replacement: NSWindow?
+        var attemptedReopen = false
+        // Observe the toolbar hand-back itself. Queue the new action for the next main-queue
+        // turn, after the old fade starts, rather than polling for its short duration.
+        withObservationTracking {
+            _ = host.isHandedOff
+        } onChange: {
+            DispatchQueue.main.async {
+                attemptedReopen = true
+                guard !host.isHandedOff, previousPanel.parent === window.window else { return }
+                menu.dismissImmediately()
+                let opened = menu.open(
+                    host: host, selection: .unread, locale: Locale(identifier: "fi"), reduceMotion: true
+                ) { choices.append($0) }
+                guard opened else { return }
+                replacement = window.window.childWindows?.first
+            }
+        }
+        try sendKey("\r", code: 36, to: window)
+        try #require(await window.settle { attemptedReopen })
+        let reopenedPanel = try #require(replacement)
+        #expect(previousPanel !== reopenedPanel)
 
         // Give the old fade its full interval before interacting with the replacement.
         try await Task.sleep(for: .milliseconds(350))
         #expect(host.isHandedOff)
-        #expect(window.window.childWindows?.first === replacement)
+        #expect(window.window.childWindows?.first === reopenedPanel)
         #expect(choices == [.unread])
         try sendKey("\u{F701}", code: 125, to: window)
         try sendKey("\r", code: 36, to: window)
