@@ -174,15 +174,16 @@ struct PendingOutgoingMessageBubble: View {
             } else if !message.caption.isEmpty {
                 // Audio sits above the caption on this surface. The plain text bubble hugs
                 // the caption instead of reserving space for an empty album.
-                Text(message.caption)
-                    .font(MessageTypography.body)
-                    .foregroundStyle(MessagesPalette.sentBubbleContent)
-                    .multilineTextAlignment(.leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-                    .background { BubbleBackground(polarity: .sent, isHighlighted: isMenuTarget) }
-                    .frame(maxWidth: 540, alignment: .trailing)
+                MessageBubbleColumn(spacing: 0, maxWidth: 540) {
+                    Text(message.caption)
+                        .font(MessageTypography.body)
+                        .foregroundStyle(MessagesPalette.sentBubbleContent)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background { BubbleBackground(polarity: .sent, isHighlighted: isMenuTarget) }
+                }
             }
 
             // A failed send offers Retry beside its status, as the committed row does (M-196).
