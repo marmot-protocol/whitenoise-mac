@@ -423,6 +423,48 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         #expect(workspace.pendingMessageNavigation == target)
     }
 
+    @Test func resizingASparseSharedMediaMonthKeepsThePhotosInTheirGallerySlots() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
+        runtime.attachmentHistoryPageResult = .page(
+            page: AttachmentPageFfi(
+                entries: [
+                    Self.sharedImageEntry(messageId: "newer", fileName: "newer.png", timelineAt: 200),
+                    Self.sharedImageEntry(messageId: "older", fileName: "older.png", timelineAt: 100),
+                ],
+                version: AttachmentHistoryVersion(noPointer: .init()), nextCursor: nil, hasMore: false
+            ))
+        let model = AttachmentViewModel(accountRef: "Desktop Account", groupIdHex: "g1", runtime: runtime)
+        var opened: SharedMediaViewerPresentation?
+        let host = HostedViewWindow(
+            SharedMediaLibraryView(
+                model: model, category: .constant(.media), onEscape: nil, onBack: {},
+                onOpenMedia: { opened = $0 }),
+            size: CGSize(width: 600, height: 600))
+        defer { host.close() }
+        try #require(await host.settle { model.items.count == 2 && !model.isLoading })
+
+        // A quarter of the way across the first row hits the first of three slots at 600 points,
+        // and the second of six at 1,800. Two photos alone must not stretch to fill either row.
+        func openAtQuarterWidth() async throws -> SharedMediaViewerPresentation {
+            opened = nil
+            let point = CGPoint(x: host.window.frame.width / 4, y: 145)
+            _ = await host.settle {
+                host.click(at: point)
+                return opened != nil
+            }
+            return try #require(opened)
+        }
+
+        let compact = try await openAtQuarterWidth()
+        #expect(compact.items.map(\.messageIdHex) == ["newer", "older"])
+        #expect(compact.initialIndex == 0)
+        host.window.setContentSize(CGSize(width: 1_800, height: 600))
+        let wide = try await openAtQuarterWidth()
+        #expect(wide.items.map(\.messageIdHex) == ["newer", "older"])
+        #expect(wide.initialIndex == 1)
+        #expect(runtime.attachmentHistoryPageReadCount == 1)
+    }
+
     @Test func attachmentViewModelReopeningInspectorDoesNotEraseInFlightLoadMorePages() async throws {
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
         let entry1 = Self.sharedImageEntry(messageId: "m1", fileName: "one.png", timelineAt: 200)
