@@ -193,6 +193,7 @@ struct MessengerShellView: View {
                     return true
                 }
                 if workspace.replyDraftContext != nil {
+                    guard !workspace.isSending else { return false }
                     workspace.cancelReply()
                     return true
                 }

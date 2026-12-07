@@ -659,13 +659,21 @@ private struct ChatListRows: View {
     }
 }
 
-/// The selection fill on a chat in a multi-selection.
-private struct ChatListPickedRowFill: View {
-    let model: ChatListSelectionViewModel
+/// Keeps the row's selection fill and selected trait in sync without rebuilding its label.
+private struct ChatListPickedRowSelection: ViewModifier {
+    let model: ChatListSelectionViewModel?
     let groupIdHex: String
 
-    var body: some View {
-        ChatRowSelectionBackground(appearance: model.isSelected(groupIdHex) ? .selected : .unselected)
+    func body(content: Content) -> some View {
+        let isPicked = model?.isActive == true && model?.isSelected(groupIdHex) == true
+        content
+            .background {
+                if isPicked {
+                    ChatRowSelectionBackground(appearance: .selected)
+                        .padding(.horizontal, -MessagesLayout.chatRowFillOutset)
+                }
+            }
+            .accessibilityAddTraits(isPicked ? .isSelected : [])
     }
 }
 
@@ -682,8 +690,6 @@ private struct ChatSidebarRow: View {
     let menus: ChatRowMenus
 
     var body: some View {
-        let isSelecting = selection?.isActive == true
-
         Button {
             click()
         } label: {
@@ -693,21 +699,13 @@ private struct ChatSidebarRow: View {
                 searchResult: searchResult
             )
             .chatRowSelectionChrome(selectionAppearance)
-            // A selected row wears the same one fill as the open chat (M-36), as in Finder and Mail
-            // multi-select; the fill observes the selected set on its own.
-            .background {
-                if isSelecting, let selection {
-                    ChatListPickedRowFill(model: selection, groupIdHex: chat.id)
-                        // Out to the open chat's fill, past the list's row inset (`chatRowFillOutset`).
-                        .padding(.horizontal, -MessagesLayout.chatRowFillOutset)
-                }
-            }
             // A plain-style button exposes none of its label's text on its own, so without this the
             // row reached Accessibility as an unnamed "button": name, preview and time are read as one.
             .accessibilityElement(children: .combine)
         }
         // Not `.plain`, which dims the row's content while the mouse is down.
         .buttonStyle(ChatRowButtonStyle())
+        .modifier(ChatListPickedRowSelection(model: selection, groupIdHex: chat.id))
         .accessibilityIdentifier(isArchived ? "chat.archived.row.\(chat.id)" : "chat.row.\(chat.id)")
         .chatRowContextMenu(
             for: chat.id, menus: menus, accountID: workspace.activeAccountId,
@@ -1187,13 +1185,13 @@ private struct ChatListSearchTruncatedNote: View {
     .environment(WorkspaceState.preview())
 }
 
-#Preview("ChatListPickedRowFill") {
+#Preview("Chat selection") {
     let model = ChatListSelectionViewModel(accountRef: "preview", runtime: nil)
     model.updateVisibleChats(["a", "b"])
     model.begin(with: "a")
     return VStack(spacing: 4) {
-        ChatListPickedRowFill(model: model, groupIdHex: "a")
-        ChatListPickedRowFill(model: model, groupIdHex: "b")
+        Color.clear.modifier(ChatListPickedRowSelection(model: model, groupIdHex: "a"))
+        Color.clear.modifier(ChatListPickedRowSelection(model: model, groupIdHex: "b"))
     }
     .frame(width: 280, height: 120)
     .padding()
