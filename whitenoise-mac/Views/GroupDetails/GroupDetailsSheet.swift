@@ -26,7 +26,6 @@ struct GroupDetailsSheet: View {
     @State private var groupsInCommon = GroupsInCommonViewModel()
     /// A direct chat's Add to Group sheet, while it is open.
     @State private var addToGroupModel: AddToGroupViewModel?
-    /// Hosted by the profile editor sheet, which is on top while its save runs.
     /// A returning profile reads the current memberships while the existing rows stay visible.
     @State private var refreshingGroupsInCommon: GroupsInCommonViewModel?
     let chat: ChatItem

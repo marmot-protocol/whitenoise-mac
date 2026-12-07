@@ -2926,7 +2926,8 @@ struct GroupsTests: WorkspaceTestSupport {
                     ListFormatter.localizedString(byJoining: ["Bob", "Carol"])))
     }
     @MainActor
-    @Test func addToGroupRecognizesAnInviteThatCommittedBeforeTheDetailsReadFailed() async throws {
+    @Test(arguments: [true, false])
+    func addToGroupRecognizesAnInviteThatCommittedBeforeTheDetailsReadFailed(targetInfoIsOpen: Bool) async throws {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
@@ -2934,12 +2935,16 @@ struct GroupsTests: WorkspaceTestSupport {
         runtime.installNormalizedMemberRef(query: person.npub, accountIdHex: person.accountIdHex, npub: person.npub)
         runtime.inviteMembersFailureAfterCommit = MarmotKitError.StorageBusy(details: "busy")
         let state = try await openInstalledGroupDetails(runtime: runtime)
+        if !targetInfoIsOpen { state.closeGroupDetails() }
         let model = AddToGroupViewModel(person: person, source: .workspace(state))
 
         await model.load()
         let group = try #require(model.groups.first)
         #expect(await model.add(to: group, advisory: GroupChangeAdvisoryPrompter()))
         #expect(model.inviteError == nil)
+        if targetInfoIsOpen {
+            #expect(state.groupDetailsSnapshot?.members.contains { $0.id == person.accountIdHex } == true)
+        }
 
         // The refreshed roster keeps the new member out of the picker for this group.
         await model.load()

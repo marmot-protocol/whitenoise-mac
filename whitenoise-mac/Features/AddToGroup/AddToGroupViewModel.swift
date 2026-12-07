@@ -81,7 +81,7 @@ extension AddToGroupSource {
         )
     }
 
-    /// The Add Members invite (`WorkspaceState.inviteMembers`) for a group other than the one whose
+    /// The Add Members invite (`WorkspaceState.inviteMembers`) also supports a group other than the one whose
     /// details are open: the same `inviteMembersDetailed` call through `GroupChangeAdvisoryRetry`,
     /// the same `MemberResolutionReport` reading and error copy, and the same post-commit
     /// reconciliation when the details read fails after the invite went out. It counts as the
@@ -97,6 +97,17 @@ extension AddToGroupSource {
             !workspace.hasInFlightGroupCommit
         else { return .notAdded(message: nil) }
         let accountId = account.id
+        // When a profile sits above the target group's Chat Info, its existing invite updates
+        // the visible roster and reconciles a committed invitation whose details read failed.
+        if workspace.isGroupDetailsPresented, workspace.selectedChat?.id == groupIdHex,
+            workspace.groupDetailsSnapshot?.groupIdHex == groupIdHex
+        {
+            let added = await workspace.inviteMembers([person], advisory: advisory)
+            guard workspace.activeAccountId == accountId, workspace.selectedChat?.id == groupIdHex else {
+                return .notAdded(message: nil)
+            }
+            return added ? .added : .notAdded(message: workspace.lastError)
+        }
         workspace.isInvitingGroupMember = true
         defer { workspace.isInvitingGroupMember = false }
 
