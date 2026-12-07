@@ -92,7 +92,7 @@ extension WorkspaceState {
         }
     }
 
-    func reloadChats(forceFreshSnapshot: Bool = false) async {
+    func reloadChats(forceFreshSnapshot: Bool = false, selectInitialChat: Bool = true) async {
         guard client != nil, let activeAccount else {
             cancelChatListReload()
             stopChatListListener()
@@ -118,7 +118,8 @@ extension WorkspaceState {
         let generation = reloadChatsGeneration
         let task = Task<Void, Never> { [weak self] in
             guard let self else { return }
-            await self.performChatListReload(accountId: accountId, generation: generation)
+            await self.performChatListReload(
+                accountId: accountId, generation: generation, selectInitialChat: selectInitialChat)
         }
         reloadChatsTask = task
         reloadChatsTaskAccountId = accountId
@@ -132,7 +133,7 @@ extension WorkspaceState {
         }
     }
 
-    func performChatListReload(accountId: String, generation: UInt64) async {
+    func performChatListReload(accountId: String, generation: UInt64, selectInitialChat: Bool) async {
         guard let client, let activeAccount, activeAccount.id == accountId else { return }
         stopChatListListener()
         isRefreshing = true
@@ -159,7 +160,7 @@ extension WorkspaceState {
             )
 
             guard canContinueChatListReload(generation: generation, accountId: accountId) else { return }
-            await selectInitialChatIfNeeded()
+            if selectInitialChat { await selectInitialChatIfNeeded() }
         } catch is CancellationError {
             return
         } catch {

@@ -693,9 +693,9 @@ extension WorkspaceState {
         presentResult: Bool = true
     ) async -> String? {
         if reusingExisting, let existing = existingDirectChat(peerAccountIdHex: recipient.accountIdHex) {
-            // An archived chat comes back into the chat list first, as the chooser's open path
-            // does, or the user lands in a chat the sidebar is not showing.
+            // Support keeps an existing conversation in its current list and presents it itself.
             if !presentResult { return existing.id }
+            // The New Chat chooser brings an archived conversation back to the sidebar before selecting it.
             if existing.isArchived {
                 // Re-checked after the await so a mid-unarchive account switch cannot select this
                 // account's chat id under the next one.
@@ -765,10 +765,11 @@ extension WorkspaceState {
                 }
                 groupIdHex = created
             }
-            await reloadChats(forceFreshSnapshot: true)
+            // A caller that owns presentation may leave the selection empty while the list refreshes.
+            await reloadChats(forceFreshSnapshot: true, selectInitialChat: presentResult)
             guard activeAccountId == accountId else { return nil }
             // `startDirectConversation` may answer with an archived chat the lookup above did not
-            // match to this peer. It comes back into the chat list first, as that path does.
+            // match to this peer. The ordinary New Chat path returns it to the active list.
             if presentResult, let archived = archivedChatItem(accountId: accountId, chatId: groupIdHex) {
                 guard await setChatArchived(archived, archived: false),
                     activeAccountId == accountId

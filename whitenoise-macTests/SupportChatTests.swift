@@ -118,9 +118,12 @@ struct SupportChatTests {
     @Test(arguments: NavigationDuringStart.allCases)
     func lateStartKeepsTheCreatedChatAndPreservesNewerNavigation(_ navigation: NavigationDuringStart) async throws {
         let (state, runtime, accountId) = try await Self.workspace()
-        runtime.installGroups([messageGroup()])
-        await state.reloadChats(forceFreshSnapshot: true)
-        let project = try #require(state.chatItem(accountId: accountId, chatId: "group"))
+        // Start with no conversation selected. The project is available only in the case that switches to it.
+        if navigation == .selectedChat {
+            runtime.installGroups([messageGroup()])
+            await state.reloadChats(forceFreshSnapshot: true, selectInitialChat: false)
+        }
+        try #require(state.selection == nil)
         var mainWindowOpened = false
         let source = SupportChatSource.workspace(state, showMain: { mainWindowOpened = true })
         let model = SupportChatViewModel(pubkey: Self.supportKey, runtime: runtime)
@@ -133,7 +136,9 @@ struct SupportChatTests {
         case .leftSupport:
             model.leave()
         case .selectedChat:
+            let project = try #require(state.chatItem(accountId: accountId, chatId: "group"))
             state.selectChat(project)
+            try #require(state.selection == .chat(project.id))
         case .openedGroupDraft:
             state.showNewChat()
             let member = SupportChatViewModel.recipient(for: try #require(model.contact))
@@ -177,8 +182,7 @@ struct SupportChatTests {
         #expect(model.supportChatId(from: source) == "created-group")
         #expect(!model.showsFailure)
 
-        // The embedded transcript is the account scope's conversation for the started chat. Its
-        // window must open, or the page sits on "Loading messages…" instead of the empty chat.
+        // The newly selected chat can load its empty conversation in the main window.
         let scope = AccountScope(account: try #require(state.activeAccount), runtime: runtime)
         let conversation = scope.selectConversation(groupIdHex: "created-group")
         #expect(await waitFor { conversation.snapshot != nil || conversation.error != nil })

@@ -2694,39 +2694,33 @@
             createdGroupMemberRefs = selected
             createdGroupName = name
             createdGroupDescription = description
-            groups = [
-                AppGroupRecordFfi(
-                    groupIdHex: "created-group",
-                    endpoint: "",
-                    name: name,
-                    description: description ?? "",
-                    admins: [],
-                    relays: MarmotClient.seedRelays,
-                    nostrGroupIdHex: "",
-                    avatarUrl: nil,
-                    avatarDim: nil,
-                    avatarThumbhash: nil,
-                    imageHashHex: nil,
-                    encryptedMedia: encryptedMediaComponent(),
-                    disappearingMessageSecs: retentionSecs,
-                    archived: false,
-                    pendingConfirmation: false,
-                    selfMembership: .member,
-                    welcomerAccountIdHex: nil,
-                    viaWelcomeMessageIdHex: nil
-                )
-            ]
-            if let group = groups.first {
-                let details = GroupDetailsFfi(group: group, members: [])
-                groupDetailsById[group.groupIdHex] = details
-                groupManagementStateById[group.groupIdHex] = defaultGroupManagementState(for: details)
-                // As in MDK, a group just founded has a conversation window to open: an empty one.
-                // Without it the projection's open fails and the new chat's transcript is left on
-                // "Loading messages…" (the demo's New Chat and Settings → Support → Start Chat).
-                if conversationWindowInitialSnapshots[group.groupIdHex] == nil {
-                    conversationWindowInitialSnapshots[group.groupIdHex] = Self.emptyConversationWindow(
-                        title: name, groupIdHex: group.groupIdHex)
-                }
+            let group = AppGroupRecordFfi(
+                groupIdHex: "created-group",
+                endpoint: "",
+                name: name,
+                description: description ?? "",
+                admins: [],
+                relays: MarmotClient.seedRelays,
+                nostrGroupIdHex: "",
+                avatarUrl: nil,
+                avatarDim: nil,
+                avatarThumbhash: nil,
+                imageHashHex: nil,
+                encryptedMedia: encryptedMediaComponent(),
+                disappearingMessageSecs: retentionSecs,
+                archived: false,
+                pendingConfirmation: false,
+                selfMembership: .member,
+                welcomerAccountIdHex: nil,
+                viaWelcomeMessageIdHex: nil
+            )
+            installGroupDetailsRecord(GroupDetailsFfi(group: group, members: []))
+            // As in MDK, a group just founded has a conversation window to open: an empty one.
+            // Without it the projection's open fails and the new chat's transcript is left on
+            // "Loading messages…" (the demo's New Chat and Settings → Support → Start Chat).
+            if conversationWindowInitialSnapshots[group.groupIdHex] == nil {
+                conversationWindowInitialSnapshots[group.groupIdHex] = Self.emptyConversationWindow(
+                    title: name, groupIdHex: group.groupIdHex)
             }
             await createGroupGate.passIfArmed()
             return GroupCreationResultFfi(groupIdHex: "created-group", memberOutcomes: outcomes)
