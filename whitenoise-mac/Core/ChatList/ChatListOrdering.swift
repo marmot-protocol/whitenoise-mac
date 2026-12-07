@@ -75,6 +75,7 @@ nonisolated enum ChatListOrdering {
             preview: chat.preview,
             previewAttachmentKind: chat.previewAttachmentKind,
             previewAttribution: chat.previewAttribution,
+            previewSystemEvent: chat.previewSystemEvent,
             updatedAt: chat.updatedAt,
             lastMessageAt: chat.lastMessageAt,
             avatarSeed: current.avatarSeed,
