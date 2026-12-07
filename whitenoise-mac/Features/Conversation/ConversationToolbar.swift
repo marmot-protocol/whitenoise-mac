@@ -405,7 +405,8 @@ private struct ConversationSelectionToolbarActions: View {
         // the user may delete for everyone (never silently mixing in local hides).
         let canDelete = messages.contains { workspace.messageDeletionCapability($0).canDeleteForEveryone }
 
-        TimelineView(.explicit(([Date.distantPast] + forwardDates).sorted())) { _ in
+        TimelineView(.explicit(([Date.distantPast] + forwardDates).sorted())) { context in
+            let evaluationDate = max(context.date, .now)
             Button {
                 guard messenger.activeChat(matching: chatId) != nil else { return }
                 workspace.startForwarding(workspace.selectedTimelineMessagesForAction)
@@ -413,7 +414,7 @@ private struct ConversationSelectionToolbarActions: View {
                 Label(L10n.string("Forward", locale: locale), systemImage: "arrowshape.turn.up.right")
             }
             .help(L10n.string("Forward", locale: locale))
-            .disabled(!messages.contains { $0.canForward(at: .now) })
+            .disabled(!messages.contains { $0.canForward(at: evaluationDate) })
             .accessibilityIdentifier("conversation.selection.forward")
         }
 

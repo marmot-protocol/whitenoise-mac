@@ -186,6 +186,35 @@ struct ForwardingTests {
         #expect(model.skippedMessages.map(\.id) == ["outgoing"])
     }
 
+    @Test func aMessageLostWhileChoosingAForwardDestinationStaysListedAsSkipped() async throws {
+        let expired = MessageItem(
+            id: "expired", senderName: "Alice", body: "Expired text", sentAt: .now, isOutgoing: false)
+        let remaining = MessageItem(
+            id: "remaining", senderName: "Bob", body: "Kept text", sentAt: .now, isOutgoing: false)
+        var current = [expired, remaining]
+        var sent: [String] = []
+        let model = MessageForwardViewModel(
+            messages: current, currentSelection: { current },
+            dependencies: MessageForwardDependencies(
+                fetchAttachment: { _, _ in nil }, sendText: { text, _ in sent.append(text) },
+                sendMedia: { _, _ in }, reportError: { _ in }, finish: {}
+            )
+        )
+
+        current = [remaining]
+        model.forward(to: target)
+        await model.waitUntilIdle()
+        #expect(sent.isEmpty)
+        let skipped = try #require(model.skippedMessages.only)
+        #expect(skipped.senderName == expired.senderName && skipped.sentAt == expired.sentAt)
+        #expect(skipped.current == nil)
+        #expect(model.messages.map(\.id) == [remaining.id])
+
+        model.forward(to: target)
+        await model.waitUntilIdle()
+        #expect(sent == [remaining.body])
+    }
+
     @Test func decliningTheUnavailableFilesPromptSendsNothing() async throws {
         let (model, state, runtime) = try await openForward(attachments: [
             (fileName: "photo.jpg", mediaType: "image/jpeg", data: Data([0x01]), isAvailable: true),

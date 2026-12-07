@@ -61,13 +61,28 @@ final class MessageForwardViewModel: Identifiable {
         case sending(chatId: String)
     }
 
+    struct SkippedMessage: Identifiable {
+        let id: String
+        let senderName: String
+        let sentAt: Date
+        var current: MessageItem?
+
+        init(_ message: MessageItem, includeCurrent: Bool) {
+            id = message.id
+            senderName = message.senderName
+            sentAt = message.sentAt
+            current = includeCurrent ? message : nil
+        }
+    }
+
     let id = UUID()
     /// The messages being forwarded, in transcript order.
     private(set) var messages: [MessageItem]
-    private(set) var skippedMessages: [MessageItem]
+    private(set) var skippedMessages: [SkippedMessage]
     private(set) var phase: Phase = .choosing
 
-    @ObservationIgnored private let currentSelection: () -> [MessageItem]
+    private let requested: [SkippedMessage]
+    @ObservationIgnored private let currentSelection: () -> [MessageItem]?
     @ObservationIgnored private let dependencies: MessageForwardDependencies
     /// The one forward in flight. The sheet blocks user dismissal while `.sending` so a batch is
     /// not abandoned half-delivered; `cancel()` still stops before the next send if the host tears
@@ -75,13 +90,16 @@ final class MessageForwardViewModel: Identifiable {
     @ObservationIgnored private var task: Task<Void, Never>?
 
     init(
-        messages: [MessageItem], currentSelection: (() -> [MessageItem])? = nil,
+        messages: [MessageItem], currentSelection: (() -> [MessageItem]?)? = nil,
         dependencies: MessageForwardDependencies
     ) {
         self.currentSelection = currentSelection ?? { messages }
         let now = Date.now
         self.messages = messages.filter { $0.canForward(at: now) }
-        self.skippedMessages = messages.filter { !$0.canForward(at: now) }
+        self.skippedMessages = messages.filter { !$0.canForward(at: now) }.map {
+            SkippedMessage($0, includeCurrent: true)
+        }
+        requested = messages.map { SkippedMessage($0, includeCurrent: false) }
         self.dependencies = dependencies
     }
 
@@ -172,11 +190,20 @@ final class MessageForwardViewModel: Identifiable {
     /// confirmation is open. A changed set needs a fresh destination choice before sending.
     private func refreshForwardableSelection() -> Bool {
         let now = Date.now
-        let current = currentSelection()
+        guard let current = currentSelection() else {
+            messages = []
+            skippedMessages = []
+            return false
+        }
         let eligible = current.filter { $0.canForward(at: now) }
         let changed = eligible.map(\.id) != messages.map(\.id)
         messages = eligible
-        skippedMessages = current.filter { !$0.canForward(at: now) }
+        let currentByID = Dictionary(current.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        skippedMessages = requested.compactMap { reference in
+            // After a row disappears, identify the omission without retaining its original body.
+            guard let message = currentByID[reference.id] else { return reference }
+            return message.canForward(at: now) ? nil : SkippedMessage(message, includeCurrent: true)
+        }
         return !changed && !eligible.isEmpty
     }
 
@@ -228,7 +255,7 @@ extension MessageForwardViewModel {
             messages: messages,
             currentSelection: { [weak workspace] in
                 guard let workspace, workspace.activeAccountId == account.id, workspace.selectedChat?.id == sourceChatId
-                else { return [] }
+                else { return nil }
                 return workspace.selectedMessages.filter { ids.contains($0.id) }
             },
             dependencies: .live(workspace: workspace, account: account, client: client)
