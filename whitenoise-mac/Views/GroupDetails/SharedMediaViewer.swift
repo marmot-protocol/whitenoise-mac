@@ -305,8 +305,7 @@ private struct SharedMediaViewerNavigationButton: View {
 }
 
 /// One photo or video in the viewer. Opening it is an explicit request, so an attachment the
-/// automatic policy left alone is downloaded here; the page then waits for the retained bytes to
-/// appear in the model's asset map.
+/// automatic policy left alone is downloaded here; the page waits for that item's retained bytes.
 private struct SharedMediaViewerPage: View {
     let item: RetainedAttachmentItem
     let model: AttachmentViewModel
@@ -379,7 +378,7 @@ private struct SharedMediaViewerPage: View {
             }
         }
         .task(id: LoadRequest(reference: transcriptDownload == nil ? retainedReference : nil, retryID: retryID)) {
-            await load(downloadingIfNeeded: true)
+            await load()
         }
         .onDisappear(perform: releaseVideo)
     }
@@ -396,7 +395,7 @@ private struct SharedMediaViewerPage: View {
         videoURL = nil
     }
 
-    private func load(downloadingIfNeeded: Bool) async {
+    private func load() async {
         guard let target = item.target, let reference = item.reference else {
             phase = .failed
             onMediaSize(nil)
@@ -407,22 +406,17 @@ private struct SharedMediaViewerPage: View {
             await present(transcriptDownload, attachment: attachment)
             return
         }
-        guard let asset = model.localAssetsByTarget[target], let retained = asset.reference else {
-            guard downloadingIfNeeded else { return }
-            phase = .loading
-            onMediaSize(nil)
-            do {
-                _ = try await model.downloadExplicitly(target)
-            } catch is CancellationError {
-                return
-            } catch {
-                phase = .failed
-                onMediaSize(nil)
-            }
-            // A finished download changes `retainedReference`, which reruns this task.
-            return
-        }
         do {
+            let asset: AttachmentLocalAssetFfi
+            if let cached = model.localAssetsByTarget[target], cached.reference != nil {
+                asset = cached
+            } else {
+                phase = .loading
+                onMediaSize(nil)
+                asset = try await model.assetForViewer(target)
+            }
+            try Task.checkCancellation()
+            guard let retained = asset.reference else { throw AttachmentFeatureError.assetBecameUnavailable }
             let bytes = try await model.readRetainedAsset(reference: retained, byteCount: asset.byteCount)
             try Task.checkCancellation()
             let payload = DownloadedMediaPayload(id: "retained:\(retained)", data: bytes)
@@ -436,6 +430,7 @@ private struct SharedMediaViewerPage: View {
         } catch is CancellationError {
             return
         } catch {
+            guard !Task.isCancelled else { return }
             phase = .failed
             onMediaSize(nil)
         }
