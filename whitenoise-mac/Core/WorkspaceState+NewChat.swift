@@ -729,12 +729,18 @@ extension WorkspaceState {
                 )
             } else {
                 // The user asked for another chat beside the existing one, which
-                // `startDirectConversation` would hand back, so this one is created directly.
-                let result = try await client.createGroup(
+                // `startDirectConversation` would hand back, so this one is founded directly with
+                // the peer as a founding admin in the initial Welcome — no follow-up promotion commit.
+                let result = try await client.createGroupWithOptions(
                     accountRef: activeAccount.accountRef,
                     name: "",
                     memberRefs: [memberRef],
-                    description: nil
+                    options: CreateGroupOptionsFfi(
+                        description: nil,
+                        initialImage: nil,
+                        disappearingMessageSecs: 0,
+                        initialAdmins: [memberRef]
+                    )
                 )
                 guard activeAccountId == accountId else { return }
                 // MDK creates nothing when the one member it was asked for is unavailable, and
@@ -748,15 +754,6 @@ extension WorkspaceState {
                     return
                 }
                 groupIdHex = created
-                // Both people in a direct chat are its admins. `createGroup` founds a group with
-                // its creator as the only admin, so the peer is promoted straight after. Best
-                // effort: the chat works without it and the creator can still make them an admin
-                // from chat info, so a refusal does not turn a created chat into a failed one.
-                _ = try? await client.promoteAdminDetailed(
-                    accountRef: activeAccount.accountRef,
-                    groupIdHex: groupIdHex,
-                    memberRef: memberRef
-                )
             }
             await reloadChats(forceFreshSnapshot: true)
             guard activeAccountId == accountId else { return }

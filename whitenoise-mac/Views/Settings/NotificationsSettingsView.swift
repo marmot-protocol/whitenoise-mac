@@ -216,8 +216,8 @@ struct NativePushRow: View {
                     "Sends a generic wake-up so White Noise can check for new messages. Without it, notifications may wait until White Noise is running. A wake-up contains no message details."
                 )
             )
-            .disabled(workspace.activeAccount == nil || workspace.isSavingNotifications || !isEnabled)
         }
+        .disabled(workspace.activeAccount == nil || workspace.isSavingNotifications || !isEnabled)
     }
 }
 

@@ -311,8 +311,7 @@ extension WorkspaceState {
 
         // Native push only supplements local notifications: it wakes White Noise so it can post
         // one, so it cannot outlive the alerts it exists to deliver. Turning local alerts off
-        // therefore withdraws the push registration's reason to exist in the core too, rather
-        // than leaving a flag set that the pane draws as off.
+        // therefore clears the push preference in the core too.
         guard !enabled, localResult.nativePushEnabled else { return }
 
         do {
@@ -321,9 +320,8 @@ extension WorkspaceState {
             notificationSettings = NotificationSettingsSnapshot(settings: cleared)
         } catch {
             guard ownsNotificationSettingsOperation(accountId: accountId, generation: generation) else { return }
-            // The snapshot keeps saying native push is on, because in the core it is. The pane
-            // still draws that switch off — it reads local alerts first — so the reader is not
-            // told about a wake-up that can no longer reach them, and the next load reconciles.
+            // The disabled switch reflects the stored preference. Report the failed update
+            // and let the next load reconcile it with the core.
             setSettingsError(UserFacingError.message(for: error), accountId: accountId)
         }
     }
