@@ -384,7 +384,8 @@ struct ModerationReportTests {
         let current = try #require(host.window.attachedSheet?.contentView)
         let block = try #require(button("Block User", in: current))
         block.performClick(nil)
-        try #require(await host.settle { reporter.blockedUsers.isBlocked(accountID: bob) && selection.wrappedValue == nil })
+        try #require(
+            await host.settle { reporter.blockedUsers.isBlocked(accountID: bob) && selection.wrappedValue == nil })
         #expect(!reporter.blockedUsers.isBlocked(accountID: Self.alice))
         #expect(runtime.moderationReportRequests.isEmpty)
     }
