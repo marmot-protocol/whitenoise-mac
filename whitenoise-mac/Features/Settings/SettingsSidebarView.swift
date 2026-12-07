@@ -169,16 +169,16 @@ struct SettingsSidebarView: View {
         }
     }
 
-    private func openSwitcher() {
-        let event = NSApp.currentEvent
+    private func openSwitcher(on event: NSEvent?) {
+        let closingMouseEventNumber = self.closingMouseEventNumber
+        self.closingMouseEventNumber = nil
         if let closingMouseEventNumber, event?.type == .leftMouseUp || event?.type == .leftMouseDown,
             event?.cgEvent?.getIntegerValueField(.mouseEventNumber) == closingMouseEventNumber
         {
             return
         }
-        closingMouseEventNumber = nil
-        switcherOpenedByKeyboard = event?.type == .keyDown || event?.type == .keyUp
-        setSwitcherOpen(true)
+        switcherOpenedByKeyboard = event == nil || event?.type == .keyDown || event?.type == .keyUp
+        setSwitcherOpen(!isSwitcherOpen)
     }
 
     private func resignSwitcher(on event: NSEvent?) {
@@ -229,7 +229,7 @@ private struct SettingsSidebarProfileCard: View {
     let account: AccountItem
     let signedInAccounts: [AccountItem]
     let preferredLocale: Locale
-    let onOpenSwitcher: () -> Void
+    let onOpenSwitcher: (NSEvent?) -> Void
     let onAddProfile: () -> Void
 
     var body: some View {
@@ -358,10 +358,12 @@ private struct SettingsSidebarSwitchProfileRow: View {
     @Environment(\.locale) private var locale
     let otherAccounts: [AccountItem]
     /// Opens the profile panel under the card (hosted by the sidebar, over the list).
-    let onOpen: () -> Void
+    let onOpen: (NSEvent?) -> Void
 
     var body: some View {
-        Button(action: onOpen) {
+        Button {
+            onOpen(NSApp.currentEvent)
+        } label: {
             HStack(spacing: SettingsSidebarProfileCardMetrics.columnSpacing) {
                 SettingsSidebarStackedAvatars(accounts: otherAccounts)
                     .frame(width: SettingsSidebarProfileCardMetrics.leadingColumnWidth)
@@ -385,6 +387,7 @@ private struct SettingsSidebarSwitchProfileRow: View {
         }
         // No pressed dimming: the row opens a panel, as a pop-up button does, and stays still.
         .buttonStyle(SettingsSidebarStillButtonStyle())
+        .accessibilityAction(.default) { onOpen(nil) }
         .accessibilityIdentifier("settings.sidebar.switch-profile")
     }
 }
@@ -682,7 +685,7 @@ extension View {
         account: AccountItem.samples[0],
         signedInAccounts: [AccountItem.samples[0]],
         preferredLocale: .current,
-        onOpenSwitcher: {},
+        onOpenSwitcher: { _ in },
         onAddProfile: {}
     )
     .environment(WorkspaceState.preview())
@@ -695,7 +698,7 @@ extension View {
         account: AccountItem.samples[0],
         signedInAccounts: AccountItem.samples,
         preferredLocale: .current,
-        onOpenSwitcher: {},
+        onOpenSwitcher: { _ in },
         onAddProfile: {}
     )
     .environment(WorkspaceState.preview())
@@ -704,7 +707,7 @@ extension View {
 }
 
 #Preview("Settings switch profile row") {
-    SettingsSidebarSwitchProfileRow(otherAccounts: Array(AccountItem.samples.dropFirst()), onOpen: {})
+    SettingsSidebarSwitchProfileRow(otherAccounts: Array(AccountItem.samples.dropFirst()), onOpen: { _ in })
         .frame(width: 270)
 }
 
