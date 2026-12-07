@@ -92,8 +92,8 @@ private struct ConversationSelectionActions: View {
         // for everyone disables it. Counted against every selected id, so a selected row that has
         // scrolled out of the loaded window counts as one that can't go.
         let canDelete =
-            deletion.hasEligibleMessages && deletion.skippedCount == 0
-            && deletion.sharedIds.count + deletion.unsentIds.count == workspace.selectedTimelineMessageIds.count
+            deletion.hasEligibleMessages
+            && deletion.sharedIds.count + deletion.unsentIds.count == deletion.selectedIds.count
             && !isDeletingSelection
 
         HStack(spacing: 8) {
