@@ -21,15 +21,16 @@ nonisolated enum DictationTextMerge {
         let dictated = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         let text = draft as NSString
         guard !dictated.isEmpty, range.location != NSNotFound, NSMaxRange(range) <= text.length else { return nil }
-        let before = text.substring(to: range.location).last
+        let prefix = text.substring(to: range.location)
+        let before = prefix.last
         let after = text.substring(from: NSMaxRange(range)).first
         var result = dictated
-        if let before, !before.isWhitespace, !isOpeningPunctuation(before),
+        if let before, !before.isWhitespace, !isOpeningPunctuation(before, after: prefix.dropLast()),
             needsSeparator(after: before, before: dictated)
         {
             result = " " + result
         }
-        if let after, !after.isWhitespace, !after.isPunctuation || isOpeningPunctuation(after),
+        if let after, !after.isWhitespace, !after.isPunctuation || isOpeningPunctuation(after, after: prefix[...]),
             let last = dictated.last,
             needsSeparator(after: last, before: String(after))
         {
@@ -38,8 +39,16 @@ nonisolated enum DictationTextMerge {
         return result
     }
 
-    private static func isOpeningPunctuation(_ character: Character) -> Bool {
-        switch character.unicodeScalars.first?.properties.generalCategory {
+    private static func isOpeningPunctuation(_ character: Character, after prefix: Substring) -> Bool {
+        // The same high mark opens “English” quotes and closes „German“ or „Czech“ quotes.
+        // A low opening mark in this paragraph keeps its high closing mark next to the words.
+        if character == "“" || character == "‘" {
+            let lowOpening: Character = character == "“" ? "„" : "‚"
+            let highClosing: Character = character == "“" ? "”" : "’"
+            let previousMark = prefix.last { $0 == lowOpening || $0 == character || $0 == highClosing || $0.isNewline }
+            return previousMark != lowOpening
+        }
+        return switch character.unicodeScalars.first?.properties.generalCategory {
         case .openPunctuation, .initialPunctuation: true
         default: false
         }

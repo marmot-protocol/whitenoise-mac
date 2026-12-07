@@ -52,6 +52,9 @@ struct DictationValueTests {
             ("Meet (near the gate)", 5, "outside", "Meet outside (near the gate)"),
             ("Meet “”", 6, "Alice", "Meet “Alice”"),
             ("Meet “later”", 5, "again", "Meet again “later”"),
+            ("„Hallo“", 7, "Welt", "„Hallo“ Welt"),
+            ("„Hallo “", 7, "Welt", "„Hallo Welt“"),
+            ("‚Ahoj‘", 6, "světe", "‚Ahoj‘ světe"),
         ] {
             let range = NSRange(location: caret, length: 0)
             let inserted = DictationTextMerge.insertion(of: dictated, into: draft, replacing: range)
