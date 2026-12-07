@@ -97,9 +97,9 @@ struct ManageStorageOverviewView: View {
                 .disabled(model.usage?.attachmentCount == 0)
                 ManageStorageRemoveOlderRow(
                     pendingRemoval: $pendingRemoval,
-                    inProgress: model.operation == .removeOlder(.account)
+                    inProgress: model.operation == .removeOlder(.account),
+                    controlsDisabled: model.operation != nil || model.usage == nil || model.usage?.attachmentCount == 0
                 )
-                .disabled(model.operation != nil || model.usage == nil || model.usage?.attachmentCount == 0)
                 if model.failedOperation == .removeOlder(.account) {
                     SettingsStatusNote(
                         text: L10n.string("Couldn't remove attachments. Try again."), intention: .failure)
@@ -780,11 +780,15 @@ struct ManageStorageChatRow: View {
 struct ManageStorageRemoveOlderRow: View {
     @Binding var pendingRemoval: ManageStoragePresentation.RemovalCutoff?
     let inProgress: Bool
+    let controlsDisabled: Bool
     @State private var age = ManageStoragePresentation.RemovalAge.threeMonths
 
     var body: some View {
         HStack(spacing: 8) {
-            SettingsToggleLabel(title: L10n.string("Attachments"))
+            Text(L10n.string("Attachments"))
+                .foregroundStyle(
+                    controlsDisabled ? WNColor.backgroundContentTertiary : WNColor.backgroundContentPrimary
+                )
                 .fixedSize()
                 .accessibilityHidden(true)
 
@@ -799,6 +803,7 @@ struct ManageStorageRemoveOlderRow: View {
             }
             .pickerStyle(.menu)
             .labelsHidden()
+            .disabled(controlsDisabled)
             .fixedSize()
 
             Button {
@@ -808,6 +813,7 @@ struct ManageStorageRemoveOlderRow: View {
             }
             .wnSecondaryButtonStyle()
             .wnSettingsRowButton()
+            .disabled(controlsDisabled)
             .fixedSize()
         }
     }
@@ -1017,7 +1023,7 @@ private struct ManageStorageRemoveOlderConfirmation: ViewModifier {
                 usage: ChatAttachmentUsageFfi(
                     groupIdHex: "a1", bytes: 185 * ManageStoragePreviewData.mebibyte, attachmentCount: 2),
                 showsChevron: true)
-            ManageStorageRemoveOlderRow(pendingRemoval: .constant(nil), inProgress: false)
+            ManageStorageRemoveOlderRow(pendingRemoval: .constant(nil), inProgress: false, controlsDisabled: false)
             ManageStorageRemoveOlderMenu(pendingRemoval: .constant(nil), inProgress: true)
             ManageStorageActionLabel(title: "Clear Picture Cache", inProgress: false)
             ManageStorageByteText(bytes: 1_234_567)
