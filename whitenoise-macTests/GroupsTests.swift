@@ -507,7 +507,7 @@ struct GroupsTests: WorkspaceTestSupport {
             ContactDetailsView(
                 contact: contact,
                 blockedUsersModel: BlockedUsersViewModel(accountRef: account.accountIdHex, runtime: runtime),
-                returnsToGroupInfo: true
+                returnsToGroupInfo: state.isGroupDetailsPresented
             )
             .environment(state)
             .environment(SessionState()),
