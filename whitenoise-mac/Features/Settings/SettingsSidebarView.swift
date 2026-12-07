@@ -137,7 +137,8 @@ struct SettingsSidebarView: View {
                     // The profile card's own surface, so the panel reads as part of it.
                     .background(
                         Color(nsColor: .controlBackgroundColor),
-                        in: RoundedRectangle(cornerRadius: SettingsSidebarProfileCardMetrics.cornerRadius, style: .continuous)
+                        in: RoundedRectangle(
+                            cornerRadius: SettingsSidebarProfileCardMetrics.cornerRadius, style: .continuous)
                     )
                     .fixedSize(horizontal: false, vertical: true)
                     .shadow(color: Color(nsColor: .shadowColor).opacity(0.18), radius: 16, y: 4)
@@ -703,7 +704,7 @@ extension View {
 
 #Preview("Settings switch profile row") {
     SettingsSidebarSwitchProfileRow(otherAccounts: Array(AccountItem.samples.dropFirst()), onOpen: {})
-    .frame(width: 270)
+        .frame(width: 270)
 }
 
 #Preview("Settings stacked avatars") {
