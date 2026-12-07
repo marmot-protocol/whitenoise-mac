@@ -59,11 +59,15 @@ struct SharedMediaViewerOverlay: View {
                     .onTapGesture(perform: onClose)
                     .frame(width: geometry.size.width, height: geometry.size.height)
 
-                SharedMediaViewerPage(item: selectedItem, model: model, zoom: $zoom) { mediaSize = $0 }
-                    .id(selectedItem.id)
-                    .frame(width: mediaBox.width, height: mediaBox.height)
-                    .alignmentGuide(.leading) { _ in -mediaBox.minX }
-                    .alignmentGuide(.top) { _ in -mediaBox.minY }
+                SharedMediaViewerPage(
+                    item: selectedItem, model: model,
+                    transcriptPhoto: selectedIndex == presentation.initialIndex ? presentation.initialPhoto : nil,
+                    zoom: $zoom
+                ) { mediaSize = $0 }
+                .id(selectedItem.id)
+                .frame(width: mediaBox.width, height: mediaBox.height)
+                .alignmentGuide(.leading) { _ in -mediaBox.minX }
+                .alignmentGuide(.top) { _ in -mediaBox.minY }
 
                 // Above the media, on its leading edge, and never under Save.
                 SharedMediaViewerCaption(
@@ -302,6 +306,7 @@ private struct SharedMediaViewerNavigationButton: View {
 private struct SharedMediaViewerPage: View {
     let item: RetainedAttachmentItem
     let model: AttachmentViewModel
+    let transcriptPhoto: DownloadedMediaPayload?
     @Binding var zoom: ImageZoomState
     /// The media's own size once it is known, `nil` while it loads or when it fails.
     let onMediaSize: (CGSize?) -> Void
@@ -370,6 +375,11 @@ private struct SharedMediaViewerPage: View {
     }
 
     private func load(downloadingIfNeeded: Bool) async {
+        if let transcriptPhoto {
+            phase = .image(transcriptPhoto)
+            onMediaSize(SharedMediaViewerMediaSize.image(transcriptPhoto.data))
+            return
+        }
         guard let target = item.target, let reference = item.reference else {
             phase = .failed
             onMediaSize(nil)

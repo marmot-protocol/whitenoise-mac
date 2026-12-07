@@ -798,7 +798,7 @@ private struct ConversationView: View {
     /// The transcript's own photo gallery, for a photo the window-wide viewer cannot show: an
     /// own send still going out, which MDK holds no slot for yet.
     @State private var imageGallery: MessageImageGalleryPresentation?
-    /// A photo clicked in a bubble, while the chat's shared media is read to open it in the
+    /// A video opened from a bubble, while the chat's shared media is read to open it in the
     /// window-wide viewer. Leaving the chat drops it, which cancels the read.
     @State private var pendingBubbleMedia: MessageImageGalleryPresentation?
     /// The Shared Media library is pushed over Chat Info in the inspector.
@@ -1451,8 +1451,13 @@ private struct ConversationView: View {
 
         pendingBubbleMedia = nil
         if let target = attachment.localTarget(in: gallery.message), mediaViewer != nil,
-            let presentation = SharedMediaViewerPresentation.loaded(target, in: attachmentModel)
+            var presentation = SharedMediaViewerPresentation.loaded(target, in: attachmentModel)
         {
+            if case .loaded(let download) = workspace.mediaDownloadStateStore(
+                for: gallery.message, attachment: attachment
+            ).state {
+                presentation.initialPhoto = download.payload
+            }
             openSharedMediaViewer(presentation, clickedIn: gallery.message)
         } else {
             openTranscriptGallery(gallery)
