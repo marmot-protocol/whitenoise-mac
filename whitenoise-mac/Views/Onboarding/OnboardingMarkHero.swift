@@ -9,10 +9,6 @@ import SwiftUI
 
 /// The welcome and sign-in panes' hero: the White Noise mark, a title under it, and one secondary
 /// line that says what the app is or what the pane wants.
-///
-/// The Add Profile sheet drops this hero (the sheet has its own title), which is why it is a type
-/// of its own: `OnboardingScaffold` recognises it by type and leaves it out of the sheet, while a
-/// pane's own hero (the sign-up avatar) stays.
 struct OnboardingMarkHero: View {
     var markWidth: CGFloat = OnboardingLayout.markWidth
     var title: String?

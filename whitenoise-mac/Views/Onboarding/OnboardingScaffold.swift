@@ -179,7 +179,11 @@ private struct OnboardingCardScroll<Content: View>: View {
                 .frame(maxWidth: .infinity, minHeight: viewportHeight)
         }
         .scrollBounceBehavior(.basedOnSize)
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
+        .onGeometryChange(for: CGFloat.self) {
+            $0.size.height
+        } action: {
+            viewportHeight = $0
+        }
     }
 }
 
