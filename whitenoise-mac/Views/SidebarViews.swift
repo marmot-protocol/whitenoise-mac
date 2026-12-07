@@ -173,6 +173,10 @@ struct ChatListDrawerView: View {
                         resolveChat: { [model, nicknames = workspace.activeContactNicknames] id in
                             visibleChats.first { $0.id == id } ?? model?.chatItem(groupIdHex: id, nicknames: nicknames)
                         },
+                        resolveArchivedIds: isSearching
+                            ? { [model, rows = search?.rows ?? []] selectedIds in
+                                model?.archivedGroupIds(in: rows, selectedIds: selectedIds) ?? []
+                            } : nil,
                         menus: rowMenus
                     ) { chat in
                         if isSearching {
@@ -437,7 +441,7 @@ extension ChatListDrawerView {
                     nicknames: workspace.activeContactNicknames,
                     mentionNames: workspace.cachedMentionNames(groupIdHex:)
                 ) ?? []
-            return (chats, model?.archivedGroupIds(in: rows, selectedIds: selection?.selectedIds ?? []) ?? [])
+            return (chats, Set(rows.filter(\.row.archived).map(\.row.groupIdHex)))
         }
         let chats: [ChatItem]
         let activeChats =
@@ -637,6 +641,7 @@ private struct ChatListRows: View {
     let rowSelection: ChatListSelectionViewModel?
     /// A selected id's row, including chats outside the loaded window, for the selection's menu.
     var resolveChat: ((String) -> ChatItem?)?
+    var resolveArchivedIds: ((Set<String>) -> Set<String>)?
     let menus: ChatRowMenus
     let onRowAppear: (ChatItem) -> Void
 
@@ -651,7 +656,7 @@ private struct ChatListRows: View {
                 isArchived: archivedIds.contains(chat.id),
                 searchResult: workspace.sidebarMessageSearchResult(for: chat),
                 selection: rowSelection,
-                archivedIds: archivedIds,
+                resolveArchivedIds: resolveArchivedIds ?? { _ in archivedIds },
                 resolveChat: resolveChat ?? { id in chats.first { $0.id == id } },
                 selectionAppearance: .resolve(
                     isOpen: !isPicking && chat.id == openChatId,
@@ -695,7 +700,7 @@ private struct ChatSidebarRow: View {
     let searchResult: GlobalMessageSearchResult?
     /// `nil` where selection is unavailable (global message search).
     let selection: ChatListSelectionViewModel?
-    let archivedIds: Set<String>
+    let resolveArchivedIds: (Set<String>) -> Set<String>
     let resolveChat: (String) -> ChatItem?
     let selectionAppearance: ChatRowSelectionAppearance
     let menus: ChatRowMenus
@@ -723,7 +728,7 @@ private struct ChatSidebarRow: View {
             enabled: selection?.isBusy != true
         ) {
             ChatSidebarRowMenuItems(
-                chat: chat, isArchived: isArchived, selection: selection, archivedIds: archivedIds,
+                chat: chat, isArchived: isArchived, selection: selection, resolveArchivedIds: resolveArchivedIds,
                 resolveChat: resolveChat)
         }
     }
@@ -788,14 +793,14 @@ private struct ChatSidebarRowMenuItems: View {
     let chat: ChatItem
     let isArchived: Bool
     let selection: ChatListSelectionViewModel?
-    let archivedIds: Set<String>
+    let resolveArchivedIds: (Set<String>) -> Set<String>
     let resolveChat: (String) -> ChatItem?
 
     private var actions: ChatMenuActions { ChatMenuActions(workspace: workspace, chat: chat) }
 
     var body: some View {
         if let selection, selection.isActive, selection.isSelected(chat.id) {
-            ChatListSelectionMenuItems(model: selection, chat: resolveChat, archivedIds: archivedIds)
+            ChatListSelectionMenuItems(model: selection, chat: resolveChat, resolveArchivedIds: resolveArchivedIds)
         } else {
             Group {
                 if let selection {

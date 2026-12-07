@@ -16,11 +16,12 @@ struct ChatListSelectionMenuItems: View {
     /// Resolves a selected id to its row, including chats outside the loaded window. The menu acts
     /// on every selected id; the rows only decide which actions it offers.
     let chat: (String) -> ChatItem?
-    let archivedIds: Set<String>
+    let resolveArchivedIds: (Set<String>) -> Set<String>
 
     var body: some View {
         let ids = model.isScopeReady ? model.orderedSelection : []
         let selected = ids.compactMap(chat)
+        let archivedIds = ids.isEmpty ? [] : resolveArchivedIds(model.selectedIds)
         let archiveAction = ChatListSelection.bulkArchiveAction(
             archivedFlags: selected.map { archivedIds.contains($0.id) }
         )
@@ -36,7 +37,7 @@ struct ChatListSelectionMenuItems: View {
         let title =
             model.isScopeReady
             ? L10n.plural("%lld selected", Int64(ids.count), locale: locale)
-            : L10n.string("Loading…", locale: locale)
+            : L10n.string("Chat Actions", locale: locale)
         Section(title) {
             Button {
                 model.setArchived(archiveAction == .archive, groupIds: ids)
@@ -100,7 +101,7 @@ struct ChatListSelectionMenuItems: View {
             ChatListSelectionMenuItems(
                 model: model,
                 chat: { id in chats.first { $0.id == id } },
-                archivedIds: []
+                resolveArchivedIds: { _ in [] }
             )
         }
 }
