@@ -359,8 +359,9 @@ private struct SharedMediaViewerPage: View {
                         .onHover { isHoveringVideo = $0 }
                         .onAppear { player.play() }
                         .onReceive(
-                            NotificationCenter.default.publisher(for: AVPlayerItem.didPlayToEndTimeNotification,
-                                                                 object: player.currentItem)
+                            NotificationCenter.default.publisher(
+                                for: AVPlayerItem.didPlayToEndTimeNotification,
+                                object: player.currentItem)
                         ) { _ in
                             player.seek(to: .zero)
                         }
