@@ -2972,6 +2972,15 @@ struct GroupsTests: WorkspaceTestSupport {
         await model.load()
         #expect(model.groups.map(\.id) == [group.id])
         #expect(runtime.invitedMemberRefs.isEmpty)
+
+        // The person has since joined White Noise. A second explicit press must send a new
+        // invitation instead of returning the first attempt’s local refusal mark.
+        runtime.missingKeyPackageAccountIdHexByMemberRef[person.inviteRef] = nil
+        runtime.installNormalizedMemberRef(query: person.npub, accountIdHex: person.accountIdHex, npub: person.npub)
+        #expect(await model.add(to: group, advisory: GroupChangeAdvisoryPrompter()))
+        #expect(model.inviteError == nil)
+        #expect(runtime.invitedMemberRefs == [person.inviteRef])
+        #expect(state.groupDetailsSnapshot?.members.contains { $0.id == person.accountIdHex } == true)
     }
 
     @MainActor
