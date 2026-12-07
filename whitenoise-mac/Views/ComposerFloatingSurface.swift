@@ -349,9 +349,15 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
                 MainActor.assumeIsolated {
                     guard let self, let panel = self.panel, let target = event.window,
                         !Self.belongsToPanel(target, panel: panel),
-                        panel.attachedSheet == nil, target.level.rawValue < NSWindow.Level.popUpMenu.rawValue,
-                        event.type == .scrollWheel || self.opener?.contains(event) != true
+                        panel.attachedSheet == nil, target.level.rawValue < NSWindow.Level.popUpMenu.rawValue
                     else { return }
+                    // Only the button's primary click toggles the panel. A contextual click,
+                    // another mouse button or a scroll over that same region still dismisses it.
+                    if event.type == .leftMouseDown, !event.modifierFlags.contains(.control),
+                        self.opener?.contains(event) == true
+                    {
+                        return
+                    }
                     // Let the clicked control handle its event before dismissing the panel.
                     DispatchQueue.main.async { [weak self, weak panel] in
                         guard let self, let panel, self.panel === panel, panel.attachedSheet == nil else { return }

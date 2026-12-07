@@ -109,6 +109,12 @@ final class ConversationHoverSelectionCoordinator {
         }
     }
 
+    private static func canPresentMessageMenu(in window: NSWindow) -> Bool {
+        // A confirmation can belong to the message's child picker instead of the conversation.
+        NSApp.modalWindow == nil && window.attachedSheet == nil
+            && window.childWindows?.contains(where: { $0.attachedSheet != nil }) != true
+    }
+
     /// Opens the message menu for a secondary click on a registered bubble's row, wherever on the
     /// row it lands. Returns false, leaving the event to AppKit, for anything else: another row,
     /// another window's content, or a row whose menu is empty (selection mode).
@@ -119,7 +125,7 @@ final class ConversationHoverSelectionCoordinator {
         guard isSecondaryClick, let window = event.window, let contentView = window.contentView else { return false }
         // A window with a sheet or alert attached, or under an app-modal panel, takes no clicks:
         // leave the event to AppKit, which refuses it, rather than open the menu behind the sheet.
-        guard window.attachedSheet == nil, NSApp.modalWindow == nil else { return false }
+        guard Self.canPresentMessageMenu(in: window) else { return false }
         let point = contentView.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow
         guard let hit = contentView.hitTest(point) else { return false }
         var ancestor: NSView? = hit
@@ -154,8 +160,7 @@ final class ConversationHoverSelectionCoordinator {
             guard let cell, cell.rowId == messageID, menuTargets[messageID] != nil else { return }
             // A sheet or modal panel that arrived during the wait takes the click, as it would
             // have at the click itself.
-            guard let window, host.window === window, window.attachedSheet == nil, NSApp.modalWindow == nil
-            else { return }
+            guard let window, host.window === window, Self.canPresentMessageMenu(in: window) else { return }
             host.layoutSubtreeIfNeeded()
             host.displayIfNeeded()
             guard let currentMenu = host.menu(for: event), !currentMenu.items.isEmpty else { return }
@@ -1003,6 +1008,15 @@ struct MessageBubble: View {
                     $inlineActionPresentation.wrappedValue.isHoveringRow = false
                     $inlineActionPresentation.wrappedValue.isHoveringStrip = false
                 })
+        }
+        .onChange(of: isMenuTarget) { _, isTarget in
+            // The transcript's menu monitor can consume a contextual click before the glass
+            // window sees it. Close this row's panel before the menu takes over its controls.
+            guard isTarget else { return }
+            isReactionViewerPresented = false
+            if let popover = inlineActionPresentation.popover {
+                inlineActionPresentation.setPresented(false, popover, for: message.id)
+            }
         }
         .onDisappear {
             hoverSelectionCoordinator.unregister(messageID: message.id)
