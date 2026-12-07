@@ -118,12 +118,16 @@ struct SupportChatTests {
     @Test(arguments: NavigationDuringStart.allCases)
     func lateStartKeepsTheCreatedChatAndPreservesNewerNavigation(_ navigation: NavigationDuringStart) async throws {
         let (state, runtime, accountId) = try await Self.workspace()
-        // Start with no conversation selected. The project is available only in the case that switches to it.
         if navigation == .selectedChat {
-            runtime.installGroups([messageGroup()])
-            await state.reloadChats(forceFreshSnapshot: true, selectInitialChat: false)
+            var initialChat = messageGroup()
+            initialChat.groupIdHex = "initial"
+            initialChat.name = "Initial conversation"
+            runtime.installGroups([initialChat, messageGroup()])
+            await state.reloadChats(forceFreshSnapshot: true)
+            state.selectChat(try #require(state.chatItem(accountId: accountId, chatId: "initial")))
+        } else {
+            try #require(state.selection == nil)
         }
-        try #require(state.selection == nil)
         var mainWindowOpened = false
         let source = SupportChatSource.workspace(state, showMain: { mainWindowOpened = true })
         let model = SupportChatViewModel(pubkey: Self.supportKey, runtime: runtime)

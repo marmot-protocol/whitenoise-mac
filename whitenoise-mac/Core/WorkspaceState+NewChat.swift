@@ -765,8 +765,9 @@ extension WorkspaceState {
                 }
                 groupIdHex = created
             }
-            // A caller that owns presentation may leave the selection empty while the list refreshes.
-            await reloadChats(forceFreshSnapshot: true, selectInitialChat: presentResult)
+            // Support inserts the returned chat locally and lets the live list update it. An
+            // explicit sidebar reload owns initial selection and could close a newer draft.
+            if presentResult { await reloadChats(forceFreshSnapshot: true) }
             guard activeAccountId == accountId else { return nil }
             // `startDirectConversation` may answer with an archived chat the lookup above did not
             // match to this peer. The ordinary New Chat path returns it to the active list.
