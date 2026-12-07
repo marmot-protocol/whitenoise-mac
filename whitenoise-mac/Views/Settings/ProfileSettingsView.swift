@@ -10,6 +10,7 @@ import SwiftUI
 
 struct ProfileSettingsView: View {
     @Environment(WorkspaceState.self) private var workspace
+    @State private var privacyDisclosure = ProfilePrivacyDisclosure()
 
     var body: some View {
         @Bindable var workspace = workspace
@@ -55,7 +56,7 @@ struct ProfileSettingsView: View {
             SettingsSection(
                 showsFooterActions: workspace.hasUnsavedProfileEdits || workspace.isLoadingSettings
             ) {
-                ProfilePrivacyNote(showsContainer: false)
+                ProfilePrivacyNoteContent(disclosure: $privacyDisclosure, showsContainer: false)
             } footerActions: {
                 ProfileEditingActions()
             }

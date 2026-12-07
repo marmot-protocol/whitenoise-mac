@@ -11,7 +11,7 @@ import SwiftUI
 /// gray card at the top of the form, where the old public-profile notice stood.
 ///
 /// Sign Up and the account-setup profile step draw the card directly above the Name field.
-/// Settings → Profile passes `showsContainer: false`: the grouped form's own card holds it, a
+/// In Settings → Profile the grouped form's own card holds the note, a
 /// group of its own under the Name / Nostr address / About group, before Save and Cancel. On iOS
 /// `Learn more` opens `WNProfilePrivacyDetailsView` as a sheet; a sheet over a pane this small
 /// would cover the form it is explaining, so here the card opens in place and shows the details'
@@ -25,14 +25,22 @@ import SwiftUI
 /// `AccountSetupStepLayout`, Settings through its grouped form. In onboarding the card is at the
 /// top, so the scroll position staying put keeps it in view while it opens.
 struct ProfilePrivacyNote: View {
-    @Environment(\.locale) private var locale
     @State private var disclosure: ProfilePrivacyDisclosure
-    private let showsContainer: Bool
 
-    init(isExpanded: Bool = false, showsContainer: Bool = true) {
+    init(isExpanded: Bool = false) {
         _disclosure = State(initialValue: ProfilePrivacyDisclosure(isExpanded: isExpanded))
-        self.showsContainer = showsContainer
     }
+
+    var body: some View {
+        ProfilePrivacyNoteContent(disclosure: $disclosure, showsContainer: true)
+    }
+}
+
+/// Settings owns the disclosure above its conditional Save and Cancel footer.
+struct ProfilePrivacyNoteContent: View {
+    @Environment(\.locale) private var locale
+    @Binding var disclosure: ProfilePrivacyDisclosure
+    let showsContainer: Bool
 
     var body: some View {
         if showsContainer {
@@ -43,11 +51,11 @@ struct ProfilePrivacyNote: View {
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(L10n.string(Self.summaryKey, locale: locale))
+                    Text(L10n.string(ProfilePrivacyNote.summaryKey, locale: locale))
                         .fixedSize(horizontal: false, vertical: true)
 
                     if disclosure.isExpanded {
-                        ForEach(Array(Self.detailKeys.enumerated()), id: \.element) { index, key in
+                        ForEach(Array(ProfilePrivacyNote.detailKeys.enumerated()), id: \.element) { index, key in
                             Text(L10n.string(key, locale: locale))
                                 // iOS's details view draws the first paragraph primary and the
                                 // second secondary.
@@ -101,11 +109,11 @@ struct ProfilePrivacyNote: View {
                     .accessibilityHidden(true)
 
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(Self.singleParagraph(L10n.string(Self.summaryKey, locale: locale)))
+                    Text(ProfilePrivacyNote.singleParagraph(L10n.string(ProfilePrivacyNote.summaryKey, locale: locale)))
                         .fixedSize(horizontal: false, vertical: true)
 
                     if disclosure.isExpanded {
-                        ForEach(Array(Self.detailKeys.enumerated()), id: \.element) { index, key in
+                        ForEach(Array(ProfilePrivacyNote.detailKeys.enumerated()), id: \.element) { index, key in
                             Text(L10n.string(key, locale: locale))
                                 .foregroundStyle(
                                     index == 0 ? WNColor.backgroundContentPrimary : WNColor.backgroundContentSecondary
@@ -141,7 +149,9 @@ struct ProfilePrivacyNote: View {
             }
         }
     }
+}
 
+extension ProfilePrivacyNote {
     /// The summary as one paragraph: the onboarding card breaks it into two lines, the Settings
     /// card lets it wrap. A break after a full-width stop (Chinese) closes up; any other becomes a
     /// space.
