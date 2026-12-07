@@ -97,7 +97,8 @@ final class HostedViewWindow {
     }
 
     /// A left click at `point`, in points from the window's top-left corner.
-    func click(at point: CGPoint) {
+    func click(at point: CGPoint, in targetWindow: NSWindow? = nil) {
+        let window = targetWindow ?? self.window
         guard let content = window.contentView else { return }
         let location = NSPoint(x: point.x, y: content.bounds.height - point.y)
         // Native buttons use the physical pointer position while tracking. A hit-tested button
