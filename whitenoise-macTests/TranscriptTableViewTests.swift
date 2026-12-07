@@ -236,6 +236,45 @@ struct TranscriptTableViewTests {
         #expect(harness.distanceFromBottom.map { $0 <= 0.5 } == true)
     }
 
+    @Test func searchCentersAShortMessageAndShowsTheStartOfATallMessageBelowTheToolbar() throws {
+        let harness = TranscriptTableHarness(rows: TableTestRow.range(0..<80))
+        let toolbar: CGFloat = 60
+        let id = "row-40"
+        harness.model.topObscuredHeight = toolbar
+        harness.request(.center(id: id))
+        let viewportHeight = try #require(harness.tableView?.enclosingScrollView?.contentView.bounds.height)
+        let shortHeight = try #require(harness.height(of: id))
+        let shortOffset = try #require(harness.offset(of: id))
+        #expect(abs(shortOffset + shortHeight / 2 - (toolbar + viewportHeight) / 2) <= 1)
+
+        // The message fits the whole window but is taller than the part below its toolbar.
+        let tallHeight = viewportHeight - toolbar / 2
+        harness.model.innerGrowth[id] = tallHeight - shortHeight
+        harness.settle(until: { harness.height(of: id).map { abs($0 - tallHeight) <= 0.5 } == true })
+        let measuredHeight = try #require(harness.height(of: id))
+        #expect(abs(measuredHeight - tallHeight) <= 0.5)
+        harness.request(.center(id: id))
+        let tallOffset = try #require(harness.offset(of: id))
+        #expect(abs(tallOffset - toolbar) <= 1)
+    }
+
+    @Test func theToolbarCoversRowsBeforeTheyEnterTheReadableViewport() async throws {
+        let harness = TranscriptTableHarness(rows: (0..<80).map { TableTestRow(index: $0, lines: 1) })
+        harness.model.topObscuredHeight = 60
+        harness.request(.top(id: "row-20", inset: 0))
+        let targetOffset = try #require(harness.offset(of: "row-20"))
+        #expect(abs(targetOffset - 60) <= 1)
+
+        harness.scrollByReader(toTopOf: "row-20")
+        await harness.deliverReports()
+        let obscuredTop = try #require(harness.offset(of: "row-20"))
+        let obscuredHeight = try #require(harness.height(of: "row-20"))
+        #expect(abs(obscuredTop) <= 1 && obscuredTop + obscuredHeight < 60)
+        let viewport = try #require(harness.model.lastViewport)
+        #expect(!viewport.visibleRowIds.contains("row-20"))
+        #expect(viewport.visibleRowIds.contains("row-22"))
+    }
+
     @Test func cellsReportWhetherTheyAreOnScreen() {
         let harness = TranscriptTableHarness(rows: TableTestRow.range(0..<120))
         harness.request(.bottom)
@@ -411,6 +450,8 @@ struct TableTestRow: Identifiable, Equatable {
 final class TranscriptTableHarnessModel {
     var rows: [TableTestRow]
     var request: TranscriptScrollRequest?
+    var topObscuredHeight: CGFloat = 0
+    var lastViewport: TranscriptViewport?
     /// Extra height a row's content grows by from inside, without its row value changing.
     var innerGrowth: [String: CGFloat] = [:]
     var liveOnlyGrowth: Set<String> = []
@@ -439,9 +480,10 @@ struct TranscriptTableHarnessView: View {
                 rows: model.rows,
                 scrollRequest: model.request,
                 followsBottom: model.followsBottom,
-                onViewportChanged: { _ in },
+                onViewportChanged: { model.lastViewport = $0 },
                 onLiveScrollChanged: { _ in },
                 onScrollRequestApplied: { model.appliedRequestIds.append($0) },
+                topObscuredHeight: model.topObscuredHeight,
                 anchorsPosition: { !$0.isChrome },
                 holdsTop: { old, new in model.growthHoldsTop && new.lines > old.lines },
                 cell: { row in
