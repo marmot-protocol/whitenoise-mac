@@ -1364,7 +1364,7 @@ private struct ConversationView: View {
                                 isSharedMediaLibraryPresented = isPresented
                             }
                         ),
-                        libraryCanHandleEscape: libraryCanHandleEscape,
+                        libraryEscapeAction: libraryEscapeAction,
                         isViewerPresented: mediaViewer?.content != nil,
                         sharedMediaCategory: $sharedMediaCategory,
                         onOpenSharedMediaViewer: { openSharedMediaViewer($0) }
@@ -1955,13 +1955,26 @@ private struct ConversationView: View {
         )
     }
 
-    private var libraryCanHandleEscape: Bool {
-        mediaViewer?.content == nil && imageGallery == nil && !model.search.isActive && !model.dictation.isActive
-            && !workspace.isNewChatComposerVisible && !workspace.isTimelineSelectionMode
-            && session.accountScope?.chatListSelection.isActive != true
-            && session.accountScope?.globalMessageSearch.isActive != true
-            && workspace.editingMessageContext == nil && workspace.replyDraftContext == nil
-            && !workspace.isRecordingVoiceMessage
+    private var libraryEscapeAction: (() -> Void)? {
+        guard mediaViewer?.content == nil, imageGallery == nil, !model.search.isActive, !model.dictation.isActive,
+            !workspace.isNewChatComposerVisible, !workspace.isTimelineSelectionMode,
+            session.accountScope?.globalMessageSearch.isActive != true
+        else { return nil }
+
+        // While the library has focus, the composer field cannot receive its editor commands.
+        // One Escape handles one draft action before the sidebar selection or navigation.
+        if workspace.editingMessageContext != nil {
+            guard !workspace.isSending else { return nil }
+            return { workspace.cancelEditingMessage() }
+        }
+        if workspace.replyDraftContext != nil {
+            return { workspace.cancelReply() }
+        }
+        if workspace.isRecordingVoiceMessage {
+            return { Task { await workspace.finishVoiceRecording() } }
+        }
+        guard session.accountScope?.chatListSelection.isActive != true else { return nil }
+        return { isSharedMediaLibraryPresented = false }
     }
 
     /// Search within this chat, offered by the header button and Edit ▸ Find in Conversation.
@@ -2284,7 +2297,7 @@ private struct GroupDetailsPane: View {
     /// Shared Media is pushed over Chat Info inside the inspector; the toolbar's back chevron and
     /// the page's Escape return here.
     @Binding var isSharedMediaLibraryPresented: Bool
-    let libraryCanHandleEscape: Bool
+    let libraryEscapeAction: (() -> Void)?
     let isViewerPresented: Bool
     @Binding var sharedMediaCategory: SharedMediaLibraryCategory
     let onOpenSharedMediaViewer: (SharedMediaViewerPresentation) -> Void
@@ -2315,7 +2328,7 @@ private struct GroupDetailsPane: View {
                 SharedMediaLibraryView(
                     model: attachmentModel,
                     category: $sharedMediaCategory,
-                    handlesEscape: libraryCanHandleEscape,
+                    onEscape: libraryEscapeAction,
                     onBack: { isSharedMediaLibraryPresented = false },
                     onOpenMedia: onOpenSharedMediaViewer
                 )
