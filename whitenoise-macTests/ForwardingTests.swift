@@ -8,6 +8,7 @@
 
 import Foundation
 import MarmotKit
+import Observation
 import Testing
 
 @testable import whitenoise_mac
@@ -156,14 +157,18 @@ struct ForwardingTests {
                 isOutgoing: true, mediaAttachments: [attachment]
             )
         }
-        var selected = outgoing(failed: false)
+        let selected = ForwardSourceMessage(outgoing(failed: false))
+        var firstFetch = true
         var sends = 0
         let model = MessageForwardViewModel(
-            messages: [selected], currentSelection: { [selected] },
+            messages: [selected.message], currentSelection: { [selected.message] },
             dependencies: MessageForwardDependencies(
                 fetchAttachment: { _, _ in
-                    if whileConfirming { return nil }
-                    selected = outgoing(failed: true)
+                    if firstFetch {
+                        firstFetch = false
+                        if whileConfirming { return nil }
+                        selected.message = outgoing(failed: true)
+                    }
                     return MessageMediaDownload(
                         data: Data([1]), fileName: "photo.png", mediaType: "image/png", sizeBytes: 1
                     )
@@ -172,18 +177,31 @@ struct ForwardingTests {
                 reportError: { _ in }, finish: {}
             )
         )
+        let host = HostedViewWindow(
+            MessageForwardSheet(model: model, chats: [target], onClose: {}), size: CGSize(width: 420, height: 520))
+        defer { host.close() }
         model.forward(to: target)
         await model.waitUntilIdle()
         if whileConfirming {
             let files = try #require(model.unavailableFiles)
             #expect(files.canForwardRemainder)
-            selected = outgoing(failed: true)
+            selected.message = outgoing(failed: true)
             model.forwardAvailableFiles()
             await model.waitUntilIdle()
         }
         #expect(sends == 0)
         #expect(model.phase == .choosing)
         #expect(model.skippedMessages.map(\.id) == ["outgoing"])
+        #expect(model.messages.isEmpty)
+
+        // A later confirmation updates the open picker. It still takes another destination
+        // choice before the first forward is sent.
+        selected.message = outgoing(failed: false)
+        try #require(await host.settle { model.messages.map(\.id) == ["outgoing"] && model.skippedMessages.isEmpty })
+        #expect(sends == 0 && model.phase == .choosing)
+        model.forward(to: target)
+        await model.waitUntilIdle()
+        #expect(sends == 1)
     }
 
     @Test func aMessageLostWhileChoosingAForwardDestinationStaysListedAsSkipped() async throws {
@@ -316,5 +334,15 @@ struct ForwardingTests {
 extension Array {
     fileprivate var only: Element? {
         count == 1 ? first : nil
+    }
+}
+
+@MainActor
+@Observable
+private final class ForwardSourceMessage {
+    var message: MessageItem
+
+    init(_ message: MessageItem) {
+        self.message = message
     }
 }
