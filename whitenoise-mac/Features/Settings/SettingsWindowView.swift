@@ -82,7 +82,13 @@ struct SettingsWindowView: View {
         .onReceive(
             NotificationCenter.default.publisher(for: NSWindow.willCloseNotification), perform: coordinator.didClose
         )
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
+            if let keyWindow = notification.object as? NSWindow, let settingsWindow = SettingsWindowIdentity.window,
+                keyWindow === settingsWindow || keyWindow.sheetParent === settingsWindow
+            {
+                // Dictation can start in the chat after Settings opened and moved behind it.
+                session.accountScope?.selectedConversationModel?.dictation.cancel()
+            }
             coordinator.updateDeviceLinkHost(
                 sheetIsPresented: session.accountScope?.deviceLinking.presentedSheet != nil)
         }
