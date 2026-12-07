@@ -57,6 +57,28 @@ import Testing
         #expect(PollFooter.text(poll: Self.poll, isOpen: false, canVote: false).contains(L10n.string("Poll closed")))
     }
 
+    @Test func locallyFailedPollOffersRemoveAndDeliveredPollOffersMessageInfo() throws {
+        let workspace = WorkspaceState(clientFactory: { FakeMarmotRuntime(accounts: []) })
+        func message(source: String?, failure: String?) -> MessageItem {
+            MessageItem(
+                id: "poll", groupIdHex: "group", sourceMessageIdHex: source, senderName: "Me",
+                body: "", sentAt: .now, invalidationStatus: failure, isOutgoing: true,
+                presentation: .poll, poll: Self.poll)
+        }
+
+        var discarded = false
+        let failed = message(source: nil, failure: "local_publish_failed")
+        let actions = MessageRowAction.all(for: failed, workspace: workspace, discardFailedSend: { discarded = true })
+        #expect(!actions.contains { $0.kind == .info })
+        let remove = try #require(actions.first { $0.kind == .delete })
+        #expect(remove.title == L10n.string("Remove"))
+        remove.run()
+        #expect(discarded)
+
+        let delivered = message(source: "published", failure: nil)
+        #expect(MessageRowAction.all(for: delivered, workspace: workspace).contains { $0.kind == .info })
+    }
+
     // MARK: - Helpers
 
     private static func row(isOutgoing: Bool) -> some View {
