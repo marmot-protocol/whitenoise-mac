@@ -18,7 +18,7 @@ struct GroupMemberListViewModelTests {
         let model = GroupMemberListViewModel()
         var copied: [String] = []
 
-        model.copy(members: members, client: runtime, copyText: { copied.append($0) })
+        model.copy(members: members, client: runtime, copyText: { copied.append($0); return true })
         #expect(model.isCopying)
         while model.isCopying { await Task.yield() }
 
@@ -35,7 +35,7 @@ struct GroupMemberListViewModelTests {
         let model = GroupMemberListViewModel()
         var copied: [String] = []
 
-        model.copy(members: members, client: runtime, copyText: { copied.append($0) })
+        model.copy(members: members, client: runtime, copyText: { copied.append($0); return true })
         while !runtime.didReachUserProfileGate { await Task.yield() }
         model.reset()
         runtime.releaseUserProfileGate()
@@ -48,11 +48,21 @@ struct GroupMemberListViewModelTests {
         #expect(model.errorMessage == nil)
     }
 
+    @Test func aRefusedWriteIsNotReportedAsCopied() async {
+        let model = GroupMemberListViewModel()
+
+        model.copy(members: members, client: FakeMarmotRuntime(accounts: []), copyText: { _ in false })
+        while model.isCopying { await Task.yield() }
+
+        #expect(!model.didCopy)
+        #expect(model.errorMessage == nil)
+    }
+
     @Test func anEmptyRosterIsNotCopied() {
         let model = GroupMemberListViewModel()
         var copied: [String] = []
 
-        model.copy(members: [], client: FakeMarmotRuntime(accounts: []), copyText: { copied.append($0) })
+        model.copy(members: [], client: FakeMarmotRuntime(accounts: []), copyText: { copied.append($0); return true })
 
         #expect(!model.isCopying)
         #expect(copied.isEmpty)

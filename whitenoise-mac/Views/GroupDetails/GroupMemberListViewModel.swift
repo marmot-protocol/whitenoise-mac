@@ -22,13 +22,14 @@ final class GroupMemberListViewModel {
     private(set) var errorMessage: String?
     @ObservationIgnored private var copyTask: Task<Void, Never>?
 
-    /// Reads each member's stored kind 0 profile (never a nickname) on the FFI queue, then puts
-    /// the CSV on the pasteboard through `copyText`. A failed read stops the copy and sets
-    /// `errorMessage`. Ignored while a copy is running or before the roster has loaded.
+    /// Reads each member's stored kind 0 profile (never a nickname) on the FFI queue, then hands
+    /// the CSV to `copyText`, which returns whether it reached the pasteboard. A failed read stops
+    /// the copy and sets `errorMessage`. Ignored while a copy is running or before the roster has
+    /// loaded.
     func copy(
         members: [GroupMemberListMember],
         client: any MarmotRuntime,
-        copyText: @escaping @MainActor (String) -> Void
+        copyText: @escaping @MainActor (String) -> Bool
     ) {
         guard copyTask == nil, !members.isEmpty else { return }
         isCopying = true
@@ -40,8 +41,7 @@ final class GroupMemberListViewModel {
                     try await FFIExecutor.run { try client.userProfile(accountIdHex: id) }
                 }
                 try Task.checkCancellation()
-                copyText(csv)
-                didCopy = true
+                didCopy = copyText(csv)
             } catch {
                 if !Task.isCancelled { errorMessage = UserFacingError.message(for: error) }
             }
