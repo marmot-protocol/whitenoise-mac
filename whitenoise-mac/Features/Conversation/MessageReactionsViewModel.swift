@@ -40,17 +40,6 @@ nonisolated struct MessageReactionDetails: Hashable {
         reactions.lazy.filter(\.isOwn).count > 1
     }
 
-    /// The emoji the viewer holds among these reactions. In the popover this is the complete read,
-    /// so it includes an own kind the window preview left out.
-    var selectedEmojis: Set<String> {
-        MessageReactionPick.selectedEmojis(in: reactions)
-    }
-
-    /// What picking `emoji` does, resolved against these reactions rather than the window preview,
-    /// so an own kind only the complete read lists is taken back instead of re-sent as a no-op.
-    func pick(_ emoji: String) -> MessageReactionPick {
-        MessageReactionPick.resolve(emoji: emoji, reactions: reactions)
-    }
 }
 
 /// Pure decisions for the reaction details popover.

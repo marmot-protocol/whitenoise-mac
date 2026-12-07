@@ -88,6 +88,32 @@ import Testing
         #expect(await host.settle { !state.isOpen && host.window.childWindows?.isEmpty != false })
     }
 
+    @Test func aMessagePickerInASmallWindowKeepsItsFullContentsReachable() async throws {
+        let state = EmojiPanelState()
+        let host = HostedViewWindow(
+            SmallMessagePanelFixture(state: state), size: CGSize(width: 240, height: 200))
+        defer { host.close() }
+        state.isOpen = true
+        try #require(await host.settle { host.window.childWindows?.first != nil })
+        let panel = try #require(host.window.childWindows?.first)
+        let available = host.window.convertToScreen(host.window.contentLayoutRect)
+        #expect(available.contains(panel.frame))
+        let scroll = try #require(Self.subview(NSScrollView.self, in: panel.contentView))
+        let document = try #require(scroll.documentView)
+        #expect(document.frame.width > panel.frame.width)
+        #expect(document.frame.height > panel.frame.height)
+
+        // Reach the opposite corners of the same picker without moving the popup over another pane.
+        for corner in [
+            CGRect(x: document.bounds.minX, y: document.bounds.minY, width: 1, height: 1),
+            CGRect(x: document.bounds.maxX - 1, y: document.bounds.maxY - 1, width: 1, height: 1),
+        ] {
+            document.scrollToVisible(corner)
+            #expect(scroll.documentVisibleRect.contains(corner))
+        }
+        #expect(state.isOpen)
+    }
+
     @Test func floatingEmojiPickerClearsSearchBeforeDismissingWithoutAnInsertion() async throws {
         let state = EmojiPanelState()
         let size = CGSize(width: 700, height: 600)
@@ -319,6 +345,19 @@ private struct AttachmentMenuFixture: View {
 @MainActor @Observable private final class EmojiPanelState {
     var isOpen = false
     var insertions: [String] = []
+}
+
+private struct SmallMessagePanelFixture: View {
+    let state: EmojiPanelState
+
+    var body: some View {
+        Text(verbatim: "Message")
+            .messageGlassPanel(
+                isPresented: state.isOpen, isOutgoing: false,
+                onClose: { state.isOpen = false },
+                content: { ChatEmojiPicker(onPick: { state.insertions.append($0) }) }
+            )
+    }
 }
 
 private struct EmojiPanelFixture<Content: View>: View {

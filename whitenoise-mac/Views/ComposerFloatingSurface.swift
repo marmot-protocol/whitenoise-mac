@@ -296,7 +296,22 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
             guard let parent = anchor.window else { return }
             let hosting = ComposerGlassHostingView(rootView: root)
             hosting.frame = NSRect(origin: .zero, size: hosting.fittingSize)
-            hosting.autoresizingMask = [.width, .height]
+            // The full picker and reaction rows have fixed-size controls. When a message panel
+            // cannot fit their preferred size, keep every control reachable in a native scroll view.
+            let contentView: NSView
+            if messagePlacement != nil {
+                let scroll = NSScrollView(frame: hosting.frame)
+                scroll.drawsBackground = false
+                scroll.hasHorizontalScroller = true
+                scroll.hasVerticalScroller = true
+                scroll.autohidesScrollers = true
+                scroll.scrollerStyle = .overlay
+                scroll.documentView = hosting
+                contentView = scroll
+            } else {
+                contentView = hosting
+            }
+            contentView.autoresizingMask = [.width, .height]
             // Content that changes size once open (a list that finishes loading) resizes the window.
             hosting.onIntrinsicSizeChange = { [weak self] in
                 DispatchQueue.main.async { self?.reposition() }
@@ -308,7 +323,7 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
             if #available(macOS 26.0, *) {
                 let glass = NSGlassEffectView(frame: hosting.frame)
                 glass.cornerRadius = cornerRadius
-                glass.contentView = hosting
+                glass.contentView = contentView
                 glass.autoresizingMask = [.width, .height]
                 // Clipped to the panel's shape: unclipped, the glass left a faint square in the
                 // window's corners, which the window's shadow then outlined.
@@ -325,7 +340,7 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
                 surface.blendingMode = .behindWindow
                 surface.state = .active
                 surface.maskImage = Self.roundedMask(radius: cornerRadius)
-                surface.addSubview(hosting)
+                surface.addSubview(contentView)
                 panel.contentView = surface
             }
             self.hosting = hosting
@@ -508,6 +523,9 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
                 if closesOnScroll, parent === root, let scroll = anchor.enclosingScrollView {
                     bounds = bounds.intersection(parent.convertToScreen(Self.readableRect(of: scroll)))
                 }
+                if hosting.frame.size != size {
+                    hosting.setFrameSize(size)
+                }
                 frame = placement.clampedFrame(
                     size: size,
                     anchor: parent.convertToScreen(anchorRect),
@@ -576,10 +594,14 @@ enum ComposerGlassPlacement: Equatable {
 
     /// The frame, in screen coordinates, of a window of `size` placed against `anchor` and kept
     /// inside `bounds`.
-    func clampedFrame(size: NSSize, anchor: NSRect, isLeftToRight: Bool, bounds: NSRect) -> NSRect {
+    func clampedFrame(size preferredSize: NSSize, anchor: NSRect, isLeftToRight: Bool, bounds: NSRect) -> NSRect {
         let gap = Self.anchorGap
         let inner = bounds.insetBy(dx: Self.windowMargin, dy: Self.windowMargin)
         guard !inner.isNull, !inner.isEmpty else { return .zero }
+        let size = NSSize(
+            width: min(preferredSize.width, bounds.width),
+            height: min(preferredSize.height, inner.height)
+        )
         let x: CGFloat
         let y: CGFloat
         switch self {
@@ -615,7 +637,7 @@ enum ComposerGlassPlacement: Equatable {
             y: min(max(y, inner.minY), max(inner.minY, inner.maxY - size.height)),
             width: size.width,
             height: size.height
-        ).integral
+        ).integral.intersection(bounds)
     }
 }
 
