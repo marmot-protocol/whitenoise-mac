@@ -1189,7 +1189,7 @@ private struct ConversationView: View {
                 SharedMediaLibraryView(
                     model: attachmentModel,
                     category: $sharedMediaCategory,
-                    handlesEscape: libraryCanHandleEscape,
+                    onEscape: libraryEscapeAction,
                     onBack: { isSharedMediaLibraryPresented = false },
                     onOpenMedia: { sharedMediaViewer = $0 }
                 )
@@ -1752,13 +1752,26 @@ private struct ConversationView: View {
         )
     }
 
-    private var libraryCanHandleEscape: Bool {
-        sharedMediaViewer == nil && imageGallery == nil && !model.search.isActive && !model.dictation.isActive
-            && !workspace.isNewChatComposerVisible && !workspace.isTimelineSelectionMode
-            && session.accountScope?.chatListSelection.isActive != true
-            && session.accountScope?.globalMessageSearch.isActive != true
-            && workspace.editingMessageContext == nil && workspace.replyDraftContext == nil
-            && !workspace.isRecordingVoiceMessage
+    private var libraryEscapeAction: (() -> Void)? {
+        guard sharedMediaViewer == nil, imageGallery == nil, !model.search.isActive, !model.dictation.isActive,
+            !workspace.isNewChatComposerVisible, !workspace.isTimelineSelectionMode,
+            session.accountScope?.globalMessageSearch.isActive != true
+        else { return nil }
+
+        // While the library has focus, the composer field cannot receive its editor commands.
+        // One Escape handles one draft action before the sidebar selection or navigation.
+        if workspace.editingMessageContext != nil {
+            guard !workspace.isSending else { return nil }
+            return { workspace.cancelEditingMessage() }
+        }
+        if workspace.replyDraftContext != nil {
+            return { workspace.cancelReply() }
+        }
+        if workspace.isRecordingVoiceMessage {
+            return { Task { await workspace.finishVoiceRecording() } }
+        }
+        guard session.accountScope?.chatListSelection.isActive != true else { return nil }
+        return { isSharedMediaLibraryPresented = false }
     }
 
     /// Search within this chat, offered by the header button and Edit ▸ Find in Conversation.

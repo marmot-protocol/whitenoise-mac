@@ -28,8 +28,8 @@ enum SharedMediaLibraryCategory: String, CaseIterable, Identifiable {
 struct SharedMediaLibraryView: View {
     let model: AttachmentViewModel
     @Binding var category: SharedMediaLibraryCategory
-    /// The focused library handles Back once the viewer, composer and chat selection have yielded.
-    let handlesEscape: Bool
+    /// The focused page performs the current Escape action. The Back button always navigates.
+    let onEscape: (() -> Void)?
     @FocusState private var backHasFocus: Bool
     let onBack: () -> Void
     let onOpenMedia: (SharedMediaViewerPresentation) -> Void
@@ -103,10 +103,10 @@ struct SharedMediaLibraryView: View {
             )
             .sharedMediaHeaderFallbackBackground()
         }
-        .onChange(of: handlesEscape, initial: true) { _, canGoBack in
-            backHasFocus = canGoBack
+        .onChange(of: onEscape != nil, initial: true) { _, canHandleEscape in
+            backHasFocus = canHandleEscape
         }
-        .onExitCommand(perform: handlesEscape ? onBack : nil)
+        .onExitCommand(perform: onEscape)
         .sharedMediaTopScrollEdgeEffect()
         .task(id: model.groupIdHex) {
             // Group info has normally loaded the first page already; picking it up again only
