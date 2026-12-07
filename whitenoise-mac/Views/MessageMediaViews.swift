@@ -3410,6 +3410,10 @@ struct MessageVideoAttachmentPlayer: View {
 
     var body: some View {
         ZStack {
+            // Keep the first frame mounted while AVKit is playing. Scrolling the player off and
+            // back on screen can then restore the poster without reading the video a second time.
+            MessageVideoPoster(download: download, attachment: attachment, size: size)
+                .id(download.payload.id)
             if let player {
                 VideoPlayer(player: player)
                     .frame(width: size.width, height: size.height)
@@ -3472,8 +3476,6 @@ struct MessageVideoAttachmentPlayer: View {
     // way the palette can know), and `fillContentQuaternary` for everything drawn on it.
     private var playbackPlaceholder: some View {
         ZStack {
-            MessageVideoPoster(download: download, attachment: attachment, size: size)
-                .id(download.payload.id)
             VideoPlaybackDisc(systemName: didFail ? "arrow.clockwise" : "play.fill")
 
             if isLoading {
