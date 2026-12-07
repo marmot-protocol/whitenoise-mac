@@ -310,6 +310,7 @@ struct GroupMemberActionItems: View {
     }
 
     struct Block {
+        let retrySectionTitle: String?
         let title: String
         let symbol: String
         let role: ButtonRole?
@@ -327,6 +328,7 @@ struct GroupMemberActionItems: View {
             {
                 // A projection can already show the desired state while its publication is uncertain.
                 // Only the user's Retry may send the same previously confirmed change again.
+                retrySectionTitle = L10n.string(pending.blocked ? "Block User" : "Unblock User")
                 title = L10n.string("Retry")
                 symbol = "arrow.clockwise"
                 role = nil
@@ -338,6 +340,7 @@ struct GroupMemberActionItems: View {
                     }
                 }
             } else {
+                retrySectionTitle = nil
                 // Until the projection changes, its normal confirmation still offers Block and Report.
                 title = blocked ? L10n.string("Unblock User…") : L10n.string("Block User…")
                 symbol = blocked ? "person.crop.circle.badge.checkmark" : "hand.raised"
@@ -398,8 +401,13 @@ struct GroupMemberActionItems: View {
             }
 
             if let block {
-                Button(block.title, systemImage: block.symbol, role: block.role, action: block.action)
+                let button = Button(block.title, systemImage: block.symbol, role: block.role, action: block.action)
                     .disabled(!block.isEnabled)
+                if let title = block.retrySectionTitle {
+                    Section(title) { button }
+                } else {
+                    button
+                }
             }
 
             if member.canRemove {

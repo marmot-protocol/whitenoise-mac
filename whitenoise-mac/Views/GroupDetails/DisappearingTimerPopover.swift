@@ -10,15 +10,18 @@
 import AppKit
 import SwiftUI
 
-/// The Disappearing menu's items. A preset commits at once through `onSelect`; Custom… asks for the
-/// panel through `onCustom`. Whoever may not change the timer sees the presets read-only (checked,
+/// The Disappearing menu's items. A preset commits at once. Custom… opens the duration editor.
+/// Whoever may not change the timer sees the presets read-only (checked,
 /// disabled) and no Custom….
 struct DisappearingMenuItems: View {
     @Environment(\.locale) private var locale
     let currentSeconds: UInt64
     let canEdit: Bool
-    let onSelect: (UInt64) -> Void
-    let onCustom: () -> Void
+    let groupIdHex: String
+    let workspace: WorkspaceState
+    let session: SessionState
+    let disappearingAnchor: ChatInfoPanelAnchorBox
+    let customDurationPanel: ChatInfoFloatingPanel
 
     var body: some View {
         // A checkmarked choice list: the values carry no symbol, Custom… does (M-166).
@@ -28,7 +31,7 @@ struct DisappearingMenuItems: View {
                     DisappearingCustomDurationUnit.durationLabel(seconds: option.seconds),
                     isOn: Binding(
                         get: { option.seconds == currentSeconds },
-                        set: { _ in if option.seconds != currentSeconds { onSelect(option.seconds) } }
+                        set: { _ in if option.seconds != currentSeconds { setDisappearing(option.seconds) } }
                     )
                 )
                 .disabled(!canEdit)
@@ -37,10 +40,42 @@ struct DisappearingMenuItems: View {
             if canEdit {
                 Divider()
                 // An ellipsis: a panel follows (K03).
-                Button(L10n.string("Custom…", locale: locale), systemImage: "slider.horizontal.3", action: onCustom)
+                Button(
+                    L10n.string("Custom…", locale: locale), systemImage: "slider.horizontal.3",
+                    action: presentCustomDuration)
             }
         }
         .menuLabelIcons()
+    }
+
+    private func presentCustomDuration() {
+        let accountID = workspace.activeAccountId
+        // After the menu has closed, so the panel takes key from the window, not from the menu.
+        DispatchQueue.main.async {
+            guard workspace.activeAccountId == accountID, workspace.selectedChat?.id == groupIdHex else { return }
+            customDurationPanel.open(below: disappearingAnchor.view, locale: locale) {
+                DisappearingCustomDurationPanel(currentSeconds: currentSeconds) {
+                    customDurationPanel.close()
+                } onSet: { seconds in
+                    customDurationPanel.close()
+                    guard workspace.activeAccountId == accountID else { return }
+                    setDisappearing(seconds)
+                }
+            }
+        }
+    }
+
+    private func setDisappearing(_ seconds: UInt64) {
+        let accountID = workspace.activeAccountId
+        Task {
+            guard workspace.activeAccountId == accountID, workspace.selectedChat?.id == groupIdHex,
+                let current = workspace.groupDetailsSnapshot, current.groupIdHex == groupIdHex,
+                current.disappearingMessageSecs != seconds
+            else { return }
+            await workspace.setDisappearingMessages(
+                groupIdHex: groupIdHex, seconds: seconds,
+                advisory: session.accountScope?.groupChangeAdvisory)
+        }
     }
 }
 
@@ -172,7 +207,10 @@ struct EqualWidthRow: Layout {
 
 #Preview("Menu") {
     Menu("Disappearing") {
-        DisappearingMenuItems(currentSeconds: 2 * 2_592_000, canEdit: true, onSelect: { _ in }, onCustom: {})
+        DisappearingMenuItems(
+            currentSeconds: 2 * 2_592_000, canEdit: true, groupIdHex: "group",
+            workspace: WorkspaceState.preview(), session: SessionState(),
+            disappearingAnchor: ChatInfoPanelAnchorBox(), customDurationPanel: ChatInfoFloatingPanel())
     }
     .padding()
 }
