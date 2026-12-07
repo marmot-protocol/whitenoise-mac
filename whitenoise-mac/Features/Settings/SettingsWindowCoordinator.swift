@@ -10,7 +10,7 @@ enum SettingsWindowIdentity {
     /// The Settings window, or a sheet on it, is the key window.
     static var isKey: Bool {
         guard let window else { return false }
-        return window.isKeyWindow || window.attachedSheet?.isKeyWindow == true
+        return sequence(first: window, next: \.attachedSheet).contains(where: \.isKeyWindow)
     }
 }
 
@@ -208,9 +208,10 @@ final class SettingsWindowCoordinator {
             lastError = nil
             self.lastErrorAccountID = nil
         }
-        if accountID == nil {
-            // Reopening starts a fresh history at the requested page, or at the last page of this
-            // app session (in memory only), never straight into a profile's deletion.
+        if accountID != account.id {
+            // Reopening or switching profiles keeps the page, but its steps and history belong
+            // to the previous profile. Delete Profile always returns to Profile on that handoff.
+            clearHistory()
             showPage(
                 availablePage(
                     destination ?? page.pageAfterActiveAccountChange, developerModeEnabled: workspace.developerMode))
