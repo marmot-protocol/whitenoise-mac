@@ -832,15 +832,22 @@ where Row.ID == String {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: settle)
     }
 
-    /// A trailing pane opens or closes: the rows go to the width they will end at, now and once,
-    /// and the column holds it while the clip view steps there. Opening, the rows narrow at once
-    /// and the pane slides in to meet them; closing, they widen at once and the pane uncovers them.
+    /// On opening, narrow the rows once and hold them there while the pane slides in.
+    /// On closing, the inspector collapses immediately and the column follows the clip view.
     /// Only the rows on screen are measured now; the rest follow once the slide is over, under the
     /// same anchor or foot pin.
     private func paneWidthChanged(to newWidth: CGFloat) {
         guard newWidth != paneWidth else { return }
         let change = newWidth - paneWidth
         paneWidth = newWidth
+        if newWidth == 0 {
+            // The native split may already have widened. A later window resize must not add the
+            // space for the dismissed inspector a second time.
+            pendingPaneChange = nil
+            heldColumnRelease?.cancel()
+            releaseHeldColumn()
+            return
+        }
         guard measuredWidth > 0 else { return }
         // A change before the last one's slide began cancels or adds to it.
         let pending = (pendingPaneChange ?? 0) + change

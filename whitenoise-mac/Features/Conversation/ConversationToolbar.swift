@@ -85,24 +85,7 @@ struct ConversationToolbarModifier: ViewModifier {
     }
 
     private func toggleChatInfo() {
-        let workspace = messenger.workspace
-        // Chat Info stays shut while selecting; the header keeps showing which chat this is.
-        guard !workspace.isTimelineSelectionMode else { return }
-        guard let currentChat = messenger.activeChat(matching: chat.id) else { return }
-        if isDetailsPanePresented {
-            // At once, not sliding: the pane's content is gone on the first frame of a slide (M-148).
-            var transaction = Transaction(animation: nil)
-            transaction.disablesAnimations = true
-            InspectorCollapse.collapseNow(in: NSApp.keyWindow)
-            withTransaction(transaction) { workspace.closeGroupDetails() }
-        } else {
-            Task {
-                guard let refreshedChat = messenger.activeChat(matching: currentChat.id) else {
-                    return
-                }
-                await workspace.showGroupDetails(for: refreshedChat)
-            }
-        }
+        messenger.toggleInspector(for: chat.id)
     }
 
     func body(content: Content) -> some View {

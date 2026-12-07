@@ -8,6 +8,7 @@
 //  a direct chat's Follow follows the person. No Search: the conversation toolbar has it.
 //
 
+import MarmotKit
 import SwiftUI
 
 struct GroupDetailsQuickActionsRow: View {
@@ -21,7 +22,7 @@ struct GroupDetailsQuickActionsRow: View {
     let isArchived: Bool
     let disappearingMessageSecs: UInt64
     /// May change the disappearing timer; everyone else sees it read-only.
-    let canEditGroup: Bool
+    let timerCapabilities: () -> ConversationCapabilitiesFfi?
     var onEditProfile: (() -> Void)? = nil
     /// A direct chat's peer, once their follow state can be shown; nil draws no Follow pill.
     var followAccountIdHex: String? = nil
@@ -36,6 +37,9 @@ struct GroupDetailsQuickActionsRow: View {
     }
 
     var body: some View {
+        let timer = ChatInfoTimerAction(
+            workspace: workspace, session: session, accountID: workspace.activeAccountId, groupID: groupIdHex,
+            capabilities: timerCapabilities)
         // Equal columns, each filled by its pill, so the pills share one width and one gap (M-174).
         ChatInfoQuickActionsLayout {
             // One native menu either way: the durations, and while muted the pill is filled and the
@@ -72,8 +76,7 @@ struct GroupDetailsQuickActionsRow: View {
                 ) {
                     DisappearingMenuItems(
                         currentSeconds: disappearingMessageSecs,
-                        canEdit: canEditGroup,
-                        groupIdHex: groupIdHex, workspace: workspace, session: session,
+                        timer: timer,
                         disappearingAnchor: disappearingAnchor, customDurationPanel: customDurationPanel
                     )
                 }
@@ -113,6 +116,9 @@ struct GroupDetailsQuickActionsRow: View {
         }
         // Another chat, or Chat Info closing, takes the Custom… panel with it.
         .onDisappear { customDurationPanel.close() }
+        .onChange(of: timer.canSet) { _, canSet in
+            if !canSet { customDurationPanel.close() }
+        }
         .confirmationDialog(archiveQuestion, isPresented: $showArchiveConfirmation, titleVisibility: .visible) {
             // No destructive role: archiving is reversible and notifies no one (M-31).
             Button(archiveActionTitle) {
@@ -175,7 +181,7 @@ struct GroupDetailsQuickActionsRow: View {
         groupIdHex: "8f3c",
         isArchived: false,
         disappearingMessageSecs: 86_400,
-        canEditGroup: true,
+        timerCapabilities: { nil },
         onEditProfile: {}
     )
     .environment(WorkspaceState.preview())

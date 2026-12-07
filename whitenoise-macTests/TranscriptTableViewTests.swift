@@ -413,6 +413,24 @@ struct TranscriptTableViewTests {
         #expect(harness.offset(of: "row-19") == before)
     }
 
+    @Test func resizingAfterAnImmediateInspectorCloseKeepsTheTranscriptInsideTheViewport() async throws {
+        let harness = TranscriptTableHarness(rows: TableTestRow.range(0..<8))
+        let table = try #require(harness.tableView)
+        let column = try #require(table.tableColumns.first)
+        let clip = try #require(table.enclosingScrollView?.contentView)
+
+        harness.model.trailingPaneWidth = 120
+        harness.settle()
+        harness.resize(width: 400)
+        await harness.deliverReports()
+        // The native item collapses before SwiftUI reports that the inspector is hidden.
+        harness.resize(width: 520)
+        harness.model.trailingPaneWidth = 0
+        harness.settle()
+        harness.resize(width: 560)
+        #expect(abs(column.width - clip.bounds.width) <= 1)
+    }
+
     @Test func aShortTranscriptSitsAtTheFoot() {
         let harness = TranscriptTableHarness(rows: TableTestRow.range(0..<2))
 
@@ -451,6 +469,7 @@ final class TranscriptTableHarnessModel {
     var rows: [TableTestRow]
     var request: TranscriptScrollRequest?
     var topObscuredHeight: CGFloat = 0
+    var trailingPaneWidth: CGFloat = 0
     var lastViewport: TranscriptViewport?
     /// Extra height a row's content grows by from inside, without its row value changing.
     var innerGrowth: [String: CGFloat] = [:]
@@ -484,6 +503,7 @@ struct TranscriptTableHarnessView: View {
                 onLiveScrollChanged: { _ in },
                 onScrollRequestApplied: { model.appliedRequestIds.append($0) },
                 topObscuredHeight: model.topObscuredHeight,
+                trailingPaneWidth: model.trailingPaneWidth,
                 anchorsPosition: { !$0.isChrome },
                 holdsTop: { old, new in model.growthHoldsTop && new.lines > old.lines },
                 cell: { row in
