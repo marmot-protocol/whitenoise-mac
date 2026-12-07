@@ -61,17 +61,22 @@ final class MessageForwardViewModel: Identifiable {
         case sending(chatId: String)
     }
 
-    struct SkippedMessage: Identifiable {
+    struct SkippedMessage: Identifiable, Equatable {
+        enum Preview: Equatable {
+            case deleted
+            case text(String)
+        }
+
         let id: String
         let senderName: String
         let sentAt: Date
-        var current: MessageItem?
+        let preview: Preview?
 
         init(_ message: MessageItem, includeCurrent: Bool) {
             id = message.id
             senderName = message.senderName
             sentAt = message.sentAt
-            current = includeCurrent ? message : nil
+            preview = includeCurrent ? (message.isDeleted ? .deleted : .text(message.replyPreviewText)) : nil
         }
     }
 
@@ -106,24 +111,34 @@ final class MessageForwardViewModel: Identifiable {
     enum SelectionChange: Equatable {
         case sourceUnavailable
         case eligibility(displayed: [String], current: [String])
+        case skipped(displayed: [SkippedMessage], current: [SkippedMessage])
     }
 
-    /// Track both sides of a pending change. The source can update again before the picker
-    /// draws the result of its previous refresh.
-    var selectionChangeWhileChoosing: SelectionChange? {
-        guard phase == .choosing else { return nil }
-        guard let current = currentSelection() else {
+    /// The picker needs one wake-up for the first source message that can age out without an update.
+    var nextDeliveryDeadline: Date? {
+        guard !isBusy, let current = currentSelection() else { return nil }
+        let now = Date.now
+        return current.lazy.filter { $0.isPendingDelivery && $0.canForward(at: now) }.map {
+            $0.sentAt.addingTimeInterval(MessageItem.pendingDeliveryGrace)
+        }.min()
+    }
+
+    /// Include both sides so consecutive changes before the next draw remain distinguishable.
+    var selectionChange: SelectionChange? {
+        guard !isBusy else { return nil }
+        guard let selection = forwardableSelection() else {
             return messages.isEmpty && skippedMessages.isEmpty ? nil : .sourceUnavailable
         }
-        let now = Date.now
-        let eligibleIDs = current.compactMap { $0.canForward(at: now) ? $0.id : nil }
+        let eligibleIDs = selection.eligible.map(\.id)
         let displayedIDs = messages.map(\.id)
-        return eligibleIDs == displayedIDs ? nil : .eligibility(displayed: displayedIDs, current: eligibleIDs)
+        if eligibleIDs != displayedIDs { return .eligibility(displayed: displayedIDs, current: eligibleIDs) }
+        return skippedMessages == selection.skipped
+            ? nil : .skipped(displayed: skippedMessages, current: selection.skipped)
     }
 
-    func refreshWhileChoosing() {
-        guard phase == .choosing else { return }
-        _ = refreshForwardableSelection()
+    func refreshPresentedSelection() {
+        guard !isBusy else { return }
+        if !refreshForwardableSelection(), unavailableFiles != nil { phase = .choosing }
     }
 
     var isBusy: Bool {
@@ -212,22 +227,27 @@ final class MessageForwardViewModel: Identifiable {
     /// A delivery can fail or be confirmed while the picker, attachment fetch or file
     /// confirmation is open. A changed set needs a fresh destination choice before sending.
     private func refreshForwardableSelection() -> Bool {
-        let now = Date.now
-        guard let current = currentSelection() else {
+        guard let selection = forwardableSelection() else {
             messages = []
             skippedMessages = []
             return false
         }
+        let changed = selection.eligible.map(\.id) != messages.map(\.id)
+        messages = selection.eligible
+        skippedMessages = selection.skipped
+        return !changed && !messages.isEmpty
+    }
+
+    private func forwardableSelection() -> (eligible: [MessageItem], skipped: [SkippedMessage])? {
+        guard let current = currentSelection() else { return nil }
+        let now = Date.now
         let eligible = current.filter { $0.canForward(at: now) }
-        let changed = eligible.map(\.id) != messages.map(\.id)
-        messages = eligible
         let currentByID = Dictionary(current.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        skippedMessages = requested.compactMap { reference in
-            // After a row disappears, identify the omission without retaining its original body.
+        let skipped = requested.compactMap { reference -> SkippedMessage? in
             guard let message = currentByID[reference.id] else { return reference }
             return message.canForward(at: now) ? nil : SkippedMessage(message, includeCurrent: true)
         }
-        return !changed && !eligible.isEmpty
+        return (eligible, skipped)
     }
 
     private func send(_ plan: MessageForwardPlan, to chat: ChatItem) async {
