@@ -114,6 +114,32 @@ import Testing
         #expect(state.isOpen)
     }
 
+    @Test func detachingARetainedMessageAnchorClearsItsPresentation() async throws {
+        let host = HostedViewWindow(Text(verbatim: "Conversation"), size: CGSize(width: 400, height: 300))
+        defer { host.close() }
+        let anchor = ComposerGlassWindow<Text>.AnchorView(frame: CGRect(x: 40, y: 80, width: 100, height: 30))
+        let coordinator = ComposerGlassWindow<Text>.Coordinator()
+        var isOpen = true
+        coordinator.onOutsideClick = { isOpen = false }
+        coordinator.messagePlacement = .beside(.trailing)
+        coordinator.closesOnScroll = true
+        anchor.coordinator = coordinator
+        let scroll = TranscriptScrollView(frame: CGRect(x: 0, y: 0, width: 400, height: 300))
+        scroll.documentView = NSView(frame: scroll.bounds)
+        host.window.contentView?.addSubview(scroll)
+        scroll.documentView?.addSubview(anchor)
+        scroll.setKnobBand(top: 0, bottom: 110)
+
+        coordinator.show(
+            AnyView(Text(verbatim: "Picker").frame(width: 200, height: 220)), from: anchor, pageOpacity: 0.9)
+        let panel = try #require(host.window.childWindows?.first)
+        // The fallback transcript has no fade wrapper. The visible panel ends above its composer.
+        let bottom = host.window.convertToScreen(scroll.convert(scroll.bounds, to: nil)).minY + 110
+        #expect(panel.frame.minY >= bottom)
+        anchor.removeFromSuperview()
+        #expect(await host.settle { !isOpen && host.window.childWindows?.contains(panel) != true })
+    }
+
     @Test func floatingEmojiPickerClearsSearchBeforeDismissingWithoutAnInsertion() async throws {
         let state = EmojiPanelState()
         let size = CGSize(width: 700, height: 600)

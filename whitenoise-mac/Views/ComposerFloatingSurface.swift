@@ -241,20 +241,29 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
                 from: view, pageOpacity: pageOpacity
             )
         } else {
+            view.showOnAttach = nil
             coordinator.close()
         }
     }
 
     static func dismantleNSView(_ view: AnchorView, coordinator: Coordinator) {
+        view.showOnAttach = nil
+        view.coordinator = nil
         coordinator.close()
     }
 
     final class AnchorView: NSView {
         weak var coordinator: Coordinator?
+        var showOnAttach: (() -> Void)?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if window == nil { coordinator?.close() }
+            if window == nil {
+                coordinator?.anchorDetached(self)
+            } else if let showOnAttach {
+                self.showOnAttach = nil
+                showOnAttach()
+            }
         }
 
         override func layout() {
@@ -284,8 +293,18 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
         private var monitor: Any?
         private var observers: [NSObjectProtocol] = []
 
-        func show(_ root: AnyView, from anchor: NSView, pageOpacity: Double) {
+        func show(_ root: AnyView, from anchor: AnchorView, pageOpacity: Double) {
             self.anchor = anchor
+            guard let parent = anchor.window else {
+                // A message mounts its anchor only while the panel is requested. SwiftUI can
+                // update that anchor before AppKit has attached it to the conversation window.
+                anchor.showOnAttach = { [weak self, weak anchor] in
+                    guard let anchor else { return }
+                    self?.show(root, from: anchor, pageOpacity: pageOpacity)
+                }
+                return
+            }
+            anchor.showOnAttach = nil
             if let hosting {
                 (hosting.enclosingScrollView as? MessagePanelScrollView)?.setChrome(
                     radius: cornerRadius, pageOpacity: pageOpacity)
@@ -293,7 +312,6 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
                 reposition()
                 return
             }
-            guard let parent = anchor.window else { return }
             let hosting = ComposerGlassHostingView(rootView: root)
             hosting.frame = NSRect(origin: .zero, size: hosting.fittingSize)
             // The full picker and reaction rows have fixed-size controls. When a message panel
@@ -378,9 +396,21 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
                 MainActor.assumeIsolated {
                     guard let self, let panel = self.panel, let target = event.window,
                         !Self.belongsToPanel(target, panel: panel),
-                        panel.attachedSheet == nil, target.level.rawValue < NSWindow.Level.popUpMenu.rawValue,
-                        self.opener?.handles(event) != true
+                        panel.attachedSheet == nil, target.level.rawValue < NSWindow.Level.popUpMenu.rawValue
                     else { return }
+                    if self.opener?.handles(event) == true {
+                        if self.messagePlacement != nil, event.type == .leftMouseDown {
+                            // Selecting another reaction chip makes the parent key. After its
+                            // button acts, restore Escape and keyboard navigation to a surviving panel.
+                            DispatchQueue.main.async { [weak self, weak panel] in
+                                guard let self, let panel, self.panel === panel, panel.attachedSheet == nil,
+                                    let parent = panel.parent, NSApp.keyWindow === parent
+                                else { return }
+                                panel.makeKey()
+                            }
+                        }
+                        return
+                    }
                     // Let the clicked control handle its event before dismissing the panel.
                     DispatchQueue.main.async { [weak self, weak panel] in
                         guard let self, let panel, self.panel === panel, panel.attachedSheet == nil else { return }
@@ -474,12 +504,21 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
         /// is not a transcript's.
         private static func readableRect(of scroll: NSScrollView) -> NSRect {
             let frame = scroll.convert(scroll.bounds, to: nil)
-            guard
-                let fade = sequence(first: scroll as NSView, next: { $0.superview })
-                    .lazy.compactMap({ $0 as? TranscriptEdgeFadeContainer }).first
-            else { return frame }
-            let top = fade.topHiddenHeight + fade.topRampHeight
-            let bottom = fade.bottomFadeEnd
+            let top: CGFloat
+            let bottom: CGFloat
+            if let fade = sequence(first: scroll as NSView, next: { $0.superview })
+                .lazy.compactMap({ $0 as? TranscriptEdgeFadeContainer }).first
+            {
+                top = fade.topHiddenHeight + fade.topRampHeight
+                bottom = fade.bottomFadeEnd
+            } else if let transcript = scroll as? TranscriptScrollView {
+                // On macOS 15 the footer overlays the transcript without a fade container.
+                // Its scroll knob already tracks the unobscured band on both edges.
+                top = transcript.scrollerInsets.top
+                bottom = transcript.scrollerInsets.bottom
+            } else {
+                return frame
+            }
             let height = max(0, frame.height - top - bottom)
             // Window coordinates run upward: the bottom band raises the origin.
             return NSRect(x: frame.minX, y: frame.minY + bottom, width: frame.width, height: height)
@@ -543,6 +582,18 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
                 panel.invalidateShadow()
             }
             return true
+        }
+
+        func anchorDetached(_ view: AnchorView) {
+            let dismiss = messagePlacement != nil && panel != nil ? onOutsideClick : nil
+            close()
+            guard let dismiss else { return }
+            // A cell may be retained offscreen without SwiftUI dismantling its anchor. Clear that
+            // presentation after layout, unless it was dismantled or another panel replaced it.
+            DispatchQueue.main.async { [weak view, self] in
+                guard view?.coordinator === self, panel == nil else { return }
+                dismiss()
+            }
         }
 
         func close() {
@@ -674,16 +725,18 @@ extension View {
         @ViewBuilder content: @escaping () -> Panel
     ) -> some View {
         background {
-            ComposerGlassWindow(
-                isPresented: isPresented,
-                messagePlacement: placement,
-                pageOpacity: isDense ? 0.9 : 0,
-                closesOnScroll: true,
-                cornerRadius: cornerRadius,
-                opener: opener,
-                onOutsideClick: onClose,
-                content: content
-            )
+            if isPresented {
+                ComposerGlassWindow(
+                    isPresented: true,
+                    messagePlacement: placement,
+                    pageOpacity: isDense ? 0.9 : 0,
+                    closesOnScroll: true,
+                    cornerRadius: cornerRadius,
+                    opener: opener,
+                    onOutsideClick: onClose,
+                    content: content
+                )
+            }
         }
     }
 }
