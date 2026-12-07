@@ -40,8 +40,7 @@ enum AddToGroup {
 /// How one Add to Group invite ended.
 enum AddToGroupInviteResult: Equatable {
     case added
-    /// Nothing changed. `message` says why, or is nil when the invite never started (no account,
-    /// or another group change running).
+    /// The invite could not be confirmed. A message explains the error if it belongs to this sheet.
     case notAdded(message: String?)
 }
 
@@ -94,11 +93,6 @@ extension AddToGroupSource {
             !workspace.hasInFlightGroupCommit
         else { return .notAdded(message: nil) }
         let accountId = account.id
-        // The sheet owns this invite even if the inspector closes or reloads before the result.
-        func showsTargetInfo() -> Bool {
-            workspace.isGroupDetailsPresented && workspace.selectedChat?.id == groupIdHex
-
-        }
         workspace.isInvitingGroupMember = true
         defer { workspace.isInvitingGroupMember = false }
 
@@ -125,7 +119,7 @@ extension AddToGroupSource {
                 welcomerAccountIdHex: result.details.group.welcomerAccountIdHex,
                 for: groupIdHex
             )
-            if showsTargetInfo() {
+            if workspace.isGroupDetailsPresented && workspace.selectedChat?.id == groupIdHex {
                 // A details read started before this commit may still be waiting. Keep it from
                 // replacing the new roster, without resetting an open profile editor's draft.
                 workspace.invalidateGroupDetailsLoad()
@@ -145,13 +139,7 @@ extension AddToGroupSource {
             workspace.invalidateGroupMembers(for: groupIdHex)
             await workspace.reloadChats(forceFreshSnapshot: true)
             guard workspace.activeAccountId == accountId else { return .notAdded(message: nil) }
-            let roster: [GroupMemberDetailsFfi]?
-            if showsTargetInfo() {
-                await workspace.loadGroupDetails(groupIdHex: groupIdHex)
-                roster = workspace.groupMemberDetailsCache[groupIdHex]
-            } else {
-                roster = await workspace.cachedGroupMembers(groupIdHex: groupIdHex, account: account, client: client)
-            }
+            let roster = await reconciledRoster(for: groupIdHex, account: account, client: client, in: workspace)
             guard workspace.activeAccountId == accountId else { return .notAdded(message: nil) }
             let personIdHex = person.accountIdHex.lowercased()
             if roster?.contains(where: { $0.memberIdHex.lowercased() == personIdHex }) == true {
@@ -159,6 +147,40 @@ extension AddToGroupSource {
             }
             return .notAdded(message: ChatCreationFailure.message(for: error, candidates: [person]))
         }
+    }
+
+    /// Membership confirms the invite even when a separate inspector read fails or the user moves on.
+    @MainActor
+    private static func reconciledRoster(
+        for groupIdHex: String, account: AccountItem, client: any MarmotRuntime, in workspace: WorkspaceState
+    ) async -> [GroupMemberDetailsFfi]? {
+        guard workspace.isGroupDetailsPresented, workspace.selectedChat?.id == groupIdHex else {
+            return await workspace.cachedGroupMembers(groupIdHex: groupIdHex, account: account, client: client)
+        }
+
+        let generation = workspace.beginGroupDetailsMutation()
+        func inspectorIsCurrent() -> Bool {
+            workspace.isGroupDetailsPresented
+                && workspace.isCurrentGroupDetailsMutation(
+                    generation: generation, accountId: account.id, groupIdHex: groupIdHex)
+        }
+
+        guard let details = try? await client.groupDetails(accountRef: account.accountRef, groupIdHex: groupIdHex),
+            workspace.activeAccountId == account.id
+        else { return nil }
+        if inspectorIsCurrent() || workspace.groupMemberDetailsCache[groupIdHex] == nil {
+            workspace.storeGroupMembers(
+                details.members, welcomerAccountIdHex: details.group.welcomerAccountIdHex, for: groupIdHex)
+        }
+
+        if inspectorIsCurrent(),
+            let management = try? await client.groupManagementState(
+                accountRef: account.accountRef, groupIdHex: groupIdHex),
+            inspectorIsCurrent()
+        {
+            workspace.groupDetailsSnapshot = workspace.groupDetailsSnapshot(from: details, managementState: management)
+        }
+        return details.members
     }
 
     private static func unavailableMessage(for person: NewChatRecipient) -> String {
@@ -177,7 +199,7 @@ final class AddToGroupViewModel: Identifiable {
     private(set) var hadFailures = false
     /// The group an invite is running for; every row waits while it does.
     private(set) var invitingGroupId: String?
-    /// Why the last invite added nobody.
+    /// The error from an invite the picker could not confirm.
     private(set) var inviteError: String?
     @ObservationIgnored private let source: AddToGroupSource
 

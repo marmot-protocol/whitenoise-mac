@@ -2925,9 +2925,16 @@ struct GroupsTests: WorkspaceTestSupport {
                     format: L10n.string("Couldn’t add %@ to the group."),
                     ListFormatter.localizedString(byJoining: ["Bob", "Carol"])))
     }
+
+    nonisolated enum InviteReconciliationInspector: CaseIterable, Sendable {
+        case closed, openWithDraft, closesWhileReading
+    }
+
     @MainActor
-    @Test(arguments: [true, false])
-    func addToGroupRecognizesAnInviteThatCommittedBeforeTheDetailsReadFailed(targetInfoIsOpen: Bool) async throws {
+    @Test(arguments: InviteReconciliationInspector.allCases)
+    func addToGroupRecognizesAnInviteThatCommittedBeforeTheDetailsReadFailed(inspector: InviteReconciliationInspector)
+        async throws
+    {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
@@ -2935,15 +2942,33 @@ struct GroupsTests: WorkspaceTestSupport {
         runtime.installNormalizedMemberRef(query: person.npub, accountIdHex: person.accountIdHex, npub: person.npub)
         runtime.inviteMembersFailureAfterCommit = MarmotKitError.StorageBusy(details: "busy")
         let state = try await openInstalledGroupDetails(runtime: runtime)
-        if !targetInfoIsOpen { state.closeGroupDetails() }
+        if inspector == .closed {
+            state.closeGroupDetails()
+        } else {
+            state.groupProfileDraftName = "Edited name"
+            state.groupProfileDraftDescription = "Edited description"
+        }
         let model = AddToGroupViewModel(person: person, source: .workspace(state))
 
         await model.load()
         let group = try #require(model.groups.first)
-        #expect(await model.add(to: group, advisory: GroupChangeAdvisoryPrompter()))
+        if inspector == .closesWhileReading { runtime.groupManagementStateGateEnabled = true }
+        defer { runtime.releaseGroupManagementStateGate() }
+        let invite = Task { await model.add(to: group, advisory: GroupChangeAdvisoryPrompter()) }
+        if inspector == .closesWhileReading {
+            try #require(await waitFor { runtime.didReachGroupManagementStateGate })
+            state.closeGroupDetails()
+            runtime.releaseGroupManagementStateGate()
+        }
+        #expect(await invite.value)
         #expect(model.inviteError == nil)
-        if targetInfoIsOpen {
+        if inspector == .openWithDraft {
             #expect(state.groupDetailsSnapshot?.members.contains { $0.id == person.accountIdHex } == true)
+            #expect(state.groupProfileDraftName == "Edited name")
+            #expect(state.groupProfileDraftDescription == "Edited description")
+        } else {
+            #expect(state.groupDetailsSnapshot == nil)
+            #expect(!state.isGroupDetailsPresented)
         }
 
         // The refreshed roster keeps the new member out of the picker for this group.
