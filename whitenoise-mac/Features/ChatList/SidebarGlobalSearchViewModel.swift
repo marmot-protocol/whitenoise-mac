@@ -73,7 +73,6 @@ final class SidebarGlobalSearchViewModel {
     /// Opens sidebar global message search without tearing down an active New Chat / New Group
     /// composer draft underneath (`⇧⌘F`, #1043).
     static func open(in workspace: WorkspaceState, globalSearch: SidebarGlobalSearchViewModel?) {
-        workspace.isChatListVisible = true
         globalSearch?.activate(initialQuery: workspace.searchText)
     }
 

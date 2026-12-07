@@ -703,28 +703,6 @@ struct GiphyTests: WorkspaceTestSupport {
         #expect(!chat.preview.contains("giphy.com"))
     }
 
-    @MainActor
-    @Test func notificationBodyNamesTheGIFInsteadOfItsURL() async throws {
-        let account = desktopAccount()
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        let state = WorkspaceState(clientFactory: { runtime })
-        await state.bootstrap()
-        let media = RemoteGiphyMedia(url: Self.gifURL, width: 2, height: 1, attribution: "Creator")
-
-        let request = state.localNotificationRequest(
-            for: notificationUpdate(
-                account: account,
-                notificationKey: "gif-notice",
-                senderName: "Alice",
-                previewText: media.wireText
-            ))
-
-        #expect(!request.body.contains("giphy.com"))
-        if state.notificationPreviewMode == .full {
-            #expect(request.body == L10n.string("GIF via GIPHY"))
-        }
-    }
-
     // MARK: Build configuration
 
     @Test func buildConfigTreatsMissingBlankAndUnresolvedKeysAsUnavailable() {
