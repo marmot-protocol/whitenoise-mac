@@ -941,6 +941,7 @@ private struct ConversationView: View {
         let isLoadingInitialPage = workspace.selectedTimelineIsLoadingInitialPage
         let pendingOutgoingRows = workspace.selectedPendingOutgoingMessageRows
         let hasTranscriptMessages = !messageIDs.isEmpty || !pendingOutgoingRows.isEmpty
+        let canOpenFind = hasTranscriptMessages && !workspace.isTimelineSelectionMode
         let rowContext = TranscriptRowContext(
             canVoteInPolls: canUseComposer,
             showsDebugMetadata: workspace.streamingDebugEnabled,
@@ -1209,7 +1210,7 @@ private struct ConversationView: View {
                 // off while selecting, and entering selection puts an open Find bar away.
                 .focusedSceneValue(
                     \.conversationSearch,
-                    searchCommand(hasMessages: hasTranscriptMessages && !workspace.isTimelineSelectionMode)
+                    searchCommand(hasMessages: canOpenFind)
                 )
                 .onChange(of: workspace.isTimelineSelectionMode) { _, isSelecting in
                     if isSelecting, model.search.isActive { endSearch() }
@@ -1313,7 +1314,7 @@ private struct ConversationView: View {
             onSearch: openSearch,
             onCloseSearch: closeSearch,
             // Find is off while selecting; the two never stack (see `searchCommand` above).
-            canSearch: hasTranscriptMessages && !workspace.isTimelineSelectionMode,
+            canSearch: canOpenFind,
             pendingSelectionDeletion: $pendingSelectionDeletion,
             isDeletingSelection: $isDeletingMessageSelection
         )
@@ -1377,7 +1378,13 @@ private struct ConversationView: View {
             // the band gives them back to the window, to drag it.
             .overlay { WindowDragBand().ignoresSafeArea() }
             .inspectorColumnWidth(MessagesLayout.chatInfoColumnWidth)
-            .background { ChatInfoSettledOpenProbe { isChatInfoSettledOpen = true } }
+            .background {
+                if inspectorPresented.wrappedValue && !isChatInfoSettledOpen {
+                    ChatInfoSettledOpenProbe {
+                        if inspectorPresented.wrappedValue { isChatInfoSettledOpen = true }
+                    }
+                }
+            }
         }
         // The ✕ leaves with the first frame of closing, not the last.
         .onChange(of: inspectorPresented.wrappedValue) { _, isPresented in

@@ -106,24 +106,24 @@ struct ConversationToolbarModifier: ViewModifier {
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
             .toolbar {
                 ToolbarItem(placement: .navigation) {
-                    Button(action: toggleChatInfo) {
-                        // The header opens Chat Info and, clicked again, closes it (M-147).
-                        ConversationToolbarHeaderLabel(
-                            chat: chat,
-                            subtitle: toolbarSubtitle,
-                            disappearingSeconds: toolbarDisappearingSeconds
-                        )
+                    let header = ConversationToolbarHeaderLabel(
+                        chat: chat,
+                        subtitle: toolbarSubtitle,
+                        disappearingSeconds: toolbarDisappearingSeconds
+                    )
+                    Group {
+                        if workspace.isTimelineSelectionMode {
+                            header.allowsHitTesting(false)
+                        } else {
+                            Button(action: toggleChatInfo) { header }
+                                .buttonStyle(ConversationHeaderButtonStyle())
+                                .pointerStyle(.link)
+                                .help(infoTitle)
+                                .accessibilityLabel(chat.title)
+                                .accessibilityHint(infoTitle)
+                                .accessibilityIdentifier("conversation.info.open")
+                        }
                     }
-                    // No pressed dimming: a click opens or closes Chat Info, and the header stays still.
-                    .buttonStyle(ConversationHeaderButtonStyle())
-                    // While selecting, the header only names the chat: no link pointer, tooltip or
-                    // hint promising the Chat Info it won't open.
-                    .allowsHitTesting(!workspace.isTimelineSelectionMode)
-                    .pointerStyle(workspace.isTimelineSelectionMode ? .default : .link)
-                    .help(workspace.isTimelineSelectionMode ? "" : infoTitle)
-                    .accessibilityLabel(chat.title)
-                    .accessibilityHint(workspace.isTimelineSelectionMode ? "" : infoTitle)
-                    .accessibilityIdentifier("conversation.info.open")
                     .modifier(ToolbarHuggingWidth(maxWidth: headerMaxWidth))
                 }
                 .sharedBackgroundVisibilityIfAvailable(.hidden)
@@ -154,10 +154,17 @@ struct ConversationToolbarModifier: ViewModifier {
                             .accessibilityIdentifier("conversation.info.close")
                         }
                     }
-                    ToolbarItem(placement: .primaryAction) {
-                        ChatInfoToolbarPageTitle(title: pushedChatInfoPage?.title)
+                    if #available(macOS 26, *) {
+                        ToolbarItem(placement: .primaryAction) {
+                            ChatInfoToolbarPageTitle(title: pushedChatInfoPage?.title)
+                                .frame(width: ChatInfoToolbarMetrics.closeToPillGap, alignment: .leading)
+                        }
+                        .sharedBackgroundVisibility(.hidden)
+                    } else if let title = pushedChatInfoPage?.title {
+                        ToolbarItem(placement: .primaryAction) {
+                            ChatInfoToolbarPageTitle(title: title)
+                        }
                     }
-                    .sharedBackgroundVisibilityIfAvailable(.hidden)
                 }
 
                 // Find and More: one trailing group of unframed template symbols (M-20). No
@@ -172,7 +179,7 @@ struct ConversationToolbarModifier: ViewModifier {
                         Label(L10n.string("Find", locale: locale), systemImage: "magnifyingglass")
                     }
                     .help(L10n.string("Find in Conversation…", locale: locale))
-                    .disabled(!canSearch)
+                    .disabled(!canSearch && !model.search.isActive)
                     .accessibilityIdentifier("conversation.search.open")
 
                     Menu {
@@ -246,7 +253,6 @@ struct ChatInfoToolbarPageTitle: View {
                     .accessibilityHidden(true)
             }
         }
-        .frame(width: ChatInfoToolbarMetrics.closeToPillGap, alignment: .leading)
     }
 }
 
@@ -278,10 +284,6 @@ enum ChatInfoToolbarMetrics {
 struct ConversationToolbarHeaderLabel: View {
     /// Between the avatar and the title.
     static let avatarSpacing: CGFloat = 12
-    /// Where the title starts, from the item's leading edge: the inset, the avatar and the gap.
-    static var titleLeadingOffset: CGFloat {
-        MessagesLayout.conversationHeaderLeadingInset + MessagesLayout.conversationHeaderAvatarSize + avatarSpacing
-    }
 
     let chat: ChatItem
     let subtitle: String
@@ -711,7 +713,7 @@ private struct HuggingWidthLayout: Layout {
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let subview = subviews.first else { return .zero }
         let ideal = subview.sizeThatFits(.unspecified)
-        let width = min(ideal.width, maxWidth ?? .infinity)
+        let width = min(ideal.width, maxWidth ?? .infinity, proposal.width ?? .infinity)
         return CGSize(
             width: width, height: subview.sizeThatFits(ProposedViewSize(width: width, height: proposal.height)).height)
     }

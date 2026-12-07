@@ -13,7 +13,7 @@ import AppKit
 import SwiftUI
 
 struct ChatInfoSettledOpenProbe: NSViewRepresentable {
-    /// Called once each time the pane is fully revealed.
+    /// The conversation mounts the probe only while waiting for its inspector to open.
     let onSettledOpen: () -> Void
 
     func makeNSView(context: Context) -> ProbeView {
@@ -32,7 +32,7 @@ struct ChatInfoSettledOpenProbe: NSViewRepresentable {
         private var observers: [NSObjectProtocol] = []
         /// The inspector's pane: the enclosing split view's arranged subview holding the probe.
         private weak var pane: NSView?
-        private var didReport = false
+        private var evaluationScheduled = false
 
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
@@ -40,7 +40,7 @@ struct ChatInfoSettledOpenProbe: NSViewRepresentable {
             super.viewDidMoveToWindow()
             observers.forEach(NotificationCenter.default.removeObserver)
             observers = []
-            didReport = false
+            pane = nil
             guard window != nil else { return }
             var child: NSView = self
             while let parent = child.superview {
@@ -69,20 +69,28 @@ struct ChatInfoSettledOpenProbe: NSViewRepresentable {
             evaluate()
         }
 
-        /// Reports once the whole content is on screen: inside the pane and the window, and drawn
-        /// there, since the pane's layer lags its frame by a frame while it slides. Once it is
-        /// partly hidden again (the pane closing while still mounted), the next reveal reports anew.
+        /// Layout notifications can arrive together. Check the current geometry on the next turn,
+        /// when the pane can report its state without changing SwiftUI state during layout.
         func evaluate() {
-            guard let window, let pane, let contentView = window.contentView, bounds.width > 0 else { return }
+            guard !evaluationScheduled else { return }
+            evaluationScheduled = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.evaluationScheduled = false
+                self.reportIfVisible()
+            }
+        }
+
+        private func reportIfVisible() {
+            guard let window, let pane, let contentView = window.contentView,
+                !isHiddenOrHasHiddenAncestor, bounds.width > 0
+            else { return }
             // Before its first layout the pane sits at the split's leading edge; Chat Info trails.
             guard pane.frame.minX > 0 else { return }
             let shown = convert(bounds, to: nil)
                 .intersection(pane.convert(pane.bounds, to: nil))
                 .intersection(contentView.convert(contentView.bounds, to: nil))
-            guard shown.width >= bounds.width - 1 else {
-                didReport = false
-                return
-            }
+            guard shown.width >= bounds.width - 1 else { return }
             if let layer = pane.layer, let drawn = layer.presentation()?.frame.width,
                 drawn < bounds.width - 1, drawn != layer.frame.width
             {
@@ -90,10 +98,7 @@ struct ChatInfoSettledOpenProbe: NSViewRepresentable {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.0 / 60) { [weak self] in self?.evaluate() }
                 return
             }
-            guard !didReport else { return }
-            didReport = true
-            // Not inside the layout pass that revealed it.
-            DispatchQueue.main.async { [weak self] in self?.onSettledOpen?() }
+            onSettledOpen?()
         }
     }
 }
