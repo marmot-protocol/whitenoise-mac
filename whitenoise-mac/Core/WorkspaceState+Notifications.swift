@@ -84,6 +84,33 @@ extension WorkspaceState {
         let chatVerdict = await notificationChatVerdict(for: update)
         guard chatVerdict != .silence else { return }
 
+        // The preview is the message's plaintext, where a mention is still `@npub1…`. Name the
+        // people it mentions from the group's roster, read only when a full preview will show
+        // them; anyone the roster does not name still reads as a shortened key, not the whole one.
+        var mentionNames = MarkdownMentionNames()
+        if chatVerdict == .ring, notificationPreviewMode == .full, update.trigger == .newMessage,
+            update.previewText?.contains("npub1") == true, let client
+        {
+            let members: [GroupMemberDetailsFfi]?
+            if let activeAccount, activeAccount.accountIdHex == update.accountIdHex {
+                members = await cachedGroupMembers(
+                    groupIdHex: update.groupIdHex,
+                    account: activeAccount,
+                    client: client
+                )
+            } else {
+                // A background account's roster stays out of the active account's cache.
+                members = try? await client.groupDetails(
+                    accountRef: update.accountRef,
+                    groupIdHex: update.groupIdHex
+                ).members
+            }
+            mentionNames = Self.mentionNames(
+                from: members ?? [],
+                nicknames: contactNicknames(forOwnerAccountIdHex: update.accountIdHex)
+            )
+        }
+
         if !notificationAuthorizationStatus.canPostNotifications {
             await refreshNotificationAuthorizationStatus()
         }
@@ -100,7 +127,8 @@ extension WorkspaceState {
         do {
             let request = localNotificationRequest(
                 for: update,
-                withholdingContent: chatVerdict == .ringWithoutContent
+                withholdingContent: chatVerdict == .ringWithoutContent,
+                mentionNames: mentionNames
             )
             try await localNotificationCenter.post(request)
             if AccountExit.shouldSuppressNotification(
@@ -316,12 +344,14 @@ extension WorkspaceState {
             && message.contains("not allowed")
     }
 
-    /// Builds the banner for `update` under the user's preview-privacy choice. `withholdingContent`
-    /// forces the hidden-preview copy regardless of that choice, for a conversation whose state
-    /// could not be read (see `notificationChatVerdict(for:)`).
+    /// The banner for `update` under the user's preview-privacy choice, with the sender named the
+    /// way the receiving account knows them (`NotificationSenderName`). `withholdingContent` forces the
+    /// hidden-preview copy regardless of that choice, for a conversation whose state could not be
+    /// read (see `notificationChatVerdict(for:)`). The copy itself is `LocalNotificationContent`'s.
     func localNotificationRequest(
         for update: NotificationUpdateFfi,
-        withholdingContent: Bool = false
+        withholdingContent: Bool = false,
+        mentionNames: MarkdownMentionNames = [:]
     ) -> LocalNotificationRequest {
         let nickname = contactNicknames(forOwnerAccountIdHex: update.accountIdHex)
             .nickname(forContactAccountIdHex: update.sender.accountIdHex)
@@ -346,131 +376,12 @@ extension WorkspaceState {
             senderAccountIdHex: update.sender.accountIdHex,
             npub: { client?.npub(accountIdHex: update.sender.accountIdHex) }
         )
-        let senderTemplateName = PeerDisplayText.templateFragment(senderName)
-        let groupName = PeerDisplayText.sanitize(update.groupName)
-        // A GIF's envelope would otherwise put a GIPHY CDN URL on the banner and the lock screen.
-        let previewText =
-            PeerDisplayText.sanitize(
-                update.previewText.map { RemoteGiphyMedia.envelopePreviewText(for: $0) ?? $0 }
-            ) ?? (update.sticker != nil ? L10n.string("Sticker") : L10n.string("New message"))
-        let previewTemplateText = PeerDisplayText.templateFragment(previewText)
-
-        // For an E2EE messenger, notification content is rendered as banners,
-        // persisted in Notification Center, and shown on the lock screen — i.e.
-        // it leaves the app's control. Honor the user's preview-privacy choice:
-        // `.hidden` reveals nothing, `.senderOnly` keeps who-it's-from but never
-        // the decrypted message text, `.full` is the legacy behavior. See #30.
-        let previewMode = withholdingContent ? .hidden : notificationPreviewMode
-        let genericBody = L10n.string("New message")
-
-        let title: String
-        let body: String
-        switch update.trigger {
-        case .groupInvite:
-            if previewMode == .hidden {
-                title = L10n.string("White Noise")
-                body = L10n.string("New group invite")
-            } else {
-                // Matches iOS: the invite names the group it is for, never who sent it. A direct
-                // invite has no name, and its inviter is usually a bare key nobody has accepted
-                // yet, so it says what arrived — the chat list's own copy for an unnamed invite —
-                // rather than printing an npub on the lock screen. It does not tell the reader to
-                // open the app: the banner usually arrives while White Noise is already open.
-                title = L10n.string("Group invite")
-                body =
-                    groupName.map {
-                        String(format: L10n.string("Invitation to %@"), PeerDisplayText.templateFragment($0))
-                    } ?? L10n.string("You have been invited to a secure chat")
-            }
-        case .newMessage:
-            switch previewMode {
-            case .full:
-                if update.isDm {
-                    title = senderName
-                    body = previewText
-                } else {
-                    title = groupName ?? L10n.string("New message")
-                    body = "\(senderTemplateName): \(previewTemplateText)"
-                }
-            case .senderOnly:
-                if update.isDm {
-                    title = senderName
-                    body = genericBody
-                } else {
-                    title = groupName ?? L10n.string("New message")
-                    body = senderName
-                }
-            case .hidden:
-                title = L10n.string("White Noise")
-                body = genericBody
-            }
-        // The core raises these three only when the local account is the subject, and
-        // never with a `previewText`: the event *is* the whole content, so there is no
-        // decrypted message text to withhold and `.senderOnly` reads the same as
-        // `.full`. Copy matches the timeline's own system rows (`MarmotMapping`) so the
-        // banner and the row behind it say the same thing.
-        case .removedFromGroup:
-            (title, body) = groupStateNotificationText(
-                notice: L10n.string("You were removed from this group"),
-                groupName: groupName,
-                previewMode: previewMode
-            )
-        case .madeAdmin:
-            (title, body) = groupStateNotificationText(
-                notice: L10n.string("You were made an admin"),
-                groupName: groupName,
-                previewMode: previewMode
-            )
-        case .removedAsAdmin:
-            (title, body) = groupStateNotificationText(
-                notice: L10n.string("You are no longer an admin"),
-                groupName: groupName,
-                previewMode: previewMode
-            )
-        }
-
-        return LocalNotificationRequest(
-            identifier: update.notificationKey,
-            title: title,
-            body: body,
-            threadIdentifier: update.groupIdHex,
-            userInfo: localNotificationUserInfo(for: update)
+        return LocalNotificationContent.request(
+            for: update,
+            previewMode: withholdingContent ? .hidden : notificationPreviewMode,
+            senderName: senderName,
+            mentionNames: mentionNames
         )
-    }
-
-    /// Title and body for a group-state notice. The notice itself is the body — it is the
-    /// only content such an update carries — and the group it happened in is the title. An
-    /// unknown group (the core reports no name) degrades to the generic title rather than
-    /// inventing a placeholder.
-    ///
-    /// `.hidden` withholds the notice as well as the group name: unlike a `.groupInvite`,
-    /// which only names a category, "You were made an admin" would put this account's
-    /// membership and admin status on the lock screen by itself. So a hidden group-state
-    /// banner reads exactly like a withheld message — which is all Settings promises hidden
-    /// previews will ever say.
-    func groupStateNotificationText(
-        notice: String,
-        groupName: String?,
-        previewMode: NotificationPreviewMode
-    ) -> (title: String, body: String) {
-        guard previewMode != .hidden else {
-            return (L10n.string("White Noise"), L10n.string("New message"))
-        }
-        return (groupName ?? L10n.string("White Noise"), notice)
-    }
-
-    func localNotificationUserInfo(for update: NotificationUpdateFfi) -> [String: String] {
-        var userInfo = [
-            "accountRef": update.accountRef,
-            "accountIdHex": update.accountIdHex,
-            "groupIdHex": update.groupIdHex,
-            "conversationKey": update.conversationKey,
-            "notificationKey": update.notificationKey,
-        ]
-        if let messageIdHex = update.messageIdHex {
-            userInfo["messageIdHex"] = messageIdHex
-        }
-        return userInfo
     }
 
     func notificationAccount(from userInfo: [String: String]) -> AccountItem? {
