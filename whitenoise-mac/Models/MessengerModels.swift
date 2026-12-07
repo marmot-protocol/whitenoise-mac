@@ -3743,6 +3743,8 @@ nonisolated struct MessageItem: Identifiable, Hashable {
     /// Text, a captioned attachment and an attachment-only message all forward: the text goes out
     /// as text and every attachment through the destination's attachment send. Custom emoji drawn
     /// inline are not content attachments, so they never make an otherwise empty message forwardable.
+    var canForward: Bool { canForward(at: .now) }
+
     func canForward(at now: Date) -> Bool {
         isActionableChatBubble && (hasCopyableBody || !contentMediaAttachments.isEmpty) && !isUndeliveredSend(at: now)
     }
