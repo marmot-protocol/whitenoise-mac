@@ -309,7 +309,7 @@ struct ComposerAttachmentPanel: View {
         case ComposerSurfaceKey.downArrow:
             moveHighlight(by: 1)
         case ComposerSurfaceKey.returnKey, ComposerSurfaceKey.enter:
-            if event.modifierFlags.contains(.shift) {
+            if ComposerKeyboardShortcutPolicy.returnKeyAction(for: event.modifierFlags) != .send {
                 onClose()
                 return false
             }

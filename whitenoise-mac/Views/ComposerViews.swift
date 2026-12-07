@@ -1930,7 +1930,7 @@ private struct VoiceRecordingMicIndicator: View {
 
 /// The text field's one-line geometry and surface, for the bars that take its place while a voice
 /// message is recorded or staged, so the field keeps its glass, hairline and height throughout.
-private struct VoiceComposerFieldSurface: ViewModifier {
+struct VoiceComposerFieldSurface: ViewModifier {
     func body(content: Content) -> some View {
         content
             .padding(.horizontal, ComposerFieldLayout.edgeInset)

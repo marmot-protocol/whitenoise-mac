@@ -192,6 +192,7 @@ private struct EmojiSetBrowserPage: View {
     let onBack: () -> Void
 
     @State private var search = ""
+    @State private var searchClearRequest: UUID?
     @State private var link = ""
     @State private var discovered: [EmojiSetFfi] = []
     @State private var suggestions: [EmojiSetFfi] = []
@@ -259,7 +260,8 @@ private struct EmojiSetBrowserPage: View {
                     StickerBrowserSection(title: L10n.string("Discover")) {
                         PickerSearchField(
                             prompt: L10n.string("Search emoji sets or paste an npub"),
-                            text: $search
+                            text: $search,
+                            clearRequest: searchClearRequest
                         )
                         EmojiSetDiscoverList(
                             state: StickerPackPresentation.discoveryState(
@@ -281,6 +283,7 @@ private struct EmojiSetBrowserPage: View {
         .pickerEscapeHandler {
             if !search.isEmpty {
                 search = ""
+                searchClearRequest = UUID()
             } else {
                 leaveBrowser()
             }

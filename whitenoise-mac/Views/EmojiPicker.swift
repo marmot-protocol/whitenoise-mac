@@ -333,7 +333,7 @@ struct ChatEmojiPicker: View {
 
     @StateObject private var model = ChatEmojiPickerModel()
     @State private var query = ""
-    @State private var searchFieldID = UUID()
+    @State private var searchClearRequest: UUID?
     /// The rail's section, from `railTracker`; nil until it has one, when the rail highlights the
     /// first section shown.
     @State private var visibleSection: ChatEmojiRailSelection?
@@ -372,9 +372,9 @@ struct ChatEmojiPicker: View {
                         PickerSearchField(
                             prompt: L10n.string("Search emoji"),
                             text: $query,
-                            focusOnAppear: true
+                            focusOnAppear: true,
+                            clearRequest: searchClearRequest
                         )
-                        .id(searchFieldID)
                         .padding(.horizontal, ChatEmojiPickerMetrics.inset)
                         .padding(.top, ChatEmojiPickerMetrics.inset)
                         // The grid's own top margin and fade make up the rest of the gap.
@@ -450,9 +450,7 @@ struct ChatEmojiPicker: View {
     private func handleEscape() {
         if !query.isEmpty {
             query = ""
-            // AppKit can keep displaying the discarded text while its field editor owns focus.
-            // Reopen this empty search with its ordinary first-responder behavior.
-            searchFieldID = UUID()
+            searchClearRequest = UUID()
         } else if let onDismiss {
             onDismiss()
         } else {
