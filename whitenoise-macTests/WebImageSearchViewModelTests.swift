@@ -100,9 +100,10 @@ struct WebImageSearchViewModelTests {
 
         model.query = ""
         #expect(await host.settle { model.phase == .idle })
-        await client.answer(query: "marmot", with: [])
+        await client.answer(query: "marmot", with: [Self.result("late")])
         await search.value
 
+        #expect(model.results.isEmpty)
         #expect(model.phase == .idle)
         #expect(model.answeredQuery == nil)
         #expect(model.selection == held)
