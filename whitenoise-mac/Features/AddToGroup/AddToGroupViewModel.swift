@@ -102,11 +102,18 @@ extension AddToGroupSource {
         if workspace.isGroupDetailsPresented, workspace.selectedChat?.id == groupIdHex,
             workspace.groupDetailsSnapshot?.groupIdHex == groupIdHex
         {
+            // Each deliberate row press starts a fresh one-person invite. A mark left by a
+            // previous picker must not skip this attempt.
+            workspace.resetInviteRefusals()
             let added = await workspace.inviteMembers([person], advisory: advisory)
             guard workspace.activeAccountId == accountId, workspace.selectedChat?.id == groupIdHex else {
                 return .notAdded(message: nil)
             }
-            return added ? .added : .notAdded(message: workspace.lastError)
+            if added { return .added }
+            if !workspace.unreachableInviteRecipients([person]).isEmpty || workspace.hasUnnamedInviteRefusal {
+                return .notAdded(message: unavailableMessage(for: person))
+            }
+            return .notAdded(message: workspace.lastError ?? L10n.string("Couldn't add members."))
         }
         workspace.isInvitingGroupMember = true
         defer { workspace.isInvitingGroupMember = false }
@@ -127,10 +134,7 @@ extension AddToGroupSource {
             guard result.invite.summary != nil else {
                 // Nobody was available, so no commit was made.
                 return .notAdded(
-                    message: report.nothingAddedMessage
-                        ?? String(
-                            format: L10n.string("%@ isn't on White Noise yet, so they can't be added."),
-                            person.title))
+                    message: report.nothingAddedMessage ?? unavailableMessage(for: person))
             }
             workspace.storeGroupMembers(
                 result.details.members,
@@ -158,6 +162,10 @@ extension AddToGroupSource {
             }
             return .notAdded(message: ChatCreationFailure.message(for: error, candidates: [person]))
         }
+    }
+
+    private static func unavailableMessage(for person: NewChatRecipient) -> String {
+        String(format: L10n.string("%@ isn't on White Noise yet, so they can't be added."), person.title)
     }
 }
 

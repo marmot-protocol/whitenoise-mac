@@ -2966,7 +2966,9 @@ struct GroupsTests: WorkspaceTestSupport {
         await model.load()
         let group = try #require(model.groups.first)
         #expect(!(await model.add(to: group, advisory: GroupChangeAdvisoryPrompter())))
-        #expect(model.inviteError?.isEmpty == false)
+        #expect(
+            model.inviteError
+                == String(format: L10n.string("%@ isn't on White Noise yet, so they can't be added."), person.title))
         await model.load()
         #expect(model.groups.map(\.id) == [group.id])
         #expect(runtime.invitedMemberRefs.isEmpty)
