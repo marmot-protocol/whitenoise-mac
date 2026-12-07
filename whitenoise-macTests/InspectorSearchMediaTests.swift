@@ -464,7 +464,9 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
             try #require(await host.settle { !field.isEnabled && player(in: content) != nil })
             let control = try #require(player(in: content))
             try #require(host.window.makeFirstResponder(control))
-            try #require(host.window.firstResponder === control)
+            // AVKit can give focus to a child playback control.
+            let focused = try #require(host.window.firstResponder as? NSView)
+            try #require(focused === control || focused.isDescendant(of: control))
         }
         viewer.dismiss()
         #expect(!closeButton.isHidden)
