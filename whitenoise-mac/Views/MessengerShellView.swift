@@ -944,7 +944,7 @@ private struct ConversationView: View {
                     )
                 }
 
-                Group {
+                let transcript = Group {
                     if messageIDs.isEmpty && pendingOutgoingRows.isEmpty {
                         VStack {
                             if isLoadingInitialPage {
@@ -1185,7 +1185,8 @@ private struct ConversationView: View {
                         floatingComposerHeight = newHeight
                     }
                 }
-                .overlay(alignment: .bottomLeading) {
+
+                transcript.overlay(alignment: .bottomLeading) {
                     // Floats just above the footer rather than inside it, so opening it never
                     // changes the footer's measured height and the transcript stays put. It sits
                     // on the field's text column, where the "@" was typed; the caret stays in the
