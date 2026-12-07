@@ -857,7 +857,8 @@ private struct ConversationView: View {
                 } else if wantsInspector {
                     // At once, not sliding: the pane's content is gone on the first frame of a
                     // slide, which would only widen the chat over an empty strip (M-148).
-                    InspectorCollapse.closeChatInfo(in: ConversationWindowIdentity.window, workspace: workspace)
+                    inspectorPresentation.dismissVisibleInspector(
+                        in: ConversationWindowIdentity.window, workspace: workspace)
                 }
             }
         )

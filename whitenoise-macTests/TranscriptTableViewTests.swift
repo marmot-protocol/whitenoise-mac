@@ -432,6 +432,8 @@ struct TranscriptTableViewTests {
         try #require(await host.settle { info.view.bounds.width > 200 && !inspector.isCollapsed })
         let originalWidth = transcript.view.bounds.width
 
+        let workspace = WorkspaceState.preview()
+        workspace.isGroupDetailsPresented = true
         let presentation = ConversationInspectorPresentation()
         presentation.update(from: true, to: true, in: host.window)
         // Message selection temporarily hides the requested inspector. Escape can reopen it
@@ -442,8 +444,17 @@ struct TranscriptTableViewTests {
         #expect(transcript.view.bounds.width > originalWidth + 200)
         presentation.update(from: false, to: true, in: host.window)
         #expect(!presentation.isShown)
+        // The split can report its old collapse while the inspector is still hidden.
+        presentation.dismissVisibleInspector(in: host.window, workspace: workspace)
+        #expect(workspace.isGroupDetailsPresented)
         #expect(await host.settle { presentation.isShown })
         #expect(abs(transcript.view.bounds.width - split.splitView.bounds.width) <= 1)
+
+        // A fresh dismissal after the reveal still closes the requested destination.
+        inspector.isCollapsed = false
+        presentation.dismissVisibleInspector(in: host.window, workspace: workspace)
+        #expect(!workspace.isGroupDetailsPresented)
+        #expect(inspector.isCollapsed)
     }
 
     @Test func resizingAfterAnImmediateInspectorCloseKeepsTheTranscriptInsideTheViewport() async throws {
