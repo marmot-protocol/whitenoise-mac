@@ -3642,12 +3642,33 @@ struct SettingsTests: WorkspaceTestSupport {
     @Test func addRelayAssignsEveryRoleInOneAction() async throws {
         let (model, _) = await relayEditingModel()
 
-        await model.addRelay("wss://new.example", roles: [.profile, .inbox])
+        #expect(await model.addRelay("wss://new.example", roles: [.profile, .inbox]))
 
         #expect(model.settings.nip65.contains("wss://new.example"))
         #expect(model.settings.inbox.contains("wss://new.example"))
         let endpoint = try #require(model.endpoints.first { $0.id == "wss://new.example" })
         #expect(endpoint.roles == [.profile, .inbox])
+    }
+
+    @MainActor
+    @Test func partiallyPublishedRelayRetriesOnlyTheMissingList() async throws {
+        let (model, runtime) = await relayEditingModel()
+        let relay = "wss://new.example"
+        let failure = URLError(.cannotConnectToHost)
+        runtime.relayPublishErrors = [.inbox: failure]
+
+        let completed = await model.addRelay(relay, roles: [.profile, .inbox])
+        #expect(!completed)
+        #expect(model.settings.nip65.contains(relay))
+        #expect(!model.settings.inbox.contains(relay))
+        #expect(model.error == .unavailable(UserFacingError.message(for: failure)))
+
+        // Inbox is available again. Profile already succeeded and cannot be reached this time.
+        runtime.relayPublishErrors = [.profile: failure]
+        #expect(await model.addRelay(relay, roles: [.profile, .inbox]))
+        #expect(model.settings.nip65.contains(relay))
+        #expect(model.settings.inbox.contains(relay))
+        #expect(model.error == nil)
     }
 
     @MainActor
