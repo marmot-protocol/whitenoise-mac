@@ -31,6 +31,7 @@ struct SharedMediaLibraryView: View {
     /// The focused page performs the current Escape action. The Back button always navigates.
     let onEscape: (() -> Void)?
     let isViewerPresented: Bool
+    let allowsEntryFocus: Bool
     @FocusState private var pageHasFocus: Bool
     let onBack: () -> Void
     let onOpenMedia: (SharedMediaViewerPresentation) -> Void
@@ -95,6 +96,7 @@ struct SharedMediaLibraryView: View {
         // Focus belongs to the reading area. Back participates in the normal button traversal.
         .focusable(interactions: .edit)
         .focused($pageHasFocus)
+        .focusEffectDisabled(pageHasFocus)
         // One strip under the conversation toolbar, as in Notes' attachments browser: no second
         // title bar and no rule between it and the grid. It sits in the content's safe area, so
         // tiles and rows scroll under it and soften out at its edge instead.
@@ -109,7 +111,7 @@ struct SharedMediaLibraryView: View {
         .onChange(of: isViewerPresented, initial: true) { _, showingViewer in
             // Opening this page or returning from its own viewer is an intentional focus change.
             // Sidebar selection, searches and draft updates must leave the current responder alone.
-            if !showingViewer, onEscape != nil { pageHasFocus = true }
+            if !showingViewer, allowsEntryFocus { pageHasFocus = true }
         }
         .onExitCommand(perform: onEscape)
         .sharedMediaTopScrollEdgeEffect()

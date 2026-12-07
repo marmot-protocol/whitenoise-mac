@@ -1191,6 +1191,7 @@ private struct ConversationView: View {
                     category: $sharedMediaCategory,
                     onEscape: libraryEscapeAction,
                     isViewerPresented: sharedMediaViewer != nil,
+                    allowsEntryFocus: libraryAllowsEntryFocus,
                     onBack: { isSharedMediaLibraryPresented = false },
                     onOpenMedia: { sharedMediaViewer = $0 }
                 )
@@ -1753,11 +1754,15 @@ private struct ConversationView: View {
         )
     }
 
+    /// Keep input in a foreground viewer, Find, the recipient picker or message selection.
+    /// Sending and dictation can own Escape without leaving the covered composer focused.
+    private var libraryAllowsEntryFocus: Bool {
+        imageGallery == nil && !model.search.isActive && !workspace.isNewChatComposerVisible
+            && !workspace.isTimelineSelectionMode && session.accountScope?.globalMessageSearch.isActive != true
+    }
+
     private var libraryEscapeAction: (() -> Void)? {
-        guard sharedMediaViewer == nil, imageGallery == nil, !model.search.isActive, !model.dictation.isActive,
-            !workspace.isNewChatComposerVisible, !workspace.isTimelineSelectionMode,
-            session.accountScope?.globalMessageSearch.isActive != true
-        else { return nil }
+        guard sharedMediaViewer == nil, libraryAllowsEntryFocus, !model.dictation.isActive else { return nil }
 
         // While the library has focus, the composer field cannot receive its editor commands.
         // One Escape handles one draft action before the sidebar selection or navigation.
