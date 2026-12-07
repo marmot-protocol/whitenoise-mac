@@ -23,6 +23,7 @@ final class ChatListFilterMorphPresenter {
     private var locale = AppLanguage.currentLocale
     private var reduceMotion = false
     private var monitor: Any?
+    private var parentCloseObserver: NSObjectProtocol?
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
     private var parentAcceptedMouseMoves: Bool?
     private var isClosing = false
@@ -36,7 +37,10 @@ final class ChatListFilterMorphPresenter {
         reduceMotion: Bool,
         onSelect: @escaping (ChatListFilter) -> Void
     ) -> Bool {
-        if panel != nil {
+        if isClosing {
+            // The toolbar can receive another click while the previous panel is fading out.
+            dismissImmediately()
+        } else if panel != nil {
             close()
             return true
         }
@@ -159,6 +163,8 @@ final class ChatListFilterMorphPresenter {
 
     func dismissImmediately() {
         removeMonitors()
+        if let parentCloseObserver { NotificationCenter.default.removeObserver(parentCloseObserver) }
+        parentCloseObserver = nil
         if let panel {
             parent?.removeChildWindow(panel)
             panel.orderOut(nil)
@@ -210,11 +216,12 @@ final class ChatListFilterMorphPresenter {
             }
             observers.append((center, token))
         }
-        let closing = center.addObserver(forName: NSWindow.willCloseNotification, object: parent, queue: .main) {
+        // The parent may close after input has been handed back but before the child detaches.
+        parentCloseObserver = center.addObserver(forName: NSWindow.willCloseNotification, object: parent, queue: .main)
+        {
             [weak self] _ in
             MainActor.assumeIsolated { self?.dismissImmediately() }
         }
-        observers.append((center, closing))
         let workspaceCenter = NSWorkspace.shared.notificationCenter
         let token = workspaceCenter.addObserver(
             forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main

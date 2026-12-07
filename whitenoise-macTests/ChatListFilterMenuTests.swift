@@ -37,7 +37,6 @@ struct ChatListFilterMenuTests {
             DispatchQueue.main.async {
                 attemptedReopen = true
                 guard !host.isHandedOff, previousPanel.parent === window.window else { return }
-                menu.dismissImmediately()
                 let opened = menu.open(
                     host: host, selection: .unread, locale: Locale(identifier: "fi"), reduceMotion: true
                 ) { choices.append($0) }
@@ -89,9 +88,23 @@ struct ChatListFilterMenuTests {
 
         try #require(open())
         try #require(host.isHandedOff)
+        let child = try #require(window.window.childWindows?.first)
+        // A resign-key or Command-W begins folding before the window posts willClose.
+        menu.close()
         window.close()
+        #expect(child.parent == nil)
         #expect(!host.isHandedOff)
         #expect(choices.isEmpty)
+    }
+
+    @Test func selectedFilterHugsItsNameAndStaysWithinTheToolbarWidthBudget() {
+        let available = CGSize(width: MessagesLayout.chatListColumnWidth, height: 40)
+        let short = ChatListFilterLabel(filter: .unread).environment(\.locale, Locale(identifier: "zh-Hans"))
+        let inToolbar = NSHostingController(rootView: short).sizeThatFits(in: available)
+        let standIn = NSHostingController(rootView: short.fixedSize()).sizeThatFits(in: available)
+        #expect(inToolbar.width == standIn.width)
+        let long = ChatListFilterLabel(filter: .unread).environment(\.locale, Locale(identifier: "fi"))
+        #expect(NSHostingController(rootView: long).sizeThatFits(in: available).width <= available.width / 3)
     }
 
     private func toolbar(with host: SidebarToolbarMorphHost) -> HostedViewWindow {

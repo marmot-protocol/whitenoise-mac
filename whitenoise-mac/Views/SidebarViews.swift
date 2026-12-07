@@ -601,7 +601,7 @@ struct ChatListFilterLabel: View {
             .padding(.leading, 8)
             .padding(.trailing, 12)
             .frame(maxWidth: MessagesLayout.chatListColumnWidth / 3)
-            .fixedSize(horizontal: false, vertical: true)
+            .fixedSize()
             .frame(height: MessagesLayout.circleControlSize)
             .background(WNColor.fillPrimary, in: Capsule())
             .contentShape(Capsule())
