@@ -127,6 +127,9 @@
         private(set) var requestedAvatarTargetBatches: [[String]] = []
         private(set) var readAvatarReferenceBatches: [[String]] = []
         private(set) var didClearAvatarCache = false
+        /// Bytes `downloadProfileImage` serves, by URL. Any other URL fails like an unreachable host.
+        var profileImageBytesByURL: [String: Data] = [:]
+        private(set) var downloadedProfileImageRequests: [String] = []
         // Manage Storage. Pages are served once each, in order; cursors are opaque handles the fake
         // cannot mint, so every served page ends its listing.
         var attachmentStorageUsageResult = AttachmentStorageUsageFfi(
@@ -1977,6 +1980,17 @@
             didClearAvatarCache = true
             avatarAssets.removeAll()
             avatarBytes.removeAll()
+        }
+
+        func downloadProfileImage(url: String, maxBytes: UInt64) async throws -> Data {
+            downloadedProfileImageRequests.append(url)
+            guard let data = profileImageBytesByURL[url] else {
+                throw MarmotKitError.MediaDownloadFailed(details: "no profile image at \(url)")
+            }
+            guard UInt64(data.count) <= maxBytes else {
+                throw MarmotKitError.MediaDownloadFailed(details: "profile image exceeds \(maxBytes) bytes")
+            }
+            return data
         }
 
         func attachmentStorageUsage(accountRef: String) async throws -> AttachmentStorageUsageFfi {
