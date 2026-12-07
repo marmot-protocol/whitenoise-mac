@@ -99,13 +99,16 @@ struct SupportChatTests {
         #expect(state.chatItem(accountId: accountId, chatId: chatId) == nil)
 
         await model.start(from: source)
+        #expect(model.supportChatId(from: source) == chatId)
         #expect(state.archivedChatItem(accountId: accountId, chatId: chatId) != nil)
         #expect(state.selection == .chat(chatId))
 
         let snapshot = try await runtime.presentedChatList(accountRef: account.accountRef, includeArchived: true)
         await state.applyPresentedChatListSnapshot(snapshot, account: account)
         #expect(state.selection == .chat(chatId))
-        #expect(state.archivedChatItem(accountId: accountId, chatId: chatId) != nil)
+        let updated = try #require(state.archivedChatItem(accountId: accountId, chatId: chatId))
+        #expect(updated.isDirect)
+        #expect(updated.directPeerAccountIdHex == Self.supportAccountIdHex)
         #expect(model.supportChatId(from: source) == chatId)
         #expect(runtime.setGroupArchivedCallCount == 0)
     }
