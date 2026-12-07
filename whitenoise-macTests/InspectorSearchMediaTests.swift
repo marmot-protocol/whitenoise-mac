@@ -976,7 +976,7 @@ private struct SharedMediaLibraryFocusFixture: View {
             SharedMediaLibraryView(
                 model: model, category: .constant(.media), onEscape: onLibraryEscape,
                 viewerOrigin: viewer.content?.presentation.origin, allowsEntryFocus: true,
-                onBack: {}, onOpenMedia: { viewer.present($0, model: model, senders: [:]) })
+                onOpenMedia: { viewer.present($0, model: model, senders: [:]) })
         }
         .disabled(viewer.content != nil)
         .overlay { SharedMediaViewerLayer(host: viewer) }
