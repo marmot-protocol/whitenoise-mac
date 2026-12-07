@@ -385,6 +385,8 @@ struct ChatListDrawerView: View {
     private func openChatSelection(in visibleChats: [ChatItem]) -> Binding<String?> {
         Binding(
             get: {
+                // Picked rows own the selection while the detail pane keeps its open chat.
+                guard selection?.isActive != true else { return nil }
                 if case .chat(let id) = workspace.selection { return id }
                 return nil
             },
