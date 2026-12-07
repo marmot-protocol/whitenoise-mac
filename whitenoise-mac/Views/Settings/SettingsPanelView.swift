@@ -36,8 +36,7 @@ struct SettingsPanelView: View {
             case .devices:
                 DevicesSettingsView(
                     model: deviceLinking,
-                    // Nil (not the shortened id an unnamed account shows) so the section falls
-                    // back to "Your Devices"; same placeholder rule as the wipe confirmation.
+                    // An unnamed account has no profile caption in the device sheet.
                     profileName: workspace.activeAccount.flatMap { account in
                         let name = AccountWipeConfirmation.challenge(
                             displayName: account.displayName, accountRef: account.accountRef, fallback: "")

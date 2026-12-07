@@ -744,6 +744,8 @@ struct LinkedDeviceSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var label = ""
     @State private var confirmingRemoval = false
+    @State private var visitID: UUID?
+    @FocusState private var nameIsFocused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -762,7 +764,7 @@ struct LinkedDeviceSheet: View {
                     device: device,
                     profileName: profileName
                 )
-                LinkedDeviceSheetForm(model: model, device: device, label: $label) {
+                LinkedDeviceSheetForm(model: model, device: device, label: $label, nameIsFocused: $nameIsFocused) {
                     finish(device: device, hasUnsavedName: hasUnsavedName)
                 }
                 // Settings-style sheet: its controls apply as they change, so it ends with one Done
@@ -785,7 +787,7 @@ struct LinkedDeviceSheet: View {
                     .disabled(hasUnsavedName && (busy || isNameTooLong))
                     // Not while a new name is typed: Return in the name field does what Done does
                     // through the field's own submit, so the two never both fire.
-                    .keyboardShortcut(hasUnsavedName ? nil : KeyboardShortcut.defaultAction)
+                    .keyboardShortcut(hasUnsavedName && nameIsFocused ? nil : KeyboardShortcut.defaultAction)
                 }
                 .modifier(LinkedDeviceSheetFooterButtons())
                 // As far from the bottom edge as from the trailing one; the form's own bottom
@@ -797,8 +799,9 @@ struct LinkedDeviceSheet: View {
                     isPresented: $confirmingRemoval
                 ) {
                     Button(L10n.string("Remove"), role: .destructive) {
+                        guard let visitID else { return }
                         Task {
-                            if await model.remove(slotIdHex: slotIdHex) { dismiss() }
+                            if await model.remove(slotIdHex: slotIdHex), self.visitID == visitID { close() }
                         }
                     }
                 } message: {
@@ -814,7 +817,7 @@ struct LinkedDeviceSheet: View {
                     HStack {
                         Spacer(minLength: 0)
                         Button {
-                            dismiss()
+                            close()
                         } label: {
                             Text(L10n.string("Done")).frame(minWidth: 72)
                         }
@@ -831,16 +834,18 @@ struct LinkedDeviceSheet: View {
         .frame(width: 460)
         .fixedSize(horizontal: false, vertical: true)
         .opensWithoutFieldFocus()
-        // Escape always leaves, dropping a name typed but not saved, even while Done waits for a
-        // name it can save or would retry a failed rename.
+        // Escape discards an unsubmitted name. A rename already submitted can finish in the
+        // roster after dismissal without closing a later device sheet.
         .background {
-            Button(L10n.string("Cancel")) { dismiss() }
+            Button(L10n.string("Cancel")) { close() }
                 .keyboardShortcut(.cancelAction)
                 .opacity(0)
                 .frame(width: 0, height: 0)
                 .accessibilityHidden(true)
         }
+        .onDisappear { visitID = nil }
         .onAppear {
+            visitID = UUID()
             label = model.device(slotIdHex: slotIdHex)?.label ?? ""
         }
         // A rename from another device replaces the name shown here unless one is being typed, so
@@ -855,7 +860,7 @@ struct LinkedDeviceSheet: View {
         // Removed meanwhile, here or from another device: go back to the list rather than leave
         // the reader on a sheet about a device that's gone.
         .onChange(of: model.device(slotIdHex: slotIdHex) == nil) { _, isGone in
-            if isGone { dismiss() }
+            if isGone { close() }
         }
     }
 
@@ -864,12 +869,26 @@ struct LinkedDeviceSheet: View {
     /// no separate Save (M-139).
     private func finish(device: LinkedDeviceFfi, hasUnsavedName: Bool) {
         guard hasUnsavedName else {
-            dismiss()
+            close()
             return
         }
+        guard let visitID else { return }
+        let submittedLabel = label
         Task {
-            if await model.rename(slotIdHex: device.slotIdHex, label: label) { dismiss() }
+            guard await model.rename(slotIdHex: device.slotIdHex, label: submittedLabel) else { return }
+            if device.isThisDevice {
+                await model.waitForThisDeviceNameWrite()
+                guard let saved = model.device(slotIdHex: device.slotIdHex),
+                    DeviceLinkPresentation.savedLabel(saved.label) == DeviceLinkPresentation.savedLabel(submittedLabel)
+                else { return }
+            }
+            if self.visitID == visitID { close() }
         }
+    }
+
+    private func close() {
+        visitID = nil
+        dismiss()
     }
 }
 
@@ -905,6 +924,7 @@ private struct LinkedDeviceSheetForm: View {
     let model: DeviceLinkingViewModel
     let device: LinkedDeviceFfi
     @Binding var label: String
+    var nameIsFocused: FocusState<Bool>.Binding
     /// Return in the name field: the same as the sheet's Done.
     let onCommit: () -> Void
 
@@ -938,6 +958,7 @@ private struct LinkedDeviceSheetForm: View {
                     .font(.body)
                     .fontWeight(.regular)
                     .frame(maxWidth: .infinity)
+                    .focused(nameIsFocused)
                     .disabled(busy)
                     .onSubmit {
                         guard !busy, !isTooLong else { return }
