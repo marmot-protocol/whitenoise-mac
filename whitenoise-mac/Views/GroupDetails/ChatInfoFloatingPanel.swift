@@ -27,7 +27,9 @@ final class ChatInfoFloatingPanel {
     /// Opens `content` centred under `anchor`. Does nothing when the anchor isn't in a window.
     func open(below anchor: NSView?, locale: Locale, @ViewBuilder content: () -> some View) {
         close()
-        guard let anchor, let parent = anchor.window else { return }
+        guard let anchor, let parent = anchor.window, parent.attachedSheet == nil, NSApp.modalWindow == nil else {
+            return
+        }
         let anchorFrame = parent.convertToScreen(anchor.convert(anchor.bounds, to: nil))
 
         let hosting = NSHostingView(

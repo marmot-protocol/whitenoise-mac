@@ -125,6 +125,11 @@ struct ChatInfoTimerPanelTests {
         host.window.beginSheet(sheet, completionHandler: nil)
         defer { host.window.endSheet(sheet) }
         #expect(await host.settle { !next.isOpen })
+        try #require(host.window.attachedSheet === sheet)
+        // A queued Custom command arriving after the sheet attached must also yield to it.
+        next.open(below: host.window.contentView, locale: .current) { Text("Duration") }
+        #expect(!next.isOpen)
+        #expect(host.window.childWindows?.allSatisfy { $0 === sheet } != false)
     }
 
     @Test func escapeCancelsTheEditorAndClosingItsOwnerReleasesThePanel() async throws {
