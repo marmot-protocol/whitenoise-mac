@@ -62,6 +62,14 @@ extension EnvironmentValues {
 final class SidebarSelectionComposerEditor {
     weak var view: ComposerPasteInterceptingTextView?
     weak var composerSurface: NSView?
+    weak var foregroundViewer: SidebarSelectionViewerAnchor.AnchorView?
+
+    func dismissForegroundViewer(in window: NSWindow?) -> Bool {
+        guard let window, window === NSApp.keyWindow, window.attachedSheet == nil, window.sheetParent == nil,
+            let foregroundViewer, foregroundViewer.window === window
+        else { return false }
+        return foregroundViewer.dismiss()
+    }
 
     var isVisible: Bool {
         guard let composerSurface, let window = composerSurface.window else { return false }
@@ -75,6 +83,7 @@ struct SidebarSelectionEscape {
 
     @MainActor func perform() {
         guard let window = NSApp.keyWindow, window.attachedSheet == nil, window.sheetParent == nil else { return }
+        if editor.dismissForegroundViewer(in: window) { return }
         if (window.firstResponder as? ComposerPasteInterceptingTextView)?.isHandlingKeyFromComposition == true {
             return
         }
@@ -106,6 +115,23 @@ struct SidebarSelectionComposerSurface: NSViewRepresentable {
 
     func updateNSView(_ view: NSView, context: Context) {
         escape?.editor.composerSurface = view
+    }
+}
+
+/// Lets the sidebar’s window command and the composer’s responder dismiss the same foreground viewer.
+struct SidebarSelectionViewerAnchor: NSViewRepresentable {
+    @Environment(\.sidebarSelectionEscape) private var escape
+    var dismiss: () -> Bool
+
+    final class AnchorView: NSView {
+        var dismiss: () -> Bool = { false }
+    }
+
+    func makeNSView(context: Context) -> AnchorView { AnchorView() }
+
+    func updateNSView(_ view: AnchorView, context: Context) {
+        view.dismiss = dismiss
+        escape?.editor.foregroundViewer = view
     }
 }
 
@@ -515,6 +541,7 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
 
     private func configureHandlers(for textView: ComposerPasteInterceptingTextView, coordinator: Coordinator) {
         sidebarSelectionEscape?.editor.view = textView
+        coordinator.sidebarSelectionEditor = sidebarSelectionEscape?.editor
         coordinator.onEditCommand = { [onEditCommand, sidebarSelectionEscape] command in
             if onEditCommand(command) { return true }
             return command == .cancelEdit && sidebarSelectionEscape?.afterComposer() == true
@@ -544,6 +571,7 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         var onMentionInsertionConsumed: (UUID) -> Void
         var onMentionContextChange: (ComposerMentionContext?) -> Void
         var onMentionCommand: (ComposerMentionCommand) -> Bool
+        weak var sidebarSelectionEditor: SidebarSelectionComposerEditor?
         var onEditCommand: (ComposerEditCommand) -> Bool
         private var lastEmojiInsertionID: UUID?
         /// Dedupes the focus attempt already queued for this update pass; cleared when it runs,
@@ -713,6 +741,11 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         /// inserts its tab or moves the caret as before. Arrives as a command, so it never fires
         /// mid-composition — the input context keeps these keys while text is marked.
         func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            if commandSelector == #selector(NSResponder.cancelOperation(_:)),
+                sidebarSelectionEditor?.dismissForegroundViewer(in: textView.window) == true
+            {
+                return true
+            }
             if let command = Self.mentionCommands[commandSelector], applyMentionCommand(command, in: textView) {
                 return true
             }

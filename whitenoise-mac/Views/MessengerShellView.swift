@@ -1248,6 +1248,21 @@ private struct ConversationView: View {
                 .zIndex(4)
             }
         }
+        .background {
+            if sharedMediaViewer != nil || (!isSharedMediaLibraryPresented && imageGallery != nil) {
+                SidebarSelectionViewerAnchor {
+                    if sharedMediaViewer != nil {
+                        sharedMediaViewer = nil
+                        return true
+                    }
+                    guard !isSharedMediaLibraryPresented, imageGallery != nil else { return false }
+                    imageGallery = nil
+                    return true
+                }
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+            }
+        }
         .animation(.smooth(duration: 0.18), value: sharedMediaViewer?.id)
         .conversationToolbar(
             messenger: MessengerCommandContext(

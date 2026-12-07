@@ -636,7 +636,7 @@ private struct ChatListRows: View {
     /// The multi-selection rows add to and act on; `nil` while global message search owns the list.
     let rowSelection: ChatListSelectionViewModel?
     /// A selected id's row, including chats outside the loaded window, for the selection's menu.
-    let resolveChat: (String) -> ChatItem?
+    var resolveChat: ((String) -> ChatItem?)?
     let menus: ChatRowMenus
     let onRowAppear: (ChatItem) -> Void
 
@@ -652,7 +652,7 @@ private struct ChatListRows: View {
                 searchResult: workspace.sidebarMessageSearchResult(for: chat),
                 selection: rowSelection,
                 archivedIds: archivedIds,
-                resolveChat: resolveChat,
+                resolveChat: resolveChat ?? { id in chats.first { $0.id == id } },
                 selectionAppearance: .resolve(
                     isOpen: !isPicking && chat.id == openChatId,
                     // A selected row already wears its picked fill; a second one would darken it.

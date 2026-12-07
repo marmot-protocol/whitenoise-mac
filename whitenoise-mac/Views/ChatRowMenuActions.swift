@@ -9,8 +9,6 @@ import SwiftUI
 ///
 /// Glyphs and tints mirror `whitenoise-ios`'s `ChatListSwipeAction`: blue for read state, indigo
 /// for muting, orange for pinning, gray for the archive, red for leaving or dropping the chat.
-/// `select` — entering selection mode — has no swipe counterpart (iOS starts it with a long
-/// press), and takes the accent blue of the read-state pair.
 nonisolated enum ChatRowMenuAction: String, CaseIterable, Identifiable, Sendable {
     case markUnread
     case clearUnread
