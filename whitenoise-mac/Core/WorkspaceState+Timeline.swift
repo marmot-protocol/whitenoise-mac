@@ -864,11 +864,9 @@ extension WorkspaceState {
     }
 
     func startForwarding(_ messages: [MessageItem]) {
-        // An undelivered own send is never forwarded, even from a selection made before it failed.
-        let now = Date.now
-        let ids = messages.filter { $0.canForward && !$0.isUndeliveredSend(at: now) }.map(\.id)
-        guard !ids.isEmpty else { return }
-        forwardingMessageIds = ids
+        guard !messages.isEmpty else { return }
+        // Keep the requested IDs so the picker can identify any message that can no longer be forwarded.
+        forwardingMessageIds = messages.map(\.id)
         isForwardPickerPresented = true
     }
 

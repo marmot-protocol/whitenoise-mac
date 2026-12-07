@@ -58,8 +58,8 @@ struct ForwardingTests {
             isOutgoing: false,
             mediaAttachments: [attachment]
         )
-        #expect(attachmentOnly.canForward)
-        #expect(captioned.canForward)
+        #expect(attachmentOnly.canForward(at: .now))
+        #expect(captioned.canForward(at: .now))
     }
 
     @Test func forwardingAnAttachmentOnlyMessageSendsEveryFileThroughTheAttachmentSend() async throws {

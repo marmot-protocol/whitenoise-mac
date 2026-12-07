@@ -12310,6 +12310,10 @@ struct TimelineTests: WorkspaceTestSupport {
                 sentAt: Date(timeIntervalSince1970: 2),
                 isOutgoing: false
             ),
+            MessageItem(
+                id: "failed", groupIdHex: source.id, sourceMessageIdHex: nil, senderName: "Me",
+                body: "Unpublished", sentAt: Date(timeIntervalSince1970: 3), isOutgoing: true
+            ),
         ]
         let runtime = FakeMarmotRuntime(accounts: [])
         let state = WorkspaceState(
@@ -12324,6 +12328,7 @@ struct TimelineTests: WorkspaceTestSupport {
         state.startForwarding(messages)
         let model = try #require(MessageForwardViewModel.live(workspace: state))
 
+        #expect(model.skippedMessages.map(\.id) == ["failed"])
         model.forward(to: target)
         await model.waitUntilIdle()
 

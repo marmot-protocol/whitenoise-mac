@@ -63,17 +63,25 @@ final class MessageForwardViewModel: Identifiable {
 
     let id = UUID()
     /// The messages being forwarded, in transcript order.
-    let messages: [MessageItem]
+    private(set) var messages: [MessageItem]
+    private(set) var skippedMessages: [MessageItem]
     private(set) var phase: Phase = .choosing
 
+    @ObservationIgnored private let currentSelection: () -> [MessageItem]
     @ObservationIgnored private let dependencies: MessageForwardDependencies
     /// The one forward in flight. The sheet blocks user dismissal while `.sending` so a batch is
     /// not abandoned half-delivered; `cancel()` still stops before the next send if the host tears
     /// down the sheet (for example on an account switch).
     @ObservationIgnored private var task: Task<Void, Never>?
 
-    init(messages: [MessageItem], dependencies: MessageForwardDependencies) {
-        self.messages = messages.filter(\.canForward)
+    init(
+        messages: [MessageItem], currentSelection: (() -> [MessageItem])? = nil,
+        dependencies: MessageForwardDependencies
+    ) {
+        self.currentSelection = currentSelection ?? { messages }
+        let now = Date.now
+        self.messages = messages.filter { $0.canForward(at: now) }
+        self.skippedMessages = messages.filter { !$0.canForward(at: now) }
         self.dependencies = dependencies
     }
 
@@ -110,6 +118,15 @@ final class MessageForwardViewModel: Identifiable {
     /// available, or stops to ask when some are not.
     func forward(to chat: ChatItem) {
         guard phase == .choosing, chat.canUseComposer, !messages.isEmpty else { return }
+        // A delivery can fail or be confirmed while the picker is open. If the set changes,
+        // show the updated choices before accepting a destination again.
+        let now = Date.now
+        let current = currentSelection()
+        let eligible = current.filter { $0.canForward(at: now) }
+        let changed = eligible.map(\.id) != messages.map(\.id)
+        messages = eligible
+        skippedMessages = current.filter { !$0.canForward(at: now) }
+        guard !changed, !eligible.isEmpty else { return }
         phase = .preparing(chatId: chat.id)
         task = Task { [weak self] in
             guard let self else { return }
@@ -195,8 +212,14 @@ extension MessageForwardViewModel {
         let ids = Set(workspace.forwardingMessageIds)
         let messages = workspace.selectedMessages.filter { ids.contains($0.id) }
         guard !messages.isEmpty else { return nil }
+        let sourceChatId = workspace.selectedChat?.id
         return MessageForwardViewModel(
             messages: messages,
+            currentSelection: { [weak workspace] in
+                guard let workspace, workspace.activeAccountId == account.id, workspace.selectedChat?.id == sourceChatId
+                else { return [] }
+                return workspace.selectedMessages.filter { ids.contains($0.id) }
+            },
             dependencies: .live(workspace: workspace, account: account, client: client)
         )
     }
