@@ -178,16 +178,21 @@ import Testing
         let field = try #require(Self.textFields(in: content).first { $0.isEditable && $0.stringValue == name })
         try #require(host.window.makeFirstResponder(field))
         let editor = try #require(field.currentEditor() as? NSTextView)
-        editor.insertText("x", replacementRange: NSRange(location: name.utf16.count, length: 0))
-        _ = await host.steadyDrawing()
+        // Focusing a native text field can select its contents. Place the insertion point
+        // as a user would before typing at the end of the name.
+        editor.setSelectedRange(NSRange(location: name.utf16.count, length: 0))
+        editor.insertText("x", replacementRange: NSRange(location: NSNotFound, length: 0))
+        try #require(await host.steadyDrawing() != nil)
         try #require(workspace.profileDraft.displayName == name + "x")
         let editing = try #require(host.window.firstResponder as? NSTextView)
+        try #require(field.currentEditor() === editing)
+        try #require(editing.selectedRange() == NSRange(location: name.utf16.count + 1, length: 0))
         editing.deleteBackward(nil)
-        _ = await host.steadyDrawing()
+        try #require(await host.steadyDrawing() != nil)
         #expect(workspace.profileDraft.displayName == name)
         #expect(!workspace.hasUnsavedProfileEdits)
         let restored = try #require(host.window.firstResponder as? NSTextView)
-        #expect(restored.isFieldEditor && restored.string == name)
+        #expect(field.currentEditor() === restored && restored.string == name)
         #expect(restored.selectedRange() == NSRange(location: name.utf16.count, length: 0))
 
         // Mutating the draft exposes unsaved edits, and invalid NIP-05 disables saving.
