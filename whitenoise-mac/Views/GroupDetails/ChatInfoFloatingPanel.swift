@@ -34,12 +34,11 @@ final class ChatInfoFloatingPanel {
                 .fixedSize()
         )
         let size = hosting.fittingSize
-        let frame = CGRect(
-            x: anchorFrame.midX - size.width / 2,
-            y: anchorFrame.minY - ChatInfoActionMorphMetrics.panelGap - size.height,
-            width: size.width,
-            height: size.height
-        ).integral
+        let anchorScreen =
+            NSScreen.screens.first {
+                $0.frame.contains(CGPoint(x: anchorFrame.midX, y: anchorFrame.midY))
+            } ?? parent.screen.flatMap { $0.frame.intersects(parent.frame) ? $0 : nil }
+        let frame = Self.frame(for: size, at: anchorFrame, visibleFrame: anchorScreen?.visibleFrame)
 
         let panel = ChatInfoFloatingPanelWindow(contentRect: frame)
         panel.appearance = parent.effectiveAppearance
@@ -95,6 +94,21 @@ final class ChatInfoFloatingPanel {
                     MainActor.assumeIsolated { self?.close() }
                 })
         }
+    }
+
+    /// Opens below the control by default. When that space is occupied by the Dock or the screen
+    /// edge, prefer the space above, keeping the editor's controls within the usable display.
+    static func frame(for size: CGSize, at anchor: CGRect, visibleFrame: CGRect?) -> CGRect {
+        let gap = ChatInfoActionMorphMetrics.panelGap
+        var frame = CGRect(
+            x: anchor.midX - size.width / 2, y: anchor.minY - gap - size.height,
+            width: size.width, height: size.height
+        ).integral
+        guard let visibleFrame else { return frame }
+        if frame.minY < visibleFrame.minY { frame.origin.y = anchor.maxY + gap }
+        frame.origin.x = max(visibleFrame.minX, min(frame.minX, visibleFrame.maxX - frame.width))
+        frame.origin.y = max(visibleFrame.minY, min(frame.minY, visibleFrame.maxY - frame.height))
+        return frame
     }
 
     func close() {
