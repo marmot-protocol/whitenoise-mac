@@ -189,6 +189,11 @@ private struct StorageLimitsSection: View {
                 )
                 .disabled(isSavingElsewhere)
 
+                if isSavingElsewhere {
+                    StorageBusyLabel(title: L10n.string("Saving..."), isBusy: true)
+                        .foregroundStyle(WNColor.backgroundContentSecondary)
+                }
+
                 if let error = model.error {
                     SettingsStatusNote(text: error.message, intention: .failure)
                 }
@@ -340,7 +345,7 @@ private struct StorageMediaCacheSection: View {
     }
 }
 
-/// A footer button's text, with a spinner beside it while its work runs.
+/// The action or status text, with a spinner beside it while its work runs.
 private struct StorageBusyLabel: View {
     let title: String
     let isBusy: Bool
