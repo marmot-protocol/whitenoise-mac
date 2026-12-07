@@ -9,8 +9,8 @@ import SwiftUI
 /// have to find the explanation in a footer that describes both at once.
 struct DataSharingToggleRows: View {
     let model: DiagnosticsSettingsViewModel
-    /// The first-run prompt and Settings use the brief explanation. The shared Settings footer
-    /// lists the data both switches exclude. Only the preview uses the full explanation.
+    /// Both the first-run prompt and Settings use the brief usage subtitle. Settings puts the full
+    /// usage explanation in the section footer. Only the preview shows it beneath the switch.
     var usageExplanation: UsageExplanation = .brief
 
     enum UsageExplanation {
