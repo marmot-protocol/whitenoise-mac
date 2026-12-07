@@ -2373,10 +2373,7 @@ struct MessageVisualMediaTile: View {
                     MessageVisualMediaTileInteraction.accessibilityLabel(
                         for: tapAction, isGIF: AttachmentGIF.isGIF(mediaType: attachment.mediaType)) ?? ""
                 )
-                .accessibilityValue(
-                    hiddenCount > 0 && tapAction == .openImageGallery
-                        ? Text(verbatim: "+\(hiddenCount)") : Text(verbatim: "")
-                )
+                .accessibilityValue(hiddenCount > 0 ? Text(verbatim: "+\(hiddenCount)") : Text(verbatim: ""))
             }
         }
         .accessibilityIdentifier("message.media.visualTile.\(attachment.id)")
