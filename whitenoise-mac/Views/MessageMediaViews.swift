@@ -2178,7 +2178,8 @@ struct MessageBubbleMedia {
         let font = NSFont.systemFont(
             ofSize: NSFont.preferredFont(forTextStyle: .body).pointSize, weight: .semibold)
         let nameWidth = (fileName as NSString).size(withAttributes: [.font: font]).width.rounded(.up)
-        let chrome = MessageAttachmentStatusRow.horizontalPadding * 2 + MessageAttachmentStatusRow.symbolWidth
+        let chrome =
+            MessageAttachmentStatusRow.horizontalPadding * 2 + MessageAttachmentStatusRow.symbolWidth
             + MessageAttachmentStatusRow.spacing * 2 + MessageAttachmentStatusRow.trailingSlotWidth
         return min(max(nameWidth + chrome, fileCardMinWidth), MessageVisualMediaGrid.width)
     }
