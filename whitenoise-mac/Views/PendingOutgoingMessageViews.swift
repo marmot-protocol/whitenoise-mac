@@ -417,7 +417,6 @@ private struct PendingOutgoingAudioRow: View {
     }
 }
 
-/// A pending document uses the delivered file card's symbol, name and detail.
 private struct PendingOutgoingMediaAttachmentRow: View {
     let attachment: PendingMediaAttachment
 
