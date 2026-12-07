@@ -136,7 +136,7 @@ struct RelayRoleToggleSection: View {
     let isLocked: Bool
 
     var body: some View {
-        SettingsSection(title: title, footer: footer) {
+        SettingsSection(title: title, footer: footer, keepsFooterBelowControls: true) {
             WNToggle(
                 role.label,
                 systemImage: role.symbol,

@@ -32,14 +32,18 @@ struct ProfileSettingsView: View {
             }
 
             SettingsSection {
-                TextField(
-                    L10n.string("Name"),
-                    text: $workspace.profileDraft.displayName,
-                    prompt: Text(L10n.string("Enter your name"))
-                )
-                .wnRoundedField()
-                .disabled(!workspace.isProfileFormEnabled)
-                .accessibilityIdentifier("settings.profile.name")
+                LabeledContent(L10n.string("Name")) {
+                    TextField(
+                        L10n.string("Name"),
+                        text: $workspace.profileDraft.displayName,
+                        prompt: Text(L10n.string("Enter your name"))
+                    )
+                    .labelsHidden()
+                    .wnRoundedField()
+                    .multilineTextAlignment(.leading)
+                    .disabled(!workspace.isProfileFormEnabled)
+                    .accessibilityIdentifier("settings.profile.name")
+                }
 
                 ProfileNostrAddressField()
 

@@ -205,7 +205,7 @@ struct NotificationPreviewSection: View {
 
         SettingsSection(
             title: L10n.string("Preview"),
-            footer: workspace.notificationPreviewMode.detail
+            footer: workspace.notificationPreviewMode.detail, keepsFooterBelowControls: true
         ) {
             Picker(L10n.string("Preview"), selection: $workspace.notificationPreviewMode) {
                 ForEach(NotificationPreviewMode.allCases) { mode in

@@ -45,7 +45,9 @@ struct ManageStorageSettingsView: View {
                 }
             }
         }
-        .disabled(model.operation != nil)
+        // Keep `.disabled(isMutating)` on the mutating controls rather than this root container so
+        // selectable `Text` (under `.textSelection(.enabled)`), `SettingsErrorView`, and Back
+        // navigation stay enabled while a removal runs.
         .task(id: ObjectIdentifier(model)) { await model.load() }
         .onChange(of: ObjectIdentifier(model)) { _, _ in
             destination = .overview
@@ -97,7 +99,7 @@ struct ManageStorageOverviewView: View {
                     pendingRemoval: $pendingRemoval,
                     inProgress: model.operation == .removeOlder(.account)
                 )
-                .disabled(model.usage == nil || model.usage?.attachmentCount == 0)
+                .disabled(model.operation != nil || model.usage == nil || model.usage?.attachmentCount == 0)
                 if model.failedOperation == .removeOlder(.account) {
                     SettingsStatusNote(
                         text: L10n.string("Couldn't remove attachments. Try again."), intention: .failure)
@@ -178,7 +180,7 @@ private struct ManageStorageCacheSection: View {
                     inProgress: model.operation == .clearCache
                 )
             }
-            .disabled(model.usage == nil || model.usage?.cacheBytes == 0)
+            .disabled(model.operation != nil || model.usage == nil || model.usage?.cacheBytes == 0)
         }
     }
 }
@@ -346,10 +348,12 @@ private struct ManageStorageChatActionsHeader: View {
                     )
                 }
                 .wnSecondaryButtonStyle()
+                .disabled(model.operation != nil)
                 ManageStorageRemoveOlderMenu(
                     pendingRemoval: $pendingRemoval,
                     inProgress: model.operation == .removeOlder(scope)
                 )
+                .disabled(model.operation != nil)
                 Spacer(minLength: 0)
             }
             if model.failedOperation == .removeChat(groupIdHex) || model.failedOperation == .removeOlder(scope) {
@@ -435,12 +439,14 @@ private struct ManageStorageAttachmentsTablePane: View {
                     ManageStorageAccountAttachmentsTable(
                         rows: rows,
                         selection: $selectedID,
+                        isMutating: model.operation != nil,
                         onRemove: { attachment in Task { await model.remove(attachment) } }
                     )
                 } else {
                     ManageStorageChatAttachmentsTable(
                         rows: rows,
                         selection: $selectedID,
+                        isMutating: model.operation != nil,
                         onRemove: { attachment in Task { await model.remove(attachment) } }
                     )
                 }
@@ -451,6 +457,7 @@ private struct ManageStorageAttachmentsTablePane: View {
                         selectedRow: selectedRow,
                         hasMore: pages.hasMore,
                         isLoadingMore: isLoadingMore,
+                        isMutating: model.operation != nil,
                         failed: model.attachmentsFailed.contains(scope),
                         onRemoveSelected: { attachment in Task { await model.remove(attachment) } },
                         onLoadMore: { Task { await model.loadMoreAttachments(scope) } }
@@ -474,6 +481,7 @@ private struct ManageStorageAttachmentsTablePane: View {
 private struct ManageStorageAccountAttachmentsTable: View {
     let rows: [ManageStorageAttachmentTableItem]
     @Binding var selection: String?
+    let isMutating: Bool
     let onRemove: (RetainedAttachmentSummaryFfi) -> Void
 
     var body: some View {
@@ -500,7 +508,11 @@ private struct ManageStorageAccountAttachmentsTable: View {
             .width(ManageStorageTableLayout.receivedWidth)
 
             TableColumn(L10n.string("Storage Used")) { row in
-                ManageStorageAttachmentSizeCell(row: row, onRemove: { onRemove(row.attachment) })
+                ManageStorageAttachmentSizeCell(
+                    row: row,
+                    isDisabled: isMutating,
+                    onRemove: { onRemove(row.attachment) }
+                )
             }
             .width(ManageStorageTableLayout.sizeWidth)
             .alignment(.trailing)
@@ -510,6 +522,7 @@ private struct ManageStorageAccountAttachmentsTable: View {
                 Button(L10n.string("Remove"), systemImage: "trash", role: .destructive) {
                     onRemove(row.attachment)
                 }
+                .disabled(isMutating)
             }
         }
     }
@@ -518,6 +531,7 @@ private struct ManageStorageAccountAttachmentsTable: View {
 private struct ManageStorageChatAttachmentsTable: View {
     let rows: [ManageStorageAttachmentTableItem]
     @Binding var selection: String?
+    let isMutating: Bool
     let onRemove: (RetainedAttachmentSummaryFfi) -> Void
 
     var body: some View {
@@ -533,7 +547,11 @@ private struct ManageStorageChatAttachmentsTable: View {
             .width(ManageStorageTableLayout.receivedWidth)
 
             TableColumn(L10n.string("Storage Used")) { row in
-                ManageStorageAttachmentSizeCell(row: row, onRemove: { onRemove(row.attachment) })
+                ManageStorageAttachmentSizeCell(
+                    row: row,
+                    isDisabled: isMutating,
+                    onRemove: { onRemove(row.attachment) }
+                )
             }
             .width(ManageStorageTableLayout.sizeWidth)
             .alignment(.trailing)
@@ -543,6 +561,7 @@ private struct ManageStorageChatAttachmentsTable: View {
                 Button(L10n.string("Remove"), systemImage: "trash", role: .destructive) {
                     onRemove(row.attachment)
                 }
+                .disabled(isMutating)
             }
         }
     }
@@ -595,6 +614,7 @@ struct ManageStorageAttachmentNameCell: View {
 
 private struct ManageStorageAttachmentSizeCell: View {
     let row: ManageStorageAttachmentTableItem
+    let isDisabled: Bool
     let onRemove: () -> Void
 
     var body: some View {
@@ -610,6 +630,7 @@ private struct ManageStorageAttachmentSizeCell: View {
                 Image(systemName: "trash")
             }
             .buttonStyle(.borderless)
+            .disabled(isDisabled)
             .help(L10n.string("Remove"))
             .accessibilityLabel(Text(L10n.string("Remove")))
         }
@@ -620,6 +641,7 @@ private struct ManageStorageTableFooterBar: View {
     let selectedRow: ManageStorageAttachmentTableItem?
     let hasMore: Bool
     let isLoadingMore: Bool
+    let isMutating: Bool
     let failed: Bool
     let onRemoveSelected: (RetainedAttachmentSummaryFfi) -> Void
     let onLoadMore: () -> Void
@@ -639,7 +661,7 @@ private struct ManageStorageTableFooterBar: View {
                     }
                 }
                 .wnSecondaryButtonStyle()
-                .disabled(isLoadingMore)
+                .disabled(isLoadingMore || isMutating)
                 .accessibilityIdentifier("settings.manageStorage.loadMore")
             }
 
@@ -657,6 +679,7 @@ private struct ManageStorageTableFooterBar: View {
                     )
                 }
                 .wnSecondaryButtonStyle()
+                .disabled(isMutating)
             }
         }
         .padding(.horizontal, 20)

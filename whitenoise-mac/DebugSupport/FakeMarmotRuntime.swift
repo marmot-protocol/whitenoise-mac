@@ -609,6 +609,11 @@
         private(set) var updatedEncryptedGroupImageMediaType: String?
         private(set) var updateGroupImageCallCount = 0
         private(set) var clearGroupImageCallCount = 0
+        /// Thrown by `updateGroupImage` / `clearGroupImage` after the call is counted and any
+        /// advisory refusal is checked, before anything changes: a refused image commit.
+        var groupImageChangeError: Error?
+        /// Thrown by `updateGroupAvatarUrl` the same way.
+        var updateGroupAvatarUrlError: Error?
         private(set) var downloadGroupImageCallCount = 0
         var downloadedGroupImage = Data([0x89, 0x50, 0x4E, 0x47])
         /// Advisory refusals the fake core raises on group changes, by group: each stands until the
@@ -620,6 +625,9 @@
         private(set) var groupChangeAdvisoryAcknowledgements: [String] = []
         private(set) var updatedGroupProfile: UpdatedGroupProfile?
         private(set) var updateGroupProfileCallCount = 0
+        /// Thrown by `updateGroupProfile` after the call is counted and any advisory refusal is
+        /// checked, before anything changes.
+        var updateGroupProfileError: Error?
         private(set) var archivedGroup: ArchivedGroup?
         private(set) var setGroupArchivedCallCount = 0
         var setGroupArchivedError: Error?
@@ -2717,8 +2725,8 @@
             return GroupCreationResultFfi(groupIdHex: "created-group", memberOutcomes: outcomes)
         }
 
-        /// Mirrors MDK: the timer and picture are written into the founding state, so the created
-        /// group already carries them and no `updateMessageRetention` / `updateGroupImage` follows.
+        /// Mirrors MDK: the timer, picture and founding admins are written into the founding state,
+        /// so the created group already carries them and no follow-up commit follows.
         func createGroupWithOptions(
             accountRef: String,
             name: String,
@@ -3137,6 +3145,7 @@
             updateGroupAvatarUrlCallCount += 1
             await groupAvatarUpdateGate.passIfArmed()
             try admitGroupChange(groupIdHex: groupIdHex)
+            if let updateGroupAvatarUrlError { throw updateGroupAvatarUrlError }
 
             updatedGroupAvatar = UpdatedGroupAvatar(groupIdHex: groupIdHex, url: url, dim: dim, thumbhash: thumbhash)
 
@@ -3161,7 +3170,9 @@
         {
             updateGroupImageCallCount += 1
             await groupAvatarUpdateGate.passIfArmed()
+            // MDK refuses on an advisory before it tries the relay, and the admission is spent.
             try admitGroupChange(groupIdHex: groupIdHex)
+            if let groupImageChangeError { throw groupImageChangeError }
             updatedEncryptedGroupImage = plaintext
             updatedEncryptedGroupImageMediaType = mediaType
             if let index = groups.firstIndex(where: { $0.groupIdHex == groupIdHex }) {
@@ -3196,7 +3207,9 @@
 
         func clearGroupImage(accountRef: String, groupIdHex: String) async throws -> SendSummaryFfi {
             clearGroupImageCallCount += 1
+            // MDK refuses on an advisory before it tries the relay, and the admission is spent.
             try admitGroupChange(groupIdHex: groupIdHex)
+            if let groupImageChangeError { throw groupImageChangeError }
             if let index = groups.firstIndex(where: { $0.groupIdHex == groupIdHex }) {
                 groups[index].imageHashHex = nil
             }
@@ -3234,6 +3247,7 @@
             updateGroupProfileCallCount += 1
             await groupMutationGate.passIfArmed()
             try admitGroupChange(groupIdHex: groupIdHex)
+            if let updateGroupProfileError { throw updateGroupProfileError }
             updatedGroupProfile = UpdatedGroupProfile(groupIdHex: groupIdHex, name: name, description: description)
 
             if let index = groups.firstIndex(where: { $0.groupIdHex == groupIdHex }) {
