@@ -83,7 +83,6 @@ struct SidebarSelectionEscape {
 
     @MainActor func perform() {
         guard let window = NSApp.keyWindow, window.attachedSheet == nil, window.sheetParent == nil else { return }
-        if editor.dismissForegroundViewer(in: window) { return }
         if (window.firstResponder as? ComposerPasteInterceptingTextView)?.isHandlingKeyFromComposition == true {
             return
         }
@@ -93,6 +92,7 @@ struct SidebarSelectionEscape {
             }
             return
         }
+        if editor.dismissForegroundViewer(in: window) { return }
         if editor.isVisible, let view = editor.view, view.window === window, !view.isHiddenOrHasHiddenAncestor {
             if view.delegate?.textView?(view, doCommandBy: #selector(NSResponder.cancelOperation(_:))) == true {
                 return
@@ -741,11 +741,6 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         /// inserts its tab or moves the caret as before. Arrives as a command, so it never fires
         /// mid-composition — the input context keeps these keys while text is marked.
         func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
-            if commandSelector == #selector(NSResponder.cancelOperation(_:)),
-                sidebarSelectionEditor?.dismissForegroundViewer(in: textView.window) == true
-            {
-                return true
-            }
             if let command = Self.mentionCommands[commandSelector], applyMentionCommand(command, in: textView) {
                 return true
             }
@@ -760,6 +755,7 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
                 return onEditCommand(.editLastMessage)
             case #selector(NSResponder.cancelOperation(_:)):
                 guard !textView.hasMarkedText() else { return false }
+                if sidebarSelectionEditor?.dismissForegroundViewer(in: textView.window) == true { return true }
                 if applyMentionCommand(.dismiss, in: textView) { return true }
                 return onEditCommand(.cancelEdit)
             default:
