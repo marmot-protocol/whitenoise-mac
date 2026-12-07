@@ -52,7 +52,7 @@ final class SidebarGlobalSearchViewModel {
     }
 
     var showsResults: Bool {
-        hasQuery && !isSearching && error == nil && !results.isEmpty
+        hasQuery && error == nil && !results.isEmpty
     }
 
     /// Whether the Messages section has anything to show: progress, a failure or matches.
@@ -182,7 +182,6 @@ final class SidebarGlobalSearchViewModel {
     ) {
         openResultTask?.cancel()
         let originatingSessionID = searchSessionID
-        let originatingQuery = self.query
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let searchQuery = trimmed.isEmpty ? nil : trimmed
         openResultTask = Task { [weak self] in
@@ -192,7 +191,7 @@ final class SidebarGlobalSearchViewModel {
             }
             self.openResultTask = nil
             // A failed open refreshes the results it came from, never a newer query's.
-            if target == nil, self.query == originatingQuery {
+            if target == nil, self.query == query, !self.isSearching {
                 self.invalidate(clearQuery: false, restartIfActive: true)
             }
         }

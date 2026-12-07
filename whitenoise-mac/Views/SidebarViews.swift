@@ -507,6 +507,7 @@ struct ChatListDrawerView: View {
     /// Escape or the field's close button: clears the search, puts the field away and gives the
     /// keyboard back to the chat list.
     private func dismissSearch() {
+        globalSearch?.dismiss()
         workspace.searchText = ""
         withAnimation(searchFieldAnimation) { isSearchExpanded = false }
         isSearchFocused = false
@@ -543,7 +544,7 @@ struct ChatListDrawerView: View {
         results: SidebarGlobalSearchViewModel?,
         proxy: ScrollViewProxy
     ) -> Bool {
-        let messageResultsShown = results?.showsResults == true && results?.results.isEmpty == false
+        let messageResultsShown = results?.showsResults == true
         let reachedMessage = results?.selectedResultID != nil
         let chatIndex = searchHighlightedChatId.flatMap { id in chats.firstIndex { $0.id == id } }
 

@@ -337,6 +337,39 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         #expect(model.selectedResultID == nil)
     }
 
+    @Test func retainedMessageMatchCanOpenWhileTheNextQueryIsPending() async throws {
+        let hit = GlobalMessageSearchResult(
+            messageId: "m42", groupId: "g1", chatTitle: "Design", senderName: "Alice",
+            timelineAt: 1_700_000_000,
+            snippet: GlobalMessageSearchSnippet(leading: "", match: "Release", trailing: " today")
+        )
+        let model = SidebarGlobalSearchViewModel(debounce: .seconds(60)) { query, _ in
+            query == "release" ? [hit] : []
+        }
+        defer { model.dismiss() }
+        model.activate(initialQuery: "release")
+        model.retry()
+        #expect(await waitForSearchIdle(model) == [hit])
+
+        model.query = "lunch"
+        #expect(model.isSearching)
+        #expect(model.moveSelection(down: true))
+        let selected = try #require(model.selectedResult())
+        #expect(selected == hit)
+        model.openResult(selected, query: model.resultsQuery) { _, query in
+            #expect(query == "release")
+            return nil
+        }
+        let opening = try #require(model.openResultTask)
+        await opening.value
+
+        #expect(model.isSearching)
+        #expect(model.query == "lunch")
+        #expect(model.selectedResult() == hit)
+        model.retry()
+        #expect(await waitForSearchIdle(model) == [])
+    }
+
     /// The sidebar search keeps one session while the query is edited, so a failed open that
     /// finishes after the query moved on must refresh only its own query's results.
     @Test func lateFailedOpenCannotClearANewerQuerysResults() async throws {
