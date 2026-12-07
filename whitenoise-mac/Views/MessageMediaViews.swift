@@ -3307,12 +3307,16 @@ struct MessageRowAction: Identifiable {
                     dismiss()
                     discardFailedSend()
                 })
-        } else if workspace.canDeleteMessage(message) {
+        } else if let target = workspace.messageDeletionTarget(for: message),
+            workspace.messageDeletionCapability(target).canDelete
+        {
             actions.append(
                 MessageRowAction(kind: .delete, title: L10n.string("Delete"), systemImage: "trash", role: .destructive)
                 {
                     dismiss()
-                    workspace.messagePendingDeletion = workspace.messageDeletionTarget(for: message)
+                    if let current = target.currentConfirmationTarget(in: workspace) {
+                        workspace.messagePendingDeletion = current
+                    }
                 })
         }
         return actions

@@ -16,13 +16,21 @@ private struct MessageDeletionConfirmationModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         @Bindable var workspace = workspace
+        let pending = workspace.messagePendingDeletion
+        let scopesChanged = pending.map { !$0.hasCurrentConfirmationScopes(in: workspace) } ?? false
 
         // The alert lives only while a message is pending and this view is on screen: leaving the
         // chat clears the target or removes the view, and either takes the alert down as a Cancel,
         // so a stale alert cannot act on a message from another chat.
-        content.noDefaultConfirmation(item: $workspace.messagePendingDeletion) { target in
-            confirmation(for: target)
-        }
+        content
+            .noDefaultConfirmation(item: $workspace.messagePendingDeletion) { target in
+                confirmation(for: target)
+            }
+            .onChange(of: scopesChanged, initial: true) { _, changed in
+                if changed, workspace.messagePendingDeletion == pending {
+                    workspace.messagePendingDeletion = nil
+                }
+            }
     }
 
     private func confirmation(for target: MessageDeletionTarget) -> NoDefaultConfirmationContent {
@@ -38,7 +46,7 @@ private struct MessageDeletionConfirmationModifier: ViewModifier {
         if capability.canDeleteForEveryone {
             choices.append(
                 .init(title: L10n.string("Delete for Everyone", locale: locale)) {
-                    [workspace] in Task { await workspace.deleteForEveryone(target) }
+                    [workspace] in Task { await target.confirmDeletionForEveryone(in: workspace) }
                 })
         }
         // The body names the scopes in the order their buttons stand.
@@ -54,6 +62,29 @@ private struct MessageDeletionConfirmationModifier: ViewModifier {
             choices: choices,
             cancelTitle: L10n.string("Cancel", locale: locale)
         )
+    }
+}
+
+extension MessageDeletionTarget {
+    /// Resolve the row's scopes again from the current account and conversation, without retargeting it.
+    @MainActor
+    func currentConfirmationTarget(in workspace: WorkspaceState) -> Self? {
+        guard let current = workspace.messageDeletionTarget(for: message),
+            current.accountId == accountId, current.groupIdHex == groupIdHex
+        else { return nil }
+        return current
+    }
+
+    @MainActor
+    func hasCurrentConfirmationScopes(in workspace: WorkspaceState) -> Bool {
+        guard let current = currentConfirmationTarget(in: workspace) else { return false }
+        return workspace.messageDeletionCapability(current) == workspace.messageDeletionCapability(self)
+    }
+
+    @MainActor
+    func confirmDeletionForEveryone(in workspace: WorkspaceState) async {
+        guard hasCurrentConfirmationScopes(in: workspace) else { return }
+        await workspace.deleteForEveryone(self)
     }
 }
 

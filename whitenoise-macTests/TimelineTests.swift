@@ -9822,7 +9822,31 @@ struct TimelineTests: WorkspaceTestSupport {
         await state.refreshConversationMetadata(for: chat)
 
         #expect(state.canDeleteMessage(message))
-        await state.deleteForEveryone(message)
+        let delete = try #require(MessageRowAction.all(for: message, workspace: state).first { $0.kind == .delete })
+        delete.run()
+        let adminAnswer = try #require(state.messagePendingDeletion)
+        #expect(state.messageDeletionCapability(adminAnswer).canDeleteForEveryone)
+
+        runtime.installGroupDetails(
+            groupDetailsFixture(selfAccountIdHex: account.accountIdHex, selfIsAdmin: false)
+        )
+        await state.refreshConversationMetadata(for: chat)
+        await adminAnswer.confirmDeletionForEveryone(in: state)
+        #expect(runtime.deletedMessage == nil)
+
+        // A menu that was already open now offers only the local hide in its confirmation.
+        delete.run()
+        let memberAnswer = try #require(state.messagePendingDeletion)
+        #expect(state.messageDeletionCapability(memberAnswer).canDeleteForMe)
+        #expect(!state.messageDeletionCapability(memberAnswer).canDeleteForEveryone)
+
+        runtime.installGroupDetails(
+            groupDetailsFixture(selfAccountIdHex: account.accountIdHex, selfIsAdmin: true)
+        )
+        await state.refreshConversationMetadata(for: chat)
+        delete.run()
+        let currentAnswer = try #require(state.messagePendingDeletion)
+        await currentAnswer.confirmDeletionForEveryone(in: state)
         #expect(
             runtime.deletedMessage
                 == DeletedMessage(
