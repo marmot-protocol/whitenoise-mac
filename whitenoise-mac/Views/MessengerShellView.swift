@@ -801,12 +801,7 @@ private struct ConversationView: View {
     /// `TranscriptRow.footer` so the newest message rests above the composer while scrolled
     /// messages pass behind it.
     @State private var floatingComposerHeight: CGFloat = 68
-    /// Chat Info opens a run-loop turn after it is asked for, once the conversation's smaller
-    /// minimum width has reached the window. Presented in the same turn, the slide can start
-    /// against the old minimum: the split view then widens past the window, the whole content
-    /// slides off to the left and snaps back when the slide ends (M-148). Closing is at once.
-    @State private var isInspectorShown = false
-    @State private var inspectorReveal: DispatchWorkItem?
+    @State private var inspectorPresentation = ConversationInspectorPresentation()
     let chat: ChatItem
     let model: ConversationViewModel
     let chatListModel: ChatListViewModel
@@ -829,7 +824,7 @@ private struct ConversationView: View {
 
     private var inspectorPresented: Binding<Bool> {
         Binding(
-            get: { wantsInspector && isInspectorShown },
+            get: { inspectorPresentation.isShown },
             set: { presented in
                 if presented {
                     // Chat Info opens only from its toolbar and menu actions, which open it
@@ -842,7 +837,7 @@ private struct ConversationView: View {
                         guard !wantsInspector else { return }
                         InspectorCollapse.collapseNow(in: window)
                     }
-                } else if workspace.isGroupDetailsPresented || workspace.contactDetailsTarget != nil {
+                } else if wantsInspector {
                     // At once, not sliding: the pane's content is gone on the first frame of a
                     // slide, which would only widen the chat over an empty strip (M-148).
                     InspectorCollapse.closeChatInfo(in: ConversationWindowIdentity.window, workspace: workspace)
@@ -1263,16 +1258,7 @@ private struct ConversationView: View {
         // `.conversationToolbar` so the conversation toolbar stays cleanly scoped to the chat pane
         // and never triggers macOS toolbar overflow when the inspector animates open or closed.
         .onChange(of: wantsInspector, initial: true) { wasWanted, wants in
-            inspectorReveal?.cancel()
-            inspectorReveal = nil
-            guard wants, !wasWanted else {
-                // Closing, or already open when the conversation appears: no slide to wait for.
-                isInspectorShown = wants
-                return
-            }
-            let reveal = DispatchWorkItem { MainActor.assumeIsolated { isInspectorShown = true } }
-            inspectorReveal = reveal
-            DispatchQueue.main.async(execute: reveal)
+            inspectorPresentation.update(from: wasWanted, to: wants, in: ConversationWindowIdentity.window)
         }
         .inspector(isPresented: inspectorPresented) {
             Group {

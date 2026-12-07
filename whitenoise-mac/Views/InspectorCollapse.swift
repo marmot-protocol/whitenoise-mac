@@ -11,6 +11,34 @@
 import AppKit
 import SwiftUI
 
+/// The inspector binding and the transcript must see the same transition. Hide the native item
+/// first, including when message selection temporarily hides a still-requested profile. A quick
+/// return to it can then begin only from the fully expanded transcript.
+@MainActor
+@Observable
+final class ConversationInspectorPresentation {
+    private(set) var isShown = false
+    @ObservationIgnored private var reveal: DispatchWorkItem?
+
+    func update(from wasWanted: Bool, to wants: Bool, in window: NSWindow?) {
+        reveal?.cancel()
+        reveal = nil
+        guard wants else {
+            if wasWanted { InspectorCollapse.collapseNow(in: window) }
+            isShown = false
+            return
+        }
+        guard !wasWanted else {
+            isShown = true
+            return
+        }
+        // Give the window its new minimum before AppKit starts opening the split (M-148).
+        let work = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.isShown = true } }
+        reveal = work
+        DispatchQueue.main.async(execute: work)
+    }
+}
+
 enum InspectorCollapse {
     @MainActor
     static func closeChatInfo(in window: NSWindow?, workspace: WorkspaceState) {
@@ -27,6 +55,7 @@ enum InspectorCollapse {
             context.duration = 0
             context.allowsImplicitAnimation = false
             item.isCollapsed = true
+            contentView.layoutSubtreeIfNeeded()
         }
     }
 
