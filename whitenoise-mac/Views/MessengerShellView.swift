@@ -1402,7 +1402,8 @@ private struct ConversationView: View {
         let presentation = await SharedMediaViewerPresentation.opening(target, in: attachmentModel)
         guard !Task.isCancelled, pendingBubbleMedia == gallery else { return }
         pendingBubbleMedia = nil
-        if let presentation {
+        if let presentation, mediaViewer != nil {
+            gallery.inlineVideoPlayer?.pause()
             openSharedMediaViewer(presentation, clickedIn: gallery.message)
         } else {
             openTranscriptGallery(gallery)
