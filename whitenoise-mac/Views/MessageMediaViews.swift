@@ -3632,7 +3632,8 @@ struct MessageInlineActions: View {
                     } label: {
                         // Held in its pressed look while the quick reactions it opened are up, as the
                         // composer's Emoji while its panel is open.
-                        MessageInlineActionIcon(systemName: "face.smiling", label: L10n.string("React"), isActive: isPickerOpen)
+                        MessageInlineActionIcon(
+                            systemName: "face.smiling", label: L10n.string("React"), isActive: isPickerOpen)
                     }
                     .buttonStyle(.plain)
                     .help(L10n.string("React"))
@@ -3894,21 +3895,22 @@ struct MessageReactionHoldModifier: ViewModifier {
                 placement: .aboveAligned(message.isOutgoing ? .leading : .trailing, lift: pickerLift),
                 isDense: false,
                 cornerRadius: QuickReactionPicker.capsuleRadius,
-                onClose: { [message] in presentation.setPresented(false, .reactionBar, for: message.id) }
-            ) {
-                MessageEmojiPickerPopover(
-                    selectedEmojis: MessageReactionPick.selectedEmojis(in: message.reactions),
-                    customEmoji: customEmoji,
-                    onMoreEmoji: {
-                        $presentation.handOffToFullEmojiPicker(from: .reactionBar, for: message.id)
+                onClose: { [message] in presentation.setPresented(false, .reactionBar, for: message.id) },
+                content: {
+                    MessageEmojiPickerPopover(
+                        selectedEmojis: MessageReactionPick.selectedEmojis(in: message.reactions),
+                        customEmoji: customEmoji,
+                        onMoreEmoji: {
+                            $presentation.handOffToFullEmojiPicker(from: .reactionBar, for: message.id)
+                        }
+                    ) { [message] emoji in
+                        // Only the message that opened the bar takes its pick.
+                        guard presentation.isPresented(.reactionBar, for: message.id) else { return }
+                        presentation.setPresented(false, .reactionBar, for: message.id)
+                        onReactionPick(emoji)
                     }
-                ) { [message] emoji in
-                    // Only the message that opened the bar takes its pick.
-                    guard presentation.isPresented(.reactionBar, for: message.id) else { return }
-                    presentation.setPresented(false, .reactionBar, for: message.id)
-                    onReactionPick(emoji)
                 }
-            }
+            )
     }
 }
 

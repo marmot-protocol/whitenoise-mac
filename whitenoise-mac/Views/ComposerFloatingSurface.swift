@@ -393,8 +393,9 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
                     ) { [weak self] _ in
                         MainActor.assumeIsolated {
                             guard let self, let anchor = self.anchor else { return }
-                            if self.closesOnScroll, !clip.documentVisibleRect.intersects(
-                                anchor.convert(anchor.bounds, to: clip.documentView))
+                            if self.closesOnScroll,
+                                !clip.documentVisibleRect.intersects(
+                                    anchor.convert(anchor.bounds, to: clip.documentView))
                             {
                                 self.onOutsideClick()
                             } else {
@@ -446,11 +447,12 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
                 guard !bounds.isNull, !bounds.isEmpty else { return }
                 let width = min(size.width, bounds.width)
                 let height = min(size.height, bounds.height)
-                frame = NSRect(
-                    x: max(bounds.minX, min(point.x - width, bounds.maxX - width)),
-                    y: max(bounds.minY, min(point.y, bounds.maxY - height)),
-                    width: width, height: height
-                ).integral
+                frame =
+                    NSRect(
+                        x: max(bounds.minX, min(point.x - width, bounds.maxX - width)),
+                        y: max(bounds.minY, min(point.y, bounds.maxY - height)),
+                        width: width, height: height
+                    ).integral
             case .beside, .above, .aboveAligned, .aboveCentered:
                 // The outermost window's content area, so a surface opened from another one is kept
                 // inside the conversation's window rather than inside its opener.
