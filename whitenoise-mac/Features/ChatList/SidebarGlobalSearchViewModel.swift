@@ -79,7 +79,6 @@ final class SidebarGlobalSearchViewModel {
     /// Puts focus in the sidebar search (`⇧⌘F`, `⌥⌘F`) without tearing down an active New Chat / New Group
     /// composer draft underneath (`⇧⌘F`, #1043).
     static func open(in workspace: WorkspaceState, globalSearch: SidebarGlobalSearchViewModel?) {
-        workspace.isChatListVisible = true
         if workspace.isNewChatComposerVisible {
             globalSearch?.coversComposer = true
         }

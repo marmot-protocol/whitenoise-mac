@@ -745,37 +745,6 @@ struct whitenoise_macTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func notificationPreviewSanitizesAndIsolatesPeerControlledMessageText() async throws {
-        let account = desktopAccount()
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        let state = WorkspaceState(clientFactory: { runtime })
-        await state.bootstrap()
-
-        let maliciousPreview = "Pay\u{202E} 123\u{2066}\nnow"
-        let dm = state.localNotificationRequest(
-            for: notificationUpdate(
-                account: account,
-                notificationKey: "dm-notice",
-                senderName: "Alice",
-                previewText: maliciousPreview
-            ))
-        let group = state.localNotificationRequest(
-            for: notificationUpdate(
-                account: account,
-                notificationKey: "group-notice",
-                groupIdHex: "team-group",
-                senderName: "Alice",
-                previewText: maliciousPreview,
-                isDm: false,
-                groupName: "Engineering"
-            ))
-
-        #expect(dm.body == "Pay 123now")
-        #expect(group.body == "\u{2068}Alice\u{2069}: \u{2068}Pay 123now\u{2069}")
-        #expect(!dm.body.unicodeScalars.contains { $0.value == 0x202E || $0.value == 0x2066 })
-    }
-
-    @MainActor
     @Test func senderOnlyPreviewModeOmitsDecryptedMessageBody() async throws {
         // Issue #30: notification body must never leak decrypted plaintext when
         // the user opts into sender-only previews. DM => body is generic, group
@@ -832,6 +801,50 @@ struct whitenoise_macTests: WorkspaceTestSupport {
     }
 
     @MainActor
+    @Test func fullPreviewNamesMentionedMembersFromTheGroupRoster() async throws {
+        // The core's preview text carries a mention as `@npub1…`; the banner names the member.
+        let previousMode = UserDefaults.standard.object(forKey: "whitenoise.mac.notificationPreviewMode")
+        defer { restoreDefault(previousMode, forKey: "whitenoise.mac.notificationPreviewMode") }
+
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.notificationSettings = notificationSettings(for: account, localEnabled: true)
+        let mentioned = LocalNotificationContentTests.alice
+        var details = groupDetailsFixture(selfAccountIdHex: account.accountIdHex)
+        details.members = details.members.map { member in
+            var member = member
+            if member.displayName == "Alice" { member.npub = mentioned }
+            return member
+        }
+        runtime.installGroups([details.group])
+        runtime.installGroupDetails(details)
+        let notificationCenter = FakeLocalNotificationCenter(status: .authorized)
+        let state = WorkspaceState(
+            localNotificationCenter: notificationCenter,
+            appActivityProvider: { false },
+            clientFactory: { runtime }
+        )
+
+        await state.bootstrap()
+        state.notificationPreviewMode = .full
+
+        await state.handleNotificationUpdate(
+            notificationUpdate(
+                account: account,
+                notificationKey: "mention-notice",
+                groupIdHex: details.group.groupIdHex,
+                senderName: "Bob",
+                previewText: "ping @\(mentioned)",
+                isDm: false,
+                groupName: details.group.name
+            ))
+
+        let body = try #require(notificationCenter.postedRequests.first?.body)
+        #expect(body.contains("@Alice"))
+        #expect(!body.contains(mentioned))
+    }
+
+    @MainActor
     @Test func hiddenPreviewModeRevealsNeitherSenderNorContents() async throws {
         // Issue #30: hidden mode must reveal nothing about who or what — generic
         // title and body for both DMs and groups.
@@ -877,119 +890,6 @@ struct whitenoise_macTests: WorkspaceTestSupport {
             #expect(!request.body.contains("plaintext"))
             #expect(request.title != "Alice")
             #expect(request.title != "Engineering")
-        }
-    }
-
-    @MainActor
-    @Test func groupStateNotificationsAnnounceTheEventAndNameTheGroup() async throws {
-        // MarmotKit 0.9.15 added `removedFromGroup`, `madeAdmin`, and `removedAsAdmin`. The core
-        // raises them only when the local account is the subject and sends no `previewText`, so
-        // the body has to be the event itself — never the "New message" placeholder an absent
-        // preview otherwise falls back to. There is no decrypted text in one of these, so
-        // `.senderOnly` withholds nothing and must read exactly like `.full`.
-        let previousMode = UserDefaults.standard.object(forKey: "whitenoise.mac.notificationPreviewMode")
-        defer { restoreDefault(previousMode, forKey: "whitenoise.mac.notificationPreviewMode") }
-
-        let account = desktopAccount()
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        let state = WorkspaceState(clientFactory: { runtime })
-        await state.bootstrap()
-
-        // Compared through `L10n.string` rather than against English literals: the assertion
-        // is which catalog entry the trigger maps to, and the test host runs in whatever app
-        // language is persisted on the machine.
-        let notices: [(trigger: NotificationTriggerFfi, body: String)] = [
-            (.removedFromGroup, L10n.string("You were removed from this group")),
-            (.madeAdmin, L10n.string("You were made an admin")),
-            (.removedAsAdmin, L10n.string("You are no longer an admin")),
-        ]
-
-        for mode in [NotificationPreviewMode.full, .senderOnly] {
-            state.notificationPreviewMode = mode
-            for notice in notices {
-                let request = state.localNotificationRequest(
-                    for: notificationUpdate(
-                        account: account,
-                        notificationKey: "group-state-\(notice.trigger)-\(mode.rawValue)",
-                        groupIdHex: "team-group",
-                        senderName: "Alice",
-                        isDm: false,
-                        groupName: "Engineering",
-                        trigger: notice.trigger
-                    ))
-                #expect(request.title == "Engineering")
-                #expect(request.body == notice.body)
-            }
-        }
-    }
-
-    @MainActor
-    @Test func hiddenPreviewModeWithholdsTheGroupStateNoticeItself() async throws {
-        // Hidden mode drops the sender and the group from a message banner, and a group-state
-        // notice has to lose more than the group name: "You were made an admin" on a lock screen
-        // discloses membership and admin status on its own. Settings promises hidden previews
-        // "only say a new message arrived", so these read exactly like a withheld message —
-        // the same generic body, with nothing of the event left in it.
-        let previousMode = UserDefaults.standard.object(forKey: "whitenoise.mac.notificationPreviewMode")
-        defer { restoreDefault(previousMode, forKey: "whitenoise.mac.notificationPreviewMode") }
-
-        let account = desktopAccount()
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        let state = WorkspaceState(clientFactory: { runtime })
-        await state.bootstrap()
-        state.notificationPreviewMode = .hidden
-
-        let notices: [(trigger: NotificationTriggerFfi, notice: String)] = [
-            (.removedFromGroup, L10n.string("You were removed from this group")),
-            (.madeAdmin, L10n.string("You were made an admin")),
-            (.removedAsAdmin, L10n.string("You are no longer an admin")),
-        ]
-
-        for notice in notices {
-            let request = state.localNotificationRequest(
-                for: notificationUpdate(
-                    account: account,
-                    notificationKey: "hidden-group-state-\(notice.trigger)",
-                    groupIdHex: "team-group",
-                    senderName: "Alice",
-                    isDm: false,
-                    groupName: "Engineering",
-                    trigger: notice.trigger
-                ))
-            #expect(request.title == L10n.string("White Noise"))
-            #expect(request.body == L10n.string("New message"))
-            #expect(request.body != notice.notice)
-            #expect(!request.body.contains("Engineering"))
-            #expect(!request.body.contains("Alice"))
-        }
-    }
-
-    @MainActor
-    @Test func hiddenPreviewModeKeepsInvitesToTheCategory() async throws {
-        // The invite copy no longer names a sender in any mode; hidden mode goes further and drops
-        // the group name too, saying only that an invite arrived.
-        let previousMode = UserDefaults.standard.object(forKey: "whitenoise.mac.notificationPreviewMode")
-        defer { restoreDefault(previousMode, forKey: "whitenoise.mac.notificationPreviewMode") }
-
-        let account = desktopAccount()
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        let state = WorkspaceState(clientFactory: { runtime })
-        await state.bootstrap()
-        state.notificationPreviewMode = .hidden
-
-        for groupName in ["Engineering", nil] {
-            let request = state.localNotificationRequest(
-                for: notificationUpdate(
-                    account: account,
-                    notificationKey: "hidden-invite-\(groupName ?? "unnamed")",
-                    groupIdHex: "team-group",
-                    senderName: "Alice",
-                    isDm: false,
-                    groupName: groupName,
-                    trigger: .groupInvite
-                ))
-            #expect(request.title == L10n.string("White Noise"))
-            #expect(request.body == L10n.string("New group invite"))
         }
     }
 

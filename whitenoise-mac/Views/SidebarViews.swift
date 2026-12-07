@@ -634,7 +634,7 @@ struct ChatListDrawerView: View {
     }
 
     private var showsSelectableList: Bool {
-        workspace.isChatListVisible && (!workspace.isNewChatComposerVisible || globalSearch?.coversComposer == true)
+        !workspace.isNewChatComposerVisible || globalSearch?.coversComposer == true
     }
 
     private func openChatSelection(in visibleChats: [ChatItem]) -> Binding<String?> {
