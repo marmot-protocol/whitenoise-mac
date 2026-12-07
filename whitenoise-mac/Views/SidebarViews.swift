@@ -271,15 +271,14 @@ struct ChatListDrawerView: View {
                             case .left:
                                 LeftEmptyDrawerState()
                             case .active:
-                                // An account with no chats at all is told so by the detail
-                                // pane, which has room for the invitation to start one and
-                                // nothing else to say. Repeating it here left the window
-                                // holding two notices about the same nothing. When the
-                                // active drawer is empty only because everything is
-                                // archived, the detail pane is back to "No Chat Selected" and
-                                // this rail is the only place that fact can be stated.
+                                // The detail pane owns the first-chat invitation. Only point to Archived
+                                // when every account chat is actually visible in that filter. A bounded
+                                // inbox can be empty, and an archived chat that was left belongs to Left.
                                 if !workspace.hasNoChats {
-                                    EmptyDrawerState()
+                                    EmptyDrawerState(
+                                        allChatsAreInArchive: workspace.activeChats.isEmpty
+                                            && !workspace.archivedChats.contains(where: \.belongsToLeft)
+                                    )
                                 }
                             }
                         }

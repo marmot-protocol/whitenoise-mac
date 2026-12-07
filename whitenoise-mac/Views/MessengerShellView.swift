@@ -2111,10 +2111,15 @@ private struct FailureView: View {
 struct EmptyDrawerState: View {
     @Environment(\.locale) private var locale
 
+    let allChatsAreInArchive: Bool
+
     var body: some View {
         WNEmptyStateView(
             title: L10n.string("No Chats", locale: locale),
-            description: L10n.string("Start a new chat to send a message.", locale: locale),
+            description: L10n.string(
+                allChatsAreInArchive ? "Your chats are in the Archived filter." : "Start a new chat to send a message.",
+                locale: locale
+            ),
             systemImage: "bubble.left.and.bubble.right"
         )
         .padding()
