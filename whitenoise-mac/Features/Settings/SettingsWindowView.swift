@@ -43,7 +43,12 @@ struct SettingsWindowView: View {
                         }
                     }
                 }
-                .navigationTitle(coordinator.title(in: workspace.preferredLocale))
+                .navigationTitle(
+                    coordinator.title(in: workspace.preferredLocale) { groupIdHex in
+                        scope.settingsModel.manageStorage.chat(
+                            for: groupIdHex, nicknames: workspace.activeContactNicknames)?.title
+                    }
+                )
                 .deviceLinkSheet(
                     coordinator.hostsDeviceLinkSheet ? scope.deviceLinking : nil,
                     profileName: account.displayName,
@@ -82,7 +87,13 @@ struct SettingsWindowView: View {
         .onReceive(
             NotificationCenter.default.publisher(for: NSWindow.willCloseNotification), perform: coordinator.didClose
         )
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
+            if let keyWindow = notification.object as? NSWindow, let settingsWindow = SettingsWindowIdentity.window,
+                keyWindow === settingsWindow || keyWindow.sheetParent === settingsWindow
+            {
+                // Dictation can start in the chat after Settings opened and moved behind it.
+                session.accountScope?.selectedConversationModel?.dictation.cancel()
+            }
             coordinator.updateDeviceLinkHost(
                 sheetIsPresented: session.accountScope?.deviceLinking.presentedSheet != nil)
         }
@@ -94,13 +105,19 @@ struct SettingsWindowView: View {
         // forward when one appears while Settings is open; a notice already pending when Settings
         // opens waits in the main window rather than pulling it in front of Settings.
         .onChange(of: session.wipeReportToShow) {
-            if session.wipeReportToShow != nil { coordinator.focusMainWindow() }
+            if coordinator.isPresented, SettingsWindowIdentity.isKey, session.wipeReportToShow != nil {
+                coordinator.focusMainWindow()
+            }
         }
         .onChange(of: session.deviceUnlinks.notice) {
-            if session.deviceUnlinks.notice != nil { coordinator.focusMainWindow() }
+            if coordinator.isPresented, SettingsWindowIdentity.isKey, session.deviceUnlinks.notice != nil {
+                coordinator.focusMainWindow()
+            }
         }
         .onChange(of: session.linkRequests.alert) {
-            if session.linkRequests.alert != nil { coordinator.focusMainWindow() }
+            if coordinator.isPresented, SettingsWindowIdentity.isKey, session.linkRequests.alert != nil {
+                coordinator.focusMainWindow()
+            }
         }
     }
 }

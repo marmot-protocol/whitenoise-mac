@@ -23,6 +23,8 @@ struct OnboardingSignInView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(SessionState.self) private var session
 
+    var addProfile: AddProfileSheetModel?
+
     private var draft: LoginIdentityDraft {
         LoginIdentityDraft(workspace.loginIdentity)
     }
@@ -107,10 +109,11 @@ struct OnboardingSignInView: View {
 
     private func submit() {
         guard draft.isSubmittable, !workspace.isAuthenticating else { return }
+        let presentationID = addProfile?.presentationID
         Task {
-            // The key belongs to a profile another device unlinked from this Mac: offer to delete it,
-            // after which signing in again links this Mac anew.
-            if let unlinked = await workspace.login() {
+            if let addProfile, let presentationID {
+                await addProfile.signIn(in: workspace, session: session, presentationID: presentationID)
+            } else if let unlinked = await workspace.login() {
                 session.deviceUnlinks.present(unlinked)
             }
         }
