@@ -9,9 +9,11 @@ struct ChatListWidthTests {
     @Test func resizingTheMessengerKeepsTheChatListVisibleAtThreeHundredPoints() async throws {
         let workspace = WorkspaceState.preview()
         let host = HostedViewWindow(
-            MessengerShellView(settings: SettingsWindowCoordinator(workspace: workspace))
-                .environment(workspace)
-                .environment(SessionState()),
+            MessengerShellView(
+                settings: SettingsWindowCoordinator(workspace: workspace), addProfile: AddProfileSheetModel()
+            )
+            .environment(workspace)
+            .environment(SessionState()),
             size: CGSize(width: 1000, height: 640))
         defer { host.close() }
 
