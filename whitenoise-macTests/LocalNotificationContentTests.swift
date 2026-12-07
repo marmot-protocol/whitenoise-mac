@@ -94,6 +94,9 @@ struct LocalNotificationContentTests {
 
     @Test func mentionResolverLeavesTextWithoutAMentionAlone() {
         #expect(NotificationMentionText.resolve("mail me@npub1", mentionNames: [:]) == "mail me@npub1")
+        let address = "mail me@\(Self.alice)"
+        #expect(NotificationMentionText.resolve(address, mentionNames: [Self.alice: "Alice"]) == address)
+        #expect(NotificationMentionText.resolve("(@\(Self.alice))", mentionNames: [Self.alice: "Alice"]) == "(@Alice)")
         #expect(NotificationMentionText.resolve("plain text", mentionNames: [:]) == "plain text")
     }
 

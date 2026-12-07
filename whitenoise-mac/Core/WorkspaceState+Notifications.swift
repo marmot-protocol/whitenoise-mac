@@ -65,30 +65,13 @@ extension WorkspaceState {
 
         guard settings.localNotificationsEnabled else { return }
 
-        if activeAccount?.accountIdHex == update.accountIdHex,
-            selectedChat?.id == update.groupIdHex,
-            selectedConversationIsVisible()
-        {
-            return
-        }
-
-        // Archiving a chat is the user's word that it should stop interrupting them, so a filed-away
-        // conversation gets no banner however busy it gets. Deliberately below the unread-badge
-        // refresh above: that badge is not a banner preference, and the core already leaves archived
-        // conversations out of the account totals it reports.
-        //
-        // An invite the user has not accepted yet rings once, as the invite. The core still raises
-        // `.newMessage` for whatever the inviter writes into it, but until the user says yes that
-        // is a stranger's text and key on the lock screen. This is a deliberate macOS-side guard:
-        // the iOS app does not suppress these yet, so it is not a parity rule.
-        let chatVerdict = await notificationChatVerdict(for: update)
-        guard chatVerdict != .silence else { return }
-
         // The preview is the message's plaintext, where a mention is still `@npub1…`. Name the
-        // people it mentions from the group's roster, read only when a full preview will show
-        // them; anyone the roster does not name still reads as a shortened key, not the whole one.
+        // people it mentions from the group's roster, read only when a full preview may show them;
+        // anyone the roster does not name still reads as a shortened key, not the whole one. Read
+        // before the visibility and archive checks below, so the read adds no wait between those
+        // checks and the post: a chat opened or archived during the read still stays quiet.
         var mentionNames = MarkdownMentionNames()
-        if chatVerdict == .ring, notificationPreviewMode == .full, update.trigger == .newMessage,
+        if notificationPreviewMode == .full, update.trigger == .newMessage,
             update.previewText?.contains("npub1") == true, let client
         {
             let members: [GroupMemberDetailsFfi]?
@@ -110,6 +93,25 @@ extension WorkspaceState {
                 nicknames: contactNicknames(forOwnerAccountIdHex: update.accountIdHex)
             )
         }
+
+        if activeAccount?.accountIdHex == update.accountIdHex,
+            selectedChat?.id == update.groupIdHex,
+            selectedConversationIsVisible()
+        {
+            return
+        }
+
+        // Archiving a chat is the user's word that it should stop interrupting them, so a filed-away
+        // conversation gets no banner however busy it gets. Deliberately below the unread-badge
+        // refresh above: that badge is not a banner preference, and the core already leaves archived
+        // conversations out of the account totals it reports.
+        //
+        // An invite the user has not accepted yet rings once, as the invite. The core still raises
+        // `.newMessage` for whatever the inviter writes into it, but until the user says yes that
+        // is a stranger's text and key on the lock screen. This is a deliberate macOS-side guard:
+        // the iOS app does not suppress these yet, so it is not a parity rule.
+        let chatVerdict = await notificationChatVerdict(for: update)
+        guard chatVerdict != .silence else { return }
 
         if !notificationAuthorizationStatus.canPostNotifications {
             await refreshNotificationAuthorizationStatus()

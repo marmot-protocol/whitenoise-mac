@@ -29,8 +29,13 @@ nonisolated enum NotificationMentionText {
         return resolved
     }
 
-    /// The npub a mention token starting at `index` names, and where the token ends.
+    /// The npub a mention token starting at `index` names, and where the token ends. A token must
+    /// start a word, so the key in an address such as `me@npub1…` is left as written.
     private static func mention(in text: String, at index: String.Index) -> (npub: String, end: String.Index)? {
+        if index > text.startIndex {
+            let previous = text[text.index(before: index)]
+            guard !previous.isLetter, !previous.isNumber else { return nil }
+        }
         let rest = text[index...]
         guard let prefix = prefixes.first(where: { rest.hasPrefix($0) }) else { return nil }
         let keyStart = text.index(index, offsetBy: prefix.count)
