@@ -49,7 +49,7 @@ struct DeleteLocalGroupRow: View {
         } message: {
             Text(
                 L10n.string(
-                    "This deletes the group’s history on this device. You’ll need a new invitation to rejoin."
+                    "This erases the group’s history and state on this Mac. You won’t leave the group or end it for other members. You’ll need a new invitation to rejoin on this Mac."
                 )
             )
         }

@@ -112291,71 +112291,6 @@
         }
       }
     },
-    "This deletes the group’s history on this device. You’ll need a new invitation to rejoin." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dadurch wird der Verlauf der Gruppe auf diesem Gerät gelöscht. Zum erneuten Beitreten brauchst du eine neue Einladung."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Esto elimina el historial del grupo en este dispositivo. Necesitarás una nueva invitación para volver a unirte."
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tämä poistaa ryhmän historian tältä laitteelta. Tarvitset uuden kutsun liittyäksesi takaisin."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cela supprime l’historique du groupe sur cet appareil. Il vous faudra une nouvelle invitation pour le rejoindre."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La cronologia del gruppo verrà eliminata da questo dispositivo. Per rientrare ti servirà un nuovo invito."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Isso exclui o histórico do grupo neste dispositivo. Você precisará de um novo convite para voltar a participar."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "История группы будет удалена с этого устройства. Чтобы вернуться, понадобится новое приглашение."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu işlem grubun bu cihazdaki geçmişini siler. Yeniden katılmak için yeni bir davet gerekir."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "这会删除此设备上的群组历史记录。你需要新的邀请才能重新加入。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "這會刪除此裝置上的群組歷史記錄。你需要新的邀請才能重新加入。"
-          }
-        }
-      }
-    },
     "This deletes the local copy only. Other members are not notified, and you can be re-added later." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -112828,6 +112763,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "此表情符號集已更新。請查看新版本後再安裝。"
+          }
+        }
+      }
+    },
+    "This erases the group’s history and state on this Mac. You won’t leave the group or end it for other members. You’ll need a new invitation to rejoin on this Mac." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dadurch werden der Verlauf und der lokale Zustand der Gruppe auf diesem Mac gelöscht. Du verlässt die Gruppe dadurch nicht und beendest sie auch nicht für andere Mitglieder. Um auf diesem Mac wieder beizutreten, brauchst du eine neue Einladung."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se borrarán el historial y el estado del grupo en este Mac. No saldrás del grupo ni lo cerrarás para los demás miembros. Necesitarás una invitación nueva para volver a unirte desde este Mac."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ryhmän historia ja tila poistetaan tästä Macista. Et poistu ryhmästä eikä ryhmä lakkaa toimimasta muille jäsenille. Tarvitset uuden kutsun, jotta voit liittyä ryhmään uudelleen tällä Macilla."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’historique et l’état du groupe seront effacés de ce Mac. Vous ne quitterez pas le groupe et celui-ci restera actif pour les autres membres. Il vous faudra une nouvelle invitation pour le rejoindre à nouveau sur ce Mac."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La cronologia e lo stato del gruppo verranno cancellati da questo Mac. Non lascerai il gruppo né lo chiuderai per gli altri membri. Per rientrare nel gruppo da questo Mac ti servirà un nuovo invito."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O histórico e o estado do grupo serão apagados deste Mac. Você não sairá do grupo nem o encerrará para os outros membros. Será necessário um novo convite para entrar novamente neste Mac."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "История и состояние группы будут удалены с этого Mac. Вы не выйдете из группы, и она продолжит работать для остальных участников. Чтобы снова присоединиться к группе на этом Mac, вам понадобится новое приглашение."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grubun geçmişi ve durumu bu Mac’ten silinecek. Gruptan ayrılmazsınız ve grup diğer üyeler için sona ermez. Bu Mac’te gruba yeniden katılmak için yeni bir davet gerekir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这会清除这台 Mac 上的群组历史记录和状态。你不会退出群组，也不会为其他成员解散群组。你需要新的邀请才能在这台 Mac 上重新加入群组。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這會清除這部 Mac 上的群組記錄和狀態。你不會退出群組，也不會為其他成員解散群組。你需要新的邀請，才能在這部 Mac 上重新加入群組。"
           }
         }
       }

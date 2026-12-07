@@ -158,6 +158,7 @@ struct GroupDetailsSheet: View {
                         chat: chat,
                         snapshot: snapshot,
                         permissions: permissions,
+                        timerCapabilities: { [conversationModel] in conversationModel.snapshot?.header.capabilities },
                         onEditProfile: { presentInfoEditor(snapshot) },
                         directPeer: directPeerIdentity(in: snapshot)
                     )
@@ -311,7 +312,7 @@ struct GroupDetailsSheet: View {
                                 workspace.groupDetailsSnapshot?.groupIdHex == groupIdHex,
                                 workspace.contactDetailsTarget == nil
                             else { return }
-                            workspace.closeGroupDetails()
+                            InspectorCollapse.closeChatInfo(in: ConversationWindowIdentity.window, workspace: workspace)
                         },
                         blockControl: blockablePeer.flatMap { peer -> ContactBlockingSection? in
                             isPeerBlocked

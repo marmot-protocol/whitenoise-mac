@@ -5,6 +5,7 @@
 //  The top of group info: the hero, a direct chat's public key, and the quick-action row beneath.
 //
 
+import MarmotKit
 import SwiftUI
 
 /// The hero and the quick actions, on the pane's own background rather than in a card — the
@@ -21,6 +22,7 @@ struct GroupDetailsIdentitySection: View {
     let chat: ChatItem
     let snapshot: GroupDetailsSnapshot
     let permissions: GroupDetailsPermissions
+    let timerCapabilities: () -> ConversationCapabilitiesFfi?
     /// Opens Edit Group Info: the picture, name and description together.
     let onEditProfile: () -> Void
     /// A direct chat's peer: their public key for the copyable pill under the name, their published
@@ -77,7 +79,7 @@ struct GroupDetailsIdentitySection: View {
                     groupIdHex: snapshot.groupIdHex,
                     isArchived: snapshot.archived,
                     disappearingMessageSecs: snapshot.disappearingMessageSecs,
-                    canEditGroup: permissions.canEditGroup,
+                    timerCapabilities: timerCapabilities,
                     onEditProfile: permissions.canEditProfile ? onEditProfile : nil,
                     followAccountIdHex: directPeer?.followAccountIdHex
                 )

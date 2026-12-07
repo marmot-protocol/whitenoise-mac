@@ -33,8 +33,10 @@ struct ChatInfoTimerPanelTests {
         // directly so the offscreen unit-test window does not need a tracked mouse or key focus.
         let menu = NSHostingMenu(
             rootView: DisappearingMenuItems(
-                currentSeconds: snapshot.disappearingMessageSecs, canEdit: true,
-                groupIdHex: chat.id, workspace: state, session: SessionState(),
+                currentSeconds: snapshot.disappearingMessageSecs,
+                timer: ChatInfoTimerAction(
+                    workspace: state, session: SessionState(), accountID: state.activeAccountId, groupID: chat.id,
+                    capabilities: { nil }),
                 disappearingAnchor: anchor, customDurationPanel: panel
             ).environment(\.locale, locale))
         menu.update()
@@ -60,6 +62,69 @@ struct ChatInfoTimerPanelTests {
         #expect(await host.settle { runtime.lastRetentionSecs == 28 * 86_400 })
         #expect(runtime.updateMessageRetentionCallCount == 1)
         #expect(child.parent == nil)
+    }
+
+    @Test func retainedCustomTimerCannotSubmitAfterLosingGroupEditPermission() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        let details = groupDetailsFixture(selfAccountIdHex: account.accountIdHex)
+        runtime.installGroupDetails(details)
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let chat = try #require(state.activeChats.first { $0.id == details.group.groupIdHex })
+        state.selectChat(chat)
+        await state.showGroupDetails(for: chat)
+        let host = HostedViewWindow(Text("Owner"), size: CGSize(width: 320, height: 70))
+        let panel = ChatInfoFloatingPanel()
+        defer {
+            panel.close()
+            host.close()
+        }
+        let anchor = ChatInfoPanelAnchorBox()
+        anchor.view = host.window.contentView
+        let locale = Locale(identifier: "en_US")
+        let menu = NSHostingMenu(
+            rootView: DisappearingMenuItems(
+                currentSeconds: 0,
+                timer: ChatInfoTimerAction(
+                    workspace: state, session: SessionState(), accountID: state.activeAccountId, groupID: chat.id,
+                    capabilities: { nil }),
+                disappearingAnchor: anchor, customDurationPanel: panel
+            ).environment(\.locale, locale))
+        menu.update()
+        let index = menu.indexOfItem(withTitle: L10n.string("Custom…", locale: locale))
+        try #require(index >= 0)
+        menu.performActionForItem(at: index)
+        try #require(await host.settle { panel.isOpen })
+        let editor = try #require(host.window.childWindows?.first)
+        runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex, selfIsAdmin: false))
+        await state.loadGroupDetails(groupIdHex: chat.id)
+        try #require(state.groupDetailsSnapshot?.isSelfAdmin == false)
+
+        try pressKey("\r", code: 36, in: editor)
+        #expect(await host.settle { !panel.isOpen })
+        let submitted = await host.settle(timeout: .milliseconds(500)) { runtime.updateMessageRetentionCallCount > 0 }
+        #expect(!submitted)
+    }
+
+    @Test func releasingTheEditorOrPresentingASheetDetachesTheChildWindow() async throws {
+        let host = HostedViewWindow(Text("Owner"), size: CGSize(width: 320, height: 70))
+        defer { host.close() }
+        var editor: ChatInfoFloatingPanel? = ChatInfoFloatingPanel()
+        editor?.open(below: host.window.contentView, locale: .current) { Text("Duration") }
+        let child = try #require(host.window.childWindows?.first)
+        editor = nil
+        #expect(await host.settle { child.parent == nil && !child.isVisible })
+
+        let next = ChatInfoFloatingPanel()
+        defer { next.close() }
+        next.open(below: host.window.contentView, locale: .current) { Text("Duration") }
+        try #require(next.isOpen)
+        let sheet = NSPanel(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+        sheet.animationBehavior = .none
+        host.window.beginSheet(sheet, completionHandler: nil)
+        defer { host.window.endSheet(sheet) }
+        #expect(await host.settle { !next.isOpen })
     }
 
     @Test func escapeCancelsTheEditorAndClosingItsOwnerReleasesThePanel() async throws {
