@@ -463,10 +463,13 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         #expect(try await open(atWidthFraction: 0.40).initialIndex == 1)
 
         host.window.setContentSize(CGSize(width: 1_800, height: 600))
-        // The same 18% position now reaches the second of six slots. Five or fewer leave it in the first.
-        let wide = try await open(atWidthFraction: 0.18)
-        #expect(wide.items.map(\.messageIdHex) == ["newer", "older"])
-        #expect(wide.initialIndex == 1)
+        // The inspector keeps three slots when it widens. An adaptive six-column grid would
+        // open the second photo at 18%; stretching just the two photos would open the first at 40%.
+        let wideFirst = try await open(atWidthFraction: 0.18)
+        let wideSecond = try await open(atWidthFraction: 0.40)
+        #expect(wideFirst.initialIndex == 0)
+        #expect(wideSecond.initialIndex == 1)
+        #expect(wideSecond.items.map(\.messageIdHex) == ["newer", "older"])
     }
 
     @Test func attachmentViewModelReopeningInspectorDoesNotEraseInFlightLoadMorePages() async throws {
