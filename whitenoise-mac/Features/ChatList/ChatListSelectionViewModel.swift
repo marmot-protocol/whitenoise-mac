@@ -313,7 +313,7 @@ final class ChatListSelectionViewModel {
     /// clear a chat it never looked at.
     @discardableResult
     func requestLeave(_ selected: [ChatItem]) -> Task<Void, Never>? {
-        guard isActive, !isBusy, pendingLeave == nil else { return nil }
+        guard isActive, isScopeReady, !isBusy, pendingLeave == nil else { return nil }
         let unresolved = selectedIds.subtracting(selected.map(\.id))
         guard unresolved.isEmpty else {
             alert = ChatActionAlert(
@@ -462,7 +462,7 @@ final class ChatListSelectionViewModel {
     /// so nothing is asked and the selection stays as it is.
     @discardableResult
     func requestDelete(_ selected: [ChatItem]) -> Bool {
-        guard isActive, !isBusy, pendingLeave == nil, pendingDelete == nil, !selectedIds.isEmpty else {
+        guard isActive, isScopeReady, !isBusy, pendingLeave == nil, pendingDelete == nil, !selectedIds.isEmpty else {
             return false
         }
         let resolved = selected.filter { selectedIds.contains($0.id) }
@@ -602,7 +602,7 @@ final class ChatListSelectionViewModel {
             @escaping @MainActor (any MarmotRuntime, _ accountRef: String, _ groupIdHex: String) async throws -> Void,
         failure: @escaping @MainActor (_ failedCount: Int) -> ChatActionAlert
     ) -> Task<Void, Never>? {
-        guard isActive, !isBusy, !groupIds.isEmpty else { return nil }
+        guard isActive, isScopeReady, !isBusy, !groupIds.isEmpty else { return nil }
         self.operation = operation
         let query = query
         let task = Task { [weak self] in

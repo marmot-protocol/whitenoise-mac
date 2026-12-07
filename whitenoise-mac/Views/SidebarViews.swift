@@ -437,7 +437,7 @@ extension ChatListDrawerView {
                     nicknames: workspace.activeContactNicknames,
                     mentionNames: workspace.cachedMentionNames(groupIdHex:)
                 ) ?? []
-            return (chats, Set(rows.filter(\.row.archived).map(\.row.groupIdHex)))
+            return (chats, model?.archivedGroupIds(in: rows, selectedIds: selection?.selectedIds ?? []) ?? [])
         }
         let chats: [ChatItem]
         let activeChats =

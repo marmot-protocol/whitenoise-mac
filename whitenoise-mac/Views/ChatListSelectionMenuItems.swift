@@ -19,7 +19,7 @@ struct ChatListSelectionMenuItems: View {
     let archivedIds: Set<String>
 
     var body: some View {
-        let ids = model.orderedSelection
+        let ids = model.isScopeReady ? model.orderedSelection : []
         let selected = ids.compactMap(chat)
         let archiveAction = ChatListSelection.bulkArchiveAction(
             archivedFlags: selected.map { archivedIds.contains($0.id) }
@@ -33,7 +33,11 @@ struct ChatListSelectionMenuItems: View {
         let canDelete = allResolved && ChatListSelection.canDeleteLocally(selected)
 
         // The count heads the menu, so it is plain which chats the actions reach.
-        Section(L10n.plural("%lld selected", Int64(ids.count), locale: locale)) {
+        let title =
+            model.isScopeReady
+            ? L10n.plural("%lld selected", Int64(ids.count), locale: locale)
+            : L10n.string("Loading…", locale: locale)
+        Section(title) {
             Button {
                 model.setArchived(archiveAction == .archive, groupIds: ids)
             } label: {

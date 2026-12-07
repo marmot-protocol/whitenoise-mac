@@ -14,7 +14,7 @@ import Testing
 
 @testable import whitenoise_mac
 
-struct ChatListSelectionTests {
+struct ChatListSelectionTests: WorkspaceTestSupport {
     // MARK: - Rules
 
     @Test func archiveTogglesToUnarchiveOnlyWhenEverySelectedChatIsArchived() {
@@ -183,6 +183,28 @@ struct ChatListSelectionTests {
         await model.task?.value
         #expect((alreadyLeft ? model.pendingDelete?.groupIds : model.pendingLeave?.groupIds) == ["first", "second"])
         #expect(runtime.leaveGroupCallCount == 0 && runtime.deleteGroupLocalCallCount == 0)
+    }
+
+    @MainActor
+    @Test func changingToAWindowedQueryWaitsBeforeOfferingDeleteForTheMatchingChats() async throws {
+        let ids = ["first", "second"]
+        let runtime = selectionRuntime(groupIds: ids, selfMembership: .left)
+        let chats = ids.map { selectionChat($0, selfMembership: .left) }
+        let selection = ChatListSelectionViewModel(accountRef: "account", runtime: runtime)
+        selection.updateVisibleChats(ids)
+        selection.begin(with: ids[0])
+        selection.toggle(ids[1])
+        let query = try #require(ChatListSearchQuery.matches(text: "first", view: .left))
+        runtime.chatListQueryIdsByQuery[query] = [ids[0]]
+        selection.updateVisibleChats([ids[0]], query: query, isWindowed: true)
+
+        // A menu opened on the previous view can still deliver its action.
+        #expect(!selection.requestDelete(chats))
+        #expect(selection.pendingDelete == nil)
+        await selection.viewIdsTask?.value
+        #expect(selection.requestDelete([chats[0]]))
+        #expect(selection.pendingDelete?.groupIds == [ids[0]])
+        #expect(runtime.deleteGroupLocalCallCount == 0)
     }
 
     @MainActor
@@ -619,6 +641,27 @@ struct ChatListSelectionTests {
         await model.viewIdsTask?.value
 
         #expect(model.selectedIds == ["a"])
+    }
+
+    @MainActor
+    @Test func archivedSearchSelectionIncludesOffPageChatsAndUsesTheDisplayedRowsFlag() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
+        let ids = ["visible", "off-page"]
+        runtime.installGroups(
+            ids.map { id in
+                var group = messageGroup(selfMembership: .left)
+                group.groupIdHex = id
+                group.archived = true
+                return group
+            })
+        let list = ChatListViewModel(account: AccountItem.samples[0], runtime: runtime)
+        list.start()
+        defer { list.stop() }
+        await Self.waitUntil { list.presentedRows.count == 2 }
+        var page = try #require(list.presentedRow(groupIdHex: "visible"))
+        #expect(list.archivedGroupIds(in: [page], selectedIds: Set(ids)) == Set(ids))
+        page.row.archived = false
+        #expect(list.archivedGroupIds(in: [page], selectedIds: Set(ids)) == ["off-page"])
     }
 
     /// MDK files a chat that is both archived and left under Left only. Were the Archived tab to
