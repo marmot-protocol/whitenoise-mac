@@ -52,9 +52,8 @@ struct OnboardingKeyField: View {
     /// Whether AppKit has reported the field being edited yet. Until it has, a "not editing" report
     /// is the bridge's first look, not focus leaving, and must not undo the arrival focus.
     @State private var hasAppKitEdited = false
-    /// Set while the reveal toggle swaps one field for the other: the old field stops being edited
-    /// on the way, and that is focus moving across, not leaving.
-    @State private var isSwappingField = false
+    /// Selection to restore in the replacement field when Show or Hide swaps its native editor.
+    @State private var selectionOnFocus: NSRange?
 
     private var isEmpty: Bool {
         text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -66,33 +65,45 @@ struct OnboardingKeyField: View {
             isEmpty: isEmpty,
             isRevealed: $isRevealed,
             isFocused: $isFocused,
-            isSwappingField: $isSwappingField,
             isEnabled: isEnabled,
             shape: shape,
             onSubmit: onSubmit,
+            onToggleReveal: {
+                if isFocused {
+                    let editor = NSApp.keyWindow?.firstResponder as? NSTextView
+                    requestFocus(selection: editor?.isFieldEditor == true ? editor?.selectedRange() : nil)
+                }
+                isRevealed.toggle()
+            },
             onPasteOrClear: {
                 if isEmpty {
                     pasteFromClipboard()
                 } else {
                     // The caret goes back in, so the next key can be pasted straight away.
+                    isRevealed = false
                     text = ""
-                    focusRequest = UUID()
+                    requestFocus()
                 }
             }
         )
         .onChange(of: isEmpty) { _, isEmpty in
-            if isEmpty { isRevealed = false }
+            if isEmpty && isRevealed {
+                isRevealed = false
+                if isFocused && isEnabled { requestFocus() }
+            }
         }
         // The field is turned off while a sign-in runs, and its reveal toggle with it, so a key
         // left showing could not be hidden again until the attempt ended. Masking it the moment
         // the attempt starts covers Return and the Sign In button alike.
         .onChange(of: isEnabled) { _, isEnabled in
             if !isEnabled {
+                focusRequest = nil
+                selectionOnFocus = nil
                 isRevealed = false
             } else if isEmpty {
                 // A failed attempt left the field empty: put the caret back so the next key can
                 // be pasted without a click.
-                focusRequest = UUID()
+                requestFocus()
             }
         }
         .disabled(!isEnabled)
@@ -101,8 +112,9 @@ struct OnboardingKeyField: View {
         // it is attached, and again for each request; the focus cue follows AppKit's real focus.
         .background {
             SearchFieldFirstResponderBridge(
-                wantsInitialFocus: focusOnAppear && !hasAppKitEdited,
-                focusRequest: focusRequest,
+                wantsInitialFocus: isEnabled && focusOnAppear && !hasAppKitEdited,
+                focusRequest: isEnabled ? focusRequest : nil,
+                selectionOnFocus: selectionOnFocus,
                 onFocusRequestHandled: { handled in
                     if focusRequest == handled { focusRequest = nil }
                 },
@@ -110,7 +122,7 @@ struct OnboardingKeyField: View {
                     if editing {
                         isFocused = true
                         hasAppKitEdited = true
-                    } else if hasAppKitEdited && !isSwappingField {
+                    } else if hasAppKitEdited && focusRequest == nil {
                         // AppKit moved first responder elsewhere (the toolbar, a sheet, the window
                         // itself): drop SwiftUI's focus too, so the halo cannot stay lit on a field
                         // nobody is typing in.
@@ -124,6 +136,11 @@ struct OnboardingKeyField: View {
             // is not asked for again once the field has been edited.
             .id(isRevealed)
         }
+    }
+
+    private func requestFocus(selection: NSRange? = nil) {
+        selectionOnFocus = selection
+        focusRequest = UUID()
     }
 
     private func pasteFromClipboard() {
@@ -170,11 +187,11 @@ private struct OnboardingKeyInput: View {
     let isEmpty: Bool
     @Binding var isRevealed: Bool
     var isFocused: FocusState<Bool>.Binding
-    @Binding var isSwappingField: Bool
     /// Off while a sign-in runs: the masked key stays, its trailing controls go.
     let isEnabled: Bool
     let shape: AnyShape
     let onSubmit: () -> Void
+    let onToggleReveal: () -> Void
     let onPasteOrClear: () -> Void
 
     /// The field never holds a line break, however it gets one: a ⌘V of several lines would
@@ -221,7 +238,7 @@ private struct OnboardingKeyInput: View {
             // text to keep the caret in view at that same edge.
             .mask { OnboardingKeyTrailingFade(isActive: !isFocused.wrappedValue) }
 
-            Button(action: toggleReveal) {
+            Button(action: onToggleReveal) {
                 Image(systemName: isRevealed ? "eye.slash" : "eye")
                     .contentTransition(.symbolEffect(.replace))
                     .font(.callout)
@@ -288,47 +305,6 @@ private struct OnboardingKeyInput: View {
         .clipShape(shape)
         // `WNInput`'s edge and focus cue, so the key field and the name field stay one family.
         .wnInputFocusIndicator(shape, isFocused: isFocused.wrappedValue)
-    }
-
-    /// The swap replaces the field, and the new one does not inherit focus on its own; hand it
-    /// back on the next turn, once the replacement exists to take it.
-    ///
-    /// Focus alone is not enough. An `NSTextField` that becomes first responder selects its whole
-    /// contents, so the swapped-in field came up with the key highlighted and no caret — the
-    /// insertion point is not drawn over a selection. So the caret is read off the field editor
-    /// before the swap and put back once the replacement's editor is up.
-    private func toggleReveal() {
-        let wasFocused = isFocused.wrappedValue
-        let caret = Self.focusedFieldEditor()?.selectedRange()
-        isRevealed.toggle()
-        guard wasFocused else { return }
-        let revealed = isRevealed
-        isSwappingField = true
-        Task {
-            defer { isSwappingField = false }
-            isFocused.wrappedValue = true
-            // The replacement field is created and focused on a later pass of the run loop, not
-            // within this task, so wait for its editor rather than assume a number of turns.
-            for _ in 0..<20 {
-                try? await Task.sleep(for: .milliseconds(10))
-                guard let editor = Self.focusedFieldEditor(),
-                    let field = editor.delegate as? NSTextField,
-                    (field is NSSecureTextField) == !revealed
-                else { continue }
-                let length = (editor.string as NSString).length
-                let location = min(caret?.location ?? length, length)
-                let selectionLength = min(caret?.length ?? 0, length - location)
-                editor.setSelectedRange(NSRange(location: location, length: selectionLength))
-                return
-            }
-        }
-    }
-
-    /// The text view AppKit edits the focused field through, if a field is being edited.
-    private static func focusedFieldEditor() -> NSTextView? {
-        guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView, editor.isFieldEditor
-        else { return nil }
-        return editor
     }
 }
 

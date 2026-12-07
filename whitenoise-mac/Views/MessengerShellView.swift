@@ -107,7 +107,10 @@ struct MessengerShellView: View {
                 DetailPaneView(settings: settings, addProfile: addProfile)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .safeAreaInset(edge: .top, spacing: 0) {
-                        if workspace.isOffline {
+                        // The fixed-size standalone card lays the band out above its own header.
+                        if workspace.isOffline
+                            && !OnboardingView.isCardWindow(workspace, coveredByAddProfile: isCoveredByAddProfile)
+                        {
                             OfflineNoticeBand()
                                 .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                         }

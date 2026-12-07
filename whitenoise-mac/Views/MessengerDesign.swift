@@ -562,6 +562,7 @@ struct SearchFieldFirstResponderBridge: NSViewRepresentable {
     /// A pending request to put focus in the field, honoured whether or not it holds text: each new
     /// non-nil value makes the field first responder once more. `nil` asks for nothing.
     var focusRequest: UUID?
+    var selectionOnFocus: NSRange?
     /// Called once a `focusRequest` has been honoured, so its owner can clear it; a request left
     /// set would otherwise focus the field again whenever it next appears.
     var onFocusRequestHandled: (UUID) -> Void = { _ in }
@@ -580,9 +581,8 @@ struct SearchFieldFirstResponderBridge: NSViewRepresentable {
         coordinator.ancestorSearchDepth = ancestorSearchDepth
         if !wantsInitialFocus { coordinator.didFocus = false }
         coordinator.wantsInitialFocus = wantsInitialFocus
-        if let focusRequest, focusRequest != coordinator.handledFocusRequest {
-            coordinator.pendingFocusRequest = focusRequest
-        }
+        coordinator.pendingFocusRequest = focusRequest == coordinator.handledFocusRequest ? nil : focusRequest
+        coordinator.selectionOnFocus = selectionOnFocus
         coordinator.attach(from: view, remaining: 8)
     }
 
@@ -597,6 +597,8 @@ struct SearchFieldFirstResponderBridge: NSViewRepresentable {
         var didFocus = false
         var wantsInitialFocus = false
         var pendingFocusRequest: UUID?
+        var selectionOnFocus: NSRange?
+        private var isDetached = false
         private(set) var handledFocusRequest: UUID?
         var ancestorSearchDepth = 6
         var onEditingChanged: (Bool) -> Void = { _ in }
@@ -616,7 +618,7 @@ struct SearchFieldFirstResponderBridge: NSViewRepresentable {
             guard !isAttaching else { return }
             isAttaching = true
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self, weak view] in
-                guard let self else { return }
+                guard let self, !self.isDetached else { return }
                 self.isAttaching = false
                 guard let view else { return }
                 if let window = view.window, let field = self.nearestTextField(to: view) {
@@ -630,21 +632,32 @@ struct SearchFieldFirstResponderBridge: NSViewRepresentable {
         }
 
         func stopObserving() {
+            isDetached = true
+            field = nil
+            pendingFocusRequest = nil
             observation?.invalidate()
             observation = nil
         }
 
         private func focusIfWanted() {
+            guard !isDetached else { return }
             let wantsFocus = (wantsInitialFocus && !didFocus) || pendingFocusRequest != nil
-            if wantsFocus, let field, let window = field.window,
-                field.currentEditor() != nil || window.makeFirstResponder(field)
-            {
-                didFocus = true
+            if wantsFocus, let field, let window = field.window {
+                let focused =
+                    window.attachedSheet == nil && field.isEnabled && field.isEditable
+                    && (field.currentEditor() != nil || window.makeFirstResponder(field))
+                if focused { didFocus = true }
                 if let request = pendingFocusRequest {
+                    if focused, let selectionOnFocus, let editor = field.currentEditor() as? NSTextView {
+                        let length = (editor.string as NSString).length
+                        let location = min(selectionOnFocus.location, length)
+                        editor.setSelectedRange(
+                            NSRange(location: location, length: min(selectionOnFocus.length, length - location)))
+                    }
                     pendingFocusRequest = nil
                     handledFocusRequest = request
-                    // Out of the view update this may run in: the owner clears SwiftUI state.
-                    DispatchQueue.main.async { [weak self] in self?.onFocusRequestHandled(request) }
+                    // attach calls us on a later run-loop turn, outside the SwiftUI update.
+                    onFocusRequestHandled(request)
                 }
             }
             report()
@@ -658,6 +671,7 @@ struct SearchFieldFirstResponderBridge: NSViewRepresentable {
         }
 
         private func report() {
+            guard !isDetached else { return }
             let editing = isEditing
             guard editing != lastReported else { return }
             lastReported = editing

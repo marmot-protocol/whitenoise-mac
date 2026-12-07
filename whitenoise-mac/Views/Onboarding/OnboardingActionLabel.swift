@@ -35,7 +35,7 @@ struct OnboardingActionLabel: View {
     let isLoading: Bool
     /// Off in a footer row, where the button is as wide as its title.
     var fillsWidth = true
-    /// A label colour the button's tier names (see `OnboardingActionTier.ink(for:)`); nil leaves
+    /// A label colour the button's tier names (see `OnboardingActionTier.labelInk(isEnabled:isLoading:)`); nil leaves
     /// the style's own.
     var ink: Color?
 
