@@ -5737,6 +5737,8 @@ struct MediaTests: WorkspaceTestSupport {
                     message: message, timestampReferenceDate: message.createdAt, timestampLocale: .current)
                 // The delivered row reserves its play-button well while waiting for playable bytes.
                 MessageAudioAttachmentPlaceholder(isOutgoing: true, accessibilityLabel: "Reference")
+                    .frame(width: MessageAudioRow<EmptyView, EmptyView>.shellContentWidth)
+                    .padding(MessageReplyMediaLayout.outerInset)
             }
             .environment(WorkspaceState.preview()),
             size: CGSize(width: 600, height: 260))
