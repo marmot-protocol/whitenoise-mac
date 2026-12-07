@@ -170,6 +170,14 @@ final class SettingsWindowCoordinator {
         clearHistory()
     }
 
+    /// Crop can be a sheet of the profile-picture sheet. Refocusing either belongs to Settings.
+    func cancelChatDictation(_ dictation: ComposerDictationController?, whenFocused keyWindow: NSWindow?) {
+        guard let window, let keyWindow,
+            sequence(first: keyWindow, next: \.sheetParent).contains(where: { $0 === window })
+        else { return }
+        dictation?.cancel()
+    }
+
     func updateDeviceLinkHost(sheetIsPresented: Bool) {
         // A sheet already on screen stays on its originating window.
         guard !sheetIsPresented else { return }
