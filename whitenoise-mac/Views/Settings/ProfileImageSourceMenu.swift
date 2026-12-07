@@ -9,75 +9,21 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The avatar, as the menu of places a picture can come from.
-///
-/// This is `wn-ios-prototype`'s `SignUpView` menu — **Choose from Photos**, **Choose from Files**,
-/// **Find Image on Web** — minus the source a Mac does not have. There is no camera roll here and
-/// no camera, so the phone's first entry collapses into the second: a file on this machine, or an
-/// image found on the web. Two sources, named the way the prototype names them.
-///
-/// Splitting the two apart is what lets the sheet behind **Find image on web** become the
-/// prototype's web picker rather than a hybrid — see `ProfileImagePickerSheet`. Files never needed
-/// the sheet: the system's open panel *is* the picker, and routing it through a window that then
-/// has to be dismissed only put a step in front of it.
-///
-/// **Why a popover and not a `Menu`.** A `Menu` on macOS coerces its label into a *menu title*: an
-/// avatar handed to one comes out as the badge glyph and the monogram letter set side by side in
-/// menu-title type, with the circle, the ring, and the layout all discarded. It renders that way
-/// under every menu style, and `ImageRenderer` cannot show it — a `Menu` rasterizes as the
-/// unsupported-view placeholder, so this is only visible by running the app. A `Button` keeps the
-/// label exactly as written, and the popover carries the same two rows.
-///
-/// `destination` is the same one `WorkspaceState.ProfileImagePickerDestination` carries, because
-/// the file path skips `presentProfileImagePicker(destination:)` and has to say where the bytes
-/// land some other way.
+/// Lets sign-up and Settings choose a profile photo from a file or the web.
 struct ProfileImageSourceMenu<Label: View>: View {
-    /// How the control that opens the source list is drawn.
-    ///
-    /// Two, because the two screens that pick a profile picture ask for the affordance in two
-    /// different shapes and both shapes come from the same place. Settings → Profile hangs it off
-    /// the avatar — the label *is* the picture, so the control has no chrome of its own and
-    /// borrows its name from `help`. The sign-up pane puts a pill under the avatar, which is what
-    /// `wn-ios-prototype`'s `SignUpView` does: its menu hangs off a `Text("Add Photo")` /
-    /// `Text("Change Photo")` button rather than off the face above it.
-    enum Appearance {
-        /// The label draws itself; this adds nothing but a hit area. Settings → Profile.
-        case avatar
-        /// A push button whose label is its own words, wearing whichever tier the screen around it
-        /// asked for. The sign-up hero.
-        ///
-        /// **This case names no style on purpose.** Not because there are two secondary tiers to
-        /// choose between any more — there is one, `.wnSecondaryButtonStyle()` — but because naming
-        /// it here would be a second copy of a decision `OnboardingActionTier` already owns. Leaving
-        /// it out lets the caller hand the tier over: `OnboardingSignUpAvatar` does, with
-        /// `.onboardingActionTier(.secondary)`. The capsule comes from `wnButtonShape` in the
-        /// environment, which the pane sets for all of them at once.
-        case pushButton
-        /// A pull-down push button whose label is its own words, opening the system menu of the two
-        /// sources. Settings → Profile's **Add Photo** / **Change Photo** button. Like `pushButton`
-        /// it names no tier and draws through the one the screen hands down.
-        case menu
-    }
-
     @Environment(WorkspaceState.self) private var workspace
 
     let destination: WorkspaceState.ProfileImagePickerDestination
-    var appearance: Appearance = .avatar
     var isEnabled = true
     @ViewBuilder var label: () -> Label
 
-    @State private var isSourceListPresented = false
     @State private var isFileImporterPresented = false
     @State private var filePickerAccountId: String?
     @State private var cropModel: AvatarCropViewModel?
 
     var body: some View {
-        control
+        ProfileImageSourcePullDown(chooseFile: chooseFile, findOnWeb: showWebPicker, label: label)
             .disabled(!isEnabled)
-            // Only the two popover appearances raise this; the menu lists the sources itself.
-            .popover(isPresented: $isSourceListPresented, arrowEdge: .bottom) {
-                ProfileImageSourceList(chooseFile: chooseFile, findOnWeb: showWebPicker)
-            }
             .fileImporter(
                 isPresented: $isFileImporterPresented,
                 allowedContentTypes: [.image],
@@ -100,37 +46,7 @@ struct ProfileImageSourceMenu<Label: View>: View {
             .avatarCropSheet($cropModel)
     }
 
-    /// The button, wearing whichever of the two appearances was asked for.
-    ///
-    /// The push button needs no `help` and no `accessibilityLabel`: its label already says what
-    /// pressing it does, and adding either would only repeat that word for word — once as a
-    /// tooltip over a button that is already legible, and once as a VoiceOver name that overrides
-    /// the one the title supplies. It takes no `buttonStyle` either; see `Appearance.pushButton`.
-    @ViewBuilder
-    private var control: some View {
-        switch appearance {
-        case .avatar:
-            button
-                .buttonStyle(.plain)
-                .help(L10n.string("Change profile image"))
-                .accessibilityLabel(L10n.string("Change profile image"))
-        case .pushButton:
-            button
-        case .menu:
-            ProfileImageSourcePullDown(chooseFile: chooseFile, findOnWeb: showWebPicker, label: label)
-        }
-    }
-
-    private var button: some View {
-        Button {
-            isSourceListPresented = true
-        } label: {
-            label()
-        }
-    }
-
     private func chooseFile() {
-        isSourceListPresented = false
         filePickerAccountId = destination == .activeAccount ? workspace.activeAccountId : nil
         guard workspace.prepareProfileImageDestination(destination) else {
             filePickerAccountId = nil
@@ -165,7 +81,6 @@ struct ProfileImageSourceMenu<Label: View>: View {
     }
 
     private func showWebPicker() {
-        isSourceListPresented = false
         switch destination {
         case .activeAccount:
             workspace.showProfileImagePicker()

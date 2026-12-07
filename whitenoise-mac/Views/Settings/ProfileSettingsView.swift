@@ -266,7 +266,6 @@ struct ProfileIdentityHeaderView: View {
 
             ProfileImageSourceMenu(
                 destination: .activeAccount,
-                appearance: .menu,
                 isEnabled: workspace.isProfileFormEnabled && !workspace.isUploadingProfileImage
             ) {
                 Text(L10n.string(hasPhoto ? "Change Photo" : "Add Photo"))

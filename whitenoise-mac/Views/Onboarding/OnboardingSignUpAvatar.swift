@@ -37,7 +37,7 @@ struct OnboardingSignUpAvatar: View {
             SignUpAvatarView(size: OnboardingLayout.signUpAvatarSize)
 
             ProfileImageSourceMenu(
-                destination: .signUpDraft, appearance: .menu, isEnabled: !isBusy
+                destination: .signUpDraft, isEnabled: !isBusy
             ) {
                 Text(L10n.string(hasPhoto ? "Change Photo" : "Add Photo"))
             }
