@@ -93,10 +93,13 @@ struct SharedMediaLibraryView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        // Focus belongs to the reading area. Back participates in the normal button traversal.
-        .focusable(interactions: .edit)
-        .focused($pageHasFocus)
-        .focusEffectDisabled(pageHasFocus)
+        // Only the neutral entry target has no ring. Tiles and file controls keep their native focus.
+        .background {
+            Color.clear
+                .focusable(interactions: .edit)
+                .focused($pageHasFocus)
+                .focusEffectDisabled()
+        }
         // One strip under the conversation toolbar, as in Notes' attachments browser: no second
         // title bar and no rule between it and the grid. It sits in the content's safe area, so
         // tiles and rows scroll under it and soften out at its edge instead.
