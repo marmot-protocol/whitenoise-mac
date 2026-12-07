@@ -9825,7 +9825,13 @@ struct TimelineTests: WorkspaceTestSupport {
         let host = HostedViewWindow(
             Color.clear.messageDeletionConfirmation().environment(state).environment(\.locale, locale),
             size: CGSize(width: 520, height: 360))
-        defer { host.close() }
+        defer {
+            state.messagePendingDeletion = nil
+            if let sheet = host.window.attachedSheet {
+                host.window.endSheet(sheet, returnCode: .cancel)
+            }
+            host.close()
+        }
 
         func button(named title: String, in view: NSView) -> NSButton? {
             if let button = view as? NSButton, button.title == title { return button }
