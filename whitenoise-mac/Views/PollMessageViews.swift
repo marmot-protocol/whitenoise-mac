@@ -432,6 +432,7 @@ struct PollComposerSheet: View {
         // it, so every field submits the poll itself; Tab moves between fields.
         .onSubmit(send)
         .frame(width: 440)
+        .opensWithoutFieldFocus()
         .interactiveDismissDisabled(isSending)
         .onChange(of: draft) {
             issue = nil

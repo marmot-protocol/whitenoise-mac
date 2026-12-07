@@ -300,6 +300,7 @@ struct DeviceLinkPromptSheet: View {
             }
             // Escape would leave the new device waiting with no answer: Not Now is the way out.
             .interactiveDismissDisabled(DeviceLinkPresentation.needsAttention(prompt.state))
+            .opensWithoutFieldFocus()
             .task(id: promptId) {
                 await model.refreshDevices()
             }

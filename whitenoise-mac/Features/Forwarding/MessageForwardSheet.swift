@@ -77,6 +77,7 @@ struct MessageForwardSheet: View {
             .padding(.vertical, 12)
         }
         .frame(width: 420, height: 520)
+        .opensWithoutFieldFocus()
         .interactiveDismissDisabled(model.isSending)
         .alert(
             L10n.string("Files unavailable"),

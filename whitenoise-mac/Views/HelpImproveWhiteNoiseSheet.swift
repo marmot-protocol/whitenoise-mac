@@ -12,7 +12,7 @@
 //  off" as a decline when nothing was chosen, so MarmotKit's receipt stops being pending and a
 //  second account signed up on this Mac is not asked again. Done stays up if that write fails;
 //  Escape closes regardless, leaving the receipt pending, so the sheet can always be dismissed.
-//  There is no visible ✕: Back and Done are the sheet's ways on and out (board round 2026-12-04f).
+//  A failed write also makes Close available in the footer.
 //
 //  The two switches are `DataSharingToggleRows`, the same rows Privacy & Security shows, so this
 //  offers exactly the settings it claims to and cannot drift from them.
@@ -47,6 +47,8 @@ struct HelpImproveWhiteNoiseSheet: View {
             Divider()
             HelpImproveWhiteNoiseFooter(
                 isDisabled: isFinishing || !model.canFinishPrompt,
+                showsClose: model.error != nil,
+                onClose: { finish(using: model.dismissPrompt) },
                 onDone: { finish(using: model.finishPrompt) }
             )
         }
@@ -56,8 +58,7 @@ struct HelpImproveWhiteNoiseSheet: View {
         }
     }
 
-    /// Done closes only once a pending receipt has been written as declined; a failed write leaves
-    /// the sheet up with its error showing. ✕ closes even then, so a failing write cannot trap it.
+    /// Done keeps a failed write visible. Escape and the error footer’s Close action can dismiss it.
     private func finish(using attempt: @escaping @MainActor () async -> Bool) {
         guard !isFinishing else { return }
         isFinishing = true
@@ -149,11 +150,18 @@ private struct HelpImproveWhiteNoiseChoices: View {
 
 private struct HelpImproveWhiteNoiseFooter: View {
     let isDisabled: Bool
+    let showsClose: Bool
+    let onClose: () -> Void
     let onDone: () -> Void
 
     var body: some View {
         HStack {
             Spacer()
+            if showsClose {
+                Button(L10n.string("Close"), action: onClose)
+                    .wnSecondaryButtonStyle()
+                    .disabled(isDisabled)
+            }
             Button(L10n.string("Done"), action: onDone)
                 .wnPrimaryButtonStyle()
                 .keyboardShortcut(.defaultAction)

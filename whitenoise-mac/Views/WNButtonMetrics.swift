@@ -26,7 +26,7 @@ import SwiftUI
 ///
 /// Not `nonisolated` on purpose — see `WNButtonMetrics` below.
 enum WNButtonShape: Sendable {
-    /// The app's default: a rounded rectangle at `WNButtonMetrics.cornerRadius(for:)`.
+    /// An explicit rounded rectangle at `WNButtonMetrics.cornerRadius(for:)`.
     case rounded
     /// A pill. Sheet footer actions (`wnSheetFooterButtons()`), the onboarding pane, and anywhere
     /// else a button stands alone on a bare surface.
