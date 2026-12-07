@@ -22,7 +22,9 @@ struct PickerSearchField: View {
     var clearRequest: UUID?
     var accessibilityIdentifier: String? = nil
 
+    @Environment(\.isInComposerPanel) private var isInComposerPanel
     @FocusState private var isFocused: Bool
+    @State private var editorClear: PickerSearchEditor.Clear?
 
     var body: some View {
         HStack(spacing: 6) {
@@ -39,12 +41,16 @@ struct PickerSearchField: View {
                 .tint(WNColor.textPrimary)
                 .accessibilityIdentifier(accessibilityIdentifier ?? "")
                 .background {
-                    PickerSearchEditor(clearRequest: clearRequest, focusOnMount: focusInPanelOnAppear)
+                    PickerSearchEditor(clearRequest: editorClear, focusOnMount: focusInPanelOnAppear)
                 }
             if !text.isEmpty {
                 Button {
                     text = ""
-                    isFocused = true
+                    if isInComposerPanel {
+                        editorClear = .init(id: UUID(), focusesSearch: true)
+                    } else {
+                        isFocused = true
+                    }
                 } label: {
                     Image(systemName: "xmark.circle.fill")
                         .font(.callout)
@@ -61,6 +67,9 @@ struct PickerSearchField: View {
             MessagesSearchFieldBackground()
         }
         .wnFocusHalo(isFocused)
+        .onChange(of: clearRequest) { _, request in
+            if let request { editorClear = .init(id: request, focusesSearch: false) }
+        }
         .onAppear {
             if focusOnAppear {
                 isFocused = true
@@ -72,7 +81,12 @@ struct PickerSearchField: View {
 /// The panel manages its own keyboard focus. Clear the search field in its window without
 /// replacing the editor, and restore focus there when the emoji grid returns from its browser.
 private struct PickerSearchEditor: NSViewRepresentable {
-    let clearRequest: UUID?
+    struct Clear {
+        let id: UUID
+        let focusesSearch: Bool
+    }
+
+    let clearRequest: Clear?
     let focusOnMount: Bool
 
     final class Anchor: NSView {
@@ -108,15 +122,18 @@ private struct PickerSearchEditor: NSViewRepresentable {
 
     func makeNSView(context: Context) -> Anchor {
         let anchor = Anchor()
-        anchor.handledRequest = clearRequest
+        anchor.handledRequest = clearRequest?.id
         anchor.focusOnMount = focusOnMount
         return anchor
     }
 
     func updateNSView(_ anchor: Anchor, context: Context) {
-        guard let clearRequest, anchor.handledRequest != clearRequest else { return }
-        anchor.handledRequest = clearRequest
-        guard let root = anchor.window?.contentView, let field = anchor.searchField(in: root) else { return }
+        guard let clearRequest, anchor.handledRequest != clearRequest.id else { return }
+        anchor.handledRequest = clearRequest.id
+        guard let window = anchor.window, let root = window.contentView, let field = anchor.searchField(in: root) else {
+            return
+        }
+        if clearRequest.focusesSearch { window.makeFirstResponder(field) }
         let editor = field.currentEditor() as? NSTextView
         guard editor?.hasMarkedText() != true else { return }
         field.stringValue = ""

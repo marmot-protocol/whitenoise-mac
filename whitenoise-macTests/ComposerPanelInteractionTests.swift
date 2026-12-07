@@ -71,6 +71,7 @@ import Testing
                 return currentSearch.stringValue.isEmpty && editor.string.isEmpty
             })
         #expect(state.isOpen)
+
         NSApp.sendEvent(escape)
         #expect(await host.settle { !state.isOpen })
         #expect(host.window.childWindows?.isEmpty != false)
@@ -130,6 +131,20 @@ import Testing
         #expect(state.isOpen)
         #expect(panel.firstResponder === addressEditor)
         #expect(addressEditor.string == "my unfinished address")
+
+        let emptyWidth = search.bounds.width
+        #expect(panel.makeFirstResponder(search))
+        let activeSearch = try #require(search.currentEditor() as? NSTextView)
+        activeSearch.insertText("party", replacementRange: activeSearch.selectedRange())
+        #expect(await host.settle { search.bounds.width < emptyWidth })
+        #expect(panel.makeFirstResponder(address))
+        Self.clickClearSearch(nextTo: search, in: panel, host: host)
+        #expect(await host.settle { search.bounds.width == emptyWidth })
+        #expect(search.stringValue.isEmpty)
+        let refocused = try #require(search.currentEditor() as? NSTextView)
+        #expect(panel.firstResponder === refocused)
+        #expect(refocused.string.isEmpty)
+        #expect(address.stringValue == "my unfinished address")
         NSApp.sendEvent(escape)
         #expect(
             await host.settle {
@@ -192,6 +207,12 @@ import Testing
         host.click(at: CGPoint(x: 90, y: size.height - ComposerMentionPickerMetrics.rowHeight / 2))
         #expect(await host.settle { editor.string == "Hi @Alex " })
         #expect(ComposerMentionMarkerStore.selections(in: editor).map(\.npub) == [candidates[1].npub])
+    }
+
+    private static func clickClearSearch(nextTo field: NSTextField, in panel: NSWindow, host: HostedViewWindow) {
+        let frame = field.convert(field.bounds, to: nil)
+        // The trailing clear glyph follows the field, with six points of spacing.
+        host.click(at: CGPoint(x: frame.maxX + 12, y: panel.frame.height - frame.midY), in: panel)
     }
 
     private static func key(
