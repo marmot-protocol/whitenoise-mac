@@ -3,9 +3,19 @@ import SwiftUI
 
 struct QuarantinedGroupsSettingsView: View {
     let model: QuarantinedGroupsViewModel
-    /// Set once the first read has finished, so the page never claims an empty list it has not
-    /// read yet.
-    @State private var loadedModel: ObjectIdentifier?
+    @State private var requestedModel: ObjectIdentifier?
+
+    enum EmptyListState {
+        case loading, retry, empty
+
+        init(model: QuarantinedGroupsViewModel, requested: Bool) {
+            if model.isLoading || !requested {
+                self = .loading
+            } else {
+                self = model.hasReadGroups ? .empty : .retry
+            }
+        }
+    }
 
     var body: some View {
         SettingsScaffold(
@@ -39,21 +49,24 @@ struct QuarantinedGroupsSettingsView: View {
                 QuarantinedGroupsLoadFailedSection(message: error.message) {
                     Task { await model.load() }
                 }
-            } else if model.isLoading || loadedModel != ObjectIdentifier(model) {
-                SettingsSection(footer: QuarantinedGroupReason.explanation) {
-                    ManageStorageLoadingRow()
-                }
             } else {
                 SettingsSection(footer: QuarantinedGroupReason.explanation) {
-                    // One line, no art (M-33).
-                    Text(L10n.string("No quarantined groups"))
-                        .foregroundStyle(WNColor.backgroundContentSecondary)
+                    switch EmptyListState(model: model, requested: requestedModel == ObjectIdentifier(model)) {
+                    case .loading:
+                        ManageStorageLoadingRow()
+                    case .retry:
+                        Button(L10n.string("Retry Loading")) { Task { await model.load() } }
+                            .wnSecondaryButtonStyle()
+                    case .empty:
+                        Text(L10n.string("No quarantined groups"))
+                            .foregroundStyle(WNColor.backgroundContentSecondary)
+                    }
                 }
             }
         }
         .task(id: ObjectIdentifier(model)) {
             await model.load()
-            if !Task.isCancelled { loadedModel = ObjectIdentifier(model) }
+            if !Task.isCancelled { requestedModel = ObjectIdentifier(model) }
         }
     }
 }

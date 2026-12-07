@@ -64,6 +64,7 @@ struct DeleteProfileSettingsView: View {
                     isAccountMutationInProgress: isAccountMutationInProgress,
                     onClose: { isConfirming = false }
                 )
+                .opensWithoutFieldFocus()
             })
     }
 }

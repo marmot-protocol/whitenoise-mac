@@ -447,6 +447,10 @@ struct ProfileKeysViewModelTests {
 @Suite
 @MainActor
 struct SignOutSheetExitTests: WorkspaceTestSupport {
+    @Observable fileprivate final class Presentation {
+        var isPresented = true
+    }
+
     private struct RelayListReadFailed: LocalizedError {
         var errorDescription: String? { "Relay lists could not be read." }
     }
@@ -527,21 +531,28 @@ struct SignOutSheetExitTests: WorkspaceTestSupport {
         await state.bootstrap()
         let active = try #require(state.activeAccount)
 
+        @Bindable var presentation = Presentation()
         let host = HostedViewWindow(
-            SignOutSheet(account: active)
-                .environment(state)
-                .environment(SessionState())
-                .environment(settings),
-            size: CGSize(width: 380, height: 480))
+            Color.clear.sheet(isPresented: $presentation.isPresented) {
+                SignOutSheet(account: active)
+                    .environment(state)
+                    .environment(SessionState())
+                    .environment(settings)
+            },
+            size: CGSize(width: 600, height: 540))
         defer { host.close() }
+        try #require(await host.settle { host.window.attachedSheet != nil })
+        let sheet = try #require(host.window.attachedSheet)
         let submit = try #require(
             NSEvent.keyEvent(
                 with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-                windowNumber: host.window.windowNumber, context: nil, characters: "\r",
+                windowNumber: sheet.windowNumber, context: nil, characters: "\r",
                 charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
 
-        #expect(host.window.performKeyEquivalent(with: submit))
+        #expect(sheet.performKeyEquivalent(with: submit))
         #expect(await host.settle { settings.lastError == RelayListReadFailed().errorDescription })
+        #expect(presentation.isPresented)
+        #expect(host.window.attachedSheet === sheet)
         #expect(runtime.signedOutAccountRefs == [active.accountRef])
         #expect(runtime.removedAccountRefs.isEmpty)
         #expect(state.activeAccountId == "Desktop Account")

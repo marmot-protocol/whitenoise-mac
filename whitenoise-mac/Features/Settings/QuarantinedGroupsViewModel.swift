@@ -16,6 +16,7 @@ enum QuarantinedGroupsError: Equatable {
 @Observable
 final class QuarantinedGroupsViewModel {
     private(set) var groups: [AppQuarantinedGroupFfi] = []
+    private(set) var hasReadGroups = false
     private(set) var isLoading = false
     private(set) var retryingGroupIDs: Set<String> = []
     /// The last failed read of the list.
@@ -89,6 +90,7 @@ final class QuarantinedGroupsViewModel {
 
     private func applyLoadedGroups(_ loaded: [AppQuarantinedGroupFfi]) {
         groups = loaded
+        hasReadGroups = true
         error = nil
         if let recoveryErrorGroupID, !loaded.contains(where: { $0.groupIdHex == recoveryErrorGroupID }) {
             recoveryError = nil
@@ -97,13 +99,15 @@ final class QuarantinedGroupsViewModel {
     }
 
     static func preview() -> QuarantinedGroupsViewModel {
-        QuarantinedGroupsViewModel(accountRef: "preview", runtime: nil)
+        let model = QuarantinedGroupsViewModel(accountRef: "preview", runtime: nil)
+        model.applyLoadedGroups([])
+        return model
     }
 
     #if DEBUG
         static func preview(groups: [AppQuarantinedGroupFfi]) -> QuarantinedGroupsViewModel {
             let model = QuarantinedGroupsViewModel(accountRef: "preview", runtime: nil)
-            model.groups = groups
+            model.applyLoadedGroups(groups)
             return model
         }
     #endif

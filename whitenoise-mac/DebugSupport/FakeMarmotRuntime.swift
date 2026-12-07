@@ -152,6 +152,7 @@
         var blockedUserSnapshots: [BlockListSnapshotFfi] = []
         var blockUserError: Error?
         var unblockUserError: Error?
+        var beforeReadingQuarantinedGroups: (@Sendable () async -> Void)?
         var quarantinedGroupRecords: [AppQuarantinedGroupFfi] = []
         /// Whether the fake reports device linking as available (`deviceGroupsEnabled`).
         var deviceGroupsEnabled = false
@@ -2083,7 +2084,8 @@
         }
 
         func quarantinedGroups(accountRef: String) async throws -> [AppQuarantinedGroupFfi] {
-            quarantinedGroupRecords
+            await beforeReadingQuarantinedGroups?()
+            return quarantinedGroupRecords
         }
 
         func retryHydrateQuarantinedGroup(accountRef: String, groupIdHex: String) async throws -> Bool {

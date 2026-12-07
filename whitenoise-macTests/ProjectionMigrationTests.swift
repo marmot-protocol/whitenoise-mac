@@ -939,6 +939,38 @@ struct ProjectionMigrationTests {
         #expect(model.error == nil)
     }
 
+    @Test func reopeningQuarantinedGroupsDuringACancelledFirstReadOffersAnExplicitRetry() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let (release, signal) = AsyncStream<Void>.makeStream()
+        let firstRead = Task { for await _ in release { break } }
+        runtime.beforeReadingQuarantinedGroups = { await firstRead.value }
+        runtime.quarantinedGroupRecords = [
+            AppQuarantinedGroupFfi(groupIdHex: "first", reason: .openMlsGroupMissing)
+        ]
+        let model = QuarantinedGroupsViewModel(accountRef: "account", runtime: runtime)
+        let firstVisit = Task { await model.load() }
+        defer { signal.finish() }
+        for _ in 0..<1_000 where !model.isLoading { await Task.yield() }
+        try #require(model.isLoading)
+        firstVisit.cancel()
+
+        typealias EmptyListState = QuarantinedGroupsSettingsView.EmptyListState
+        #expect(EmptyListState(model: model, requested: true) == .loading)
+        Task { signal.finish() }
+        await model.load()
+        await firstVisit.value
+        #expect(model.groups.isEmpty)
+        #expect(EmptyListState(model: model, requested: true) == .retry)
+
+        await model.load()
+        #expect(model.groups.map(\.groupIdHex) == ["first"])
+
+        runtime.quarantinedGroupRecords = []
+        await model.load()
+        #expect(model.groups.isEmpty)
+        #expect(EmptyListState(model: model, requested: true) == .empty)
+    }
+
     /// MarmotKit 0.16.0: only the next account open can restore a failed rewind, and
     /// `retryHydrateQuarantinedGroup` always answers `false` for it, so no Retry is offered.
     @Test func aRewindRestoreFailureIsNotOfferedARetry() {
