@@ -864,7 +864,7 @@ extension WorkspaceState {
     }
 
     func startForwarding(_ messages: [MessageItem]) {
-        guard !messages.isEmpty else { return }
+        guard messages.contains(where: \.canForward) else { return }
         // Keep the requested IDs so the picker can identify any message that can no longer be forwarded.
         forwardingMessageIds = messages.map(\.id)
         isForwardPickerPresented = true
