@@ -305,6 +305,10 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
                 scroll.hasHorizontalScroller = true
                 scroll.hasVerticalScroller = true
                 scroll.autohidesScrollers = true
+                // The viewport moves only as far as its controls, even when a trackpad scrolls
+                // a strip that already fits. The emoji grid retains its own scrolling behavior.
+                scroll.verticalScrollElasticity = .none
+                scroll.horizontalScrollElasticity = .none
                 scroll.scrollerStyle = .overlay
                 scroll.documentView = hosting
                 contentView = scroll
