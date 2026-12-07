@@ -477,6 +477,8 @@ struct SettingsTests: WorkspaceTestSupport {
         defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
         let workspace = WorkspaceState(clientFactory: { runtime })
+        // The coordinator references its workspace weakly, including after the last window closes.
+        defer { withExtendedLifetime(workspace) {} }
         await workspace.bootstrap()
         let session = SessionState()
         await session.activate(account: workspace.activeAccount, runtime: runtime, connectivityAvailable: true)
