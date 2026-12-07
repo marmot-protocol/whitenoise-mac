@@ -216,7 +216,7 @@ struct PendingOutgoingMessageBubble: View {
 
     /// The shell's content width, as the committed row's `MessageBubbleMedia.shellWidth`.
     private var shellWidth: CGFloat {
-        // A lone voice note keeps the compact player's width, as the committed row.
+        // Audio-only sends keep the committed player's compact width.
         if !message.attachments.isEmpty, message.attachments.allSatisfy({ $0.kind == .audio }) {
             return MessageAudioRow<EmptyView, EmptyView>.shellContentWidth
         }
@@ -388,20 +388,14 @@ private struct PendingOutgoingMediaTile: View {
     }
 }
 
-/// A lone audio attachment on its way out, wearing the delivered player's exact geometry with a
-/// spinner where the play button will be.
-///
-/// It renders through `MessageAudioAttachmentPlaceholder` — the same row a not-yet-downloaded
-/// audio uses — rather than a shape of its own, which is the only way the row is guaranteed not to
-/// resize when the published message replaces it. The waveform and duration are the real ones: the
-/// sender recorded this audio, so unlike a download this side already knows both.
+/// Pending audio shares the delivered player's dimensions. A single attachment shows progress in
+/// the play well. Audio in a multi-attachment send shows an idle play glyph under the shared
+/// progress overlay. Failed sends also use the idle glyph and offer Retry beside the bubble.
 private struct PendingOutgoingAudioRow: View {
     let attachment: PendingMediaAttachment
     let isFailed: Bool
     var showsProgress = true
 
-    /// No Retry in the play well: a failed send uses the same footer, hover and menu actions
-    /// as other staged sends. The well keeps its spinner slot.
     var body: some View {
         MessageAudioAttachmentPlaceholder(
             isOutgoing: true,
@@ -423,16 +417,11 @@ private struct PendingOutgoingAudioRow: View {
     }
 }
 
-/// Document attachments, and audio travelling alongside them, which never enter the grid. Kept
-/// intentionally plain: the message is still going out, so there is nothing to play or reveal yet.
-///
-/// A recording never reaches here — it takes the composer over on its own, so it is always the
-/// message's only attachment and always renders as `PendingOutgoingAudioRow`.
+/// A pending document uses the delivered file card's symbol, name and detail.
 private struct PendingOutgoingMediaAttachmentRow: View {
     let attachment: PendingMediaAttachment
 
     var body: some View {
-        // The committed file card, so nothing changes shape when the send lands.
         MessageAttachmentStatusRow(
             systemImage: AttachmentFileSymbol.name(mediaType: attachment.mediaType, fileName: attachment.fileName),
             title: attachment.fileName,

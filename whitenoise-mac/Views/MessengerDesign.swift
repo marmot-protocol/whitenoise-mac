@@ -328,11 +328,7 @@ nonisolated struct MessageEmbeddedCardPalette {
     var hairlineStroke: Color { polarity.map { $0.content.opacity(0.12) } ?? WNColor.borderTertiary }
 }
 
-/// Surface for the non-visual attachment rows: the audio player, the download/failed status rows,
-/// and the document row.
-///
-/// Unlike the reply quote, these rows sit *beside* the bubble in `MessageBubble`'s stack rather than
-/// inside it, so they never inherit `BubbleBackground`'s fill and have to bring their own.
+/// Sent and received colors for audio players, attachment status controls and document cards.
 nonisolated enum AttachmentRowPalette {
     static func fill(isOutgoing: Bool) -> Color {
         Color(nsColor: nsFill(isOutgoing: isOutgoing))

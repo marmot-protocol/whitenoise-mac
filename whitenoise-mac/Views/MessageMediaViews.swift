@@ -3062,8 +3062,7 @@ struct MessageAudioAttachmentPlaceholder: View {
     var retryAction: (() -> Void)?
     /// What the retry control's tooltip says. A download is retried; a send that never left is not.
     var retryHelp: String = L10n.string("Retry download")
-    /// A staged send that failed: nothing is in flight, and its Retry is beside the bubble, so the
-    /// well shows an inert play glyph rather than a spinner.
+    /// Shows an idle play glyph for failed sends and for audio covered by a shared progress indicator.
     var isSettled = false
 
     var body: some View {
