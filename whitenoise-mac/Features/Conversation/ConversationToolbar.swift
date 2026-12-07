@@ -485,11 +485,7 @@ private struct SelectedMessagesDeletionConfirmation: ViewModifier {
         let workspace = messenger.workspace
         Task { @MainActor in
             defer { isDeleting = false }
-            // Act only on the selection the user confirmed, in the chat that is still open.
-            guard let chat = messenger.activeChat(matching: confirmed.chatId),
-                SelectedMessagesDeletion(workspace: workspace, chat: chat) == confirmed
-            else { return }
-            await workspace.deleteSelectedMessages { message in
+            await confirmed.deleteIfCurrent(in: messenger) { message in
                 await FailedSendDiscard.run(message, model: conversationModel, workspace: workspace)
             }
         }
@@ -507,8 +503,9 @@ struct SelectedMessagesDeletion: Equatable {
     let sharedIds: Set<String>
     /// Failed sends nobody received, discarded on this device only.
     let unsentIds: Set<String>
-    /// Selected messages the delete leaves alone.
-    let skippedCount: Int
+    /// Includes the selected messages the action leaves alone. Replacing any of them requires a new confirmation.
+    let selectedIds: Set<String>
+    private var skippedCount: Int { selectedIds.count - sharedIds.count - unsentIds.count }
 
     init(workspace: WorkspaceState, chat: ChatItem) {
         let messages = workspace.selectedTimelineMessagesForAction
@@ -518,17 +515,25 @@ struct SelectedMessagesDeletion: Equatable {
         subject = chat.confirmationSubject
         sharedIds = Set(eligible.filter { !$0.isLocalPublishFailure }.map(\.id))
         unsentIds = Set(eligible.filter(\.isLocalPublishFailure).map(\.id))
-        skippedCount = messages.count - eligible.count
+        selectedIds = workspace.selectedTimelineMessageIds
     }
 
     var hasEligibleMessages: Bool { !sharedIds.isEmpty || !unsentIds.isEmpty }
+
+    /// Apply the answer only while it still describes this window's active selection.
+    func deleteIfCurrent(in messenger: MessengerCommandContext, discardFailedSend: (MessageItem) async -> Void) async {
+        guard let chat = messenger.activeChat(matching: chatId),
+            Self(workspace: messenger.workspace, chat: chat) == self
+        else { return }
+        await messenger.workspace.deleteSelectedMessages(discardFailedSend: discardFailedSend)
+    }
 
     /// The chat's name is part of the snapshot only when the alert quotes it: the Remove alert for
     /// unsent messages never names the chat, so a rename must not close it.
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.accountId == rhs.accountId && lhs.chatId == rhs.chatId
             && lhs.sharedIds == rhs.sharedIds && lhs.unsentIds == rhs.unsentIds
-            && lhs.skippedCount == rhs.skippedCount
+            && lhs.selectedIds == rhs.selectedIds
             && (lhs.sharedIds.isEmpty || lhs.subject == rhs.subject)
     }
 
@@ -591,21 +596,16 @@ struct SelectedMessagesDeletion: Equatable {
     private func note(locale: Locale) -> String? {
         // The unsent messages are the consequence itself when nothing else is deleted.
         let unsentCount = sharedIds.isEmpty ? 0 : unsentIds.count
-        switch (unsentCount > 0, skippedCount > 0) {
-        case (true, true):
-            return L10n.plural(
-                "%lld unsent messages will be removed from this device only, and the rest of the selection will stay.",
-                Int64(unsentCount),
-                locale: locale
-            )
-        case (true, false):
-            return L10n.plural(
-                "%lld unsent messages will be removed from this device only.", Int64(unsentCount), locale: locale)
-        case (false, true):
-            return L10n.plural("%lld other selected messages will stay.", Int64(skippedCount), locale: locale)
-        case (false, false):
-            return nil
+        var notes: [String] = []
+        if unsentCount > 0 {
+            notes.append(
+                L10n.plural(
+                    "%lld unsent messages will be removed from this device only.", Int64(unsentCount), locale: locale))
         }
+        if skippedCount > 0 {
+            notes.append(L10n.plural("%lld other selected messages will stay.", Int64(skippedCount), locale: locale))
+        }
+        return notes.isEmpty ? nil : notes.joined(separator: " ")
     }
 }
 
