@@ -13,6 +13,7 @@ struct GlobalMessageSearchResult: Identifiable, Equatable, Sendable {
     let groupId: String
     let chatTitle: String
     let senderName: String
+    var isOutgoing = false
     let timelineAt: UInt64
     let snippet: GlobalMessageSearchSnippet
 
@@ -347,6 +348,7 @@ nonisolated enum GlobalMessageSearchEngine {
                 groupId: record.groupIdHex,
                 chatTitle: hit.chatTitle,
                 senderName: senderNames[record.sender] ?? abbreviated(record.sender),
+                isOutgoing: record.sender == localAccountId,
                 timelineAt: record.timelineAt,
                 snippet: GlobalMessageSearchText.snippet(from: record.plaintext, tokens: tokens)
             )
