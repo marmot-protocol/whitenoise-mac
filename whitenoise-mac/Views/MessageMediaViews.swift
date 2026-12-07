@@ -129,8 +129,8 @@ final class ConversationHoverSelectionCoordinator {
         guard let cell = ancestor as? TranscriptHostingCell,
             let messageID = cell.rowId,
             let isMenuTarget = menuTargets[messageID],
-            hit === cell.host || hit.isDescendant(of: cell.host),
-            let menu = cell.host.menu(for: event),
+            hit === cell.host.view || hit.isDescendant(of: cell.host.view),
+            let menu = cell.host.view.menu(for: event),
             !menu.items.isEmpty
         else { return false }
         guard pendingMenu == nil else { return true }
@@ -140,7 +140,7 @@ final class ConversationHoverSelectionCoordinator {
         // The menu opens a frame later, not from inside this event: SwiftUI commits the target's
         // fill on a later pass of the run loop, and the menu's modal tracking loop would start
         // before that pass ran, leaving the row unmarked for as long as the menu is open.
-        let host = cell.host
+        let host = cell.host.view
         Task { @MainActor [weak self, weak cell, weak window] in
             try? await Task.sleep(for: Self.menuTargetCommitDelay)
             // The row was recycled for another message in between: no menu for a row that moved.
