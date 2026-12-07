@@ -1,9 +1,11 @@
 # Remote media transport
 
-Every peer-controlled remote URL the app fetches — avatars through
-`RemoteImageLoader.image(for:maxPixelSize:)`, source bytes through `data(for:)` (group image
-search, GIPHY) and link-preview pages through `page(for:)` — goes through one pinned HTTPS
-client, `RemoteMediaTransport`, in `whitenoise-mac/Core/RemoteMediaTransport/`. There is no
+Every peer-controlled remote URL the app fetches itself — images through
+`RemoteImageLoader.image(for:maxPixelSize:)` (link-preview and article covers, group image
+search tiles), source bytes through `data(for:)` (group image search, GIPHY) and link-preview
+pages through `page(for:)` — goes through one pinned HTTPS client, `RemoteMediaTransport`, in
+`whitenoise-mac/Core/RemoteMediaTransport/`. Profile pictures (kind:0 `picture` URLs) are not
+among them: MDK fetches those (`downloadProfileImage`, through `ProfileImageLoader`), as on iOS. There is no
 `URLSession` fallback: if the transport ever has to be switched off, stop remote downloads
 instead. The design is a port of the iOS app's `PinnedHTTPSFetcher`.
 
