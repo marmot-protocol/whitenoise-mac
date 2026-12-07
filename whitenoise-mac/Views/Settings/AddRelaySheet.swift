@@ -30,7 +30,7 @@ struct AddRelaySheet: View {
     /// The relay this sheet last tried to add, by `RelayURLValidator.identity`.
     @State private var attemptedKey: String?
     /// Relays this sheet added to some but not all requested lists.
-    @State private var partialAdditions: Set<String> = []
+    @State private var partialAdditions = PartialRelayAdditions()
 
     /// The URL as it would be stored: trimmed, with any trailing slash dropped.
     private var normalizedURL: String {
@@ -41,11 +41,7 @@ struct AddRelaySheet: View {
     private static let requestedRoles = Set(RelayRole.allCases)
 
     private var isDuplicate: Bool {
-        let key = RelayURLValidator.identity(normalizedURL)
-        guard !key.isEmpty, let endpoint = model.endpoints.first(where: { $0.id == key }) else { return false }
-        // A relay this sheet published for only some of its uses, the rest failing, can be added
-        // again for the uses still missing; `addRelay` skips the ones it already has.
-        return !partialAdditions.contains(key) || Self.requestedRoles.isSubset(of: endpoint.roles)
+        partialAdditions.isDuplicate(normalizedURL, endpoints: model.endpoints)
     }
 
     /// Malformed only once something has been typed, so an untouched field is not scolded.
@@ -108,22 +104,37 @@ struct AddRelaySheet: View {
         let relay = normalizedURL
         let roles = Self.requestedRoles
         addError = nil
-        let key = RelayURLValidator.identity(relay)
-        attemptedKey = key
+        attemptedKey = RelayURLValidator.identity(relay)
         isAdding = true
         Task {
             let added = await model.addRelay(relay, roles: roles) { addError = $0.message }
             if added {
                 dismiss()
             } else {
-                if let endpoint = model.endpoints.first(where: { $0.id == key }),
-                    !roles.isSubset(of: endpoint.roles)
-                {
-                    partialAdditions.insert(key)
-                }
+                partialAdditions.recordFailure(for: relay, endpoints: model.endpoints)
                 isAdding = false
                 if addError == nil { addError = L10n.string("Relay update failed") }
             }
+        }
+    }
+}
+
+/// Only a relay partially added during this presentation can be submitted again.
+struct PartialRelayAdditions {
+    private var keys: Set<String> = []
+
+    func isDuplicate(_ url: String, endpoints: [RelayEndpointItem]) -> Bool {
+        let key = RelayURLValidator.identity(url)
+        guard let endpoint = endpoints.first(where: { $0.id == key }) else { return false }
+        return !keys.contains(key) || Set(RelayRole.allCases).isSubset(of: endpoint.roles)
+    }
+
+    mutating func recordFailure(for url: String, endpoints: [RelayEndpointItem]) {
+        let key = RelayURLValidator.identity(url)
+        if let endpoint = endpoints.first(where: { $0.id == key }),
+            !Set(RelayRole.allCases).isSubset(of: endpoint.roles)
+        {
+            keys.insert(key)
         }
     }
 }

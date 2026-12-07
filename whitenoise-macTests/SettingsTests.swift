@@ -3654,6 +3654,8 @@ struct SettingsTests: WorkspaceTestSupport {
     @Test func partiallyPublishedRelayRetriesOnlyTheMissingList() async throws {
         let (model, runtime) = await relayEditingModel()
         let relay = "wss://new.example"
+        var partial = PartialRelayAdditions()
+        #expect(partial.isDuplicate("wss://profile.example", endpoints: model.endpoints))
         let failure = URLError(.cannotConnectToHost)
         runtime.relayPublishErrors = [.inbox: failure]
 
@@ -3665,19 +3667,25 @@ struct SettingsTests: WorkspaceTestSupport {
         #expect(sheetError == .unavailable(L10n.string("Relay update failed")))
         #expect(model.error == nil)
 
+        partial.recordFailure(for: relay, endpoints: model.endpoints)
         // A different relay can fail before the original partial publication is retried.
-        runtime.relayPublishErrors = [.profile: MarmotKitError.StorageFull]
+        let storageError = MarmotKitError.StorageFull(details: "disk full")
+        runtime.relayPublishErrors = [.profile: storageError]
         let otherAdded = await model.addRelay("wss://second.example", roles: [.profile, .inbox]) {
             sheetError = $0
         }
         #expect(!otherAdded)
-        #expect(sheetError == .unavailable(UserFacingError.message(for: MarmotKitError.StorageFull)))
+        #expect(sheetError == .unavailable(UserFacingError.message(for: storageError)))
+
+        partial.recordFailure(for: "wss://second.example", endpoints: model.endpoints)
+        #expect(!partial.isDuplicate(relay, endpoints: model.endpoints))
 
         // Inbox is available again. Profile already succeeded and cannot be reached this time.
         runtime.relayPublishErrors = [.profile: failure]
         #expect(await model.addRelay(relay, roles: [.profile, .inbox]))
         #expect(model.settings.nip65.contains(relay))
         #expect(model.settings.inbox.contains(relay))
+        #expect(partial.isDuplicate(relay, endpoints: model.endpoints))
         #expect(model.error == nil)
     }
 
