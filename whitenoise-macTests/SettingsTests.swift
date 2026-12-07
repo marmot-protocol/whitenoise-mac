@@ -1031,15 +1031,26 @@ struct SettingsTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func settingsAccountSwitchStaysOnTheSettingsPageItWasStartedFrom() async throws {
+    @Test(arguments: [false, true])
+    func settingsAccountSwitchStaysOnTheSettingsPageItWasStartedFrom(opensBeforeSynchronization: Bool) async throws {
         let state = WorkspaceState.preview()
         let router = SettingsWindowCoordinator(workspace: state)
-        router.open(at: .relays)
+        router.open(at: .profile)
+        router.navigate(to: .relays)
+        router.show(.relay(id: "wss://a.example", name: "Profile A relay"))
+        router.navigate(to: .appearance)
+        router.goBack()
+        #expect(router.canGoBack && router.canGoForward)
         state.searchText = "relay"
         state.draftText = "half-written"
 
         state.selectAccount(AccountItem.samples[1])
+        // A Settings command can arrive before the scene observes the active profile change.
+        if opensBeforeSynchronization { router.open() }
         router.synchronize()
+        #expect(router.step == nil)
+        #expect(!router.canGoBack)
+        #expect(!router.canGoForward)
 
         #expect(state.activeAccountId == AccountItem.samples[1].id)
         #expect(!state.isShowingSettings)
