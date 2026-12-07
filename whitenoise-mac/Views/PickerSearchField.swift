@@ -18,9 +18,12 @@ struct PickerSearchField: View {
     let prompt: String
     @Binding var text: String
     var focusOnAppear = false
+    var clearRequest: UUID?
     var accessibilityIdentifier: String? = nil
 
     @FocusState private var isFocused: Bool
+    @State private var editorID: UUID?
+    @State private var refocusEditor = false
 
     var body: some View {
         HStack(spacing: 6) {
@@ -36,6 +39,13 @@ struct PickerSearchField: View {
                 // Ink, not the accent: the caret and selection stay monochrome like the composer's.
                 .tint(WNColor.textPrimary)
                 .accessibilityIdentifier(accessibilityIdentifier ?? "")
+                .onAppear {
+                    if refocusEditor {
+                        refocusEditor = false
+                        isFocused = true
+                    }
+                }
+                .id(editorID)
             if !text.isEmpty {
                 Button {
                     text = ""
@@ -56,6 +66,12 @@ struct PickerSearchField: View {
             MessagesSearchFieldBackground()
         }
         .wnFocusHalo(isFocused)
+        .onChange(of: clearRequest) { _, request in
+            // AppKit can keep showing the discarded query in its active field editor. Recreate
+            // that editor, keeping focus with the browser's link field if it already owns it.
+            refocusEditor = isFocused || focusOnAppear
+            editorID = request
+        }
         .onAppear {
             if focusOnAppear {
                 isFocused = true

@@ -2069,8 +2069,12 @@ private struct ConversationView: View {
         }
 
         if model.isSendingRecordedTake {
-            ProgressView(L10n.string("Sending…"))
-                .controlSize(.small)
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text(L10n.string("Sending…"))
+            }
+            .accessibilityElement(children: .combine)
+            .modifier(VoiceComposerFieldSurface())
         } else if workspace.isRecordingVoiceMessage {
             VoiceRecordingComposerView(
                 samples: workspace.voiceRecordingSamples,

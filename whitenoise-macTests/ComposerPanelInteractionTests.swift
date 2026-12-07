@@ -29,14 +29,16 @@ import Testing
         #expect(await host.settle { state.actions == [.customEmoji] && state.options == nil })
         #expect(state.chosen == nil)
 
-        host.click(at: open)
-        #expect(await host.settle { state.options != nil })
-        let reopened = try #require(
-            Self.subview(ComposerSurfaceEventMonitor.MonitorView.self, in: host.window.contentView))
-        #expect(reopened.onKeyDown(down))
-        #expect(!reopened.onKeyDown(try Self.key(36, "\r", modifiers: .shift, in: host.window)))
-        #expect(await host.settle { state.options == nil })
-        #expect(state.actions == [.customEmoji])
+        for modifier: NSEvent.ModifierFlags in [.shift, .option, .control, .command] {
+            host.click(at: open)
+            #expect(await host.settle { state.options != nil })
+            let reopened = try #require(
+                Self.subview(ComposerSurfaceEventMonitor.MonitorView.self, in: host.window.contentView))
+            #expect(reopened.onKeyDown(down))
+            #expect(!reopened.onKeyDown(try Self.key(36, "\r", modifiers: modifier, in: host.window)))
+            #expect(await host.settle { state.options == nil })
+            #expect(state.actions == [.customEmoji])
+        }
     }
 
     @Test func floatingEmojiPickerClearsSearchBeforeDismissingWithoutAnInsertion() async throws {
@@ -58,8 +60,10 @@ import Testing
         NSApp.sendEvent(escape)
         #expect(
             await host.settle {
-                guard let currentSearch = Self.subview(NSTextField.self, in: panel.contentView) else { return false }
-                return currentSearch.stringValue.isEmpty
+                guard let currentSearch = Self.subview(NSTextField.self, in: panel.contentView),
+                    let editor = panel.firstResponder as? NSTextView, currentSearch.currentEditor() === editor
+                else { return false }
+                return currentSearch.stringValue.isEmpty && editor.string.isEmpty
             })
         #expect(state.isOpen)
         NSApp.sendEvent(escape)
