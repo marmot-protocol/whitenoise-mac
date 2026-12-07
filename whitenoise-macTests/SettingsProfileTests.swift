@@ -348,6 +348,44 @@ import Testing
         #expect(selectable.count == 1, "Only the version footer should be selectable, not a menu row; texts: \(texts)")
     }
 
+    /// Guard the `renderedTexts(in:)` probe itself across AppKit view backings: enabled selectable
+    /// `Text` must report `isEnabled == true` on every macOS version (including macOS 27's
+    /// `AppKitTextInteractionView`, whose inherited `NSView.isAccessibilityEnabled()` is `false`),
+    /// while a disabled selectable `NSTextField` (the macOS 15–26 hang trigger) must still report
+    /// `isEnabled == false`.
+    @Test func renderedTextsProbeDistinguishesEnabledSelectableTextAndDisabledTextField() async {
+        let host = HostedViewWindow(
+            Text(verbatim: "Enabled selectable text")
+                .textSelection(.enabled),
+            size: CGSize(width: 320, height: 100)
+        )
+        defer { host.close() }
+        _ = await host.steadyDrawing()
+
+        let hosted = Self.renderedTexts(in: host.window.contentView!)
+        let enabledSelectable = hosted.filter { $0.isSelectable && $0.isEnabled }
+        #expect(
+            enabledSelectable.contains { $0.text.contains("Enabled selectable text") },
+            "Enabled selectable Text must report isEnabled == true; texts: \(hosted)"
+        )
+
+        let disabledField = NSTextField(labelWithString: "Disabled selectable field")
+        disabledField.isSelectable = true
+        disabledField.isEnabled = false
+        let probedField = Self.renderedTexts(in: disabledField)
+        #expect(probedField.count == 1)
+        #expect(probedField.first?.isSelectable == true)
+        #expect(probedField.first?.isEnabled == false)
+
+        let textView = NSTextView()
+        textView.string = "Selectable text view"
+        textView.isSelectable = true
+        let probedTextView = Self.renderedTexts(in: textView)
+        #expect(probedTextView.count == 1)
+        #expect(probedTextView.first?.isSelectable == true)
+        #expect(probedTextView.first?.isEnabled == true)
+    }
+
     // MARK: - Helpers
 
     /// One run of text the hosted view draws, whichever AppKit view backs it.
@@ -365,6 +403,11 @@ import Testing
     /// macOS 26, but macOS 27 backs selectable `Text` with `AppKitTextInteractionView`, a plain
     /// `NSView` that exists only for selection, so a probe that knows only `NSTextField` finds
     /// nothing there. A recognised text view is one record; its subviews are not walked.
+    ///
+    /// `NSView`'s default `isAccessibilityEnabled()` returns `false` on non-`NSControl` views that
+    /// do not expose `AXEnabled` (including both `NSTextView` and macOS 27's
+    /// `AppKitTextInteractionView`), so only `NSControl` backings can report a disabled control
+    /// state.
     private static func renderedTexts(in view: NSView) -> [RenderedText] {
         if let field = view as? NSTextField {
             return [RenderedText(text: field.stringValue, isSelectable: field.isSelectable, isEnabled: field.isEnabled)]
@@ -374,7 +417,7 @@ import Testing
                 RenderedText(
                     text: textView.string,
                     isSelectable: textView.isSelectable,
-                    isEnabled: textView.isAccessibilityEnabled()
+                    isEnabled: textView.isSelectable || textView.isEditable
                 )
             ]
         }
@@ -383,7 +426,7 @@ import Testing
                 RenderedText(
                     text: accessibleText(of: view),
                     isSelectable: true,
-                    isEnabled: view.isAccessibilityEnabled()
+                    isEnabled: (view as? NSControl)?.isEnabled ?? true
                 )
             ]
         }
