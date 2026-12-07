@@ -22,8 +22,6 @@ struct PickerSearchField: View {
     var accessibilityIdentifier: String? = nil
 
     @FocusState private var isFocused: Bool
-    @State private var editorID: UUID?
-    @State private var refocusEditor = false
 
     var body: some View {
         HStack(spacing: 6) {
@@ -39,13 +37,7 @@ struct PickerSearchField: View {
                 // Ink, not the accent: the caret and selection stay monochrome like the composer's.
                 .tint(WNColor.textPrimary)
                 .accessibilityIdentifier(accessibilityIdentifier ?? "")
-                .onAppear {
-                    if refocusEditor {
-                        refocusEditor = false
-                        isFocused = true
-                    }
-                }
-                .id(editorID)
+                .background { PickerSearchEditorClear(request: clearRequest) }
             if !text.isEmpty {
                 Button {
                     text = ""
@@ -66,17 +58,51 @@ struct PickerSearchField: View {
             MessagesSearchFieldBackground()
         }
         .wnFocusHalo(isFocused)
-        .onChange(of: clearRequest) { _, request in
-            // AppKit can keep showing the discarded query in its active field editor. Recreate
-            // that editor, keeping focus with the browser's link field if it already owns it.
-            refocusEditor = isFocused || focusOnAppear
-            editorID = request
-        }
         .onAppear {
             if focusOnAppear {
                 isFocused = true
             }
         }
+    }
+}
+
+/// The panel intercepts Escape before AppKit can end editing. Clear the search field's displayed
+/// text in its own window while preserving the active editor and any other field's focus.
+private struct PickerSearchEditorClear: NSViewRepresentable {
+    let request: UUID?
+
+    final class Anchor: NSView {
+        var handledRequest: UUID?
+
+        /// SwiftUI places this anchor behind the search TextField. Resolve that control even if
+        /// its window's shared field editor has moved to the separate emoji-set address field.
+        func searchField(in view: NSView) -> NSTextField? {
+            if let field = view as? NSTextField, field.isEditable,
+                field.bounds.contains(field.convert(NSPoint(x: bounds.midX, y: bounds.midY), from: self))
+            {
+                return field
+            }
+            for child in view.subviews where !child.isHidden {
+                if let field = searchField(in: child) { return field }
+            }
+            return nil
+        }
+    }
+
+    func makeNSView(context: Context) -> Anchor {
+        let anchor = Anchor()
+        anchor.handledRequest = request
+        return anchor
+    }
+
+    func updateNSView(_ anchor: Anchor, context: Context) {
+        guard let request, anchor.handledRequest != request else { return }
+        anchor.handledRequest = request
+        guard let root = anchor.window?.contentView, let field = anchor.searchField(in: root) else { return }
+        let editor = field.currentEditor() as? NSTextView
+        guard editor?.hasMarkedText() != true else { return }
+        field.stringValue = ""
+        editor?.string = ""
     }
 }
 
