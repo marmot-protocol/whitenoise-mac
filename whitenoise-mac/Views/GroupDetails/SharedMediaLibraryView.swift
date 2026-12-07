@@ -15,10 +15,10 @@ enum SharedMediaLibraryCategory: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    var label: String {
+    func label(locale: Locale) -> String {
         switch self {
-        case .media: L10n.string("Media")
-        case .files: L10n.string("Files")
+        case .media: L10n.string("Media", locale: locale)
+        case .files: L10n.string("Files", locale: locale)
         }
     }
 }
@@ -29,6 +29,9 @@ enum SharedMediaLibraryCategory: String, CaseIterable, Identifiable {
 struct SharedMediaLibraryView: View {
     let model: AttachmentViewModel
     @Binding var category: SharedMediaLibraryCategory
+    /// The focused library handles Back once the viewer, composer and chat selection have yielded.
+    let handlesEscape: Bool
+    @FocusState private var backHasFocus: Bool
     let onBack: () -> Void
     let onOpenMedia: (SharedMediaViewerPresentation) -> Void
     @Environment(\.locale) private var locale
@@ -71,7 +74,8 @@ struct SharedMediaLibraryView: View {
                     let fileItems = model.items.filter { !$0.isVisualMedia }
                     if fileItems.isEmpty {
                         // Centred in the pane like the Media empty state, not drawn as a form card.
-                        SharedMediaLibraryEmptyState(title: L10n.string("No files"), systemImage: "doc") {
+                        SharedMediaLibraryEmptyState(title: L10n.string("No files", locale: locale), systemImage: "doc")
+                        {
                             SharedMediaLoadMoreButton(model: model)
                         }
                     } else {
@@ -94,11 +98,14 @@ struct SharedMediaLibraryView: View {
             SharedMediaLibraryHeader(
                 category: $category,
                 isLoading: model.isLoading && !model.items.isEmpty,
-                onBack: onBack
+                onBack: onBack,
+                backFocus: $backHasFocus
             )
         }
-        // Escape steps back to Chat Info while focus is in the page, as on a pushed profile.
-        .onExitCommand(perform: onBack)
+        .onChange(of: handlesEscape, initial: true) { _, canGoBack in
+            backHasFocus = canGoBack
+        }
+        .onExitCommand(perform: handlesEscape ? onBack : nil)
         .task(id: model.groupIdHex) {
             // Group info has normally loaded the first page already; picking it up again only
             // restarts the transfer subscription that group info's disappearance stopped.
@@ -114,18 +121,21 @@ struct SharedMediaLibraryView: View {
 
 /// Back, the page's name centred, and the Media/Files switch under them.
 private struct SharedMediaLibraryHeader: View {
+    @Environment(\.locale) private var locale
     @Binding var category: SharedMediaLibraryCategory
     let isLoading: Bool
     let onBack: () -> Void
+    let backFocus: FocusState<Bool>.Binding
 
     var body: some View {
         VStack(spacing: 0) {
             GroupDetailsTopBar(
-                title: L10n.string("Shared Media"),
+                title: L10n.string("Shared Media", locale: locale),
                 isLoading: isLoading,
                 backHelp: "Back",
                 onBack: onBack,
-                onEdit: nil
+                onEdit: nil,
+                backFocus: backFocus
             )
             SharedMediaCategoryPicker(category: $category)
                 .fixedSize()
@@ -135,12 +145,13 @@ private struct SharedMediaLibraryHeader: View {
 }
 
 private struct SharedMediaCategoryPicker: View {
+    @Environment(\.locale) private var locale
     @Binding var category: SharedMediaLibraryCategory
 
     var body: some View {
-        Picker(L10n.string("Shared media type"), selection: $category) {
+        Picker(L10n.string("Shared media type", locale: locale), selection: $category) {
             ForEach(SharedMediaLibraryCategory.allCases) { category in
-                Text(category.label).tag(category)
+                Text(category.label(locale: locale)).tag(category)
             }
         }
         .pickerStyle(.segmented)
@@ -150,6 +161,7 @@ private struct SharedMediaCategoryPicker: View {
 
 /// Photos and videos as a square grid, a month header over each run.
 private struct SharedMediaLibraryGrid: View {
+    @Environment(\.locale) private var locale
     let sections: [SharedMediaMonthSection<RetainedAttachmentItem>]
     let model: AttachmentViewModel
     let onOpen: (RetainedAttachmentItem) -> Void
@@ -157,7 +169,7 @@ private struct SharedMediaLibraryGrid: View {
     var body: some View {
         if sections.isEmpty {
             SharedMediaLibraryEmptyState(
-                title: L10n.string("No photos or videos"),
+                title: L10n.string("No photos or videos", locale: locale),
                 systemImage: "photo.on.rectangle.angled"
             ) {
                 SharedMediaLoadMoreButton(model: model)
@@ -222,12 +234,13 @@ private struct SharedMediaMonthHeader: View {
 
 /// Pages in older history. Absent once the core says there is nothing older.
 private struct SharedMediaLoadMoreButton: View {
+    @Environment(\.locale) private var locale
     let model: AttachmentViewModel
 
     var body: some View {
         if model.hasMore {
             HStack(spacing: 8) {
-                Button(L10n.string("Load More")) {
+                Button(L10n.string("Load More", locale: locale)) {
                     Task { await model.loadMore() }
                 }
                 .wnSecondaryButtonStyle()
@@ -243,9 +256,10 @@ private struct SharedMediaLoadMoreButton: View {
 }
 
 #Preview("Chrome") {
+    @Previewable @FocusState var backHasFocus: Bool
     @Previewable @State var category = SharedMediaLibraryCategory.media
     VStack(alignment: .leading, spacing: 0) {
-        SharedMediaLibraryHeader(category: $category, isLoading: false, onBack: {})
+        SharedMediaLibraryHeader(category: $category, isLoading: false, onBack: {}, backFocus: $backHasFocus)
         VStack(alignment: .leading, spacing: 8) {
             SharedMediaMonthHeader(title: "September 2026")
             LazyVGrid(columns: SharedMediaGridLayout.columns, spacing: SharedMediaGridLayout.gap) {

@@ -1294,7 +1294,18 @@ private struct ConversationView: View {
                         disbandModel: disbandModel,
                         accountDevicesModel: accountDevicesModel,
                         blockedUsersModel: blockedUsersModel,
-                        isSharedMediaLibraryPresented: $isSharedMediaLibraryPresented,
+                        isSharedMediaLibraryPresented: Binding(
+                            get: { isSharedMediaLibraryPresented },
+                            set: { isPresented in
+                                if isPresented {
+                                    pendingBubbleMedia = nil
+                                    imageGallery = nil
+                                }
+                                isSharedMediaLibraryPresented = isPresented
+                            }
+                        ),
+                        libraryCanHandleEscape: libraryCanHandleEscape,
+                        isViewerPresented: mediaViewer?.content != nil,
                         sharedMediaCategory: $sharedMediaCategory,
                         onOpenSharedMediaViewer: { openSharedMediaViewer($0) }
                     )
@@ -1417,6 +1428,8 @@ private struct ConversationView: View {
         _ presentation: SharedMediaViewerPresentation,
         clickedIn message: MessageItem? = nil
     ) {
+        pendingBubbleMedia = nil
+        imageGallery = nil
         var senders: [String: SharedMediaViewerSender] = [:]
         func addSender(of message: MessageItem, replacing: Bool) {
             let key = message.senderAccountIdHex.lowercased()
@@ -1867,6 +1880,15 @@ private struct ConversationView: View {
         )
     }
 
+    private var libraryCanHandleEscape: Bool {
+        mediaViewer?.content == nil && imageGallery == nil && !model.search.isActive && !model.dictation.isActive
+            && !workspace.isNewChatComposerVisible && !workspace.isTimelineSelectionMode
+            && session.accountScope?.chatListSelection.isActive != true
+            && session.accountScope?.globalMessageSearch.isActive != true
+            && workspace.editingMessageContext == nil && workspace.replyDraftContext == nil
+            && !workspace.isRecordingVoiceMessage
+    }
+
     /// Search within this chat, offered by the header button and Edit ▸ Find in Conversation.
     /// Offered for an invite not yet accepted too: its transcript is on screen and global search
     /// already finds its messages, so in-chat search must not be the one place they are hidden.
@@ -2177,6 +2199,8 @@ private struct GroupDetailsPane: View {
     let blockedUsersModel: BlockedUsersViewModel
     /// Shared Media is pushed over Chat Info inside the inspector; its Back returns here.
     @Binding var isSharedMediaLibraryPresented: Bool
+    let libraryCanHandleEscape: Bool
+    let isViewerPresented: Bool
     @Binding var sharedMediaCategory: SharedMediaLibraryCategory
     let onOpenSharedMediaViewer: (SharedMediaViewerPresentation) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -2206,9 +2230,11 @@ private struct GroupDetailsPane: View {
                 SharedMediaLibraryView(
                     model: attachmentModel,
                     category: $sharedMediaCategory,
+                    handlesEscape: libraryCanHandleEscape,
                     onBack: { isSharedMediaLibraryPresented = false },
                     onOpenMedia: onOpenSharedMediaViewer
                 )
+                .disabled(isViewerPresented)
                 .transition(reduceMotion ? .opacity : .move(edge: .trailing))
                 .zIndex(1)
             }
