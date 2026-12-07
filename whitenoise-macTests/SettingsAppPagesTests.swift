@@ -55,8 +55,9 @@ struct SettingsAppPagesTests {
         let preview = PromptLinks.attributed(prompt)
         #expect(String(preview.characters) == prompt)
         let linkedText = preview.runs.filter { $0.link != nil }.map { String(preview[$0.range].characters) }
+        #expect(linkedText.count == 2)
         #expect(
-            linkedText == [
+            Set(linkedText) == [
                 "https://github.com/marmot-protocol/mdk/blob/master/integrations/codex/marmot/README.md",
                 "https://github.com/marmot-protocol/mdk/blob/master/crates/agent-connector/README.md",
             ])

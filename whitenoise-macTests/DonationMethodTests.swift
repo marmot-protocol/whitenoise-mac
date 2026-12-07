@@ -178,8 +178,11 @@ struct DonationMethodTests {
             return view.subviews.compactMap { findPicker(in: $0) }.first
         }
         let picker = try #require(findPicker(in: content))
-        for (title, address) in [("Bitcoin", Self.flutterBitcoinAddress), ("Monero", Self.ipfMoneroAddress)] {
-            let segment = try #require((0..<picker.segmentCount).first { picker.label(forSegment: $0) == title })
+        for (method, address) in [
+            (DonationMethod.bitcoin, Self.flutterBitcoinAddress), (.monero, Self.ipfMoneroAddress),
+        ] {
+            let segment = try #require(
+                (0..<picker.segmentCount).first { picker.label(forSegment: $0) == method.switcherLabel })
             picker.selectedSegment = segment
             #expect(picker.sendAction(picker.action, to: picker.target))
             #expect(await host.settle { drawsCode(for: address) })
