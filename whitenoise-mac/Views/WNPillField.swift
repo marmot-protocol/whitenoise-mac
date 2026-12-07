@@ -3,8 +3,8 @@ import SwiftUI
 
 /// Sizes for the pill search fields (C15, M-81).
 ///
-/// One height per control size, so a field and the push buttons beside it line up. Only search
-/// fields are pills; every other text field is Apple's own `.roundedBorder` field.
+/// One height per control size, so a search field and the buttons beside it line up. Large
+/// standalone fields, including Delete Profile’s confirmation (S07, M-145), supply their own pill.
 enum WNPillFieldMetrics {
     static let horizontalPadding: CGFloat = 12
     /// The focus cue (M-42, owner decision 2026-12-02): a 1 pt line just outside the field at 30%
@@ -34,7 +34,7 @@ enum WNPillFieldRendering {
 }
 
 extension View {
-    /// Draws a search `TextField` as a pill (C15, M-81). Other fields use `.textFieldStyle(.roundedBorder)`.
+    /// Draws a search `TextField` as a pill (C15, M-81). Regular form fields use a rounded border.
     ///
     /// The drawn rendering owns the field's focus state for its halo, so attach any `focused(_:)`
     /// of the caller's own outside this modifier.

@@ -209,6 +209,7 @@ struct ComposerAttachmentMenu: View {
 /// The `+`'s 36 pt glass circle, the size of the one-line field beside it. While the menu is
 /// open the `+` turns into a ✕ in place, which closes it (M-191).
 private struct ComposerAttachmentCircle: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let anchor: ComposerControlAnchor
     let isDisabled: Bool
     let isMenuOpen: Bool
@@ -222,7 +223,7 @@ private struct ComposerAttachmentCircle: View {
                 .font(.body.weight(.medium))
                 .foregroundStyle(WNColor.textPrimary)
                 .rotationEffect(.degrees(isMenuOpen ? 45 : 0))
-                .animation(.snappy(duration: 0.24), value: isMenuOpen)
+                .animation(reduceMotion ? nil : .snappy(duration: 0.24), value: isMenuOpen)
                 .frame(width: MessagesLayout.composerControlSize, height: MessagesLayout.composerControlSize)
                 .contentShape(Circle())
         }
@@ -263,6 +264,7 @@ enum ComposerAttachmentPanelMetrics {
 /// leading edge on the circle's, while the circle shows the ✕ that closes it. Drawn by the
 /// conversation, over the transcript.
 struct ComposerAttachmentPanel: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let options: [ComposerAttachmentOption]
     @Binding var highlighted: ComposerAttachmentOption?
     let onSelect: (ComposerAttachmentOption) -> Void
@@ -296,7 +298,7 @@ struct ComposerAttachmentPanel: View {
         .accessibilityLabel(L10n.string("Add attachment"))
         .composerGlassPanel()
         // Opens up from the circle below it and folds back toward it.
-        .transition(.scale(scale: 0.85, anchor: .bottomLeading).combined(with: .opacity))
+        .transition(reduceMotion ? .opacity : .scale(scale: 0.85, anchor: .bottomLeading).combined(with: .opacity))
     }
 
     private func handleKey(_ event: NSEvent) -> Bool {

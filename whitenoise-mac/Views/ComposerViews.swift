@@ -1036,16 +1036,13 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
             // A key that ended a composition was the input context's, not a picker or edit command.
             let isFromComposition =
                 (textView as? ComposerPasteInterceptingTextView)?.isHandlingKeyFromComposition == true
+            guard !isFromComposition, !textView.hasMarkedText() else { return false }
             if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
-                guard !isFromComposition, !textView.hasMarkedText() else { return false }
                 if applyMentionCommand(.dismiss, in: textView) { return true }
                 return onEditCommand(.cancelEdit)
             }
             if let command = Self.mentionCommands[commandSelector], applyMentionCommand(command, in: textView) {
                 return true
-            }
-            if isFromComposition {
-                return false
             }
             switch commandSelector {
             case #selector(NSResponder.moveUp(_:)):
