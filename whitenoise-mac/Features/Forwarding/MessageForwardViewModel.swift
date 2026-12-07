@@ -194,11 +194,11 @@ extension MessageForwardViewModel {
         else { return nil }
         let ids = Set(workspace.forwardingMessageIds)
         let messages = workspace.selectedMessages.filter { ids.contains($0.id) }
-        guard !messages.isEmpty else { return nil }
-        return MessageForwardViewModel(
+        let model = MessageForwardViewModel(
             messages: messages,
             dependencies: .live(workspace: workspace, account: account, client: client)
         )
+        return model.messages.isEmpty ? nil : model
     }
 }
 
