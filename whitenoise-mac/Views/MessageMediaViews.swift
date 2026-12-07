@@ -738,7 +738,7 @@ struct MessageBubble: View {
         // gutter opposite. See whitenoise-mac#205 (scroll-layout hangs).
         MessageRowContentStack(
             isOutgoing: message.isOutgoing, spacing: Self.contentSpacing,
-            hasSurfaceForReactions: stickerEmoji == nil && customStickerEmoji == nil
+            hasSurfaceForReactions: hasSurfaceForReactions
         ) {
             if showsSenderIdentity, cluster.startsCluster {
                 if showsSenderContactLink {
@@ -819,6 +819,7 @@ struct MessageBubble: View {
                 // `false` is ever observed; the model would keep re-reading on every revision.
                 // Dismissal is guarded by message id, so running it twice is harmless.
                 .onDisappear {
+                    isReactionViewerPresented = false
                     conversationModel.dismissReactionDetails(messageIdHex: message.id)
                 }
                 .layoutValue(key: MessageRowReactionsKey.self, value: true)
@@ -973,9 +974,14 @@ struct MessageBubble: View {
         }
         // A recycled row, a deleted message, or selection mode closes a popover the row no
         // longer offers instead of leaving it aimed at whatever the row now shows.
-        .onChange(of: inlineActionEligibility, initial: true) { _, eligibility in
+        .onChange(of: inlineActionEligibility, initial: true) { previous, eligibility in
             inlineActionPresentation.reconcile(with: eligibility)
-            if eligibility.isSelectionMode { isReactionViewerPresented = false }
+            if previous.messageID != eligibility.messageID {
+                conversationModel.dismissReactionDetails(messageIdHex: previous.messageID)
+                isReactionViewerPresented = false
+            } else if eligibility.isSelectionMode {
+                isReactionViewerPresented = false
+            }
         }
         .onHover { hovering in
             inlineActionPresentation.isHoveringRow = hovering
@@ -1165,6 +1171,12 @@ struct MessageBubble: View {
     /// Whether the message draws a bubble fill: a lone emoji is drawn large with none.
     private var drawsBubbleFill: Bool {
         usesBubbleSurface && stickerEmoji == nil && customStickerEmoji == nil
+    }
+
+    /// Reactions follow the last visible part: a caption, a standalone sticker, or a media tile.
+    private var hasSurfaceForReactions: Bool {
+        if usesBubbleSurface { return drawsBubbleFill }
+        return message.sticker == nil || conversationModel.stickers == nil
     }
 
     /// A bubble holding a quote or media hugs it at `MessageReplyMediaLayout.outerInset` on every
@@ -1575,7 +1587,9 @@ struct MessageBubble: View {
         .modifier(reactionHold)
         .background { BubbleBackground(polarity: bubblePolarity, isHighlighted: isActionTarget) }
         .modifier(
-            HiddenMessageMetadata(isHidden: !showsClusterFooter, label: hiddenMetadataLabel, help: hiddenMetadataHelp)
+            HiddenMessageMetadata(
+                label: showsBubbleMetadata ? nil : hiddenMetadataLabel,
+                help: showsClusterFooter ? "" : hiddenMetadataHelp)
         )
         // The width cap is the row stack's (`MessageRowMaxWidthKey`), so these controls sit on
         // the visible bubble edge.
@@ -1828,9 +1842,8 @@ private struct MessageEditedLabel: View {
 /// Keeps a run's hidden timestamp reachable: VoiceOver still reads it, and hovering the bubble
 /// shows it as a tooltip — the pointer's answer to a footer only the run's last row draws.
 private struct HiddenMessageMetadata: ViewModifier {
-    let isHidden: Bool
-    /// Spoken by VoiceOver.
-    let label: String
+    /// A visible footer already supplies the spoken label, even when it shows only the expiry pie.
+    let label: String?
     /// Shown on hover.
     let help: String
 
@@ -1838,9 +1851,9 @@ private struct HiddenMessageMetadata: ViewModifier {
     // rebuild that bubble's whole subtree instead of updating it.
     func body(content: Content) -> some View {
         content
-            .help(isHidden ? help : "")
+            .help(help)
             .overlay(alignment: .bottomTrailing) {
-                if isHidden {
+                if let label {
                     Color.clear
                         .frame(width: 1, height: 1)
                         .accessibilityRepresentation { Text(label) }
