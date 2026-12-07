@@ -161,6 +161,7 @@ private struct AccountSetupHeader: View {
             titleFont: OnboardingLayout.paneHeadingFont,
             subtitle: guide.showsSubtitle ? L10n.string(guide.subtitleKey, locale: locale) : nil
         )
+        .frame(maxWidth: OnboardingLayout.contentWidth)
     }
 }
 
