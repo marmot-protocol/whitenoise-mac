@@ -164,7 +164,8 @@ struct MessengerCommands: Commands {
             .disabled(
                 !canUseMessenger
                     || (messenger?.workspace.isNewChatComposerVisible == true
-                        && messenger?.isComposerCovered() != true))
+                        && messenger?.isComposerCovered() != true)
+            )
         }
         CommandGroup(after: .textEditing) {
             Menu(L10n.string("Find", locale: locale)) {

@@ -389,7 +389,8 @@ struct ChatListDrawerView: View {
                         ),
                         initial: true
                     ) { _, scope in
-                        selection?.updateVisibleChats(scope.visibleIds, query: scope.query, isWindowed: scope.isWindowed)
+                        selection?.updateVisibleChats(
+                            scope.visibleIds, query: scope.query, isWindowed: scope.isWindowed)
                     }
                 }
 
