@@ -9,8 +9,17 @@
 //
 
 import AppKit
+import SwiftUI
 
 enum InspectorCollapse {
+    @MainActor
+    static func closeChatInfo(in window: NSWindow?, workspace: WorkspaceState) {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        collapseNow(in: window)
+        withTransaction(transaction) { workspace.closeGroupDetails() }
+    }
+
     @MainActor
     static func collapseNow(in window: NSWindow?) {
         guard let contentView = window?.contentView, let item = inspectorItem(in: contentView) else { return }

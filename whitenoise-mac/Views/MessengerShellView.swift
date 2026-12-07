@@ -23,10 +23,7 @@ struct MessengerShellView: View {
     }
 
     private var isShowingSettings: Bool {
-        settings.isPresented
-            && workspace.showsMessengerChrome
-            && session.accountScope?.account.id == workspace.activeAccount?.id
-            && session.accountScope?.account.id == settings.accountID
+        settings.isPresented(in: session.accountScope)
     }
 
     private var productScreen: ProductScreen? {
@@ -848,10 +845,7 @@ private struct ConversationView: View {
                 } else if workspace.isGroupDetailsPresented || workspace.contactDetailsTarget != nil {
                     // At once, not sliding: the pane's content is gone on the first frame of a
                     // slide, which would only widen the chat over an empty strip (M-148).
-                    var transaction = Transaction(animation: nil)
-                    transaction.disablesAnimations = true
-                    InspectorCollapse.collapseNow(in: NSApp.keyWindow)
-                    withTransaction(transaction) { workspace.closeGroupDetails() }
+                    InspectorCollapse.closeChatInfo(in: ConversationWindowIdentity.window, workspace: workspace)
                 }
             }
         )
