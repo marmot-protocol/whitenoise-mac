@@ -175,10 +175,9 @@ import Testing
         #expect(workspace.newChatName == "Field Notes")
         #expect(workspace.newChatRecipients == [member])
 
-        // Back lives in the sidebar's window toolbar, which this borderless host window does not
-        // show, so the test runs Back's own route: it returns to the member picker while
-        // preserving the staged draft.
-        workspace.composeGoBack()
+        // Click the round Back control in the pane header and keep the staged group draft.
+        let backRadius = WNPillFieldMetrics.height(for: .large) / 2
+        host.click(at: CGPoint(x: MessagesLayout.sidebarListRowInset + backRadius, y: 8 + backRadius))
         #expect(await host.settle { workspace.composePane == .chooseMembers })
         #expect(workspace.isNewChatComposerVisible)
         #expect(workspace.newChatName == "Field Notes")

@@ -3198,11 +3198,15 @@ struct GroupsTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func returnDoesNotInviteWhileANameSearchIsInTheField() {
-        // Stage Alice, type "bo" for Bob, press Return: that must not invite Alice alone.
-        #expect(!GroupInviteStaging.returnInvites(query: "bo", isIdentifier: false))
-        #expect(GroupInviteStaging.returnInvites(query: "", isIdentifier: false))
-        #expect(GroupInviteStaging.returnInvites(query: "npub1carol", isIdentifier: true))
+    @Test func returnInvitesOnlyWhenItDoesNotBelongToARecipientRowOrANameSearch() {
+        #expect(!GroupInviteStaging.returnInvites(query: "bo", isIdentifier: false, hasHighlightedRow: false))
+        #expect(GroupInviteStaging.returnInvites(query: "", isIdentifier: false, hasHighlightedRow: false))
+        #expect(GroupInviteStaging.returnInvites(query: "npub1carol", isIdentifier: true, hasHighlightedRow: false))
+
+        // The first staged person cleared the query. Return after reaching a second row belongs
+        // to that row, so it cannot send the first person's invitation.
+        #expect(!GroupInviteStaging.returnInvites(query: "", isIdentifier: false, hasHighlightedRow: true))
+        #expect(!GroupInviteStaging.returnInvites(query: "npub1carol", isIdentifier: true, hasHighlightedRow: true))
     }
 
     @MainActor

@@ -186,7 +186,8 @@ struct GroupAddMembersSheet: View {
 
     private var returnInvites: Bool {
         let query = workspace.newChatQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        return GroupInviteStaging.returnInvites(query: query, isIdentifier: pendingIdentifier != nil)
+        return GroupInviteStaging.returnInvites(
+            query: query, isIdentifier: pendingIdentifier != nil, hasHighlightedRow: keyboard.highlightedID != nil)
     }
 
     private var inviteLabel: String {
