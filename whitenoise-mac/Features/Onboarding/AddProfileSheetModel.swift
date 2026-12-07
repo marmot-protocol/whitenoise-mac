@@ -29,17 +29,6 @@ final class AddProfileSheetModel {
         presentationID != nil && workspace.canLeaveAccountOnboarding
     }
 
-    func signIn(in workspace: WorkspaceState, session: SessionState, presentationID: UUID) async {
-        let unlinked = await workspace.login { accountIdHex in
-            guard workspace.activeAccount?.accountIdHex == accountIdHex,
-                self.didFinishSignIn(in: workspace, presentationID: presentationID),
-                let scope = session.accountScope, scope.account.accountIdHex == accountIdHex
-            else { return }
-            scope.onboarding.resumeAfterCancelledSignIn()
-        }
-        if let unlinked { session.deviceUnlinks.present(unlinked) }
-    }
-
     /// Only a successful Sign In can hand its unfinished checkpoint to the sheet. The active
     /// identity can also change before Sign Up finishes, or when a different device signs out.
     @discardableResult
