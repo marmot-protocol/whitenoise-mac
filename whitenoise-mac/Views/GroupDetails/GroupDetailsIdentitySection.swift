@@ -21,6 +21,7 @@ struct GroupDetailsIdentitySection: View {
     let chat: ChatItem
     let snapshot: GroupDetailsSnapshot
     let permissions: GroupDetailsPermissions
+    /// Opens Edit Group Info: the picture, name and description together.
     let onEditProfile: () -> Void
     /// A direct chat's peer: their public key for the copyable pill under the name, their published
     /// name while a nickname hides it, and whether Follow can be offered yet.
@@ -48,7 +49,7 @@ struct GroupDetailsIdentitySection: View {
                     title: snapshot.headerTitle(rememberedPeerName: chat.rememberedDirectPeerTitle),
                     subtitle: subtitle,
                     description: snapshot.description,
-                    onEditImage: permissions.canEditProfile ? { presentGroupImagePicker() } : nil
+                    onEditImage: permissions.canEditProfile ? onEditProfile : nil
                 ) {
                     ProfileImageAvatarView(
                         seed: chat.avatarSeed,
@@ -97,9 +98,5 @@ struct GroupDetailsIdentitySection: View {
         return directPeer?.publishedNameUnderNickname.map {
             String(format: L10n.string("Name from profile: %@"), PeerDisplayText.templateFragment($0))
         }
-    }
-
-    private func presentGroupImagePicker() {
-        workspace.showGroupImagePicker(for: chat)
     }
 }

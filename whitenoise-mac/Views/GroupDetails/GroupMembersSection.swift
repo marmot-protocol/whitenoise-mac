@@ -10,7 +10,6 @@
 import SwiftUI
 
 struct GroupMembersSection: View {
-    @Environment(WorkspaceState.self) private var workspace
     let members: [GroupMemberItem]
     /// Keyed by member id; a member without an entry draws initials.
     var avatars: [String: GroupMemberAvatar] = [:]
@@ -71,10 +70,6 @@ struct GroupMembersSection: View {
                 }
             }
         }
-        // Each row's menu offers Follow or Unfollow only once the relationship is known. The same
-        // network-free read of the account's follow list New Chat makes settles every member at
-        // once, where the profile used to read one person as it opened.
-        .task { await workspace.refreshFollowedAccounts() }
     }
 }
 

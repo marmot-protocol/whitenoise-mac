@@ -460,7 +460,10 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
         /// transcript marks where messages stop being copied from another device.
         importedAbove: MessageImportSource? = nil,
         /// Where the row sits in its run of messages from one person (`MessageClusterProjection`).
-        cluster: MessageClusterPosition = .standalone
+        cluster: MessageClusterPosition = .standalone,
+        /// The reader opened this long message with "Read more". Part of the row's value so the
+        /// table re-measures the row when it opens.
+        isBodyExpanded: Bool = false
     )
     case loadingNewer(isLoading: Bool)
     case pending(PendingOutgoingMessageRow, cluster: MessageClusterPosition = .standalone)
@@ -475,10 +478,22 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
         }
     }
 
+    /// A message the reader just opened with "Read more" grows downward from where its top is,
+    /// even at the foot of the transcript, so reading continues from where the preview stopped
+    /// (`TranscriptTableView.holdsTop`). A search match is opened by the search instead
+    /// (`ConversationViewModel.searchMatchDidChange(to:)`), and is already drawn whole: the search
+    /// places it on screen itself, so it holds nothing.
+    static func holdsTop(from old: TranscriptRow, to new: TranscriptRow) -> Bool {
+        guard case .message(_, _, let oldHighlight, _, _, _, let wasExpanded) = old,
+            case .message(_, _, let newHighlight, _, _, _, let isExpanded) = new
+        else { return false }
+        return !wasExpanded && isExpanded && oldHighlight == nil && newHighlight == nil
+    }
+
     var id: String {
         switch self {
         case .loadingOlder: "transcript-loading-older"
-        case .message(let item, _, _, _, _, _): item.message.id
+        case .message(let item, _, _, _, _, _, _): item.message.id
         case .loadingNewer: "transcript-loading-newer"
         case .pending(let row, _): "transcript-pending-\(row.id.uuidString)"
         case .footer: "transcript-footer"
@@ -490,11 +505,12 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
         case (.loadingOlder(let a), .loadingOlder(let b)), (.loadingNewer(let a), .loadingNewer(let b)):
             return a == b
         case (
-            .message(let a, let dividerA, let matchA, let contextA, let importedA, let clusterA),
-            .message(let b, let dividerB, let matchB, let contextB, let importedB, let clusterB)
+            .message(let a, let dividerA, let matchA, let contextA, let importedA, let clusterA, let expandedA),
+            .message(let b, let dividerB, let matchB, let contextB, let importedB, let clusterB, let expandedB)
         ):
             return a.message == b.message && a.dayLabel == b.dayLabel && dividerA == dividerB
                 && matchA == matchB && contextA == contextB && importedA == importedB && clusterA == clusterB
+                && expandedA == expandedB
         case (.pending(let a, let clusterA), .pending(let b, let clusterB)):
             return a == b && clusterA == clusterB
         case (.footer(let a), .footer(let b)):
@@ -513,6 +529,7 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
         searchMatchMessageId: String?,
         searchHighlight: MessageSearchHighlight?,
         context: TranscriptRowContext,
+        expandedBodies: ExpandedMessageBodies = ExpandedMessageBodies(),
         footerHeight: CGFloat = 28
     ) -> [TranscriptRow] {
         rows(
@@ -523,6 +540,7 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
             searchMatchMessageId: searchMatchMessageId,
             searchHighlight: searchHighlight,
             context: context,
+            expandedBodies: expandedBodies,
             footerHeight: footerHeight
         )
     }
@@ -535,6 +553,7 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
         searchMatchMessageId: String? = nil,
         searchHighlight: MessageSearchHighlight? = nil,
         context: TranscriptRowContext,
+        expandedBodies: ExpandedMessageBodies = ExpandedMessageBodies(),
         footerHeight: CGFloat = 28
     ) -> [TranscriptRow] {
         var rows: [TranscriptRow] = []
@@ -549,7 +568,8 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
                     showsUnreadDivider: item.message.id == unreadDividerMessageId,
                     searchHighlight: item.message.id == searchMatchMessageId ? searchHighlight : nil,
                     context: context,
-                    importedAbove: importSource == nil ? previousImport : nil
+                    importedAbove: importSource == nil ? previousImport : nil,
+                    isBodyExpanded: expandedBodies.contains(item.message.id)
                 ))
             previousImport = importSource
         }
@@ -563,7 +583,7 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
     /// What this row groups as, or nil when it breaks a run of messages.
     private var clusterEntry: MessageClusterProjection.Entry? {
         switch self {
-        case .message(let item, let showsUnreadDivider, _, _, let importedAbove, _):
+        case .message(let item, let showsUnreadDivider, _, _, let importedAbove, _, _):
             MessageClusterProjection.Entry(
                 message: item.message,
                 followsBoundary: showsUnreadDivider || importedAbove != nil
@@ -577,14 +597,17 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
 
     private func placed(in cluster: MessageClusterPosition) -> TranscriptRow {
         switch self {
-        case .message(let item, let showsUnreadDivider, let searchHighlight, let context, let importedAbove, _):
+        case .message(
+            let item, let showsUnreadDivider, let searchHighlight, let context, let importedAbove, _, let isBodyExpanded
+        ):
             .message(
                 item,
                 showsUnreadDivider: showsUnreadDivider,
                 searchHighlight: searchHighlight,
                 context: context,
                 importedAbove: importedAbove,
-                cluster: cluster
+                cluster: cluster,
+                isBodyExpanded: isBodyExpanded
             )
         case .pending(let row, _):
             .pending(row, cluster: cluster)
@@ -598,7 +621,7 @@ nonisolated enum TranscriptRow: Identifiable, Equatable {
     var verticalInsets: (top: CGFloat, bottom: CGFloat) {
         let cluster: MessageClusterPosition
         switch self {
-        case .message(_, _, _, _, _, let position), .pending(_, let position):
+        case .message(_, _, _, _, _, let position, _), .pending(_, let position):
             cluster = position
         case .loadingOlder, .loadingNewer, .footer:
             return (Self.standardInset, Self.standardInset)
@@ -639,7 +662,8 @@ private struct TranscriptRowCell: View {
             case .loadingOlder(let isLoading), .loadingNewer(let isLoading):
                 TimelinePageLoadingRow(isLoading: isLoading)
             case .message(
-                let item, let showsUnreadDivider, let searchHighlight, let context, let importedAbove, let cluster
+                let item, let showsUnreadDivider, let searchHighlight, let context, let importedAbove, let cluster,
+                let isBodyExpanded
             ):
                 VStack(spacing: 12) {
                     if let importedAbove {
@@ -663,6 +687,7 @@ private struct TranscriptRowCell: View {
                         timestampReferenceDate: timestampReferenceDate,
                         timestampLocale: locale,
                         cluster: cluster,
+                        isBodyExpanded: isBodyExpanded,
                         onOpenImageGallery: onOpenImageGallery,
                         onNavigateToMessage: onNavigateToMessage
                     )
@@ -827,13 +852,16 @@ private struct ConversationView: View {
             get: { wantsInspector && isInspectorShown },
             set: { presented in
                 if presented {
-                    // Chat Info opens only from its toolbar button and menu command, which open it
+                    // Chat Info opens only from its toolbar and menu actions, which open it
                     // directly. This setter is reached when AppKit shows the collapsed column on its
                     // own: a drag from the window's edge where its hidden divider sits, or the window
                     // growing again after a resize collapsed it. That opened Chat Info by accident,
                     // so the column is put back instead.
-                    guard !wantsInspector else { return }
-                    DispatchQueue.main.async { InspectorCollapse.collapseNow(in: NSApp.keyWindow) }
+                    guard !wantsInspector, let window = ConversationWindowIdentity.window else { return }
+                    DispatchQueue.main.async { [weak window] in
+                        guard !wantsInspector else { return }
+                        InspectorCollapse.collapseNow(in: window)
+                    }
                 } else if workspace.isGroupDetailsPresented || workspace.contactDetailsTarget != nil {
                     // At once, not sliding: the pane's content is gone on the first frame of a
                     // slide, which would only widen the chat over an empty strip (M-148).
@@ -893,6 +921,7 @@ private struct ConversationView: View {
             searchMatchMessageId: searchMatchMessageId,
             searchHighlight: searchHighlight,
             context: rowContext,
+            expandedBodies: model.expandedBodies,
             footerHeight: workspace.isTimelineSelectionMode ? 28 : max(28, floatingComposerHeight + 10)
         )
         let threadRows = openThreadId.map { id in
@@ -901,6 +930,7 @@ private struct ConversationView: View {
                 searchMatchMessageId: searchMatchMessageId,
                 searchHighlight: searchHighlight,
                 context: rowContext,
+                expandedBodies: model.expandedBodies,
                 footerHeight: workspace.isTimelineSelectionMode ? 28 : max(28, floatingComposerHeight + 10)
             )
         }
@@ -923,20 +953,21 @@ private struct ConversationView: View {
             },
             isDecliningInvite: workspace.isDecliningGroupInvite,
             isAcceptingInvite: workspace.isAcceptingGroupInvite,
-            measuredHeight: $floatingComposerHeight
-        ) {
-            if agentTranscript.hasAgentActivity || model.agents.failure != nil {
-                AgentActivityBar(
-                    runningTurn: agentTranscript.runningTurn,
-                    session: agentTranscript.session,
-                    waitingCount: agentTranscript.waiting.count,
-                    failure: model.agents.failure,
-                    actions: agentActions,
-                    onDismissFailure: model.agents.dismissFailure
-                )
+            measuredHeight: $floatingComposerHeight,
+            composer: {
+                if agentTranscript.hasAgentActivity || model.agents.failure != nil {
+                    AgentActivityBar(
+                        runningTurn: agentTranscript.runningTurn,
+                        session: agentTranscript.session,
+                        waitingCount: agentTranscript.waiting.count,
+                        failure: model.agents.failure,
+                        actions: agentActions,
+                        onDismissFailure: model.agents.dismissFailure
+                    )
+                }
+                composerControls
             }
-            composerControls
-        }
+        )
 
         ZStack {
             VStack(spacing: 0) {
@@ -963,9 +994,10 @@ private struct ConversationView: View {
                             // pickers draw over it, and centred in the space above the footer.
                             if !hasTranscriptMessages {
                                 ConversationPlaceholder(
-                                    isLoading: isLoadingInitialPage, isAwaitingInvitation: chat.pendingConfirmation)
-                                    .padding(.bottom, nativeScrollEdges ? floatingComposerHeight : 0)
-                                    .allowsHitTesting(false)
+                                    isLoading: isLoadingInitialPage, isAwaitingInvitation: chat.pendingConfirmation
+                                )
+                                .padding(.bottom, nativeScrollEdges ? floatingComposerHeight : 0)
+                                .allowsHitTesting(false)
                             }
 
                             // From macOS 26 the table runs under the toolbar, so messages scroll
@@ -1003,6 +1035,7 @@ private struct ConversationView: View {
                                     // request.
                                     contentID: openThreadId.map { "\(chat.id)/\($0)" } ?? chat.id,
                                     anchorsPosition: \.anchorsPosition,
+                                    holdsTop: TranscriptRow.holdsTop(from:to:),
                                     cell: { row in
                                         TranscriptRowCell(
                                             row: row,
@@ -1127,6 +1160,9 @@ private struct ConversationView: View {
                     workspace.completePendingMessageNavigation(target)
                 }
                 .focusedSceneValue(\.conversationSearch, searchCommand)
+                .onChange(of: model.search.isActive ? model.search.currentMatchMessageId : nil) { _, messageId in
+                    model.searchMatchDidChange(to: messageId)
+                }
                 .onChange(of: model.search.navigation) { _, navigation in
                     guard let navigation else { return }
                     revealSearchMatch(navigation)
@@ -2332,14 +2368,11 @@ private struct ConversationFooter<Composer: View>: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 14)
-                // M-17: the centered invite prompt (and the blocked footer beside it) has no field
-                // or card of its own, so the footer's
-                // standard surface runs to the conversation's sides and bottom and keeps scrolled
-                // messages out from under its text. Inside the measured footer, so the reserved
-                // height still covers it.
+                // The native bottom accessory supplies the scroll edge. Earlier systems need
+                // a surface behind the invitation actions to keep scrolled messages out.
                 .background {
-                    if PendingGroupInviteComposerNotice.isShown(for: chat, isBlockedDirectPeer: isBlockedDirectPeer)
-                        || isBlockedDirectPeer
+                    if !ConversationScrollEdges.areNative, chat.pendingConfirmation,
+                        chat.lifecycle.allowsMessaging, !chat.isNoLongerMember
                     {
                         MessagesComposerBarBackground()
                             .ignoresSafeArea(edges: .bottom)
