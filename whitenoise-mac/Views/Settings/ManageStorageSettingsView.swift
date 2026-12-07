@@ -486,8 +486,7 @@ private struct ManageStorageAccountAttachmentsTable: View {
 
     var body: some View {
         Table(rows, selection: $selection) {
-            // The names give way, so the date and the size always fit the Settings pane: the
-            // sizes are what this page is for (#1110).
+            // Give the size and localized date room before the file and chat names (#1110).
             TableColumn(L10n.string("File")) { row in
                 ManageStorageAttachmentNameCell(row: row)
             }
@@ -505,7 +504,7 @@ private struct ManageStorageAccountAttachmentsTable: View {
             TableColumn(L10n.string("Received")) { row in
                 ManageStorageReceivedCell(text: row.receivedText)
             }
-            .width(ManageStorageTableLayout.receivedWidth)
+            .width(min: ManageStorageTableLayout.minimumReceivedWidth, ideal: ManageStorageTableLayout.idealReceivedWidth)
 
             TableColumn(L10n.string("Storage Used")) { row in
                 ManageStorageAttachmentSizeCell(
@@ -544,7 +543,7 @@ private struct ManageStorageChatAttachmentsTable: View {
             TableColumn(L10n.string("Received")) { row in
                 ManageStorageReceivedCell(text: row.receivedText)
             }
-            .width(ManageStorageTableLayout.receivedWidth)
+            .width(min: ManageStorageTableLayout.minimumReceivedWidth, ideal: ManageStorageTableLayout.idealReceivedWidth)
 
             TableColumn(L10n.string("Storage Used")) { row in
                 ManageStorageAttachmentSizeCell(
@@ -567,10 +566,10 @@ private struct ManageStorageChatAttachmentsTable: View {
     }
 }
 
-/// The date and size columns keep one width, so only the name columns give way in the
-/// Settings pane (about 480 points beside the sidebar).
+/// Reserve room for localized abbreviated dates and allow the user to widen their column.
 private enum ManageStorageTableLayout {
-    static let receivedWidth: CGFloat = 78
+    static let minimumReceivedWidth: CGFloat = 104
+    static let idealReceivedWidth: CGFloat = 112
     static let sizeWidth: CGFloat = 96
 }
 
