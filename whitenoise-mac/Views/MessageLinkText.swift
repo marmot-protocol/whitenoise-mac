@@ -119,13 +119,12 @@ extension Text {
     /// stay clickable, and the emoji inside each run still draw as images.
     static func markingLinks(_ text: AttributedString, glyphs: CustomEmojiGlyphs = .none) -> Text {
         var result: Text?
-        for (link, range) in text.runs[\.link] {
+        let segments = text.runs[AttributeScopes.FoundationAttributes.LinkAttribute.self, MarkdownMentionAttribute.self]
+        for (link, isMention, range) in segments {
             var segment = CustomEmojiTextBuilder.text(AttributedString(text[range]), glyphs: glyphs)
             if link != nil {
                 segment = segment.customAttribute(MessageLinkRunAttribute())
-                // A mention is the one link with no underline of its own (the display model
-                // underlines every other link): semibold, on a pill.
-                if text[range].underlineStyle == nil {
+                if isMention == true {
                     segment = segment.fontWeight(.semibold).customAttribute(MessageMentionRunAttribute())
                 }
             }

@@ -598,11 +598,8 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(!structured.supportsInlineMetadata)
     }
 
-    /// A mention is colored by the palette, not by which bubble it lands in — that is the property
-    /// that let the fill-dependent chip go away. The row's attributed string is built once here,
-    /// off-main and never rewritten during a body pass, so this also pins that a sent and a
-    /// received copy of the same mention come out identical.
-    @Test func mentionTakesTheMentionColorRegardlessOfBubbleDirection() {
+    /// The display model supplies a tappable profile reference. The bubble draws its weight and pill.
+    @Test func mentionKeepsItsProfileLinkAndInheritsTheBubbleColor() {
         let npub = "npub1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq0l5v8"
         let tokens = MarkdownDocumentFfi(
             blocks: [
@@ -627,10 +624,10 @@ struct TimelineTests: WorkspaceTestSupport {
 
         for isOutgoing in [true, false] {
             let run = mentionRun(isOutgoing: isOutgoing)
+            #expect(run?.link == URL(string: "nostr:\(npub)"))
+            #expect(run?[MarkdownMentionAttribute.self] == true)
+            #expect(run?.underlineStyle == nil)
             #expect(run?.foregroundColor == nil)
-            #expect(run?.inlinePresentationIntent?.contains(.stronglyEmphasized) == true)
-            // No background chip in either direction; the chip is what used to have to know the
-            // fill, and reintroducing one is the regression this guards.
             #expect(run?.backgroundColor == nil)
         }
     }
