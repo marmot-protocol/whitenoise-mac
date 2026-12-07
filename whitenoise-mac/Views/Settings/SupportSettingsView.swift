@@ -28,7 +28,7 @@ struct SupportSettingsView<Conversation: View>: View {
                                 SupportLinksMenu()
                             }
                         }
-                } else if model.shouldOpenAutomatically(chatId) {
+                } else if model.shouldOpenAutomatically {
                     SupportChatIntroView(action: nil, onAction: {})
                         .task(id: chatId) { model.open(chatId, from: source) }
                 } else {

@@ -17,13 +17,17 @@ struct SupportChatTests {
     /// What `FakeMarmotRuntime.normalizeMemberRef` answers for a reference it was not taught.
     nonisolated private static let supportAccountIdHex = "alice1234567890alice1234567890alice1234567890alice1234567890"
 
-    private static func directChat(_ id: String, peer: String = supportAccountIdHex) -> ChatItem {
+    private static func directChat(
+        _ id: String,
+        peer: String = supportAccountIdHex,
+        updatedAt: Date = .now
+    ) -> ChatItem {
         ChatItem(
             id: id,
             title: "White Noise Support",
             subtitle: "",
             preview: "",
-            updatedAt: .now,
+            updatedAt: updatedAt,
             avatarSeed: peer,
             directPeerAccountIdHex: peer,
             pictureURL: nil,
@@ -97,15 +101,37 @@ struct SupportChatTests {
         await model.resolveContact()
         let chatId = try #require(model.supportChatId(from: source))
         #expect(chatId == "support-dm")
-        #expect(model.shouldOpenAutomatically(chatId))
+        #expect(model.shouldOpenAutomatically)
         model.open(chatId, from: source)
 
         #expect(state.selection == .chat("support-dm"))
-        #expect(!model.shouldOpenAutomatically(chatId))
+        #expect(!model.shouldOpenAutomatically)
         #expect(runtime.startDirectConversationPeers.isEmpty)
 
         model.leave(from: source)
         #expect(state.selection == .chat("project"))
+    }
+
+    @Test func aNewPreferredSupportChatDoesNotPullBackAnExplicitSelection() async throws {
+        let (state, runtime, accountId) = try await Self.workspace()
+        let project = Self.groupChat("project")
+        let first = Self.directChat("first-support", updatedAt: Date(timeIntervalSince1970: 100))
+        state.upsertChat(project, forAccountId: accountId)
+        state.upsertChat(first, forAccountId: accountId)
+        state.selectChat(first)
+        let source = SupportChatSource.workspace(state)
+        let model = SupportChatViewModel(pubkey: Self.supportKey, runtime: runtime)
+        await model.resolveContact()
+        model.didShow(first.id)
+
+        state.selectChat(project)
+        let second = Self.directChat("second-support", updatedAt: Date(timeIntervalSince1970: 200))
+        state.upsertChat(second, forAccountId: accountId)
+        let preferred = try #require(model.supportChatId(from: source))
+        #expect(preferred == "second-support")
+        #expect(!model.shouldOpenAutomatically)
+        model.open(preferred, from: source)
+        #expect(state.selection == .chat(preferred))
     }
 
     /// Start Chat is the consent to create it, through the app's ordinary direct-chat start. The

@@ -140,9 +140,9 @@ final class SupportChatViewModel {
         openedChatId = chatId
     }
 
-    /// Whether this appearance has yet to open the support chat on its own.
-    func shouldOpenAutomatically(_ chatId: String) -> Bool {
-        openedChatId != chatId
+    /// Only the first Support conversation shown during a visit opens automatically.
+    var shouldOpenAutomatically: Bool {
+        openedChatId == nil
     }
 
     /// Opens the existing support chat. Never creates a chat, sends anything, or unarchives one:
