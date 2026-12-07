@@ -411,21 +411,58 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(!state.isGroupDetailsPresented)
     }
 
-    @Test func detailsPaneHeadersPlaceBackButtonAtLeadingEdge() throws {
-        // The chat info and profile inspector headers draw their return/close action at the
-        // leading edge via `GroupDetailsTopBar`, before `Spacer(`.
-        let header = try SourceContract.viewBody("GroupDetailsTopBar")
-        let backIndex = try #require(header.range(of: "systemImage: backSymbol")?.lowerBound)
-        let spacerIndex = try #require(header.range(of: "Spacer(")?.lowerBound)
-        #expect(backIndex < spacerIndex, "the back button must sit before the spacer")
+    @MainActor
+    @Test(arguments: [false, true])
+    func profileHeaderCollapsesOnlyAStandaloneInspector(returnsToGroupInfo: Bool) async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        let details = groupDetailsFixture(selfAccountIdHex: account.accountIdHex)
+        runtime.installGroupDetails(details)
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        if returnsToGroupInfo {
+            let chat = try #require(state.activeChats.first { $0.id == details.group.groupIdHex })
+            state.selectChat(chat)
+            await state.showGroupDetails(for: chat)
+        }
+        await state.showContactDetails(accountIdHex: "alice", displayName: "Alice", pictureURL: nil)
+        let contact = try #require(state.contactDetailsTarget)
+        try #require(state.isGroupDetailsPresented == returnsToGroupInfo)
 
-        // The profile hands that bar to `.inspectorTopBar`, which pins it above the form's rows,
-        // and its back control closes the profile (back to chat info when it was pushed).
-        let contactBody = try SourceContract.viewBody("ContactDetailsView")
-        let insetIndex = try #require(contactBody.range(of: ".inspectorTopBar {")?.upperBound)
-        let topBarIndex = try #require(contactBody.range(of: "GroupDetailsTopBar(")?.lowerBound)
-        #expect(insetIndex <= topBarIndex, "the profile's header must be the inspector's top bar")
-        #expect(contactBody.contains("onBack: { workspace.closeContactDetails() }"))
+        let profile = NSHostingController(
+            rootView: ContactDetailsView(
+                contact: contact,
+                blockedUsersModel: BlockedUsersViewModel(accountRef: account.accountIdHex, runtime: runtime),
+                returnsToGroupInfo: state.isGroupDetailsPresented
+            )
+            .environment(state)
+            .environment(SessionState()))
+        let windowSize = CGSize(width: 960, height: 640)
+        let host = HostedViewWindow(Color.clear, size: windowSize)
+        defer { host.close() }
+
+        let transcript = NSViewController()
+        transcript.view = NSView()
+        let split = NSSplitViewController()
+        split.splitView.isVertical = true
+        split.addSplitViewItem(NSSplitViewItem(viewController: transcript))
+        let inspector = NSSplitViewItem(inspectorWithViewController: profile)
+        split.addSplitViewItem(inspector)
+        host.window.contentViewController = split
+        host.window.setContentSize(windowSize)
+        split.splitView.setPosition(620, ofDividerAt: 0)
+        try #require(await host.settle { profile.view.bounds.width > 200 && !inspector.isCollapsed })
+
+        let frame = profile.view.convert(profile.view.bounds, to: nil)
+        let windowHeight = try #require(host.window.contentView?.bounds.height)
+        let previous = ConversationWindowIdentity.window
+        ConversationWindowIdentity.window = host.window
+        defer { ConversationWindowIdentity.window = previous }
+        host.click(at: CGPoint(x: frame.minX + 25, y: windowHeight - frame.maxY + 21))
+
+        #expect(state.contactDetailsTarget == nil)
+        #expect(state.isGroupDetailsPresented == returnsToGroupInfo)
+        #expect(inspector.isCollapsed == !returnsToGroupInfo)
     }
 
     @MainActor
