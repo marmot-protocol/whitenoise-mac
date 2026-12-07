@@ -43,15 +43,6 @@ import SwiftUI
 struct OnboardingSignUpView: View {
     @Environment(WorkspaceState.self) private var workspace
 
-    /// Whether the pane scrolls once it outgrows the window — always, in the app. Tests measuring
-    /// the pane's natural height turn it off: an `ImageRenderer` sizes a scroll view by rules that
-    /// are not the column's, so the height of the column itself is what they need.
-    private let scrollsWhenShort: Bool
-
-    init(scrollsWhenShort: Bool = true) {
-        self.scrollsWhenShort = scrollsWhenShort
-    }
-
     private var isCreating: Bool {
         workspace.authenticationActivity == .signUp
     }

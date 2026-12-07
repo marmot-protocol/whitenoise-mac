@@ -55,7 +55,7 @@ private struct AccountSetupChecklistPane: View {
         OnboardingScaffold(
             // Hidden, not disabled, while a command runs or the cancellation finishes: the header
             // row keeps its height either way, and there is nothing for the control to do.
-            exit: model.canStartSessionCommand ? .cancel { Task { await model.cancel() } } : nil,
+            exit: model.canStartSessionCommand ? .cancelSignIn { Task { await model.cancel() } } : nil,
             maximumHeroToContentSpacing: OnboardingLayout.accountSetupHeroToContentSpacing,
             hero: { WhiteNoiseMarkView(width: OnboardingLayout.accountSetupMarkWidth) },
             content: {

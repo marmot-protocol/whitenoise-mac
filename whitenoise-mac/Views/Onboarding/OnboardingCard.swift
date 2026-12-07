@@ -126,14 +126,22 @@ private struct OnboardingCardWindowStyle: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { cardSize = $0 }
+            .onGeometryChange(for: CGSize.self) {
+                $0.size
+            } action: {
+                cardSize = $0
+            }
             // Under the hidden title bar: the card starts at the window's top edge, with no strip
             // of title bar above it. Pulled up by the title bar's safe area rather than ignoring
             // it, because SwiftUI sizes the window as the content plus that inset, and the window
             // has to come out the card's size.
             .padding(.top, -titlebarInset)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.top } action: { titlebarInset = $0 }
+            .onGeometryChange(for: CGFloat.self) {
+                $0.safeAreaInsets.top
+            } action: {
+                titlebarInset = $0
+            }
             .toolbar(removing: .title)
             .toolbarVisibility(.hidden, for: .windowToolbar)
             .background { OnboardingCardWindowAccessor(cardSize: cardSize) }

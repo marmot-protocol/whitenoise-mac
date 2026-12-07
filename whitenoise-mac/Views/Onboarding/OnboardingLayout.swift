@@ -114,10 +114,6 @@ enum OnboardingLayout {
     /// heading.
     static let paneHeadingFont: Font = .title2.weight(.semibold)
 
-    /// The sign-up pane's heading over the avatar: the setup profile step's heading style, since
-    /// the two stand over the same form.
-    static let signUpHeadingFont: Font = .title3.weight(.semibold)
-
     /// Between the mark and the title under it, and the title and its secondary line.
     static let heroMarkToTitleSpacing: CGFloat = 16
     static let heroTitleToSubtitleSpacing: CGFloat = 6
@@ -157,10 +153,6 @@ enum OnboardingLayout {
     /// It is well above the 10pt between the avatar and its own pill, so the pill still reads as
     /// belonging to the avatar rather than to the box under it.
     static let signUpHeroToContentSpacing: CGFloat = 20
-
-    /// Between the sign-up pane's heading and the avatar under it: the setup profile step's gap
-    /// between its heading and the same avatar, so the two screens stack alike.
-    static let signUpHeadingToAvatarSpacing: CGFloat = 16
 
     /// Between the avatar and the `Add photo` pill under it. `wn-ios-prototype` uses a bare
     /// `.padding(.top)` — the system's 16 on a phone — and the pill here is the smaller of the
