@@ -70,6 +70,9 @@ extension View {
     /// scoped to the popover's own window rather than the main conversation window.
     func pickerEscapeHandler(_ action: @escaping () -> Void) -> some View {
         background {
+            ComposerPanelEscapeAction(action: action)
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
             Button(action: action) { EmptyView() }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.cancelAction)

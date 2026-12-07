@@ -392,6 +392,20 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
 
 /// A borderless window that can take key, for `ComposerGlassWindow`.
 private final class ComposerGlassPanelWindow: NSPanel {
+    weak var escapeAction: ComposerPanelEscapeAction.ActionView?
+
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .keyDown, event.keyCode == ComposerSurfaceKey.escape,
+            event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty,
+            (firstResponder as? NSTextView)?.hasMarkedText() != true,
+            let escapeAction, escapeAction.window === self
+        {
+            escapeAction.perform()
+        } else {
+            super.sendEvent(event)
+        }
+    }
+
     init(contentRect: NSRect) {
         super.init(contentRect: contentRect, styleMask: [.borderless], backing: .buffered, defer: false)
         isOpaque = false
@@ -404,6 +418,27 @@ private final class ComposerGlassPanelWindow: NSPanel {
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+}
+
+/// A standalone panel hosts the picker inside AppKit glass, outside the conversation's SwiftUI
+/// keyboard-shortcut scope. Route Escape to the currently mounted search, list or detail page.
+struct ComposerPanelEscapeAction: NSViewRepresentable {
+    let action: () -> Void
+
+    final class ActionView: NSView {
+        var perform: () -> Void = {}
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            (window as? ComposerGlassPanelWindow)?.escapeAction = self
+        }
+    }
+
+    func makeNSView(context: Context) -> ActionView { ActionView() }
+
+    func updateNSView(_ view: ActionView, context: Context) {
+        view.perform = action
+    }
 }
 
 /// Key codes the floating surfaces read.
