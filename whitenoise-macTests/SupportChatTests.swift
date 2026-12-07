@@ -15,7 +15,7 @@ import Testing
 struct SupportChatTests {
     private static let supportKey = "npub1support"
     /// What `FakeMarmotRuntime.normalizeMemberRef` answers for a reference it was not taught.
-    private static let supportAccountIdHex = "alice1234567890alice1234567890alice1234567890alice1234567890"
+    nonisolated private static let supportAccountIdHex = "alice1234567890alice1234567890alice1234567890alice1234567890"
 
     private static func directChat(_ id: String, peer: String = supportAccountIdHex) -> ChatItem {
         ChatItem(
@@ -42,7 +42,9 @@ struct SupportChatTests {
             avatarSeed: id,
             pictureURL: nil,
             unreadCount: 0,
-            isDirect: false
+            isDirect: false,
+            hasAuthoritativeConversationKind: true,
+            isAuthoritativeGroup: true
         )
     }
 
@@ -132,6 +134,10 @@ struct SupportChatTests {
 
         let account = try #require(state.activeAccount)
         _ = state.removeChatFromList(chatId: "created-group", forAccountId: account.id)
+        #expect(model.supportChatId(from: source) == nil)
+
+        // An explicitly classified group must never become Support even if its ID was cached.
+        state.upsertChat(Self.groupChat("created-group"), forAccountId: account.id)
         #expect(model.supportChatId(from: source) == nil)
     }
 

@@ -126,10 +126,11 @@ final class SupportChatViewModel {
         ).first {
             return existing.id
         }
+        // The returned direct chat can appear before its row has a peer or a conversation kind.
         guard let startedChatId,
             let row = conversations.active.first(where: { $0.id == startedChatId })
                 ?? conversations.archived.first(where: { $0.id == startedChatId }),
-            row.isDirect, row.selfMembership == .member, row.directPeerAccountIdHex == nil
+            !row.isAuthoritativeGroup, row.selfMembership == .member, row.directPeerAccountIdHex == nil
         else { return nil }
         return row.id
     }
