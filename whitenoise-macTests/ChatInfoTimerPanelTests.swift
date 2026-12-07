@@ -20,17 +20,29 @@ struct ChatInfoTimerPanelTests {
         state.selectChat(chat)
         await state.showGroupDetails(for: chat)
         let snapshot = try #require(state.groupDetailsSnapshot)
-        let host = HostedViewWindow(
-            GroupDetailsQuickActionsRow(
-                chat: chat, groupIdHex: chat.id, isArchived: false,
-                disappearingMessageSecs: snapshot.disappearingMessageSecs, canEditGroup: true
-            )
-            .environment(state)
-            .environment(SessionState())
-            .environment(\.locale, Locale(identifier: "en_US")),
-            size: CGSize(width: 320, height: 70))
-        defer { host.close() }
-        let child = try await openCustomTimer(in: host)
+        let host = HostedViewWindow(Text("Owner"), size: CGSize(width: 320, height: 70))
+        let panel = ChatInfoFloatingPanel()
+        defer {
+            panel.close()
+            host.close()
+        }
+        let anchor = ChatInfoPanelAnchorBox()
+        anchor.view = host.window.contentView
+        let locale = Locale(identifier: "en_US")
+        // NSHostingMenu materializes the actual SwiftUI commands in an NSMenu. Invoke Custom…
+        // directly so the offscreen unit-test window does not need a tracked mouse or key focus.
+        let menu = NSHostingMenu(
+            rootView: DisappearingMenuItems(
+                currentSeconds: snapshot.disappearingMessageSecs, canEdit: true,
+                groupIdHex: chat.id, workspace: state, session: SessionState(),
+                disappearingAnchor: anchor, customDurationPanel: panel
+            ).environment(\.locale, locale))
+        menu.update()
+        let index = menu.indexOfItem(withTitle: L10n.string("Custom…", locale: locale))
+        try #require(index >= 0)
+        menu.performActionForItem(at: index)
+        try #require(await host.settle { host.window.childWindows?.isEmpty == false })
+        let child = try #require(host.window.childWindows?.first)
         let root = try #require(child.contentView)
         let controls = popups(in: root)
         let amount = try #require(controls.first { $0.titleOfSelectedItem == "23" })
@@ -110,38 +122,5 @@ struct ChatInfoTimerPanelTests {
                 windowNumber: window.windowNumber, context: nil, characters: characters,
                 charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
         #expect(window.performKeyEquivalent(with: event))
-    }
-
-    private func openCustomTimer(in host: HostedViewWindow) async throws -> NSWindow {
-        // The group offers Mute, Disappearing and Archive. Click the middle menu, then invoke its
-        // actual Custom… item without moving the pointer into the offscreen unit-test window.
-        let localizedTitle = L10n.string("Custom…", locale: Locale(identifier: "en_US"))
-        let currentTimer = DisappearingCustomDurationUnit.durationLabel(seconds: 23 * 3_600)
-        var selectedCustom = false
-        let token = NotificationCenter.default.addObserver(
-            forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main
-        ) { notification in
-            MainActor.assumeIsolated {
-                guard let menu = notification.object as? NSMenu else { return }
-                let index = menu.indexOfItem(withTitle: localizedTitle)
-                guard index >= 0, menu.item(withTitle: currentTimer) != nil, !selectedCustom else { return }
-                selectedCustom = true
-                DispatchQueue.main.async {
-                    menu.cancelTracking()
-                    menu.performActionForItem(at: index)
-                }
-            }
-        }
-        defer { NotificationCenter.default.removeObserver(token) }
-        // AppKit can ignore a synthetic click just after another menu dismissed. Stop sending
-        // clicks as soon as its native command is selected, so the timer is requested once.
-        let deadline = ContinuousClock.now + .seconds(3)
-        while !selectedCustom, ContinuousClock.now < deadline {
-            host.click(at: CGPoint(x: host.window.frame.width / 2, y: 26))
-            _ = await host.settle(timeout: .seconds(NSEvent.doubleClickInterval)) { selectedCustom }
-        }
-        try #require(selectedCustom)
-        try #require(await host.settle { host.window.childWindows?.isEmpty == false })
-        return try #require(host.window.childWindows?.first)
     }
 }
