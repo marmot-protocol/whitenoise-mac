@@ -178,8 +178,10 @@ final class ChatListFilterMorphPresenter {
             context.duration = ChatListFilterMorphMetrics.handBackDelay
             panel.animator().alphaValue = 0
         } completionHandler: { [weak self, weak panel] in
-            guard let self, let panel, self.panel === panel else { return }
-            self.dismissImmediately()
+            Task { @MainActor [weak self, weak panel] in
+                guard let self, let panel, self.panel === panel else { return }
+                self.dismissImmediately()
+            }
         }
     }
 
