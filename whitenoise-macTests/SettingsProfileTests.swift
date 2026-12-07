@@ -149,34 +149,45 @@ import Testing
         let other = try #require(workspace.signedInAccounts.first { $0.id != active.id })
         let coordinator = SettingsWindowCoordinator(workspace: workspace)
         coordinator.open(at: .appearance)
+        let locale = Locale(identifier: "en")
         let host = HostedViewWindow(
-            ProfileCardFixture(workspace: workspace, coordinator: coordinator),
+            ProfileCardFixture(workspace: workspace, coordinator: coordinator, locale: locale),
             size: CGSize(width: MessagesLayout.settingsSidebarWidth, height: MessagesLayout.settingsWindowSize.height))
         coordinator.register(host.window)
         defer { host.close() }
 
-        let locale = workspace.preferredLocale
         let switchTitle = L10n.string("Switch Profile", locale: locale)
         let addTitle = L10n.string("Add Profile…", locale: locale)
-        try #require(await host.clickLabel(switchTitle))
-        try #require(await host.settleDrawing { DrawnText.contains(other.displayName, in: $0) } != nil)
+        let categoryTitle = SettingsPage.profile.title(in: locale)
+        // The first navigation row is covered by the open panel. Establish both states in this
+        // window, and keep the card's action position so a panel action can never receive its click.
+        let closed = try #require(
+            await host.settleDrawing {
+                DrawnText.bounds(of: categoryTitle, in: $0) != nil && DrawnText.bounds(of: switchTitle, in: $0) != nil
+            })
+        let row = try #require(DrawnText.bounds(of: switchTitle, in: closed))
+        let size = try #require(host.window.contentView?.bounds.size)
+        let cardAction = CGPoint(x: row.midX * size.width, y: (1 - row.midY) * size.height)
+        host.click(at: cardAction)
+        try #require(
+            await host.settleDrawing {
+                DrawnText.contains(other.displayName, in: $0) && DrawnText.bounds(of: categoryTitle, in: $0) == nil
+            } != nil)
         if otherSignsOut {
             // The account list changes while the panel is open. The card must offer Add Profile
             // again, without delivering a stale choice or starting a switch.
             _ = try await runtime.signOut(accountRef: other.accountRef, deleteKeyPackages: false)
             try await workspace.accountRoster.reload(from: runtime)
-            // The identity appears in both the card and the panel. Once the panel is gone,
-            // only the card's name remains, with Add Profile as its action.
             try #require(
                 await host.settleDrawing { drawing in
-                    let words = DrawnText.recognized(in: drawing).split(whereSeparator: \.isWhitespace)
-                    return words.filter { $0 == active.displayName }.count == 1
-                        && !words.contains(Substring(other.displayName)) && DrawnText.contains(addTitle, in: drawing)
+                    guard let add = DrawnText.bounds(of: addTitle, in: drawing) else { return false }
+                    return (row.minY...row.maxY).contains(add.midY)
+                        && DrawnText.bounds(of: categoryTitle, in: drawing) != nil
                 } != nil)
             let addProfile = AddProfileSheetModel()
             coordinator.installAddProfileAction { addProfile.begin(in: workspace) }
             coordinator.installPresentationActions(showSettings: {}, showMain: {})
-            try #require(await host.clickLabel(addTitle))
+            host.click(at: cardAction)
             #expect(await host.settle { addProfile.isPresented(in: workspace) })
             #expect(workspace.activeAccountId == active.id)
         } else {
@@ -185,7 +196,9 @@ import Testing
             #expect(workspace.showsMessengerChrome)
             #expect(
                 await host.settleDrawing { drawing in
-                    DrawnText.contains(other.displayName, in: drawing) && DrawnText.contains(switchTitle, in: drawing)
+                    DrawnText.bounds(of: categoryTitle, in: drawing) != nil
+                        && DrawnText.contains(other.displayName, in: drawing)
+                        && DrawnText.contains(switchTitle, in: drawing)
                         && !DrawnText.contains(active.displayName, in: drawing)
                         && !DrawnText.contains(addTitle, in: drawing)
                 } != nil)
@@ -420,16 +433,18 @@ import Testing
     private struct ProfileCardFixture: View {
         let workspace: WorkspaceState
         let coordinator: SettingsWindowCoordinator
+        let locale: Locale
+
         var body: some View {
             if let account = workspace.activeAccount {
                 SettingsSidebarView(
                     coordinator: coordinator, account: account, devicesAvailable: true,
                     isAccountMutationInProgress: workspace.isAccountMutationInProgress,
-                    preferredLocale: workspace.preferredLocale, signedInAccounts: workspace.signedInAccounts,
+                    preferredLocale: locale, signedInAccounts: workspace.signedInAccounts,
                     onSelectAccount: workspace.selectAccount
                 )
                 .environment(workspace)
-                .environment(\.locale, workspace.preferredLocale)
+                .environment(\.locale, locale)
             }
         }
     }
