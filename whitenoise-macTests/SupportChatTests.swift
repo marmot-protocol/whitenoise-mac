@@ -86,23 +86,27 @@ struct SupportChatTests {
     @Test func startingAnUncachedArchivedSupportChatKeepsItOpenAfterTheNextSnapshot() async throws {
         let (state, runtime, accountId) = try await Self.workspace()
         let account = try #require(state.activeAccount)
-        var archived = messageGroup()
-        archived.archived = true
-        runtime.installGroups([archived])
-        runtime.startDirectConversationReusedGroupId = archived.groupIdHex
+        var direct = groupDetailsFixture(selfAccountIdHex: account.accountIdHex)
+        direct.group.name = ""
+        direct.group.archived = true
+        direct.members.removeAll { !$0.isSelf && $0.memberIdHex != Self.supportAccountIdHex }
+        runtime.installGroupDetails(direct)
+        let chatId = direct.group.groupIdHex
+        runtime.startDirectConversationReusedGroupId = chatId
         let source = SupportChatSource.workspace(state)
         let model = SupportChatViewModel(pubkey: Self.supportKey, runtime: runtime)
         await model.resolveContact()
-        #expect(state.chatItem(accountId: accountId, chatId: archived.groupIdHex) == nil)
+        #expect(state.chatItem(accountId: accountId, chatId: chatId) == nil)
 
         await model.start(from: source)
-        #expect(state.archivedChatItem(accountId: accountId, chatId: archived.groupIdHex) != nil)
-        #expect(state.selection == .chat(archived.groupIdHex))
+        #expect(state.archivedChatItem(accountId: accountId, chatId: chatId) != nil)
+        #expect(state.selection == .chat(chatId))
 
         let snapshot = try await runtime.presentedChatList(accountRef: account.accountRef, includeArchived: true)
         await state.applyPresentedChatListSnapshot(snapshot, account: account)
-        #expect(state.selection == .chat(archived.groupIdHex))
-        #expect(state.archivedChatItem(accountId: accountId, chatId: archived.groupIdHex) != nil)
+        #expect(state.selection == .chat(chatId))
+        #expect(state.archivedChatItem(accountId: accountId, chatId: chatId) != nil)
+        #expect(model.supportChatId(from: source) == chatId)
         #expect(runtime.setGroupArchivedCallCount == 0)
     }
 
