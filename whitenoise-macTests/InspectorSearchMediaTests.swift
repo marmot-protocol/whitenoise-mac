@@ -540,7 +540,9 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         runtime.attachmentLocalAssetResults = [.init(reference: replacement, byteCount: UInt64(photo.count))]
         await model.refreshLocalAssets()
         try #require(await host.settle { projectedAsset == replacement })
-        #expect(!reads.contains(replacement))
+        // Keep the profile open while SwiftUI schedules a task for the new asset and dispatches its read.
+        let readWhileCovered = await host.settle(timeout: .milliseconds(500)) { reads.contains(replacement) }
+        #expect(!readWhileCovered)
 
         workspace.closeContactDetails()
         try #require(await host.settle { reads.contains(replacement) })
