@@ -410,19 +410,17 @@ import Testing
     /// Compare the actual picker with the onboarding secondary button on the same OS.
     /// Native glass can leave the label as the first dark pixel in an ImageRenderer scanline.
     @Test func thePhotoPillWearsThePanesSecondaryTier() throws {
-        let actual = try Self.pickerScanline(of: OnboardingSignUpAvatar())
-        let secondary = try Self.pickerScanline(of: Self.referencePicker(ringed: false))
-        let ringed = try Self.pickerScanline(of: Self.referencePicker(ringed: true))
-        try #require(actual.count == secondary.count && actual.count == ringed.count)
+        let actual = try Self.pickerSample(of: OnboardingSignUpAvatar())
+        let secondary = try Self.pickerSample(of: Self.referencePicker(ringed: false))
+        let ringed = try Self.pickerSample(of: Self.referencePicker(ringed: true))
+        try #require(actual.row.count == secondary.row.count && actual.row.count == ringed.row.count)
 
-        // Only sample positions where adding a ring visibly changed the reference button.
-        let edge = secondary.indices.filter { abs(secondary[$0] - ringed[$0]) > 0.1 }
-        try #require(!edge.isEmpty, "the reference outline must be visible on this renderer")
-        for x in edge {
-            #expect(
-                abs(actual[x] - secondary[x]) < abs(actual[x] - ringed[x]),
-                "the photo picker's edge at column \(x) should match the secondary tier")
-        }
+        // Confirm this renderer can distinguish the old outlined control. Compare the actual
+        // height and complete row with the native button so a plain label cannot pass either.
+        #expect(zip(ringed.row, secondary.row).contains { abs($0 - $1) > 0.1 })
+        #expect(actual.height == secondary.height)
+        let largestDifference = zip(actual.row, secondary.row).map { abs($0 - $1) }.max() ?? 0
+        #expect(largestDifference < 0.02)
     }
 
     private static func referencePicker(ringed: Bool) -> some View {
@@ -494,7 +492,7 @@ import Testing
     }
 
     /// Aligned samples across the middle of the photo control, including both capsule edges.
-    private static func pickerScanline(of hero: some View) throws -> [CGFloat] {
+    private static func pickerSample(of hero: some View) throws -> (height: Int, row: [CGFloat]) {
         let rep = try rasterize(appearance: .aqua) {
             hero
                 .environment(signUpWorkspace())
@@ -507,9 +505,10 @@ import Testing
             (OnboardingLayout.signUpAvatarSize + OnboardingLayout.signUpAvatarToPickerSpacing) * renderScale)
         try #require(pickerTop < rep.pixelsHigh)
         let row = (pickerTop + rep.pixelsHigh) / 2
-        return try (0..<rep.pixelsWide).map { x in
+        let samples = try (0..<rep.pixelsWide).map { x in
             try #require(rep.colorAt(x: x, y: row)?.usingColorSpace(.sRGB)).brightnessComponent
         }
+        return (rep.pixelsHigh - pickerTop, samples)
     }
 
     /// Rasterize `SignUpAvatarView` for `workspace` and assert its ground is `expected`.
