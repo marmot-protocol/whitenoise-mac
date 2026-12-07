@@ -472,30 +472,127 @@ struct SettingsTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func settingsReopensAtLastPageWithFreshHistoryButNeverAtDeleteProfile() {
-        // The coordinator holds its workspace weakly; keep it alive through the last assertion.
-        let workspace = WorkspaceState.preview()
-        defer { withExtendedLifetime(workspace) {} }
+    @Test func settingsReopensAtLastPageWithFreshHistoryButNeverAtDeleteProfile() async throws {
+        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
+        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        await workspace.bootstrap()
+        let session = SessionState()
+        await session.activate(account: workspace.activeAccount, runtime: runtime, connectivityAvailable: true)
+        try #require(session.accountScope != nil)
         let router = SettingsWindowCoordinator(workspace: workspace)
-        let window = ShellTestWindow()
-        let closeWindow = { router.didClose(Notification(name: NSWindow.willCloseNotification, object: window)) }
-        router.open(show: {})
-        router.register(window)
-        router.navigate(to: .relays)
-        router.navigate(to: .appearance)
+        func showSettingsWindow() -> HostedViewWindow {
+            HostedViewWindow(
+                SettingsWindowView(coordinator: router, workspace: workspace, session: session),
+                size: MessagesLayout.settingsWindowSize)
+        }
 
-        closeWindow()
-        #expect(!router.isPresented)
-        router.open(show: {})
-        #expect(router.page == .appearance)
-        #expect(!router.canGoBack)
-        #expect(!router.canGoForward)
+        // AppKit registers the window synchronously. Restore the previous identity before
+        // yielding the main actor so another window's queued focus request keeps its own target.
+        do {
+            let originalWindow = SettingsWindowIdentity.window
+            defer { SettingsWindowIdentity.window = originalWindow }
 
-        router.register(window)
-        router.navigate(to: .deleteProfile)
-        closeWindow()
-        router.open(show: {})
-        #expect(router.page == .overview)
+            // A restored window adopts its account without the menu sending an open action.
+            let first = showSettingsWindow()
+            #expect(router.isPresented)
+            router.navigate(to: .relays)
+            router.navigate(to: .appearance)
+            #expect(router.canGoBack)
+            first.close()
+            #expect(!router.isPresented)
+
+            router.open(show: {})
+            let reopened = showSettingsWindow()
+            #expect(reopened.window.toolbarStyle == .unified)
+            #expect(router.page == .appearance)
+            #expect(!router.canGoBack)
+            #expect(!router.canGoForward)
+            router.navigate(to: .deleteProfile)
+            reopened.close()
+            #expect(!router.isPresented)
+
+            router.open(show: {})
+            #expect(router.page == .profile)
+            #expect(!router.canGoBack)
+        }
+        await session.deactivate()
+    }
+
+    @MainActor
+    @Test func addProfileLeavesAnExistingMainWindowPromptInFront() {
+        let state = WorkspaceState.preview()
+        let router = SettingsWindowCoordinator(workspace: state)
+        var mainRequests = 0
+        router.installPresentationActions(showSettings: {}, showMain: { mainRequests += 1 })
+        router.open(at: .relays)
+        state.isImprovementsPromptPresented = true
+
+        router.beginAddProfile()
+
+        #expect(mainRequests == 1)
+        #expect(router.page == .relays)
+        #expect(router.isPresented)
+        #expect(state.isImprovementsPromptPresented)
+        #expect(state.phase == .ready)
+    }
+
+    @MainActor
+    @Test(arguments: [false, true])
+    func addProfileKeepsTheSheetThroughSetup(returnsToSignedOutProfile: Bool) async throws {
+        let state = WorkspaceState.preview()
+        let nextAccount: AccountItem
+        if returnsToSignedOutProfile {
+            nextAccount = try #require(state.activeAccount)
+            state.accountRoster.markSignedOut(accountId: nextAccount.id)
+        } else {
+            nextAccount = try #require(state.signedInAccounts.first { $0.id != state.activeAccountId })
+        }
+        let sheet = AddProfileSheetModel()
+        sheet.begin(in: state)
+        #expect(!sheet.showsNewProfileSetup(in: state))
+
+        // Sign-in installs the identity before its account-scoped checkpoint arrives.
+        if returnsToSignedOutProfile {
+            try await state.accountRoster.reload(from: FakeMarmotRuntime(accounts: []), including: nextAccount)
+        }
+        state.activeAccountId = nextAccount.id
+        sheet.synchronize(with: state)
+        #expect(sheet.isPresented(in: state))
+        // The same identity change could come from an unlink or a partially completed Sign Up.
+        #expect(!sheet.showsNewProfileSetup(in: state))
+        let presentationID = try #require(sheet.presentationID)
+        sheet.didFinishSignIn(in: state, presentationID: presentationID)
+        #expect(sheet.showsNewProfileSetup(in: state))
+
+        state.phase = .ready
+        sheet.synchronize(with: state)
+        #expect(!sheet.isPresented(in: state))
+    }
+
+    @MainActor
+    @Test func addProfileRejectsAnOlderSheetAndAProfileSignedOutDuringSetup() throws {
+        let state = WorkspaceState.preview()
+        let sheet = AddProfileSheetModel()
+        sheet.begin(in: state)
+        let oldPresentation = try #require(sheet.presentationID)
+        state.leaveAccountOnboarding(returningToSettings: false)
+        sheet.synchronize(with: state)
+
+        sheet.begin(in: state)
+        sheet.didFinishSignIn(in: state, presentationID: oldPresentation)
+        #expect(!sheet.showsNewProfileSetup(in: state))
+        #expect(sheet.coversOrigin(in: state))
+
+        let other = try #require(state.signedInAccounts.first { $0.id != state.activeAccountId })
+        let currentPresentation = try #require(sheet.presentationID)
+        state.activeAccountId = other.id
+        sheet.didFinishSignIn(in: state, presentationID: currentPresentation)
+        #expect(sheet.showsNewProfileSetup(in: state))
+        state.accountRoster.markSignedOut(accountId: other.id)
+        #expect(sheet.isPresented(in: state))
+        #expect(!sheet.showsNewProfileSetup(in: state))
     }
 
     @MainActor
@@ -521,7 +618,7 @@ struct SettingsTests: WorkspaceTestSupport {
         #expect(state.phase == .onboarding)
         // Settings' Add Profile opens the sheet over the main window, not the full-window welcome,
         // even though the window actions were reinstalled after the add-profile action.
-        #expect(addProfile.isPresented(in: state, onboarding: nil))
+        #expect(addProfile.isPresented(in: state))
         #expect(router.accountID == nil)
         #expect(mainWindowRequests == 1)
         router.open(at: .profile)
@@ -628,24 +725,52 @@ struct SettingsTests: WorkspaceTestSupport {
         let state = WorkspaceState.preview()
         let router = SettingsWindowCoordinator(workspace: state)
         state.developerMode = true
-        router.open(at: .keyPackages)
+        router.open(at: .developerMode)
+        router.navigate(to: .keyPackages)
         #expect(router.page == .keyPackages)
+        #expect(router.canGoBack)
 
         state.developerMode = false
         router.synchronize()
         #expect(router.page == .developerMode)
+        #expect(!router.canGoBack)
 
         state.developerMode = true
         router.navigate(to: .quarantinedGroups)
+        router.goBack()
+        #expect(router.page == .developerMode)
+        #expect(router.canGoForward)
         state.developerMode = false
         router.synchronize()
         #expect(router.page == .developerMode)
+        #expect(!router.canGoForward)
 
         router.navigate(to: .relays)
         state.developerMode = true
         state.developerMode = false
         router.synchronize()
         #expect(router.page == .relays)
+
+        // Reopening on a technical page starts a history with no visit to its parent.
+        state.developerMode = true
+        router.navigate(to: .developerMode)
+        router.navigate(to: .keyPackages)
+        let window = ShellTestWindow()
+        router.register(window)
+        router.didClose(Notification(name: NSWindow.willCloseNotification, object: window))
+        router.open(show: {})
+        #expect(router.page == .keyPackages)
+        router.navigate(to: .relays)
+        router.navigate(to: .developerMode)
+        state.developerMode = false
+        router.synchronize()
+        router.goBack()
+        #expect(router.page == .relays)
+        #expect(!router.canGoBack)
+        router.goBack()
+        #expect(router.page == .relays)
+        router.goForward()
+        #expect(router.page == .developerMode)
     }
 
     /// The rail's sign-out lands in Settings on the overview, because the identity that owned the
@@ -684,7 +809,7 @@ struct SettingsTests: WorkspaceTestSupport {
         if case .settings = state.selection {
             Issue.record("Settings handoff must not take over the main window selection")
         }
-        #expect(router.page == .overview)
+        #expect(router.page == .profile)
         #expect(router.accountID == secondary.label)
     }
 

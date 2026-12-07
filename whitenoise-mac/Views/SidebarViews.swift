@@ -47,6 +47,7 @@ struct ChatListDrawerView: View {
     /// closes it) or back on its first pane, which is also where New Chat restarts a draft.
     @State private var groupDraftImage: GroupDraftImage?
     @State private var sidebarSearchFocusRequest: UUID?
+    @State private var rowMenus = ChatRowMenus()
 
     init(
         model: ChatListViewModel? = nil,
@@ -168,7 +169,8 @@ struct ChatListDrawerView: View {
                         rowSelection: globalSearch?.isActive == true ? nil : selection,
                         resolveChat: { [model, nicknames = workspace.activeContactNicknames] id in
                             visibleChats.first { $0.id == id } ?? model?.chatItem(groupIdHex: id, nicknames: nicknames)
-                        }
+                        },
+                        menus: rowMenus
                     ) { chat in
                         if isSearching {
                             search?.setVisibleAnchor(groupIdHex: chat.id)
@@ -205,6 +207,9 @@ struct ChatListDrawerView: View {
                             .frame(width: 0, height: 0)
                             .accessibilityHidden(true)
                     }
+                }
+                .chatRowMenuShortcut {
+                    if case .chat(let id) = workspace.selection { rowMenus.show(for: id) }
                 }
                 .textSelection(.disabled)
                 .toolbar {
@@ -618,14 +623,13 @@ private struct LeftEmptyDrawerState: View {
 /// selection instead of rebuilding the drawer's filtered row list.
 private struct ChatListRows: View {
     @Environment(WorkspaceState.self) private var workspace
-    /// The row whose context menu is showing, which wears the selection fill until it closes.
-    @State private var contextMenuChatId: String?
     let chats: [ChatItem]
     let archivedIds: Set<String>
     /// The multi-selection rows add to and act on; `nil` while global message search owns the list.
     let rowSelection: ChatListSelectionViewModel?
     /// A selected id's row, including chats outside the loaded window, for the selection's menu.
     let resolveChat: (String) -> ChatItem?
+    let menus: ChatRowMenus
     let onRowAppear: (ChatItem) -> Void
 
     var body: some View {
@@ -644,16 +648,10 @@ private struct ChatListRows: View {
                 selectionAppearance: .resolve(
                     isOpen: !isPicking && chat.id == openChatId,
                     // A selected row already wears its picked fill; a second one would darken it.
-                    isContextMenuTarget: chat.id == contextMenuChatId
+                    isContextMenuTarget: chat.id == menus.targetID
                         && rowSelection?.isSelected(chat.id) != true
                 ),
-                onContextMenuTargetChange: { isTarget in
-                    if isTarget {
-                        contextMenuChatId = chat.id
-                    } else if contextMenuChatId == chat.id {
-                        contextMenuChatId = nil
-                    }
-                }
+                menus: menus
             )
             .tag(chat.id)
             // The row draws its own spacing and selection, edge to edge, with no separators.
@@ -686,7 +684,7 @@ private struct ChatSidebarRow: View {
     let archivedIds: Set<String>
     let resolveChat: (String) -> ChatItem?
     let selectionAppearance: ChatRowSelectionAppearance
-    let onContextMenuTargetChange: (Bool) -> Void
+    let menus: ChatRowMenus
 
     var body: some View {
         let isSelecting = selection?.isActive == true
@@ -699,7 +697,7 @@ private struct ChatSidebarRow: View {
                 isArchived: isArchived,
                 searchResult: searchResult
             )
-            .chatRowSelectionChrome(selectionAppearance, onContextMenuTargetChange: onContextMenuTargetChange)
+            .chatRowSelectionChrome(selectionAppearance)
             // A selected row wears the same one fill as the open chat (M-36), as in Finder and Mail
             // multi-select; the fill observes the selected set on its own.
             .background {
@@ -716,7 +714,7 @@ private struct ChatSidebarRow: View {
         // Not `.plain`, which dims the row's content while the mouse is down.
         .buttonStyle(ChatRowButtonStyle())
         .accessibilityIdentifier(isArchived ? "chat.archived.row.\(chat.id)" : "chat.row.\(chat.id)")
-        .contextMenu {
+        .chatRowContextMenu(for: chat.id, menus: menus, accountID: workspace.activeAccountId) {
             // A selected row's menu acts on the whole selection, as in Finder; any other row's on
             // that one chat.
             if isSelecting, let selection, selection.isSelected(chat.id) {
@@ -982,10 +980,14 @@ struct ChatRowContent: View {
             }
             return Self.attributedPreview(for: chat)
         }
-        // A direct chat's title already names the sender.
-        let prefix: Text =
-            !chat.isDirect
-            ? Text(verbatim: "\(searchResult.senderName): ").font(.callout.weight(.semibold)) : Text(verbatim: "")
+        let prefix: Text
+        if chat.isDirect && searchResult.isOutgoing {
+            prefix = Text(verbatim: String(format: L10n.string("You: %@", locale: locale), ""))
+        } else if chat.isDirect {
+            prefix = Text(verbatim: "")
+        } else {
+            prefix = Text(verbatim: "\(searchResult.senderName): ").font(.callout.weight(.semibold))
+        }
         return prefix + SearchMatchHighlightStyle.text(searchResult.snippet)
     }
 

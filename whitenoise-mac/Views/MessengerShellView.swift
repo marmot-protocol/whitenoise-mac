@@ -18,11 +18,11 @@ struct MessengerShellView: View {
 
     /// Add Profile is a sheet over this window, so what it was opened from stays underneath.
     private var isCoveredByAddProfile: Bool {
-        addProfile.isPresented(in: workspace, onboarding: session.accountScope?.onboarding)
+        addProfile.isPresented(in: workspace)
     }
 
     private var showsChatsUnderAddProfile: Bool {
-        isCoveredByAddProfile && workspace.activeAccount?.signedOut == false
+        addProfile.coversOrigin(in: workspace) && workspace.activeAccount?.signedOut == false
     }
 
     /// The chat list can't be hidden for now (M-19): with no sidebar toggle and no View › Show
@@ -184,7 +184,7 @@ private struct DetailPaneView: View {
     /// Under the Add Profile sheet the pane keeps what it showed before: the chats, or the profile
     /// chooser it was opened from.
     private var shownPhase: WorkspaceState.Phase {
-        addProfile.isPresented(in: workspace, onboarding: session.accountScope?.onboarding) ? .ready : workspace.phase
+        addProfile.coversOrigin(in: workspace) ? .ready : workspace.phase
     }
 
     var body: some View {
@@ -193,7 +193,12 @@ private struct DetailPaneView: View {
             case .bootstrapping:
                 StartupView()
             case .onboarding:
-                OnboardingView(model: session.accountScope?.onboarding)
+                if addProfile.isPresented(in: workspace) {
+                    // Once the origin changes, the active form or setup belongs to the sheet.
+                    Color.clear
+                } else {
+                    OnboardingView(model: session.accountScope?.onboarding)
+                }
             case .failed(let message):
                 FailureView(message: message)
             case .ready:
@@ -740,6 +745,7 @@ private struct ConversationView: View {
     /// paging nor read marking acts on what is on screen.
     @State private var openingRequestId: UUID?
     @State private var hasLanded = false
+    @State private var coveredFindToRefresh: ObjectIdentifier?
     /// The model whose opening position has been applied; a new open gets its own.
     @State private var openedModel: ObjectIdentifier?
     @State private var isFileImporterPresented = false
@@ -1041,10 +1047,19 @@ private struct ConversationView: View {
                     revealSearchMatch(navigation)
                 }
                 .onChange(of: ConversationSearchHistoryKey(updatedAt: chat.updatedAt, preview: chat.preview)) {
-                    // Not while Add Profile covers the transcript: it would page the whole history
-                    // for a Find bar nobody can see, which the unmounted transcript never did.
-                    guard workspace.showsMessengerChrome else { return }
-                    model.search.historyDidChange()
+                    guard model.search.isActive else { return }
+                    if workspace.showsMessengerChrome {
+                        coveredFindToRefresh = nil
+                        model.search.historyDidChange()
+                    } else {
+                        // Keep only the identity of the Find whose history changed under Add Profile.
+                        coveredFindToRefresh = ObjectIdentifier(model.search)
+                    }
+                }
+                .onChange(of: workspace.showsMessengerChrome) { _, isVisible in
+                    guard isVisible, let pending = coveredFindToRefresh else { return }
+                    coveredFindToRefresh = nil
+                    if pending == ObjectIdentifier(model.search) { model.search.historyDidChange() }
                 }
                 .onChange(of: model.search.isActive ? searchExclusions : nil) { _, exclusions in
                     if let exclusions { model.search.exclusions = exclusions }
@@ -1765,6 +1780,7 @@ private struct ConversationView: View {
     }
 
     private func closeSearch() {
+        coveredFindToRefresh = nil
         searchRevealTask?.cancel()
         searchRevealTask = nil
         model.search.end()
@@ -1841,6 +1857,7 @@ private struct ConversationView: View {
     }
 
     private func resetForNewChat() {
+        coveredFindToRefresh = nil
         searchRevealTask?.cancel()
         searchRevealTask = nil
         if let openedSearch, openedSearch !== model.search { openedSearch.end() }
