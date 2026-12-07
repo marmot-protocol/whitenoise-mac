@@ -209,7 +209,16 @@ struct ChatListDrawerView: View {
                     }
                 )
                 .chatRowMenuShortcut {
-                    if case .chat(let id) = workspace.selection { rowMenus.show(for: id) }
+                    if let selection, selection.isActive {
+                        guard !selection.isBusy else { return }
+                        // A row with keyboard focus handles its own menu. When the list has
+                        // focus, anchor the batch menu on a picked row that is on screen.
+                        for chat in visibleChats where selection.isSelected(chat.id) {
+                            if rowMenus.show(for: chat.id) { return }
+                        }
+                    } else if case .chat(let id) = workspace.selection {
+                        rowMenus.show(for: id)
+                    }
                 }
                 .textSelection(.disabled)
                 .toolbar {
