@@ -243,22 +243,21 @@ private struct SharedMediaViewerWindowButtons: NSViewRepresentable {
                 hiddenButtons = []
                 if window.firstResponder === self { window.makeFirstResponder(nil) }
             }
-            guard let window, let responder = focusedResponder else { return }
-            // The close command restores the window buttons even if SwiftUI never rendered the
-            // intermediate open state. Its later update can retry focus once the panes are enabled.
+            // An already-rendered viewer has a pending SwiftUI update that re-enables the panes
+            // and restores the toolbar. Return focus after that update, for every kind of control.
+            // A coalesced open and close never disabled the panes and needs no further update.
+            guard !awaitingBackgroundUpdate, let window, let responder = focusedResponder else { return }
             restoreFocusTask?.cancel()
             restoreFocusTask = Task { @MainActor [weak self, weak window, weak responder] in
                 guard !Task.isCancelled, let self, let window, self.window === window, !wantsConcealed else { return }
                 let field = responder as? NSTextField
-                // Only the synchronously dismissed, already-rendered viewer has a background
-                // update still to come. Give that update one chance, then discard a disabled field.
-                if awaitingBackgroundUpdate, let field, field.window === window, !field.isEnabled { return }
                 let selection = fieldSelection
                 focusedResponder = nil
                 fieldSelection = nil
                 let previous = closingResponder
                 closingResponder = nil
-                guard let responder, let view = responder as? NSView, view.window === window, field?.isEnabled != false
+                guard let responder, let view = responder as? NSView, view.window === window,
+                    (view as? NSControl)?.isEnabled != false
                 else { return }
                 let current = window.firstResponder
                 let editor = field?.currentEditor()

@@ -476,6 +476,27 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
             })
     }
 
+    @Test func closingRenderedSharedMediaReturnsFocusToAMultilineEditor() async throws {
+        let viewer = SharedMediaViewerHost()
+        let host = HostedViewWindow(
+            SharedMediaFocusFixture(viewer: viewer, multiline: true), size: CGSize(width: 480, height: 320))
+        defer { host.close() }
+        host.click(at: CGPoint(x: 150, y: 48))
+        let editor = try #require(host.window.firstResponder as? NSTextView)
+        try #require(!editor.isFieldEditor)
+        let item = RetainedAttachmentItem(
+            entry: Self.sharedImageEntry(messageId: "one", fileName: "one.png", timelineAt: 1))
+        let presentation = try #require(SharedMediaViewerPresentation(items: [item], initial: item))
+        let model = AttachmentViewModel(
+            accountRef: "desktop", groupIdHex: "g1", runtime: FakeMarmotRuntime(accounts: []))
+
+        viewer.present(presentation, model: model, senders: [:])
+        _ = try #require(await host.steadyDrawing())
+        try #require(host.window.firstResponder !== editor)
+        viewer.dismiss()
+        #expect(await host.settle { host.window.firstResponder === editor })
+    }
+
     @Test func resizingASparseSharedMediaMonthKeepsThePhotosInTheirGallerySlots() async throws {
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
         runtime.attachmentHistoryPageResult = .page(
@@ -798,13 +819,20 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
 
 private struct SharedMediaFocusFixture: View {
     let viewer: SharedMediaViewerHost
+    var multiline = false
     @State private var query = "library search"
 
     var body: some View {
-        TextField("Search", text: $query)
-            .padding()
-            .disabled(viewer.content != nil)
-            .overlay { SharedMediaViewerLayer(host: viewer) }
-            .sharedMediaViewerWindowChrome(viewer)
+        Group {
+            if multiline {
+                TextEditor(text: $query)
+            } else {
+                TextField("Search", text: $query)
+            }
+        }
+        .padding()
+        .disabled(viewer.content != nil)
+        .overlay { SharedMediaViewerLayer(host: viewer) }
+        .sharedMediaViewerWindowChrome(viewer)
     }
 }
