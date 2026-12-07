@@ -14,6 +14,55 @@ import Testing
 @Suite(.serialized) @MainActor struct OnboardingCoordinatorTests: WorkspaceTestSupport {
     private typealias F = OnboardingFixtures
 
+    @Test func standaloneSignInAfterCancellingSetupFollowsTheFreshChecklist() async throws {
+        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
+        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
+        let b = AccountSummaryFfi(
+            label: "B", accountIdHex: String(repeating: "b", count: 64), localSigning: true,
+            externalSigning: false, signedOut: false, running: true, unlinked: false)
+        let runtime = FakeMarmotRuntime(accounts: [], createdAccount: b)
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        let session = SessionState()
+        await workspace.bootstrap()
+
+        func checkpoint(_ step: OnboardingStepFfi, revision: UInt64) -> OnboardingSnapshotFfi {
+            var snapshot = F.snapshot(steps: [F.step(step, .needsInput, actions: [])], revision: revision)
+            snapshot.accountIdHex = b.accountIdHex
+            return snapshot
+        }
+        func signIn(_ snapshot: OnboardingSnapshotFfi) async {
+            runtime.onboardingState = snapshot
+            workspace.showLogin()
+            workspace.loginIdentity = "nsec1b"
+            await session.signInFromWindow(in: workspace)
+            await session.activate(account: workspace.activeAccount, runtime: runtime, connectivityAvailable: true)
+        }
+
+        await signIn(checkpoint(.profile, revision: 8))
+        let model = try #require(session.accountScope?.onboarding)
+        try #require(await waitFor { model.isObserving && model.snapshot?.revision == 8 })
+        let firstSubscription = try #require(runtime.onboardingSubscription)
+        try #require(await model.cancel())
+        try #require(await waitFor { model.snapshot == nil && !model.isObserving })
+        #expect(!OnboardingView.showsAccountSetup(model))
+
+        await signIn(checkpoint(.keyPackage, revision: 1))
+        #expect(session.accountScope?.onboarding === model)
+        try #require(await waitFor { model.isObserving && model.snapshot?.revision == 1 })
+        #expect(model.snapshot?.steps.map(\.step) == [.keyPackage])
+        #expect(OnboardingView.showsAccountSetup(model))
+        #expect(!model.canEnterChats && !workspace.showsMessengerChrome && workspace.phase == .onboarding)
+
+        let freshSubscription = try #require(runtime.onboardingSubscription)
+        #expect(freshSubscription !== firstSubscription)
+        freshSubscription.deliver(checkpoint(.profile, revision: 2))
+        try #require(await waitFor { model.snapshot?.revision == 2 })
+        #expect(model.snapshot?.steps.map(\.step) == [.profile])
+        #expect(OnboardingView.showsAccountSetup(model))
+        #expect(!model.canEnterChats && !workspace.showsMessengerChrome && workspace.phase == .onboarding)
+        await session.deactivate()
+    }
+
     @Test(arguments: [false, true])
     func explicitSignInAfterCancellingSetupFollowsTheChosenAccount(choosesDifferentAccount: Bool) async throws {
         let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
