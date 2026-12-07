@@ -48,7 +48,7 @@ struct OnboardingActionButton: View {
         } label: {
             OnboardingActionLabel(
                 title: title, isLoading: isLoading, fillsWidth: tier != .plain,
-                ink: isEnabled ? OnboardingActionTier.ink(for: tier) : nil)
+                ink: tier.labelInk(isEnabled: isEnabled, isLoading: isLoading))
         }
         // A plain button has no bezel to swap; its label dims instead.
         .onboardingActionTier(isEnabled || isLoading || tier == .plain ? tier : .secondary)
@@ -88,8 +88,10 @@ extension OnboardingActionTier {
     /// The label colour a tier names itself, or nil where the style's own is right. Prominent glass
     /// draws a white label whatever its tint, which vanishes on Dark's white ink fill, so the
     /// primary tier names the fill's content colour (black on white, white on black).
-    static func ink(for tier: OnboardingActionTier) -> Color? {
-        if #available(macOS 26.0, *), tier == .primary { return WNColor.fillContentPrimary }
+    func labelInk(isEnabled: Bool, isLoading: Bool) -> Color? {
+        guard self == .primary else { return nil }
+        if isLoading { return WNColor.fillContentPrimary }
+        if #available(macOS 26.0, *), isEnabled { return WNColor.fillContentPrimary }
         return nil
     }
 }

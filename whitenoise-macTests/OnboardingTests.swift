@@ -77,12 +77,11 @@ import Testing
 
     // MARK: - The two action tiers are the same height
 
-    /// The native `.large` control owns the height, so a stacked `.borderedProminent` and
-    /// `.bordered` pair has to come out level on its own.
+    /// The card supplies the same native control size to both action tiers.
     @Test func bothActionTiersDrawTheSameHeight() throws {
         let heights = try [OnboardingActionTier.primary, .secondary].map { tier in
             let button = OnboardingActionButton(title: "Sign Up", tier: tier) {}
-                .controlSize(.large)
+                .onboardingPaneControls()
                 .frame(width: OnboardingLayout.contentWidth)
             return try #require(ImageRenderer(content: button).nsImage?.size.height)
         }
@@ -814,18 +813,14 @@ import Testing
     /// The vertical centre is the one row where a rounded rectangle's edge is a straight vertical
     /// line, so a stroke there is a solid column of pixels rather than an antialiased curve.
     private static func edgeScanline(ringed: Bool) throws -> [CGFloat] {
-        let pane = Button {
-        } label: {
-            OnboardingActionLabel(title: "Sign In", isLoading: false)
-        }
-        .wnSecondaryButtonStyle()
-        .overlay {
-            if ringed { Self.ringOverlay(.rounded, for: .large) }
-        }
-        .controlSize(.large)
-        .frame(width: 360)
-        .frame(width: 400, height: 84)
-        .background { MessagesTranscriptBackground() }
+        let pane = OnboardingActionButton(title: "Sign In", tier: .secondary) {}
+            .onboardingPaneControls()
+            .overlay {
+                if ringed { Self.ringOverlay(.capsule, for: .extraLarge) }
+            }
+            .frame(width: 360)
+            .frame(width: 400, height: 84)
+            .background { MessagesTranscriptBackground() }
 
         let rep = try rasterize(appearance: .aqua) { pane }
         let midY = rep.pixelsHigh / 2

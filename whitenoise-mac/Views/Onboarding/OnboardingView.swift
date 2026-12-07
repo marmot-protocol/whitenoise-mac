@@ -34,8 +34,13 @@ struct OnboardingView: View {
             OnboardingCard { panes }
         case .window:
             if workspace.signedInAccounts.count <= 1 {
-                OnboardingCard { panes }
-                    .onboardingCardWindow()
+                OnboardingCard {
+                    VStack(spacing: 0) {
+                        if workspace.isOffline { OfflineNoticeBand() }
+                        panes
+                    }
+                }
+                .onboardingCardWindow()
             } else {
                 OnboardingCardOverlay { panes }
                     .modifier(OnboardingWindowChrome())
