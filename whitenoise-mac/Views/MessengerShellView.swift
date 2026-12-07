@@ -1288,7 +1288,7 @@ private struct ConversationView: View {
                             }
                         ),
                         libraryEscapeAction: libraryEscapeAction,
-                        isViewerPresented: mediaViewer?.content != nil,
+                        viewerOrigin: mediaViewer?.content?.presentation.origin,
                         allowsEntryFocus: libraryAllowsEntryFocus,
                         sharedMediaCategory: $sharedMediaCategory,
                         onOpenSharedMediaViewer: { openSharedMediaViewer($0) }
@@ -2221,7 +2221,7 @@ private struct GroupDetailsPane: View {
     /// Shared Media is pushed over Chat Info inside the inspector; its Back returns here.
     @Binding var isSharedMediaLibraryPresented: Bool
     let libraryEscapeAction: (() -> Void)?
-    let isViewerPresented: Bool
+    let viewerOrigin: SharedMediaViewerPresentation.Origin?
     let allowsEntryFocus: Bool
     @Binding var sharedMediaCategory: SharedMediaLibraryCategory
     let onOpenSharedMediaViewer: (SharedMediaViewerPresentation) -> Void
@@ -2253,12 +2253,12 @@ private struct GroupDetailsPane: View {
                     model: attachmentModel,
                     category: $sharedMediaCategory,
                     onEscape: libraryEscapeAction,
-                    isViewerPresented: isViewerPresented,
+                    viewerOrigin: viewerOrigin,
                     allowsEntryFocus: allowsEntryFocus,
                     onBack: { isSharedMediaLibraryPresented = false },
                     onOpenMedia: onOpenSharedMediaViewer
                 )
-                .disabled(isViewerPresented)
+                .disabled(viewerOrigin != nil)
                 .transition(reduceMotion ? .opacity : .move(edge: .trailing))
                 .zIndex(1)
             }

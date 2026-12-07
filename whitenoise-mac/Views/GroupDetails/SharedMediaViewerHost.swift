@@ -63,7 +63,7 @@ extension SharedMediaViewerPresentation {
     ) -> SharedMediaViewerPresentation? {
         let items = model.items
         guard let item = items.first(where: { $0.target == target }) else { return nil }
-        return SharedMediaViewerPresentation(items: items, initial: item)
+        return SharedMediaViewerPresentation(items: items, initial: item, origin: .transcript)
     }
 
     /// Find a bubble video's Full Screen target in the chat's attachment history.

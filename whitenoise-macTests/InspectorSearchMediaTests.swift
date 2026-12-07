@@ -497,6 +497,39 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         #expect(await host.settle { host.window.firstResponder === editor })
     }
 
+    @Test func theLibraryReclaimsFocusOnlyAfterClosingItsOwnViewer() async throws {
+        let viewer = SharedMediaViewerHost()
+        let entry = Self.sharedImageEntry(messageId: "one", fileName: "one.png", timelineAt: 1)
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.attachmentHistoryPageResult = .page(
+            page: AttachmentPageFfi(
+                entries: [entry], version: AttachmentHistoryVersion(noPointer: .init()), nextCursor: nil,
+                hasMore: false))
+        let model = AttachmentViewModel(accountRef: "desktop", groupIdHex: "g1", runtime: runtime)
+        let host = HostedViewWindow(
+            SharedMediaLibraryFocusFixture(viewer: viewer, model: model), size: CGSize(width: 480, height: 320))
+        defer { host.close() }
+        try #require(await host.settle { !model.items.isEmpty })
+        _ = await host.steadyDrawing()
+        host.click(at: CGPoint(x: 140, y: 20))
+        let editor = try #require(host.window.firstResponder as? NSTextView)
+        let item = try #require(model.items.first)
+        let target = try #require(item.target)
+        let transcript = try #require(SharedMediaViewerPresentation.loaded(target, in: model))
+
+        viewer.present(transcript, model: model, senders: [:])
+        _ = await host.steadyDrawing()
+        viewer.dismiss()
+        _ = await host.steadyDrawing()
+        #expect(host.window.firstResponder === editor)
+
+        let library = try #require(SharedMediaViewerPresentation(items: [item], initial: item, origin: .library))
+        viewer.present(library, model: model, senders: [:])
+        _ = await host.steadyDrawing()
+        viewer.dismiss()
+        #expect(await host.settle { host.window.firstResponder !== editor })
+    }
+
     @Test func resizingASparseSharedMediaMonthKeepsThePhotosInTheirGallerySlots() async throws {
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
         runtime.attachmentHistoryPageResult = .page(
@@ -511,7 +544,7 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         var opened: SharedMediaViewerPresentation?
         let host = HostedViewWindow(
             SharedMediaLibraryView(
-                model: model, category: .constant(.media), onEscape: nil, isViewerPresented: false,
+                model: model, category: .constant(.media), onEscape: nil, viewerOrigin: nil,
                 allowsEntryFocus: true,
                 onBack: {},
                 onOpenMedia: { opened = $0 }),
@@ -532,6 +565,7 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         let compact = try await open(atWidthFraction: 0.18)
         #expect(compact.items.map(\.messageIdHex) == ["newer", "older"])
         #expect(compact.initialIndex == 0)
+        #expect(compact.origin == .library)
         // In a three-column gallery this reaches the second photo. If two photos stretch to fill
         // the month, this click still falls on the first.
         #expect(try await open(atWidthFraction: 0.40).initialIndex == 1)
@@ -834,5 +868,21 @@ private struct SharedMediaFocusFixture: View {
         .disabled(viewer.content != nil)
         .overlay { SharedMediaViewerLayer(host: viewer) }
         .sharedMediaViewerWindowChrome(viewer)
+    }
+}
+
+private struct SharedMediaLibraryFocusFixture: View {
+    let viewer: SharedMediaViewerHost
+    let model: AttachmentViewModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            TextField("Search", text: .constant("conversation"))
+                .frame(height: 40)
+            SharedMediaLibraryView(
+                model: model, category: .constant(.media), onEscape: nil,
+                viewerOrigin: viewer.content?.presentation.origin, allowsEntryFocus: true,
+                onBack: {}, onOpenMedia: { _ in })
+        }
     }
 }
