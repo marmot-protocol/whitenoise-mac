@@ -357,7 +357,8 @@ extension WorkspaceState {
         title: String,
         avatarSeed: String,
         pictureURL: String?,
-        isDirect: Bool = true
+        isDirect: Bool = true,
+        isArchived: Bool = false
     ) {
         guard let activeAccountId else { return }
         guard chatItem(accountId: activeAccountId, chatId: groupIdHex) == nil else { return }
@@ -373,7 +374,11 @@ extension WorkspaceState {
             unreadCount: 0,
             isDirect: isDirect
         )
-        upsertChat(chat, forAccountId: activeAccountId)
+        if isArchived {
+            upsertArchivedChat(chat, forAccountId: activeAccountId)
+        } else {
+            upsertChat(chat, forAccountId: activeAccountId)
+        }
     }
 
     func looksLikeMemberRef(_ value: String) -> Bool {
@@ -765,9 +770,17 @@ extension WorkspaceState {
                 }
                 groupIdHex = created
             }
-            // Support inserts the returned chat locally and lets the live list update it. An
-            // explicit sidebar reload owns initial selection and could close a newer draft.
-            if presentResult { await reloadChats(forceFreshSnapshot: true) }
+            guard activeAccountId == accountId else { return nil }
+            var isArchived = false
+            if presentResult {
+                await reloadChats(forceFreshSnapshot: true)
+            } else if chatItem(accountId: accountId, chatId: groupIdHex) == nil {
+                // Start can return an archived conversation before the sidebar has its snapshot.
+                // Read just that record so opening it never moves it between lists.
+                let row = try? await client.presentedChatListRow(
+                    accountRef: activeAccount.accountRef, groupIdHex: groupIdHex)
+                isArchived = row?.row.archived == true
+            }
             guard activeAccountId == accountId else { return nil }
             // `startDirectConversation` may answer with an archived chat the lookup above did not
             // match to this peer. The ordinary New Chat path returns it to the active list.
@@ -781,7 +794,7 @@ extension WorkspaceState {
                 title: recipient.title,
                 avatarSeed: recipient.accountIdHex,
                 pictureURL: recipient.pictureURL,
-                isDirect: true
+                isDirect: true, isArchived: isArchived
             )
             guard presentResult else { return groupIdHex }
             selection = .chat(groupIdHex)
