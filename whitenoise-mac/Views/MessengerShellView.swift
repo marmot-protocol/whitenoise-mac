@@ -997,20 +997,21 @@ private struct ConversationView: View {
                     escapeEndsMessageSelection: escapeEndsMessageSelection,
                     requestDeletion: { pendingSelectionDeletion = $0 }
                 )
-                : nil
-        ) {
-            if agentTranscript.hasAgentActivity || model.agents.failure != nil {
-                AgentActivityBar(
-                    runningTurn: agentTranscript.runningTurn,
-                    session: agentTranscript.session,
-                    waitingCount: agentTranscript.waiting.count,
-                    failure: model.agents.failure,
-                    actions: agentActions,
-                    onDismissFailure: model.agents.dismissFailure
-                )
+                : nil,
+            composer: {
+                if agentTranscript.hasAgentActivity || model.agents.failure != nil {
+                    AgentActivityBar(
+                        runningTurn: agentTranscript.runningTurn,
+                        session: agentTranscript.session,
+                        waitingCount: agentTranscript.waiting.count,
+                        failure: model.agents.failure,
+                        actions: agentActions,
+                        onDismissFailure: model.agents.dismissFailure
+                    )
+                }
+                composerControls
             }
-            composerControls
-        }
+        )
 
         ZStack {
             VStack(spacing: 0) {

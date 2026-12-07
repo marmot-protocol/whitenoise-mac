@@ -98,7 +98,8 @@ struct ContactDetailsView: View {
             ContactIdentitySection(
                 contact: contact,
                 onMessage: isLocalProfile || isBlocked ? nil : { Task { await workspace.messageContact(contact) } },
-                isMessageEnabled: !workspace.isCreatingChat
+                isMessageEnabled: !workspace.isCreatingChat,
+                isLoading: workspace.isLoadingContactDetails
             )
 
             if workspace.lastError != nil {
