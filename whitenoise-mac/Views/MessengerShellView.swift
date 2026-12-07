@@ -1044,7 +1044,7 @@ private struct ConversationView: View {
                     )
                 }
 
-                Group {
+                let transcript = Group {
                     // From macOS 26 the table also stands behind an empty or loading chat: it
                     // hosts the composer, which has to be there before the first message is.
                     if hasTranscriptMessages || nativeScrollEdges {
@@ -1313,7 +1313,8 @@ private struct ConversationView: View {
                         footer
                     }
                 }
-                .overlay(alignment: .bottomLeading) {
+
+                transcript.overlay(alignment: .bottomLeading) {
                     // Floats just above the footer rather than inside it, so opening it never
                     // changes the footer's measured height and the transcript stays put. It sits
                     // on the field's text column, where the "@" was typed; the caret stays in the
