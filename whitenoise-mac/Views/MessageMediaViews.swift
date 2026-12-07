@@ -125,15 +125,18 @@ final class ConversationHoverSelectionCoordinator {
         guard isSecondaryClick, let window = event.window, let contentView = window.contentView else { return false }
         // A window with a sheet or alert attached, or under an app-modal panel, takes no clicks:
         // leave the event to AppKit, which refuses it, rather than open the menu behind the sheet.
-        guard Self.canPresentMessageMenu(in: window) else { return false }
+        guard window.attachedSheet == nil, NSApp.modalWindow == nil else { return false }
         let point = contentView.superview?.convert(event.locationInWindow, from: nil) ?? event.locationInWindow
         guard let hit = contentView.hitTest(point) else { return false }
         var ancestor: NSView? = hit
         while let view = ancestor, !(view is TranscriptHostingCell) {
             ancestor = view.superview
         }
-        guard let cell = ancestor as? TranscriptHostingCell,
-            let messageID = cell.rowId,
+        guard let cell = ancestor as? TranscriptHostingCell else { return false }
+        // A sheet on the child picker does not disable the parent window in AppKit. Consume the
+        // row event here so its native text or SwiftUI context menu cannot bypass that sheet.
+        guard Self.canPresentMessageMenu(in: window) else { return true }
+        guard let messageID = cell.rowId,
             let isMenuTarget = menuTargets[messageID],
             hit === cell.host.view || hit.isDescendant(of: cell.host.view),
             let menu = cell.host.view.menu(for: event),
@@ -141,6 +144,7 @@ final class ConversationHoverSelectionCoordinator {
         else { return false }
         guard pendingMenu == nil else { return true }
         pendingMenu = (messageID, menu)
+        NotificationCenter.default.post(name: .messageContextMenuWillOpen, object: window)
         isMenuTarget.wrappedValue = true
         for (otherID, resetHover) in hoverResets where otherID != messageID { resetHover() }
         // The menu opens a frame later, not from inside this event: SwiftUI commits the target's
@@ -1008,15 +1012,6 @@ struct MessageBubble: View {
                     $inlineActionPresentation.wrappedValue.isHoveringRow = false
                     $inlineActionPresentation.wrappedValue.isHoveringStrip = false
                 })
-        }
-        .onChange(of: isMenuTarget) { _, isTarget in
-            // The transcript's menu monitor can consume a contextual click before the glass
-            // window sees it. Close this row's panel before the menu takes over its controls.
-            guard isTarget else { return }
-            isReactionViewerPresented = false
-            if let popover = inlineActionPresentation.popover {
-                inlineActionPresentation.setPresented(false, popover, for: message.id)
-            }
         }
         .onDisappear {
             hoverSelectionCoordinator.unregister(messageID: message.id)

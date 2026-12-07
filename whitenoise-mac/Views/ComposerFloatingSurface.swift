@@ -11,6 +11,12 @@
 import AppKit
 import SwiftUI
 
+extension Notification.Name {
+    /// The transcript consumed a contextual click in the sending window before other local
+    /// event monitors could see it.
+    static let messageContextMenuWillOpen = Notification.Name("messageContextMenuWillOpen")
+}
+
 /// Watches the window's mouse and key events while a floating surface is open, the way a menu
 /// does: a click outside the surface closes it (the click still lands), and keys can be claimed
 /// before the field under the surface sees them. Put it in the surface's background, so its own
@@ -51,7 +57,9 @@ struct ComposerSurfaceEventMonitor: NSViewRepresentable {
             stopMonitoring()
             guard let window else { return }
             NotificationCenter.default.addObserver(
-                self, selector: #selector(windowResignedKey), name: NSWindow.didResignKeyNotification, object: window)
+                self, selector: #selector(dismissSurface), name: NSWindow.didResignKeyNotification, object: window)
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(dismissSurface), name: .messageContextMenuWillOpen, object: window)
             monitor = NSEvent.addLocalMonitorForEvents(
                 matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .keyDown]
             ) { [weak self] event in
@@ -68,12 +76,13 @@ struct ComposerSurfaceEventMonitor: NSViewRepresentable {
             }
         }
 
-        @objc private func windowResignedKey() {
+        @objc private func dismissSurface() {
             onOutsideClick()
         }
 
         func stopMonitoring() {
             NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: nil)
+            NotificationCenter.default.removeObserver(self, name: .messageContextMenuWillOpen, object: nil)
             if let monitor {
                 NSEvent.removeMonitor(monitor)
             }
@@ -360,6 +369,15 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
                 }
                 return event
             }
+            observers.append(
+                NotificationCenter.default.addObserver(
+                    forName: .messageContextMenuWillOpen, object: parent, queue: .main
+                ) { [weak self, weak panel] _ in
+                    MainActor.assumeIsolated {
+                        guard let self, let panel, self.panel === panel, panel.attachedSheet == nil else { return }
+                        self.onOutsideClick()
+                    }
+                })
             for window in [parent, panel] {
                 observers.append(
                     NotificationCenter.default.addObserver(
