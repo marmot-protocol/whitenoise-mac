@@ -259,6 +259,7 @@ struct ChatInfoToolbarPageTitle: View {
                     .font(.headline)
                     .foregroundStyle(.primary)
                     .lineLimit(1)
+                    .textSelection(.disabled)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.leading, ChatInfoToolbarMetrics.pageTitleLeadingInset)
             } else {
@@ -267,6 +268,8 @@ struct ChatInfoToolbarPageTitle: View {
                     .accessibilityHidden(true)
             }
         }
+        // Pointer events in this title and its empty space belong to the window’s title bar.
+        .allowsHitTesting(false)
     }
 }
 

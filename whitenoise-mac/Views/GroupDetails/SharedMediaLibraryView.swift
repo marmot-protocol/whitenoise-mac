@@ -127,7 +127,6 @@ struct SharedMediaLibraryView: View {
 
 /// The Media/Files switch, centred, with a small spinner at the trailing inset while a page loads.
 private struct SharedMediaLibraryHeader: View {
-    @Environment(\.locale) private var locale
     @Binding var category: SharedMediaLibraryCategory
     let isLoading: Bool
 
