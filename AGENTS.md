@@ -348,6 +348,14 @@ build.
   with an explicit `.removed`; a file still copying in is left unnamed. A file-backed attachment
   is restored from `openMessageDraftAttachmentHandoff` through a mapped clone, never read whole.
   Clearing the draft (an empty composer, or Send) releases its files and discards a copy in flight.
+- Avatars come from MDK only. Where a snapshot carries an avatar asset (chat rows, the conversation
+  header, identity sidecars) draw its bytes through `AvatarAssetStore` / `AvatarAssetReads`. Where
+  only a kind:0 `picture` URL exists, `ProfileImageAvatarView` fetches it through
+  `downloadProfileImage` (`Core/ProfileImageLoader.swift`, runtime installed by the app shell) and
+  decodes on the host; when MDK cannot serve it, the initials stay. Never add a URLSession or
+  `RemoteImageLoader` fallback for a profile picture: that loader is for Giphy, link previews and
+  image search. `disablePublicAvatarAcquisition` stays off, as on iOS, because the retained
+  assets depend on it.
 - Settings → Storage → Manage Storage (`ManageStorageViewModel`) reads MDK's attachment storage
   figures and removes in bulk. Bulk removals report counts, not hashes, so every removal runs the
   shell's `attachmentsDidChange` hook, which clears the host media cache.
