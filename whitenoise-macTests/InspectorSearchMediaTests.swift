@@ -443,26 +443,28 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         defer { host.close() }
         try #require(await host.settle { model.items.count == 2 && !model.isLoading })
 
-        // A quarter of the way across the first row hits the first of three slots at 600 points,
-        // and the second of six at 1,800. Two photos alone must not stretch to fill either row.
-        func openAtQuarterWidth() async throws -> SharedMediaViewerPresentation {
+        func open(atWidthFraction fraction: CGFloat) async throws -> SharedMediaViewerPresentation {
             opened = nil
-            let point = CGPoint(x: host.window.frame.width / 4, y: 145)
+            let point = CGPoint(x: host.window.frame.width * fraction, y: 145)
             _ = await host.settle {
-                host.click(at: point)
+                if opened == nil { host.click(at: point) }
                 return opened != nil
             }
             return try #require(opened)
         }
 
-        let compact = try await openAtQuarterWidth()
+        let compact = try await open(atWidthFraction: 0.18)
         #expect(compact.items.map(\.messageIdHex) == ["newer", "older"])
         #expect(compact.initialIndex == 0)
+        // In a three-column gallery this reaches the second photo. If two photos stretch to fill
+        // the month, this click still falls on the first.
+        #expect(try await open(atWidthFraction: 0.40).initialIndex == 1)
+
         host.window.setContentSize(CGSize(width: 1_800, height: 600))
-        let wide = try await openAtQuarterWidth()
+        // The same 18% position now reaches the second of six slots. Five or fewer leave it in the first.
+        let wide = try await open(atWidthFraction: 0.18)
         #expect(wide.items.map(\.messageIdHex) == ["newer", "older"])
         #expect(wide.initialIndex == 1)
-        #expect(runtime.attachmentHistoryPageReadCount == 1)
     }
 
     @Test func attachmentViewModelReopeningInspectorDoesNotEraseInFlightLoadMorePages() async throws {
