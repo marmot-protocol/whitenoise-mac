@@ -729,7 +729,7 @@ where Row.ID == String {
     }
 
     private struct TopRow: Equatable {
-        let id: String?
+        let row: Row?
         let startsAbove: Bool
     }
 
@@ -1287,9 +1287,10 @@ where Row.ID == String {
         guard !rows.isEmpty, let tableView, let scrollView else { return }
         let visible = scrollView.contentView.bounds
         let range = tableView.rows(in: visible)
-        // Rows under the toolbar's glass are on screen but not readable: they are left out of the
-        // viewport, so they are not marked read or counted for paging until they scroll below it.
-        let readableRange = tableView.rows(in: Self.readableRect(of: visible, topInset: topInset))
+        // Only rows above the composer's top and below the toolbar can contribute to read marking.
+        var readable = Self.readableRect(of: visible, topInset: topInset)
+        readable.size.height = max(0, readable.height - max(0, configuration?.bottomObscuredHeight ?? 0))
+        let readableRange = readable.isEmpty ? NSRange() : tableView.rows(in: readable)
         var ids: [String] = []
         if readableRange.length > 0 {
             for tableRow in readableRange.location..<(readableRange.location + readableRange.length)
@@ -1319,23 +1320,12 @@ where Row.ID == String {
         let tableRow = tableView.row(at: NSPoint(x: tableView.bounds.midX, y: topY))
         let row = tableRow > Self.fillerRow && tableRow - 1 < rows.count ? rows[tableRow - 1] : nil
         let startsAbove = row != nil && tableView.rect(ofRow: tableRow).minY < headerLine - 0.5
-        let topRow = TopRow(id: row?.id, startsAbove: startsAbove)
+        let topRow = TopRow(row: row, startsAbove: startsAbove)
         guard topRow != lastTopRow else { return }
         lastTopRow = topRow
-        // The row is looked up again on the next turn, as the other reports are delivered then:
-        // only its id and index cross into the deferred closure.
-        let index = tableRow - 1
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.lastTopRow == topRow, let configuration = self.configuration else { return }
-            let current: Row?
-            if let id = topRow.id {
-                current =
-                    self.rows.indices.contains(index) && self.rows[index].id == id
-                    ? self.rows[index] : self.rows.first { $0.id == id }
-            } else {
-                current = nil
-            }
-            configuration.onTopRowChanged?(current, topRow.startsAbove)
+            guard let self, self.lastTopRow == topRow else { return }
+            self.configuration?.onTopRowChanged?(topRow.row, topRow.startsAbove)
         }
     }
 
