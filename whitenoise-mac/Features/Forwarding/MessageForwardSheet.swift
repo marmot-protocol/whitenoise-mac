@@ -103,8 +103,8 @@ struct MessageForwardSheet: View {
         }
         .frame(width: 420, height: 520)
         .interactiveDismissDisabled(model.isSending)
-        .onChange(of: model.selectionNeedsRefreshWhileChoosing, initial: true) { _, needsRefresh in
-            if needsRefresh { model.refreshWhileChoosing() }
+        .onChange(of: model.selectionChangeWhileChoosing, initial: true) { _, change in
+            if change != nil { model.refreshWhileChoosing() }
         }
         .alert(
             L10n.string("Files unavailable"),

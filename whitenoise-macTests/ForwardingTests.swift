@@ -150,9 +150,9 @@ struct ForwardingTests {
             )
         )
         let sentAt = Date.now
-        func outgoing(failed: Bool) -> MessageItem {
+        func outgoing(failed: Bool, confirmed: Bool = false) -> MessageItem {
             MessageItem(
-                id: "outgoing", senderName: "Me", body: "Caption", sentAt: sentAt,
+                id: "outgoing", recipientConfirmed: confirmed, senderName: "Me", body: "Caption", sentAt: sentAt,
                 invalidationStatus: failed ? MessageItem.localPublishFailedStatus : nil,
                 isOutgoing: true, mediaAttachments: [attachment]
             )
@@ -185,6 +185,7 @@ struct ForwardingTests {
         if whileConfirming {
             let files = try #require(model.unavailableFiles)
             #expect(files.canForwardRemainder)
+            try #require(await host.steadyDrawing() != nil)
             selected.message = outgoing(failed: true)
             model.forwardAvailableFiles()
             await model.waitUntilIdle()
@@ -193,15 +194,53 @@ struct ForwardingTests {
         #expect(model.phase == .choosing)
         #expect(model.skippedMessages.map(\.id) == ["outgoing"])
         #expect(model.messages.isEmpty)
+        try #require(await host.steadyDrawing() != nil)
 
         // A later confirmation updates the open picker. It still takes another destination
         // choice before the first forward is sent.
-        selected.message = outgoing(failed: false)
+        selected.message = outgoing(failed: false, confirmed: true)
+        #expect(selected.message.deliveryIndicator(at: .now) == .delivered)
         try #require(await host.settle { model.messages.map(\.id) == ["outgoing"] && model.skippedMessages.isEmpty })
         #expect(sends == 0 && model.phase == .choosing)
         model.forward(to: target)
         await model.waitUntilIdle()
         #expect(sends == 1)
+    }
+
+    @Test func aSecondDeliveryUpdateDuringPickerRefreshStillReenablesForwarding() async throws {
+        let sentAt = Date.now
+        func message(failed: Bool = false, confirmed: Bool = false) -> MessageItem {
+            MessageItem(
+                id: "outgoing", recipientConfirmed: confirmed, senderName: "Me", body: "For the group", sentAt: sentAt,
+                invalidationStatus: failed ? MessageItem.localPublishFailedStatus : nil, isOutgoing: true)
+        }
+        let selected = ForwardSourceMessage(message())
+        var sent: [String] = []
+        var dependencies = MessageForwardDependencies.inert
+        dependencies.sendText = { text, _ in sent.append(text) }
+        let model = MessageForwardViewModel(
+            messages: [selected.message], currentSelection: { [selected.message] }, dependencies: dependencies)
+        let host = HostedViewWindow(
+            MessageForwardSheet(model: model, chats: [target], onClose: {}), size: CGSize(width: 420, height: 520))
+        defer { host.close() }
+        try #require(await host.steadyDrawing() != nil)
+
+        // Deliver the confirmation while the main-actor picker applies the failure, before it
+        // can draw the empty selection. Both updates arrive without a destination click.
+        let confirmed = message(confirmed: true)
+        withObservationTracking {
+            _ = model.messages
+        } onChange: {
+            MainActor.assumeIsolated { selected.message = confirmed }
+        }
+        selected.message = message(failed: true)
+
+        try #require(
+            await host.settle { model.messages.first?.recipientConfirmed == true && model.skippedMessages.isEmpty })
+        #expect(model.phase == .choosing && sent.isEmpty)
+        model.forward(to: target)
+        await model.waitUntilIdle()
+        #expect(sent == ["For the group"])
     }
 
     @Test func aMessageLostWhileChoosingAForwardDestinationStaysListedAsSkipped() async throws {
