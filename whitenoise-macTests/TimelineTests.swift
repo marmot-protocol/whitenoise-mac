@@ -7474,7 +7474,23 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(failed.caption == "Project notes")
 
         runtime.sendMediaAttachmentsError = nil
-        state.retryPendingOutgoingMediaMessage(failed.id)
+        let size = CGSize(width: 480, height: 180)
+        let row = PendingOutgoingMessageBubble(
+            message: failed, timestampReferenceDate: failed.createdAt, timestampLocale: Locale(identifier: "en")
+        )
+        .environment(state)
+        .frame(width: size.width, height: size.height, alignment: .bottomTrailing)
+        let host = HostedViewWindow(row, size: size)
+        defer { host.close() }
+        state.selectedTimelineMessageIds = ["another-message"]
+        let selecting = try #require(await host.settleDrawing { DrawnText.contains("Project notes", in: $0) })
+        #expect(DrawnText.contains("Not delivered", in: selecting))
+        #expect(!DrawnText.contains("Retry", in: selecting))
+        state.selectedTimelineMessageIds.removeAll()
+        let footer = try #require(await host.settleDrawing { DrawnText.contains("Retry", in: $0) })
+        #expect(DrawnText.contains("Not delivered", in: footer))
+        // The footer ends with Retry, just inside the bubble's trailing inset.
+        host.click(at: CGPoint(x: size.width - 24, y: size.height - 7))
         await Self.settlePendingOutgoingMediaSends(state)
 
         // One upload on the failed send, one on the retry — no wasted stage-time pre-upload.
@@ -8207,7 +8223,11 @@ struct TimelineTests: WorkspaceTestSupport {
         // Details, not a bare group: `canonicalizeMentions` bails on an empty roster, so with only
         // `installGroup` the mention below would be inert and the text would reach the row exactly
         // as typed — passing for the wrong reason.
-        runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
+        let details = groupDetailsFixture(selfAccountIdHex: account.accountIdHex)
+        let alice = try #require(details.members.first { $0.npub == "npub1alyce" })
+        // This peer has a roster name but no published profile.
+        runtime.accountIdsMissingProfiles.insert(alice.memberIdHex)
+        runtime.installGroupDetails(details)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         state.ensureMentionRosterLoaded()
@@ -8252,7 +8272,20 @@ struct TimelineTests: WorkspaceTestSupport {
         // Retry re-publishes that same row rather than minting a second one, and re-publishes the
         // canonicalized text — the composer that could have re-derived it is already empty.
         runtime.replyToMessageError = nil
-        state.retryPendingOutgoingTextMessage(failed.id)
+        let size = CGSize(width: 480, height: 180)
+        let row = PendingOutgoingTextBubble(
+            message: failed, timestampReferenceDate: failed.createdAt, timestampLocale: Locale(identifier: "en")
+        )
+        .environment(state)
+        .frame(width: size.width, height: size.height, alignment: .bottomTrailing)
+        let host = HostedViewWindow(row, size: size)
+        defer { host.close() }
+        let drawing = try #require(await host.settleDrawing { DrawnText.contains("Retry", in: $0) })
+        #expect(DrawnText.contains("Alice", in: drawing))
+        #expect(!DrawnText.contains("npub1alyce", in: drawing))
+        #expect(DrawnText.contains("Not delivered", in: drawing))
+        // The footer ends with Retry, just inside the bubble's trailing inset.
+        host.click(at: CGPoint(x: size.width - 24, y: size.height - 7))
         await Self.settlePendingOutgoingTextSends(state)
         #expect(state.selectedPendingOutgoingTextMessages.first?.state == .admitted)
         #expect(state.selectedPendingOutgoingTextMessages.first?.clientToken == failed.clientToken)
