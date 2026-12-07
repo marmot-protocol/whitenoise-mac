@@ -76,7 +76,8 @@ import Testing
     private static let rowPadding = TranscriptPerformanceRows.horizontalPadding
     /// A pixel column inside an outgoing bubble's inset strip, beside its media.
     private static let bubbleInsetColumn = Int(
-        (rowWidth - rowPadding - MessageSelectionMark.contentClearance(isSelecting: false) - MessageReplyMediaLayout.outerInset / 2)
+        (rowWidth - rowPadding - MessageSelectionMark.contentClearance(isSelecting: false) - MessageReplyMediaLayout
+            .outerInset / 2)
             * scale)
 
     private static func message(reply: Bool) -> MessageItem {

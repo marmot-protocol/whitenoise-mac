@@ -163,10 +163,10 @@ import Testing
 
     // MARK: - Grouped run visibility
 
-    /// A disappearing message earns no footer of its own: as on iOS its expiry is in Message Info,
-    /// so a grouped run of disappearing messages shows its time once, on the last row, like any run.
+    /// Earlier messages in a two-message grouped run keep their own disappearing countdown while
+    /// routine timestamps stay grouped on the last row, and non-disappearing rows keep no footer.
     @MainActor
-    @Test func groupedDisappearingRunShowsItsFooterOnlyOnTheLastRow() throws {
+    @Test func groupedDisappearingRunShowsCountdownOnBothRowsWhileGroupingTimestampOnLast() throws {
         let first = MessageItem(
             id: "msg-1",
             retentionSeconds: Self.hour,
@@ -199,14 +199,15 @@ import Testing
         let secondVisibility = MessageBubble.footerVisibility(cluster: runEnd, message: second, indicator: .none)
         let plainFirstVisibility = MessageBubble.footerVisibility(cluster: runStart, message: plain, indicator: .none)
 
+        #expect(firstVisibility.showsRetentionCountdown)
         #expect(!firstVisibility.showsClusterFooter)
-        #expect(!firstVisibility.showsAnyMetadata)
+        #expect(firstVisibility.showsAnyMetadata)
 
+        #expect(secondVisibility.showsRetentionCountdown)
         #expect(secondVisibility.showsClusterFooter)
         #expect(secondVisibility.showsAnyMetadata)
 
-        // The same as a run of ordinary messages.
-        #expect(firstVisibility == plainFirstVisibility)
+        #expect(!plainFirstVisibility.showsRetentionCountdown)
         #expect(!plainFirstVisibility.showsClusterFooter)
         #expect(!plainFirstVisibility.showsAnyMetadata)
 
