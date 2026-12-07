@@ -73,7 +73,8 @@ struct SharedMediaViewerOverlay: View {
                         ? Date(timeIntervalSince1970: TimeInterval(selectedItem.timelineAt)) : nil
                 )
                 .frame(
-                    maxWidth: max(0, geometry.size.width - mediaRect.minX - SharedMediaViewerLayout.trailingControlsWidth),
+                    maxWidth: max(
+                        0, geometry.size.width - mediaRect.minX - SharedMediaViewerLayout.trailingControlsWidth),
                     alignment: .leading
                 )
                 .alignmentGuide(.leading) { _ in -mediaRect.minX }
