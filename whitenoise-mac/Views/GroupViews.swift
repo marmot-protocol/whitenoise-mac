@@ -167,7 +167,7 @@ struct GroupMemberRow: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(member.displayName)
-                    .accessibilityHint(L10n.string("View Profile"))
+                    .accessibilityHint(L10n.string("Shows this person’s profile"))
                     .accessibilityIdentifier("group.member.row")
 
                     if items.hasItems, !isMutating {

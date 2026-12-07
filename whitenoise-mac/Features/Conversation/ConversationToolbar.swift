@@ -232,6 +232,19 @@ struct ChatInfoPushedPage {
     let title: String?
     /// Pops the page, as its Escape does.
     let onBack: () -> Void
+
+    /// A profile takes precedence over Shared Media. Opened without Chat Info, it is the root
+    /// and the toolbar keeps its Close button.
+    static func current(in workspace: WorkspaceState, sharedMedia: Binding<Bool>, locale: Locale) -> Self? {
+        guard workspace.isGroupDetailsPresented else { return nil }
+        if workspace.contactDetailsTarget != nil {
+            return Self(title: nil) { workspace.closeContactDetails() }
+        }
+        if sharedMedia.wrappedValue {
+            return Self(title: L10n.string("Shared Media", locale: locale)) { sharedMedia.wrappedValue = false }
+        }
+        return nil
+    }
 }
 
 /// The room between Chat Info's ✕ (or back chevron) and the Find and More pill, holding a pushed

@@ -30,12 +30,11 @@ enum SharedMediaLibraryCategory: String, CaseIterable, Identifiable {
 struct SharedMediaLibraryView: View {
     let model: AttachmentViewModel
     @Binding var category: SharedMediaLibraryCategory
-    /// The focused page performs the current Escape action. The Back button always navigates.
+    /// Escape acts on the focused page when no viewer or other control owns the key.
     let onEscape: (() -> Void)?
     let isViewerPresented: Bool
     let allowsEntryFocus: Bool
     @FocusState private var pageHasFocus: Bool
-    let onBack: () -> Void
     let onOpenMedia: (SharedMediaViewerPresentation) -> Void
     @Environment(\.locale) private var locale
 

@@ -107,7 +107,8 @@ struct ContactDetailsView: View {
                 contact: contact,
                 onMessage: isLocalProfile || isBlocked ? nil : { Task { await workspace.messageContact(contact) } },
                 isMessageEnabled: !workspace.isCreatingChat,
-                isLoading: workspace.isLoadingContactDetails
+                isLoading: workspace.isLoadingContactDetails,
+                showsBlockedNotice: isBlocked && !isLocalProfile
             )
 
             if workspace.lastError != nil {
