@@ -12,7 +12,8 @@
 //  off" as a decline when nothing was chosen, so MarmotKit's receipt stops being pending and a
 //  second account signed up on this Mac is not asked again. Done stays up if that write fails;
 //  Escape closes regardless, leaving the receipt pending, so the sheet can always be dismissed.
-//  A failed write also makes Close available in the footer.
+//  Back and Done are the visible actions in the normal sheet (board round 2026-12-04f).
+//  If Done cannot record the decline, the header also offers Close while Done can retry.
 //
 //  The two switches are `DataSharingToggleRows`, the same rows Privacy & Security shows, so this
 //  offers exactly the settings it claims to and cannot drift from them.
@@ -26,14 +27,16 @@ struct HelpImproveWhiteNoiseSheet: View {
 
     @State private var showsSharingDetails = false
     @State private var isFinishing = false
+    @State private var didFailToFinish = false
 
     var body: some View {
         VStack(spacing: 0) {
             HelpImproveWhiteNoiseHeader(
                 showsSharingDetails: showsSharingDetails,
+                showsClose: didFailToFinish && model.isPromptPending && model.error != nil,
                 isCloseDisabled: isFinishing || !model.canFinishPrompt,
                 onBack: { showsSharingDetails = false },
-                onClose: { finish(using: model.dismissPrompt) }
+                onClose: { finish(dismissingAfterFailure: true) }
             )
             Divider()
             if showsSharingDetails {
@@ -47,37 +50,43 @@ struct HelpImproveWhiteNoiseSheet: View {
             Divider()
             HelpImproveWhiteNoiseFooter(
                 isDisabled: isFinishing || !model.canFinishPrompt,
-                showsClose: model.error != nil,
-                onClose: { finish(using: model.dismissPrompt) },
-                onDone: { finish(using: model.finishPrompt) }
+                onDone: { finish(dismissingAfterFailure: false) }
             )
         }
         .frame(width: 480, height: 460)
+        .onChange(of: model.error) { _, error in
+            if error == nil { didFailToFinish = false }
+        }
         .task {
             if model.settings == nil { await model.load() }
         }
     }
 
-    /// Done keeps a failed write visible. Escape and the error footer’s Close action can dismiss it.
-    private func finish(using attempt: @escaping @MainActor () async -> Bool) {
+    /// Done leaves a failed decline open for retry. Escape and the header Close may dismiss it.
+    private func finish(dismissingAfterFailure: Bool) {
         guard !isFinishing else { return }
         isFinishing = true
         Task {
-            let canClose = await attempt()
+            let canClose =
+                if dismissingAfterFailure { await model.dismissPrompt() } else { await model.finishPrompt() }
             isFinishing = false
-            if canClose { onClose() }
+            if canClose {
+                onClose()
+            } else if !dismissingAfterFailure {
+                didFailToFinish = model.isPromptPending && model.error != nil
+                if didFailToFinish { showsSharingDetails = false }
+            }
         }
     }
 }
 
 /// The title — or "What’s shared" with a Back chevron while the disclosure is up.
 ///
-/// No ✕ beside `Done`: three ways out read as three different outcomes. Escape keeps what the ✕
-/// did — close without waiting on the receipt — through an invisible cancel button. `help:` takes
-/// the catalog *key* — `GlassCircleCloseButton` localizes it itself.
+/// Escape can dismiss the normal prompt. After a failed Done, the same action is also visible.
 private struct HelpImproveWhiteNoiseHeader: View {
     let showsSharingDetails: Bool
-    /// Only Escape's close: while a write is in flight it could not close anyway, and Back is just
+    let showsClose: Bool
+    /// While a write is in flight the prompt cannot close, and Back is just
     /// navigation inside the sheet.
     let isCloseDisabled: Bool
     let onBack: () -> Void
@@ -94,6 +103,11 @@ private struct HelpImproveWhiteNoiseHeader: View {
                     .font(.headline)
             }
             Spacer()
+            if showsClose {
+                GlassCircleCloseButton(appearance: .outline, action: onClose)
+                    .accessibilityLabel(L10n.string("Close"))
+                    .disabled(isCloseDisabled)
+            }
         }
         .background {
             Button(L10n.string("Close"), action: onClose)
@@ -150,18 +164,11 @@ private struct HelpImproveWhiteNoiseChoices: View {
 
 private struct HelpImproveWhiteNoiseFooter: View {
     let isDisabled: Bool
-    let showsClose: Bool
-    let onClose: () -> Void
     let onDone: () -> Void
 
     var body: some View {
         HStack {
             Spacer()
-            if showsClose {
-                Button(L10n.string("Close"), action: onClose)
-                    .wnSecondaryButtonStyle()
-                    .disabled(isDisabled)
-            }
             Button(L10n.string("Done"), action: onDone)
                 .wnPrimaryButtonStyle()
                 .keyboardShortcut(.defaultAction)
