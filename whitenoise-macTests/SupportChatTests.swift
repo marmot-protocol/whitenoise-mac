@@ -83,70 +83,96 @@ struct SupportChatTests {
         #expect(runtime.createdGroupMemberRefs.isEmpty)
     }
 
-    /// An existing support chat is the one the page opens, and leaving the page puts back the
-    /// conversation that was open before.
-    @Test func existingSupportChatIsFoundOpenedAndLeftAsFound() async throws {
+    @Test func visitingSupportLeavesTheChatDraftAndRecordingAloneUntilOpenChat() async throws {
         let (state, runtime, accountId) = try await Self.workspace()
-        for chat in [
-            Self.groupChat("project"),
-            Self.directChat("someone-else", peer: String(repeating: "c", count: 64)),
-            Self.directChat("support-dm"),
-        ] {
-            state.upsertChat(chat, forAccountId: accountId)
-        }
-        state.selectChat(try #require(state.chatItem(accountId: accountId, chatId: "project")))
-        let source = SupportChatSource.workspace(state)
+        let project = Self.groupChat("project")
+        state.upsertChat(project, forAccountId: accountId)
+        state.selectChat(project)
+        state.draftText = "Unsent message"
+        state.isRecordingVoiceMessage = true
+        state.upsertChat(Self.directChat("support-dm"), forAccountId: accountId)
+        var mainWindowOpened = false
+        let source = SupportChatSource.workspace(state, showMain: { mainWindowOpened = true })
         let model = SupportChatViewModel(pubkey: Self.supportKey, runtime: runtime)
 
         await model.resolveContact()
         let chatId = try #require(model.supportChatId(from: source))
         #expect(chatId == "support-dm")
-        #expect(model.shouldOpenAutomatically)
-        model.open(chatId, from: source)
-
-        #expect(state.selection == .chat("support-dm"))
-        #expect(!model.shouldOpenAutomatically)
+        model.leave()
+        #expect(state.selection == .chat(project.id))
+        #expect(state.draftText == "Unsent message")
+        #expect(state.isRecordingVoiceMessage)
+        #expect(!mainWindowOpened)
         #expect(runtime.startDirectConversationPeers.isEmpty)
 
-        model.leave(from: source)
-        #expect(state.selection == .chat("project"))
+        model.open(chatId, from: source)
+        #expect(mainWindowOpened)
+        #expect(state.selection == .chat(chatId))
+        #expect(runtime.startDirectConversationPeers.isEmpty)
     }
 
-    @Test(arguments: [false, true])
-    func activityInAnotherSupportChatPreservesTheSelection(navigatesAway: Bool) async throws {
+    enum NavigationDuringStart: CaseIterable {
+        case leftSupport, selectedChat, openedGroupDraft
+    }
+
+    @Test(arguments: NavigationDuringStart.allCases)
+    func lateStartKeepsTheCreatedChatAndPreservesNewerNavigation(_ navigation: NavigationDuringStart) async throws {
         let (state, runtime, accountId) = try await Self.workspace()
-        let project = Self.groupChat("project")
-        let first = Self.directChat("first-support", updatedAt: Date(timeIntervalSince1970: 100))
-        state.upsertChat(project, forAccountId: accountId)
-        state.upsertChat(first, forAccountId: accountId)
-        state.selectChat(first)
-        let source = SupportChatSource.workspace(state)
+        runtime.installGroups([messageGroup()])
+        await state.reloadChats(forceFreshSnapshot: true)
+        let project = try #require(state.chatItem(accountId: accountId, chatId: "group"))
+        var mainWindowOpened = false
+        let source = SupportChatSource.workspace(state, showMain: { mainWindowOpened = true })
         let model = SupportChatViewModel(pubkey: Self.supportKey, runtime: runtime)
         await model.resolveContact()
-        model.didShow(first.id)
+        runtime.createGroupGateEnabled = true
+        let pending = Task { await model.start(from: source) }
+        defer { runtime.releaseCreateGroupGate() }
+        try #require(await waitFor { runtime.didReachCreateGroupGate })
+        switch navigation {
+        case .leftSupport:
+            model.leave()
+        case .selectedChat:
+            state.selectChat(project)
+        case .openedGroupDraft:
+            state.showNewChat()
+            let member = SupportChatViewModel.recipient(for: try #require(model.contact))
+            state.newChatRecipients = [member]
+            state.composeShowNameGroup()
+            state.newChatName = "Project room"
+            state.newChatDescription = "Group description"
+        }
 
-        if navigatesAway { state.selectChat(project) }
-        let second = Self.directChat("second-support", updatedAt: Date(timeIntervalSince1970: 200))
-        state.upsertChat(second, forAccountId: accountId)
-        let preferred = try #require(model.supportChatId(from: source))
-        #expect(preferred == (navigatesAway ? second.id : first.id))
-        #expect(!model.shouldOpenAutomatically)
-        guard navigatesAway else { return }
-        model.open(preferred, from: source)
-        #expect(state.selection == .chat(preferred))
+        let selection = state.selection
+        runtime.releaseCreateGroupGate()
+        await pending.value
+
+        #expect(!mainWindowOpened)
+        #expect(state.selection == selection)
+        #expect(model.supportChatId(from: source) == "created-group")
+        #expect(runtime.startDirectConversationPeers == [Self.supportKey])
+        if navigation == .openedGroupDraft {
+            #expect(state.isNewChatComposerVisible)
+            #expect(state.composePane == .nameGroup)
+            #expect(state.newChatRecipients.map(\.accountIdHex) == [Self.supportAccountIdHex])
+            #expect(state.newChatName == "Project room")
+            #expect(state.newChatDescription == "Group description")
+        }
     }
 
     /// Start Chat is the consent to create it, through the app's ordinary direct-chat start. The
     /// new chat's row names no peer yet, and the page must still treat it as the support chat.
     @Test func startChatCreatesTheSupportChatThroughTheDirectChatStart() async throws {
         let (state, runtime, _) = try await Self.workspace()
-        let source = SupportChatSource.workspace(state)
+        var mainWindowOpened = false
+        let source = SupportChatSource.workspace(state, showMain: { mainWindowOpened = true })
         let model = SupportChatViewModel(pubkey: Self.supportKey, runtime: runtime)
         await model.resolveContact()
 
         await model.start(from: source)
 
         #expect(runtime.startDirectConversationPeers == [Self.supportKey])
+        #expect(mainWindowOpened)
         #expect(state.selection == .chat("created-group"))
         #expect(model.supportChatId(from: source) == "created-group")
         #expect(!model.showsFailure)
@@ -169,28 +195,23 @@ struct SupportChatTests {
         #expect(model.supportChatId(from: source) == nil)
     }
 
-    @Test(arguments: [false, true])
-    func aSelectionChangeDuringAFailedStartNeverMakesThatConversationSupport(leavesSupport: Bool) async throws {
-        let (state, runtime, accountId) = try await Self.workspace()
-        let project = Self.groupChat("project")
-        state.upsertChat(project, forAccountId: accountId)
-        let workspace = SupportChatSource.workspace(state)
+    @Test func aFailedStartFromAnEarlierVisitDoesNotShowAnAlertAfterReturning() async throws {
+        let (state, runtime, _) = try await Self.workspace()
+        let source = SupportChatSource.workspace(state)
         let model = SupportChatViewModel(pubkey: Self.supportKey, runtime: runtime)
         await model.resolveContact()
-        let source = SupportChatSource(
-            activeAccountId: workspace.activeAccountId, conversations: workspace.conversations,
-            selectedChatId: workspace.selectedChatId, selectChat: workspace.selectChat,
-            startDirectChat: { _, _ in
-                if leavesSupport { model.leave(from: workspace) }
-                state.selectChat(project)
-                return nil
-            })
+        runtime.missingKeyPackageAccountIdHexByMemberRef = [Self.supportKey: Self.supportAccountIdHex]
+        runtime.createGroupGateEnabled = true
+        let pending = Task { await model.start(from: source) }
+        defer { runtime.releaseCreateGroupGate() }
+        try #require(await waitFor { runtime.didReachCreateGroupGate })
 
-        await model.start(from: source)
+        model.leave()
+        runtime.releaseCreateGroupGate()
+        await pending.value
 
-        #expect(state.selection == .chat(project.id))
+        #expect(!model.showsFailure)
         #expect(model.supportChatId(from: source) == nil)
-        #expect(model.showsFailure == !leavesSupport)
     }
 
     @Test func aFailedSupportStartKeepsItsInviteAndErrorOutOfNewChat() async throws {

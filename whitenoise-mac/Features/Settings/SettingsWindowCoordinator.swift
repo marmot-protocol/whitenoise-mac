@@ -91,6 +91,12 @@ final class SettingsWindowCoordinator {
         hostsDeviceLinkSheet = accountID != nil && window?.isKeyWindow == true
     }
 
+    /// Return to chats from embedded Settings. A separate Settings window can stay open behind the chat.
+    func showSupportConversation() {
+        if window == nil { close() }
+        focusMainWindow()
+    }
+
     func focusMainWindow() {
         showMainWindow?()
     }

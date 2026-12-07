@@ -9,9 +9,6 @@ import Observation
 @Observable
 final class SessionState {
     private(set) var accountScope: AccountScope?
-    /// Shared by the main and Support transcripts so a confirmed bulk delete stays busy
-    /// when the person opens the same conversation from another surface.
-    var isDeletingMessageSelection = false
     /// What the last sign-out-and-wipe left undone, for the shell's alert. Held here, not on the
     /// account's scope: the account it reports on is gone by the time it shows.
     private(set) var wipeReport: AccountWipeReport?

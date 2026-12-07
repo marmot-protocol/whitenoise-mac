@@ -3,7 +3,7 @@
 //  whitenoise-mac
 //
 //  Settings → Support: the direct chat with the White Noise Support account, as on iOS
-//  (`SupportChatEntryModel` / `SupportChatViewModel`). Opening the page selects an existing chat.
+//  (`SupportChatEntryModel` / `SupportChatViewModel`). Opening the page offers an existing chat.
 //  A new one is created only when the person presses Start Chat.
 //
 
@@ -11,47 +11,76 @@ import Foundation
 import MarmotKit
 import Observation
 
-/// Where Support reads conversations from and what its actions do in the main window's workspace.
-struct SupportChatSource {
-    /// The account Support is acting for right now.
-    let activeAccountId: @MainActor () -> String?
-    /// The active account's conversations, active and archived.
-    let conversations: @MainActor () -> (active: [ChatItem], archived: [ChatItem])
-    /// The conversation the workspace has open, if any.
-    let selectedChatId: @MainActor () -> String?
-    /// Opens a conversation of the active account by id, exactly as selecting it in the chat list
-    /// does. Answers false when the account has no such conversation any more.
-    let selectChat: @MainActor (_ chatId: String) -> Bool
-    /// The app's direct-chat start: reuses the canonical direct chat with the person or founds one
-    /// (`startDirectConversation`), then opens it. Nothing is created when the active account is
-    /// no longer the given one.
-    let startDirectChat: @MainActor (NewChatRecipient, _ accountId: String) async -> String?
+/// A pending Start may open its result only while the user is still waiting at the same destination.
+struct SupportChatNavigation: Equatable {
+    let selection: WorkspaceSelection?
+    let composePane: ComposePane?
+    let lookupRevision: UInt64
+    let query: String
+    let members: [String]
+    let name: String
+    let description: String
+    let retention: UInt64
+    let messageDraftRevision: UInt64?
+    let recordingRevision: UInt64
+    let isRecording: Bool
+
+    init(_ workspace: WorkspaceState) {
+        selection = workspace.selection
+        composePane = workspace.isNewChatComposerVisible ? workspace.composePane : nil
+        lookupRevision = workspace.newChatLookupGeneration
+        query = workspace.newChatQuery
+        members = workspace.newChatRecipients.map(\.accountIdHex)
+        name = workspace.newChatName
+        description = workspace.newChatDescription
+        retention = workspace.groupDraftRetentionSecs
+        messageDraftRevision = workspace.selectedComposerDraftKey.flatMap {
+            workspace.composerDraftMutationGenerations[$0]
+        }
+        recordingRevision = workspace.voiceRecordingPreparationGeneration
+        isRecording = workspace.isRecordingVoiceMessage || workspace.isPreparingVoiceRecording
+    }
 }
 
-extension SupportChatSource {
-    static func workspace(_ workspace: WorkspaceState) -> Self {
+/// The Settings visit and the account's main-window actions.
+struct SupportChatSource {
+    let activeAccountId: @MainActor () -> String?
+    let conversations: @MainActor () -> (active: [ChatItem], archived: [ChatItem])
+    let navigation: @MainActor () -> SupportChatNavigation?
+    let isVisiting: @MainActor () -> Bool
+    let selectChat: @MainActor (_ chatId: String) -> Bool
+    let startDirectChat: @MainActor (NewChatRecipient, _ accountId: String) async -> String?
+
+    static func workspace(
+        _ workspace: WorkspaceState,
+        isVisiting: @escaping @MainActor () -> Bool = { true },
+        showMain: @escaping @MainActor () -> Void = {}
+    ) -> Self {
         let accountId = workspace.activeAccountId
         return Self(
             activeAccountId: { [weak workspace] in workspace?.activeAccountId == accountId ? accountId : nil },
             conversations: { [weak workspace] in
                 guard let workspace, let accountId, workspace.activeAccountId == accountId else { return ([], []) }
-                return (
-                    workspace.chatsByAccount[accountId] ?? [],
-                    workspace.archivedChatsByAccount[accountId] ?? []
-                )
+                return (workspace.chatsByAccount[accountId] ?? [], workspace.archivedChatsByAccount[accountId] ?? [])
             },
-            selectedChatId: { [weak workspace] in workspace?.selectedChat?.id },
+            navigation: { [weak workspace] in workspace.map(SupportChatNavigation.init) },
+            isVisiting: isVisiting,
             selectChat: { [weak workspace] chatId in
                 guard let workspace, let accountId, workspace.activeAccountId == accountId,
                     let chat = workspace.chatItem(accountId: accountId, chatId: chatId)
                 else { return false }
-                workspace.selectChat(chat)
+                if workspace.selection != .chat(chatId) || workspace.isNewChatComposerVisible
+                    || workspace.isGroupDetailsPresented || workspace.contactDetailsTarget != nil
+                {
+                    workspace.selectChat(chat)
+                }
+                showMain()
                 return true
             },
             startDirectChat: { [weak workspace] recipient, accountId in
                 guard let workspace, workspace.activeAccountId == accountId else { return nil }
                 return await workspace.startDirectChat(
-                    with: recipient, expectedAccountId: accountId, reportingErrors: false)
+                    with: recipient, expectedAccountId: accountId, presentResult: false)
             }
         )
     }
@@ -69,9 +98,6 @@ final class SupportChatViewModel {
     private(set) var isStarting = false
     /// Start Chat did not end in the support chat. Cleared by dismissing the alert.
     var showsFailure = false
-    /// The support chat this appearance of the page opened on its own, so it opens it once and a
-    /// later move to another conversation is not undone behind the person's back.
-    private(set) var openedChatId: String?
     /// The chat Start Chat opened, for as long as this account's Settings live.
     private(set) var startedChatId: String?
 
@@ -80,10 +106,6 @@ final class SupportChatViewModel {
     @ObservationIgnored private var visitID = UUID()
     @ObservationIgnored private let pubkey: String?
     @ObservationIgnored private let runtime: (any MarmotRuntime)?
-    /// The conversation that was open before Support opened its chat, and under which account, so
-    /// leaving Support puts the chat list back where the person left it.
-    @ObservationIgnored private var restoreTarget: (accountId: String, chatId: String?)?
-
     init(pubkey: String?, runtime: (any MarmotRuntime)?) {
         self.pubkey = pubkey
         self.runtime = runtime
@@ -113,95 +135,53 @@ final class SupportChatViewModel {
         }
     }
 
-    /// Keep the displayed Support conversation while it is selected and still eligible. Otherwise
-    /// offer the newest direct chat, including archived chats, as New Chat and “Message” do.
+    /// Offer the newest eligible direct conversation, including archived conversations.
     func supportChatId(from source: SupportChatSource) -> String? {
         guard let contact else { return nil }
         let conversations = source.conversations()
-        var chatIds = DirectChatChoices.existing(
-            withPeer: contact.accountIdHex,
-            active: conversations.active,
-            archived: conversations.archived
-        ).map(\.id)
-        // The returned direct chat can appear before its row has a peer or a conversation kind.
-        if let startedChatId,
+        if let newest = DirectChatChoices.existing(
+            withPeer: contact.accountIdHex, active: conversations.active, archived: conversations.archived
+        ).first {
+            return newest.id
+        }
+        guard let startedChatId,
             let row = conversations.active.first(where: { $0.id == startedChatId })
                 ?? conversations.archived.first(where: { $0.id == startedChatId }),
             !row.isAuthoritativeGroup, row.selfMembership == .member, row.directPeerAccountIdHex == nil
-        {
-            chatIds.append(startedChatId)
-        }
-        if let openedChatId, source.selectedChatId() == openedChatId, chatIds.contains(openedChatId) {
-            return openedChatId
-        }
-        return chatIds.first
+        else { return nil }
+        return row.id
     }
 
-    /// A chat that was already selected when Support appeared counts as shown for this visit.
-    func didShow(_ chatId: String) {
-        openedChatId = chatId
-    }
-
-    /// Only the first Support conversation shown during a visit opens automatically.
-    var shouldOpenAutomatically: Bool {
-        openedChatId == nil
-    }
-
-    /// Opens the existing support chat. Never creates a chat, sends anything, or unarchives one:
-    /// an archived support chat opens where it is, as any archived chat does.
     func open(_ chatId: String, from source: SupportChatSource) {
-        guard supportChatId(from: source) == chatId else { return }
-        openedChatId = chatId
-        guard source.selectedChatId() != chatId else { return }
-        rememberRestoreTarget(from: source)
+        guard source.isVisiting(), supportChatId(from: source) == chatId else { return }
         _ = source.selectChat(chatId)
     }
 
-    /// Start Chat: the person's explicit go-ahead to create the support chat, through the app's
-    /// ordinary direct-chat start, as iOS does.
     func start(from source: SupportChatSource) async {
-        guard let contact, let accountId = source.activeAccountId(), !isStarting else { return }
+        guard source.isVisiting(), let contact, let accountId = source.activeAccountId(), !isStarting else { return }
         let visit = visitID
+        let navigation = source.navigation()
         isStarting = true
         showsFailure = false
         defer { isStarting = false }
-        rememberRestoreTarget(from: source)
 
         let chatId = await source.startDirectChat(Self.recipient(for: contact), accountId)
 
-        guard !Task.isCancelled, source.activeAccountId() == accountId else { return }
-        // A just-founded chat may still have no projected peer when the person next opens Support.
+        guard source.activeAccountId() == accountId else { return }
         if let chatId { startedChatId = chatId }
-        guard visit == visitID else { return }
+        guard !Task.isCancelled, visit == visitID, source.isVisiting(), source.navigation() == navigation else {
+            return
+        }
         if let chatId {
-            openedChatId = chatId
+            _ = source.selectChat(chatId)
         } else {
-            // MDK's reason stays out of it, as on iOS: support is a destination, not a contact the
-            // person picked, so "not on White Noise" or a relay detail would not help them.
             showsFailure = true
         }
     }
 
-    /// The page went away: put back the conversation that was open before Support opened its
-    /// chat, unless the person has since moved on to another one or another account.
-    func leave(from source: SupportChatSource) {
-        defer {
-            visitID = UUID()
-            restoreTarget = nil
-            openedChatId = nil
-            showsFailure = false
-        }
-        guard let restoreTarget, let openedChatId,
-            source.activeAccountId() == restoreTarget.accountId,
-            source.selectedChatId() == openedChatId,
-            let previous = restoreTarget.chatId, previous != openedChatId
-        else { return }
-        _ = source.selectChat(previous)
-    }
-
-    private func rememberRestoreTarget(from source: SupportChatSource) {
-        guard restoreTarget == nil, let accountId = source.activeAccountId() else { return }
-        restoreTarget = (accountId, source.selectedChatId())
+    func leave() {
+        visitID = UUID()
+        showsFailure = false
     }
 
     static func recipient(for contact: MemberRefFfi) -> NewChatRecipient {

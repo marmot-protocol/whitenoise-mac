@@ -12,17 +12,18 @@ import SwiftUI
 struct SettingsPanelView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(SessionState.self) private var session
+    @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
     let model: SettingsViewModel
     let deviceLinking: DeviceLinkingViewModel
 
     var page: SettingsPage = .profile
     @State private var loadedLegacyAccountID: String?
+
     private var loadKey: SettingsPanelLoadKey {
         SettingsPanelLoadKey(accountID: workspace.activeAccountId, page: page)
     }
 
     var body: some View {
-        @Bindable var session = session
         Group {
             switch page {
             case .overview:
@@ -71,31 +72,12 @@ struct SettingsPanelView: View {
             case .support:
                 SupportSettingsView(
                     model: model.support,
-                    source: .workspace(workspace),
-                    selectedChatId: workspace.selectedChat?.id
-                ) {
-                    // The selected conversation exactly as the main window's detail pane draws it.
-                    if let chat = workspace.selectedChat,
-                        let scope = session.accountScope,
-                        scope.account.id == workspace.activeAccountId
-                    {
-                        if let conversation = scope.selectedConversationModel,
-                            conversation.groupIdHex == chat.id
-                        {
-                            ConversationView(
-                                chat: chat,
-                                model: conversation,
-                                scope: scope,
-                                isDeletingMessageSelection: $session.isDeletingMessageSelection
-                            )
-                        } else {
-                            ConversationSwitchingPlaceholderView(
-                                chat: chat,
-                                metadata: workspace.conversationMetadataByChat[chat.id]
-                            )
-                        }
-                    }
-                }
+                    source: .workspace(
+                        workspace,
+                        isVisiting: { settings?.isPresented == true && settings?.page == .support },
+                        showMain: { settings?.showSupportConversation() }
+                    )
+                )
             case .donate:
                 DonateSettingsView()
             case .developerMode:

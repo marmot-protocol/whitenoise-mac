@@ -1,52 +1,28 @@
 import MarmotKit
 import SwiftUI
 
-/// Settings → Support: the chat with White Noise Support, as on iOS.
-///
-/// An existing support chat opens in the pane, with the app's own transcript and composer. Without
-/// one, the page offers Start Chat, which creates it through the ordinary direct-chat start; just
-/// opening the page creates and sends nothing. Website and Email stay in the toolbar for anyone who
-/// would rather not chat, and are the whole page in a build with no support account.
-struct SupportSettingsView<Conversation: View>: View {
+/// Settings offers a Support conversation. Open Chat and Start Chat take it to the main window.
+struct SupportSettingsView: View {
     let model: SupportChatViewModel
     let source: SupportChatSource
-    /// The conversation open in the workspace, so the page follows it.
-    let selectedChatId: String?
-    /// The open conversation as the main window draws it.
-    @ViewBuilder let conversation: () -> Conversation
 
     var body: some View {
-        ZStack {
+        Group {
             if model.isUnavailable {
                 SupportLinksSettingsView()
-            } else if let chatId = model.supportChatId(from: source) {
-                if selectedChatId == chatId {
-                    conversation()
-                        .onChange(of: chatId, initial: true) { _, shown in model.didShow(shown) }
-                        .toolbar {
-                            ToolbarItem(placement: .primaryAction) {
-                                SupportLinksMenu()
-                            }
-                        }
-                } else if model.shouldOpenAutomatically {
-                    SupportChatIntroView(action: nil, onAction: {})
-                        .task(id: chatId) { model.open(chatId, from: source) }
-                } else {
-                    // The person moved to another conversation from inside the support chat; it
-                    // is not pulled back from under them, only offered again.
-                    SupportChatIntroView(action: .open, onAction: { model.open(chatId, from: source) })
-                }
+            } else if model.isStarting {
+                SupportChatIntroView(action: .start(isStarting: true), onAction: {})
             } else if model.contact == nil {
                 SupportChatIntroView(action: nil, onAction: {})
+            } else if let chatId = model.supportChatId(from: source) {
+                SupportChatIntroView(action: .open, onAction: { model.open(chatId, from: source) })
             } else {
                 SupportChatIntroView(
-                    action: .start(isStarting: model.isStarting),
-                    onAction: { Task { await model.start(from: source) } }
-                )
+                    action: .start(isStarting: false), onAction: { Task { await model.start(from: source) } })
             }
         }
         .task { await model.resolveContact() }
-        .onDisappear { model.leave(from: source) }
+        .onDisappear { model.leave() }
         .alert(
             L10n.string("Couldn’t connect to support"),
             isPresented: Binding(
@@ -68,7 +44,7 @@ struct SupportSettingsView<Conversation: View>: View {
 enum SupportChatIntroAction: Equatable {
     /// No support chat yet: create it. Busy while the start is in flight.
     case start(isStarting: Bool)
-    /// The support chat exists but another conversation is open.
+    /// An existing Support conversation can be opened in the main window.
     case open
 }
 
@@ -151,11 +127,12 @@ nonisolated enum SupportLinks {
 }
 
 private extension SupportChatSource {
-    static func preview(chats: [ChatItem] = [], selectedChatId: String? = nil) -> Self {
+    static func preview(chats: [ChatItem] = []) -> Self {
         Self(
             activeAccountId: { "preview" },
             conversations: { (chats, []) },
-            selectedChatId: { selectedChatId },
+            navigation: { nil },
+            isVisiting: { true },
             selectChat: { _ in false },
             startDirectChat: { _, _ in nil }
         )
@@ -171,15 +148,12 @@ private let previewSupportContact = MemberRefFfi(
 #Preview("No support chat yet") {
     SupportSettingsView(
         model: SupportChatViewModel(resolvedContact: previewSupportContact),
-        source: .preview(),
-        selectedChatId: nil
-    ) {
-        EmptyView()
-    }
+        source: .preview()
+    )
     .frame(width: 760, height: 640)
 }
 
-#Preview("Support chat open") {
+#Preview("Existing Support chat") {
     let chat = ChatItem(
         id: "support",
         title: "White Noise Support",
@@ -194,23 +168,16 @@ private let previewSupportContact = MemberRefFfi(
     )
     SupportSettingsView(
         model: SupportChatViewModel(resolvedContact: previewSupportContact),
-        source: .preview(chats: [chat], selectedChatId: chat.id),
-        selectedChatId: chat.id
-    ) {
-        Text(verbatim: "Conversation")
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
+        source: .preview(chats: [chat])
+    )
     .frame(width: 760, height: 640)
 }
 
 #Preview("No support account in this build") {
     SupportSettingsView(
         model: SupportChatViewModel(pubkey: nil, runtime: nil),
-        source: .preview(),
-        selectedChatId: nil
-    ) {
-        EmptyView()
-    }
+        source: .preview()
+    )
     .frame(width: 760, height: 640)
 }
 

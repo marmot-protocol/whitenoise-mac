@@ -14,6 +14,11 @@ struct MessengerShellView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let settings: SettingsWindowCoordinator
+    /// True while a confirmed bulk message delete runs. Owned here, above the Settings/chat branch,
+    /// because opening Settings replaces the conversation and its toolbar, and the flag must outlive
+    /// them so Delete stays disabled until the batch finishes.
+    @State private var isDeletingMessageSelection = false
+
     private var sidebarVisibility: Binding<NavigationSplitViewVisibility> {
         Binding(
             get: { workspace.isChatListVisible ? .all : .detailOnly },
@@ -40,7 +45,6 @@ struct MessengerShellView: View {
     }
 
     var body: some View {
-        @Bindable var session = session
         Group {
             if workspace.showsMessengerChrome {
                 NavigationSplitView(columnVisibility: sidebarVisibility) {
@@ -106,10 +110,8 @@ struct MessengerShellView: View {
                             .id(scope.account.id)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                         } else {
-                            DetailPaneView(
-                                settings: settings, isDeletingMessageSelection: $session.isDeletingMessageSelection
-                            )
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            DetailPaneView(settings: settings, isDeletingMessageSelection: $isDeletingMessageSelection)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     }
                     .safeAreaInset(edge: .top, spacing: 0) {
@@ -120,7 +122,7 @@ struct MessengerShellView: View {
                     }
                 }
             } else {
-                DetailPaneView(settings: settings, isDeletingMessageSelection: $session.isDeletingMessageSelection)
+                DetailPaneView(settings: settings, isDeletingMessageSelection: $isDeletingMessageSelection)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .safeAreaInset(edge: .top, spacing: 0) {
                         if workspace.isOffline {
@@ -264,7 +266,14 @@ private struct DetailPaneView: View {
                                 ConversationView(
                                     chat: chat,
                                     model: model,
-                                    scope: scope,
+                                    chatListModel: scope.chatListModel,
+                                    attachmentModel: scope.attachmentModel(groupIdHex: chat.id),
+                                    safetyModel: scope.safetyModel(groupIdHex: chat.id),
+                                    disbandModel: scope.disbandModel(groupIdHex: chat.id),
+                                    accountDevicesModel: scope.accountDevicesModel(groupIdHex: chat.id),
+                                    deviceLinking: scope.deviceLinking,
+                                    blockedUsersModel: scope.blockedUsers,
+                                    avatarAssets: scope.avatarAssets,
                                     isDeletingMessageSelection: $isDeletingMessageSelection
                                 )
                             } else {
@@ -738,32 +747,7 @@ private struct PendingNavigationKey: Equatable {
     let hasPresentedWindow: Bool
 }
 
-extension ConversationView {
-    /// The selected chat's conversation with the models its account scope owns for it: the
-    /// detail pane's, and the one Settings → Support embeds for the support chat.
-    init(
-        chat: ChatItem,
-        model: ConversationViewModel,
-        scope: AccountScope,
-        isDeletingMessageSelection: Binding<Bool>
-    ) {
-        self.init(
-            chat: chat,
-            model: model,
-            chatListModel: scope.chatListModel,
-            attachmentModel: scope.attachmentModel(groupIdHex: chat.id),
-            safetyModel: scope.safetyModel(groupIdHex: chat.id),
-            disbandModel: scope.disbandModel(groupIdHex: chat.id),
-            accountDevicesModel: scope.accountDevicesModel(groupIdHex: chat.id),
-            deviceLinking: scope.deviceLinking,
-            blockedUsersModel: scope.blockedUsers,
-            avatarAssets: scope.avatarAssets,
-            isDeletingMessageSelection: isDeletingMessageSelection
-        )
-    }
-}
-
-struct ConversationView: View {
+private struct ConversationView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.locale) private var locale
     @Environment(\.timestampReferenceDate) private var timestampReferenceDate
