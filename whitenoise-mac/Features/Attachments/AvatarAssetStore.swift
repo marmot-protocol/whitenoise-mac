@@ -2,8 +2,9 @@ import Foundation
 import MarmotKit
 import Observation
 
-/// Account-scoped durable avatar bytes. Remote URLs remain a presentation fallback when a
-/// target has no ready retained asset or the bounded read is deferred.
+/// Account-scoped durable avatar bytes. When a target has no ready retained asset or the bounded
+/// read is deferred, a view falls back to the profile URL — fetched through MDK's
+/// `downloadProfileImage` (`ProfileImageLoader`), never by the app itself — and then to initials.
 @MainActor
 @Observable
 final class AvatarAssetStore {
