@@ -8,7 +8,43 @@
 //
 
 import AppKit
+import MarmotKit
 import SwiftUI
+
+/// A menu command or detached editor can outlive the inspector state that offered it.
+@MainActor
+struct ChatInfoTimerAction {
+    let workspace: WorkspaceState
+    let session: SessionState
+    let accountID: String?
+    let groupID: String
+    let capabilities: () -> ConversationCapabilitiesFfi?
+
+    var canSet: Bool {
+        guard let accountID, workspace.activeAccountId == accountID,
+            workspace.isGroupDetailsPresented, workspace.contactDetailsTarget == nil,
+            !workspace.isTimelineSelectionMode,
+            let chat = workspace.selectedChat, chat.id == groupID,
+            let snapshot = workspace.groupDetailsSnapshot, snapshot.groupIdHex == groupID
+        else { return false }
+        let scope = session.accountScope
+        guard
+            !GroupCommitGuard.isInFlight(
+                workspace: workspace, endingGroupIds: scope?.endingGroupIds ?? [],
+                isBulkLeavingChats: scope?.chatListSelection.isLeaving == true)
+        else { return false }
+        return GroupDetailsPermissions(snapshot: snapshot, capabilities: capabilities(), isDirect: chat.isDirect)
+            .canEditGroup
+    }
+
+    func set(_ seconds: UInt64) {
+        Task {
+            guard canSet, workspace.groupDetailsSnapshot?.disappearingMessageSecs != seconds else { return }
+            await workspace.setDisappearingMessages(
+                groupIdHex: groupID, seconds: seconds, advisory: session.accountScope?.groupChangeAdvisory)
+        }
+    }
+}
 
 /// The Disappearing menu's items. A preset commits at once. Custom… opens the duration editor.
 /// Whoever may not change the timer sees the presets read-only (checked,
@@ -16,10 +52,7 @@ import SwiftUI
 struct DisappearingMenuItems: View {
     @Environment(\.locale) private var locale
     let currentSeconds: UInt64
-    let canEdit: Bool
-    let groupIdHex: String
-    let workspace: WorkspaceState
-    let session: SessionState
+    let timer: ChatInfoTimerAction
     let disappearingAnchor: ChatInfoPanelAnchorBox
     let customDurationPanel: ChatInfoFloatingPanel
 
@@ -31,13 +64,13 @@ struct DisappearingMenuItems: View {
                     DisappearingCustomDurationUnit.durationLabel(seconds: option.seconds),
                     isOn: Binding(
                         get: { option.seconds == currentSeconds },
-                        set: { _ in if option.seconds != currentSeconds { setDisappearing(option.seconds) } }
+                        set: { _ in if option.seconds != currentSeconds { timer.set(option.seconds) } }
                     )
                 )
-                .disabled(!canEdit)
+                .disabled(!timer.canSet)
             }
 
-            if canEdit {
+            if timer.canSet {
                 Divider()
                 // An ellipsis: a panel follows (K03).
                 Button(
@@ -49,32 +82,17 @@ struct DisappearingMenuItems: View {
     }
 
     private func presentCustomDuration() {
-        let accountID = workspace.activeAccountId
         // After the menu has closed, so the panel takes key from the window, not from the menu.
-        DispatchQueue.main.async {
-            guard workspace.activeAccountId == accountID, workspace.selectedChat?.id == groupIdHex else { return }
-            customDurationPanel.open(below: disappearingAnchor.view, locale: locale) {
-                DisappearingCustomDurationPanel(currentSeconds: currentSeconds) {
-                    customDurationPanel.close()
-                } onSet: { seconds in
-                    customDurationPanel.close()
-                    guard workspace.activeAccountId == accountID else { return }
-                    setDisappearing(seconds)
+        DispatchQueue.main.async { [weak customDurationPanel, timer, disappearingAnchor, currentSeconds, locale] in
+            guard timer.canSet else { return }
+            customDurationPanel?.open(below: disappearingAnchor.view, locale: locale) {
+                DisappearingCustomDurationPanel(currentSeconds: currentSeconds) { [weak customDurationPanel] in
+                    customDurationPanel?.close()
+                } onSet: { [weak customDurationPanel, timer] seconds in
+                    customDurationPanel?.close()
+                    timer.set(seconds)
                 }
             }
-        }
-    }
-
-    private func setDisappearing(_ seconds: UInt64) {
-        let accountID = workspace.activeAccountId
-        Task {
-            guard workspace.activeAccountId == accountID, workspace.selectedChat?.id == groupIdHex,
-                let current = workspace.groupDetailsSnapshot, current.groupIdHex == groupIdHex,
-                current.disappearingMessageSecs != seconds
-            else { return }
-            await workspace.setDisappearingMessages(
-                groupIdHex: groupIdHex, seconds: seconds,
-                advisory: session.accountScope?.groupChangeAdvisory)
         }
     }
 }
@@ -208,8 +226,10 @@ struct EqualWidthRow: Layout {
 #Preview("Menu") {
     Menu("Disappearing") {
         DisappearingMenuItems(
-            currentSeconds: 2 * 2_592_000, canEdit: true, groupIdHex: "group",
-            workspace: WorkspaceState.preview(), session: SessionState(),
+            currentSeconds: 2 * 2_592_000,
+            timer: ChatInfoTimerAction(
+                workspace: WorkspaceState.preview(), session: SessionState(), accountID: "account", groupID: "group",
+                capabilities: { nil }),
             disappearingAnchor: ChatInfoPanelAnchorBox(), customDurationPanel: ChatInfoFloatingPanel())
     }
     .padding()
