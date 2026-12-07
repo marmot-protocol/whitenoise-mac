@@ -258,8 +258,7 @@ final class SettingsWindowCoordinator {
     func goBack() {
         guard let workspace, workspace.showsMessengerChrome else { return }
         while let previous = backHistory.popLast() {
-            let resolved = resolve(previous)
-            guard resolved != location else { continue }
+            guard let resolved = historyDestination(for: previous) else { continue }
             Self.record(location, in: &forwardHistory)
             show(resolved)
             return
@@ -269,8 +268,7 @@ final class SettingsWindowCoordinator {
     func goForward() {
         guard let workspace, workspace.showsMessengerChrome else { return }
         while let next = forwardHistory.popLast() {
-            let resolved = resolve(next)
-            guard resolved != location else { continue }
+            guard let resolved = historyDestination(for: next) else { continue }
             Self.record(location, in: &backHistory)
             show(resolved)
             return
@@ -303,14 +301,16 @@ final class SettingsWindowCoordinator {
         history.append(location)
     }
 
-    /// Back and Forward always lead somewhere else. Leaving Delete Profile records nothing, so the
-    /// page before it can end up on top of the stack (Profile, Delete Profile, Profile); a page
-    /// that resolves to the current one (Key Packages with Developer Tools off) is dropped too.
+    /// Skip pages that became unavailable. A missing relay still leads to its own Relays page.
+    private func historyDestination(for entry: SettingsLocation) -> SettingsLocation? {
+        let resolved = resolve(entry)
+        guard resolved.page == entry.page, resolved != location else { return nil }
+        return resolved
+    }
+
     private func trimHistory() {
-        let current = location
-        let leadsNowhere = { (entry: SettingsLocation) in self.resolve(entry) == current }
-        while let last = backHistory.last, leadsNowhere(last) { backHistory.removeLast() }
-        while let last = forwardHistory.last, leadsNowhere(last) { forwardHistory.removeLast() }
+        while let last = backHistory.last, historyDestination(for: last) == nil { backHistory.removeLast() }
+        while let last = forwardHistory.last, historyDestination(for: last) == nil { forwardHistory.removeLast() }
     }
 
     /// Also closes any open step: a step is a place in that history, never a starting point.

@@ -730,6 +730,27 @@ struct SettingsTests: WorkspaceTestSupport {
         state.developerMode = false
         router.synchronize()
         #expect(router.page == .relays)
+
+        // Reopening on a technical page starts a history with no visit to its parent.
+        state.developerMode = true
+        router.navigate(to: .developerMode)
+        router.navigate(to: .keyPackages)
+        let window = ShellTestWindow()
+        router.register(window)
+        router.didClose(Notification(name: NSWindow.willCloseNotification, object: window))
+        router.open(show: {})
+        #expect(router.page == .keyPackages)
+        router.navigate(to: .relays)
+        router.navigate(to: .developerMode)
+        state.developerMode = false
+        router.synchronize()
+        router.goBack()
+        #expect(router.page == .relays)
+        #expect(!router.canGoBack)
+        router.goBack()
+        #expect(router.page == .relays)
+        router.goForward()
+        #expect(router.page == .developerMode)
     }
 
     /// The rail's sign-out lands in Settings on the overview, because the identity that owned the
