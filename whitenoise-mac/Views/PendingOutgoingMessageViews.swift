@@ -189,7 +189,12 @@ struct PendingOutgoingMessageBubble: View {
             }
 
             ForEach(message.nonvisualAttachments) { attachment in
-                PendingOutgoingMediaAttachmentRow(attachment: attachment)
+                if attachment.kind == .audio {
+                    PendingOutgoingAudioRow(
+                        attachment: attachment, isFailed: message.state == .failed, showsProgress: false)
+                } else {
+                    PendingOutgoingMediaAttachmentRow(attachment: attachment)
+                }
             }
         }
     }
@@ -212,7 +217,7 @@ struct PendingOutgoingMessageBubble: View {
     /// The shell's content width, as the committed row's `MessageBubbleMedia.shellWidth`.
     private var shellWidth: CGFloat {
         // A lone voice note keeps the compact player's width, as the committed row.
-        if message.inlineLoadingAudioAttachment != nil {
+        if !message.attachments.isEmpty, message.attachments.allSatisfy({ $0.kind == .audio }) {
             return MessageAudioRow<EmptyView, EmptyView>.shellContentWidth
         }
         let album = album
@@ -393,6 +398,7 @@ private struct PendingOutgoingMediaTile: View {
 private struct PendingOutgoingAudioRow: View {
     let attachment: PendingMediaAttachment
     let isFailed: Bool
+    var showsProgress = true
 
     /// No Retry in the play well: a failed send uses the same footer, hover and menu actions
     /// as other staged sends. The well keeps its spinner slot.
@@ -404,7 +410,7 @@ private struct PendingOutgoingAudioRow: View {
             durationLabel: attachment.durationSeconds.map(MediaDurationLabel.string(for:))
                 ?? MediaDurationLabel.placeholder,
             retryAction: nil,
-            isSettled: isFailed
+            isSettled: isFailed || !showsProgress
         )
     }
 

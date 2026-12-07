@@ -152,8 +152,6 @@ final class WorkspaceState {
     /// Messages with a download gesture in flight. The bubble and gallery buttons disable against
     /// it, and it serializes writes into the folder the user chose.
     var mediaDownloadingMessageIds = Set<String>()
-    /// Tally of the download gestures the visible toast covers. `nil` while no toast is up.
-    var mediaDownloadFeedback: MediaDownloadFeedback?
     /// The default download folder, as shown in Storage settings: Downloads, or the folder the user
     /// picked. Loaded on demand by `refreshMediaDownloadDestinationPath()`; `nil` while a picked
     /// folder cannot be opened (an ejected drive, say).

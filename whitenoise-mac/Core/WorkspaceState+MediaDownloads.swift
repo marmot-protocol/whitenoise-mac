@@ -72,7 +72,6 @@ extension WorkspaceState {
         guard let destination = resolveMediaDownloadDestination(for: attachments, of: message) else { return nil }
         defer { if case .folder(let access) = destination { access.release() } }
 
-        var savedFileURLs: [URL] = []
         var failedCount = 0
         for attachment in attachments {
             guard let download = await resolvedMediaDownload(attachment, for: message) else {
@@ -90,14 +89,12 @@ extension WorkspaceState {
                 switch destination {
                 case .file(let url):
                     try await MediaDownloadWriter.shared.replace(download.payload.data, at: url)
-                    savedFileURLs.append(url)
                 case .folder(let access):
                     // The core's own name for the file wins over the timeline's: it is what the
                     // sender uploaded, and the timeline reference can carry a blank one.
                     let fileName = download.fileName.nilIfBlank ?? attachment.fileName
-                    savedFileURLs.append(
-                        try await MediaDownloadWriter.shared.write(
-                            download.payload.data, fileName: fileName, into: access.url))
+                    _ = try await MediaDownloadWriter.shared.write(
+                        download.payload.data, fileName: fileName, into: access.url)
                 }
             } catch {
                 // Private for the same reason as the fetch reason above: a write error names the
@@ -110,7 +107,6 @@ extension WorkspaceState {
             }
         }
 
-        presentMediaDownloadFeedback(savedFileURLs: savedFileURLs, failedCount: failedCount)
         return failedCount == 0
     }
 
@@ -187,23 +183,6 @@ extension WorkspaceState {
 
     /// Report a finished gesture, folding it into a toast that is still up.
     ///
-    /// Downloads on different messages run concurrently, so a second gesture can finish while the
-    /// first one's toast is still on screen. Replacing what is there would report one file when
-    /// two were saved, and Show in Finder would reveal only one, so the files and failures add —
-    /// the toast describes everything it has had time to tell the user about. The toast owns its
-    /// own dismissal timer, which restarts because the value changed.
-    func presentMediaDownloadFeedback(savedFileURLs: [URL], failedCount: Int) {
-        let showing = mediaDownloadFeedback
-        mediaDownloadFeedback = MediaDownloadFeedback(
-            savedFileURLs: (showing?.savedFileURLs ?? []) + savedFileURLs,
-            failedCount: failedCount + (showing?.failedCount ?? 0)
-        )
-    }
-
-    func dismissMediaDownloadFeedback() {
-        mediaDownloadFeedback = nil
-    }
-
     /// The decrypted bytes for `attachment`, downloading them first if the timeline has not.
     ///
     /// `loadMediaAttachment` returns immediately when a tile's automatic download is already in
