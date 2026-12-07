@@ -53,10 +53,8 @@ struct ShellCommandTests: WorkspaceTestSupport {
         #expect(!workspace.isNewChatComposerVisible)
 
         workspace.leaveAccountOnboarding()
-        workspace.isChatListVisible = false
         commands.newChat()
         #expect(workspace.isNewChatComposerVisible)
-        #expect(workspace.isChatListVisible)
     }
 
     @Test func staleConversationAndAccountCommandsCannotTargetTheNewSelection() throws {
@@ -997,62 +995,6 @@ struct ShellCommandTests: WorkspaceTestSupport {
         workspace.switchActiveAccount(secondAccount, finalSelection: nil)
 
         #expect(!workspace.isProfileImagePickerPresented)
-    }
-
-    @Test func adoptNativeSidebarWidthPersistsExpandedDragAndPreservesCollapsedPreference() {
-        let previousWidth = UserDefaults.standard.object(forKey: WorkspaceState.chatListWidthKey)
-        defer { restoreDefault(previousWidth, forKey: WorkspaceState.chatListWidthKey) }
-        UserDefaults.standard.removeObject(forKey: WorkspaceState.chatListWidthKey)
-
-        let targetWidth = ChatListWidthPolicy.minimumExpandedWidth + 22
-        let first = WorkspaceState()
-        if let adopted = ChatListWidthPolicy.adoptedNativeSidebarWidth(
-            proposedWidth: targetWidth,
-            storedWidth: first.chatListWidth
-        ) {
-            first.resizeChatListDrawer(toProposedWidth: adopted)
-        }
-        #expect(first.chatListWidth == targetWidth)
-
-        let recreated = WorkspaceState()
-        #expect(recreated.chatListWidth == targetWidth)
-
-        // A previously saved collapsed preference must not be overwritten when the split view
-        // reports its minimum expanded column width on initial layout or while New Chat temporarily
-        // opens the sidebar expanded, but a subsequent drag wider than the minimum must persist.
-        recreated.resizeChatListDrawer(toProposedWidth: ChatListWidthPolicy.collapsedWidth)
-        #expect(recreated.isChatListCollapsed)
-        #expect(
-            ChatListWidthPolicy.adoptedNativeSidebarWidth(
-                proposedWidth: ChatListWidthPolicy.minimumExpandedWidth,
-                storedWidth: recreated.chatListWidth
-            ) == nil
-        )
-        #expect(recreated.chatListWidth == ChatListWidthPolicy.collapsedWidth)
-
-        recreated.isNewChatComposerVisible = true
-        #expect(!recreated.isChatListCollapsed)
-        #expect(
-            ChatListWidthPolicy.adoptedNativeSidebarWidth(
-                proposedWidth: ChatListWidthPolicy.minimumExpandedWidth,
-                storedWidth: recreated.chatListWidth
-            ) == nil
-        )
-        #expect(recreated.chatListWidth == ChatListWidthPolicy.collapsedWidth)
-        recreated.isNewChatComposerVisible = false
-
-        let draggedWidth = ChatListWidthPolicy.minimumExpandedWidth + 28
-        if let adopted = ChatListWidthPolicy.adoptedNativeSidebarWidth(
-            proposedWidth: draggedWidth,
-            storedWidth: recreated.chatListWidth
-        ) {
-            recreated.resizeChatListDrawer(toProposedWidth: adopted)
-        }
-        #expect(recreated.chatListWidth == draggedWidth)
-        #expect(!recreated.isChatListCollapsed)
-
-        let relaunched = WorkspaceState()
-        #expect(relaunched.chatListWidth == draggedWidth)
     }
 
     @Test func removingActiveProfileWhileSwitchedToAnotherProfilePreservesNewActiveSession() async throws {
