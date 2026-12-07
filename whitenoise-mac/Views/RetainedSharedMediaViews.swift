@@ -214,6 +214,7 @@ struct RetainedMediaTile: View {
     private static let gridPointSize: CGFloat = 320
 
     var body: some View {
+        let visiblePreview = preview.flatMap { $0.reference == localAsset?.reference ? $0.image : nil }
         Button {
             if item.reference != nil { onOpen(item) }
         } label: {
@@ -221,8 +222,8 @@ struct RetainedMediaTile: View {
                 .aspectRatio(1, contentMode: .fit)
                 .frame(width: sideLength, height: sideLength)
                 .overlay {
-                    if let preview {
-                        preview.image.resizable().scaledToFill()
+                    if let visiblePreview {
+                        visiblePreview.resizable().scaledToFill()
                     } else {
                         RetainedMediaTilePlaceholder(
                             item: item,
@@ -231,7 +232,7 @@ struct RetainedMediaTile: View {
                     }
                 }
                 .overlay {
-                    if item.category == .video, preview != nil {
+                    if item.category == .video, visiblePreview != nil {
                         RetainedVideoPlayBadge()
                     }
                 }
