@@ -15,6 +15,7 @@ struct MessageForwardSheet: View {
     @State private var showsSkipped = true
 
     var body: some View {
+        let deadline = model.nextDeliveryDeadline
         let targets = chats.filter { chat in
             let searchMatches = query.isEmpty || chat.title.localizedStandardContains(query)
             return chat.canUseComposer && !chat.isBlockedDirectPeer && searchMatches
@@ -34,12 +35,10 @@ struct MessageForwardSheet: View {
                                     LabeledContent {
                                         Text(message.sentAt, style: .time)
                                     } label: {
-                                        if let current = message.current {
-                                            Text(
-                                                current.isDeleted
-                                                    ? L10n.string("Message deleted") : current.replyPreviewText
-                                            )
-                                            .lineLimit(1)
+                                        switch message.preview {
+                                        case .deleted: Text(L10n.string("Message deleted")).lineLimit(1)
+                                        case .text(let text): Text(text).lineLimit(1)
+                                        case nil: EmptyView()
                                         }
                                         Text(message.senderName)
                                     }
@@ -103,8 +102,17 @@ struct MessageForwardSheet: View {
         }
         .frame(width: 420, height: 520)
         .interactiveDismissDisabled(model.isSending)
-        .onChange(of: model.selectionChangeWhileChoosing, initial: true) { _, change in
-            if change != nil { model.refreshWhileChoosing() }
+        .onChange(of: model.selectionChange, initial: true) { _, change in
+            if change != nil { model.refreshPresentedSelection() }
+        }
+        .task(id: deadline) {
+            guard let deadline else { return }
+            do {
+                try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
+            } catch {
+                return
+            }
+            model.refreshPresentedSelection()
         }
         .alert(
             L10n.string("Files unavailable"),
