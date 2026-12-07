@@ -329,22 +329,23 @@ final class TranscriptNSTableView: NSTableView {
 
 /// A reusable cell hosting one SwiftUI row.
 final class TranscriptHostingCell: NSTableCellView {
-    let host = NSHostingView(rootView: AnyView(EmptyView()))
+    let host = NSHostingController(rootView: AnyView(EmptyView()))
     let visibility = TranscriptCellVisibility()
     /// The row this cell currently hosts.
     var rowId: String?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
-        host.translatesAutoresizingMaskIntoConstraints = false
+        let content = host.view
+        content.translatesAutoresizingMaskIntoConstraints = false
         // The table owns row heights; the hosted view fills whatever the row is given.
         host.sizingOptions = []
-        addSubview(host)
+        addSubview(content)
         NSLayoutConstraint.activate([
-            host.leadingAnchor.constraint(equalTo: leadingAnchor),
-            host.trailingAnchor.constraint(equalTo: trailingAnchor),
-            host.topAnchor.constraint(equalTo: topAnchor),
-            host.bottomAnchor.constraint(equalTo: bottomAnchor),
+            content.leadingAnchor.constraint(equalTo: leadingAnchor),
+            content.trailingAnchor.constraint(equalTo: trailingAnchor),
+            content.topAnchor.constraint(equalTo: topAnchor),
+            content.bottomAnchor.constraint(equalTo: bottomAnchor),
         ])
     }
 
@@ -373,7 +374,7 @@ where Row.ID == String {
     private var heights: [String: CachedHeight] = [:]
     /// Rows that currently have a cell in the table, kept from the table's add/remove callbacks:
     /// AppKit forbids asking the table for a row's view from inside `heightOfRow`.
-    private var liveCellIds: Set<String> = []
+    private var liveCells: [String: TranscriptHostingCell] = [:]
     private let sizingHost = NSHostingView(rootView: AnyView(EmptyView()))
     private var appliedRequestId: UUID?
     /// The last requested position, re-applied after every change to the rows or their heights
@@ -680,9 +681,9 @@ where Row.ID == String {
     private func configure(_ cell: TranscriptHostingCell, row: Row) {
         guard let configuration else { return }
         let id = row.id
-        if let previous = cell.rowId, previous != id, cell.superview != nil {
-            liveCellIds.remove(previous)
-            liveCellIds.insert(id)
+        if let previous = cell.rowId, previous != id, liveCells[previous] === cell {
+            liveCells.removeValue(forKey: previous)
+            liveCells[id] = cell
         }
         cell.rowId = id
         cell.host.rootView = AnyView(
@@ -761,16 +762,15 @@ where Row.ID == String {
     private func height(of row: Row) -> CGFloat {
         let width = columnWidth
         if let cached = heights[row.id] {
-            if liveCellIds.contains(row.id), cached.row == row, cached.width != width, width > 0 {
-                // A preview can replace a same-height placeholder without a live geometry report.
-                // Measure both widths with the current content to isolate the effect of the width change.
-                let oldHost = measure(row, width: cached.width)
-                let newHost = measure(row, width: width)
-                let height = max(1, cached.height + newHost - oldHost)
+            if let cell = liveCells[row.id], cached.row == row, cached.width != width, width > 0 {
+                // Propose the new width directly to the live content, including any loaded preview.
+                // A zero proposed height takes its natural fixed vertical size, without the row's filler.
+                let size = cell.host.sizeThatFits(in: CGSize(width: width, height: 0))
+                let height = max(1, ceil(size.height))
                 heights[row.id] = CachedHeight(row: row, width: width, height: height)
                 return height
             }
-            if liveCellIds.contains(row.id) {
+            if liveCells[row.id] != nil {
                 if cached.row != row {
                     heights[row.id] = CachedHeight(row: row, width: cached.width, height: cached.height)
                 }
@@ -1041,7 +1041,7 @@ where Row.ID == String {
 
     func tableView(_ tableView: NSTableView, didAdd rowView: NSTableRowView, forRow row: Int) {
         guard let cell = rowView.view(atColumn: 0) as? TranscriptHostingCell, let id = cell.rowId else { return }
-        liveCellIds.insert(id)
+        liveCells[id] = cell
         // The table can add a row view after the last viewport report (it tiles during layout,
         // after the bounds change that reported), so the cell learns its visibility here too.
         if let clip = scrollView?.contentView {
@@ -1052,7 +1052,7 @@ where Row.ID == String {
 
     func tableView(_ tableView: NSTableView, didRemove rowView: NSTableRowView, forRow row: Int) {
         guard let cell = rowView.view(atColumn: 0) as? TranscriptHostingCell else { return }
-        if let id = cell.rowId { liveCellIds.remove(id) }
+        if let id = cell.rowId, liveCells[id] === cell { liveCells.removeValue(forKey: id) }
         if cell.visibility.isVisible { cell.visibility.isVisible = false }
     }
 }
