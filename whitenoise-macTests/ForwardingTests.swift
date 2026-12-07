@@ -31,6 +31,35 @@ struct ForwardingTests {
         return (model, fixture.state, fixture.runtime)
     }
 
+    @Test func aSendThatFailsBeforeTheForwardSheetOpensLeavesNoEmptyPicker() {
+        let account = AccountItem.samples[0]
+        let chat = ChatItem.samples[0]
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let sentAt = Date.now
+        func message(invalidationStatus: String? = nil) -> MessageItem {
+            MessageItem(
+                id: "outgoing", groupIdHex: chat.id, senderAccountIdHex: account.accountIdHex,
+                senderName: "Me", body: "In flight", sentAt: sentAt,
+                invalidationStatus: invalidationStatus, isOutgoing: true
+            )
+        }
+        let pending = message()
+        let state = WorkspaceState(
+            accounts: [account], chatsByAccount: [account.id: [chat]], messagesByChat: [chat.id: [pending]],
+            clientFactory: { runtime }
+        )
+        state.client = runtime
+        state.activeAccountId = account.id
+        state.selection = .chat(chat.id)
+        state.startForwarding([pending])
+        #expect(state.isForwardPickerPresented)
+
+        _ = state.replaceMessages(
+            [message(invalidationStatus: MessageItem.localPublishFailedStatus)], groupIdHex: chat.id)
+
+        #expect(MessageForwardViewModel.live(workspace: state) == nil)
+    }
+
     @Test func attachmentOnlyAndCaptionedMessagesCanBeForwarded() {
         let attachment = MessageMediaAttachment(
             id: "a#0",
