@@ -423,25 +423,51 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         #expect(workspace.pendingMessageNavigation == target)
     }
 
-    @Test func closingSharedMediaRestoresTheEditedFieldAndItsSelection() async throws {
+    @Test(arguments: [false, true])
+    func closingSharedMediaRestoresTheEditedFieldAndItsSelection(beforeLayout: Bool) async throws {
         let viewer = SharedMediaViewerHost()
-        let host = HostedViewWindow(SharedMediaFocusFixture(viewer: viewer), size: CGSize(width: 320, height: 90))
+        let host = HostedViewWindow(SharedMediaFocusFixture(viewer: viewer), size: CGSize(width: 480, height: 320))
         defer { host.close() }
-        host.click(at: CGPoint(x: 160, y: 45))
+        host.window.styleMask.insert([.titled, .closable])
+        let closeButton = try #require(host.window.standardWindowButton(.closeButton))
+        let content = try #require(host.window.contentView)
+        host.click(at: CGPoint(x: content.bounds.midX, y: content.bounds.midY))
         try #require(await host.settle { (host.window.firstResponder as? NSTextView)?.isFieldEditor == true })
         let editor = try #require(host.window.firstResponder as? NSTextView)
         let field = try #require(editor.delegate as? NSTextField)
         let selection = NSRange(location: 2, length: 3)
         editor.setSelectedRange(selection)
+
+        let reference = mediaAttachmentReference(mediaType: "video/mp4", fileName: "clip.mp4")
         let item = RetainedAttachmentItem(
-            entry: Self.sharedImageEntry(messageId: "one", fileName: "one.png", timelineAt: 1))
-        let presentation = try #require(SharedMediaViewerPresentation(items: [item], initial: item))
+            entry: AttachmentEntryFfi(
+                messageIdHex: "one", sourceMessageIdHex: "one", sender: "alice", timelineAt: 1, receivedAt: 1,
+                sourceEpoch: 1, category: .video, role: .shared,
+                attachment: .accepted(attachmentIndex: 0, reference: reference)))
+        var presentation = try #require(SharedMediaViewerPresentation(items: [item], initial: item))
+        // The native player takes focus as soon as its view is installed, before decoding frames.
+        presentation.initialDownload = MessageMediaDownload(
+            payload: DownloadedMediaPayload(id: "viewer-focus", data: Data([0])),
+            fileName: "clip.mp4", mediaType: "video/mp4", sizeBytes: 1)
         let model = AttachmentViewModel(
             accountRef: "desktop", groupIdHex: "g1", runtime: FakeMarmotRuntime(accounts: []))
 
+        try #require(!closeButton.isHidden)
         viewer.present(presentation, model: model, senders: [:])
-        try #require(await host.settle { !field.isEnabled && host.window.firstResponder !== editor })
+        try #require(closeButton.isHidden)
+        if !beforeLayout {
+            let playerClass = try #require(NSClassFromString("AVPlayerView"))
+            func player(in view: NSView) -> NSView? {
+                if view.isKind(of: playerClass) { return view }
+                return view.subviews.lazy.compactMap { player(in: $0) }.first
+            }
+            try #require(await host.settle { !field.isEnabled && player(in: content) != nil })
+            let control = try #require(player(in: content))
+            try #require(host.window.makeFirstResponder(control))
+            try #require(host.window.firstResponder === control)
+        }
         viewer.dismiss()
+        #expect(!closeButton.isHidden)
         #expect(
             await host.settle {
                 guard let restored = field.currentEditor() as? NSTextView, host.window.firstResponder === restored
@@ -778,6 +804,7 @@ private struct SharedMediaFocusFixture: View {
         TextField("Search", text: $query)
             .padding()
             .disabled(viewer.content != nil)
+            .overlay { SharedMediaViewerLayer(host: viewer) }
             .sharedMediaViewerWindowChrome(viewer)
     }
 }

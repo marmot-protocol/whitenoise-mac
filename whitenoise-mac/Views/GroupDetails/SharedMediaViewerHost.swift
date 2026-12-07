@@ -46,6 +46,8 @@ final class SharedMediaViewerHost {
     }
 
     func dismiss() {
+        guard content != nil else { return }
+        windowButtons?.endPresentation()
         content = nil
     }
 }
@@ -166,6 +168,7 @@ private struct SharedMediaViewerWindowButtons: NSViewRepresentable {
         /// hiding the toolbar moved it.
         private weak var focusedResponder: NSResponder?
         private var fieldSelection: NSRange?
+        private weak var closingResponder: NSResponder?
         private var restoreFocusTask: Task<Void, Never>?
 
         override var acceptsFirstResponder: Bool { wantsConcealed }
@@ -187,6 +190,13 @@ private struct SharedMediaViewerWindowButtons: NSViewRepresentable {
             apply()
         }
 
+        func endPresentation() {
+            // A native playback or keyboard control can keep focus throughout the closing fade.
+            // Remember it now so a later click into the restored panes always wins.
+            closingResponder = concealedWindow?.firstResponder
+            setConcealed(false)
+        }
+
         private func apply() {
             if wantsConcealed, let window, concealedWindow == nil {
                 conceal(in: window)
@@ -199,15 +209,18 @@ private struct SharedMediaViewerWindowButtons: NSViewRepresentable {
             restoreFocusTask?.cancel()
             concealedWindow = window
             let responder = window.firstResponder
-            if let editor = responder as? NSTextView, editor.isFieldEditor,
-                let field = editor.delegate as? NSTextField, field.window === window
-            {
-                // AppKit detaches its shared field editor when this viewer takes focus.
-                focusedResponder = field
-                fieldSelection = editor.selectedRange()
-            } else {
+            // A close and reopen can run before the previous field has regained focus.
+            if focusedResponder == nil || (responder != nil && responder !== window && responder !== closingResponder) {
                 focusedResponder = responder
+                fieldSelection = nil
+                if let editor = responder as? NSTextView, editor.isFieldEditor,
+                    let field = editor.delegate as? NSTextField, field.window === window
+                {
+                    focusedResponder = field
+                    fieldSelection = editor.selectedRange()
+                }
             }
+            closingResponder = nil
             window.makeFirstResponder(self)
             for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
                 guard let button = window.standardWindowButton(type), !button.isHidden else { continue }
@@ -217,24 +230,32 @@ private struct SharedMediaViewerWindowButtons: NSViewRepresentable {
         }
 
         private func restore() {
-            guard let window = concealedWindow else { return }
-            concealedWindow = nil
-            for button in hiddenButtons { button.isHidden = false }
-            hiddenButtons = []
-            if window.firstResponder === self { window.makeFirstResponder(nil) }
-            // Enabling the fields is a separate SwiftUI update. Restore focus after that pass,
-            // provided the field still belongs to this window and nobody else has taken focus.
-            let selection = fieldSelection
-            restoreFocusTask = Task { @MainActor [weak self, weak window, weak responder = focusedResponder] in
-                guard !Task.isCancelled, let self, let window, self.window === window, !wantsConcealed,
-                    let responder, let view = responder as? NSView, view.window === window
-                else { return }
+            if let window = concealedWindow {
+                concealedWindow = nil
+                for button in hiddenButtons { button.isHidden = false }
+                hiddenButtons = []
+                if window.firstResponder === self { window.makeFirstResponder(nil) }
+            }
+            guard let window, let responder = focusedResponder else { return }
+            // The close command restores the window buttons even if SwiftUI never rendered the
+            // intermediate open state. Its later update can retry focus once the panes are enabled.
+            restoreFocusTask?.cancel()
+            restoreFocusTask = Task { @MainActor [weak self, weak window, weak responder] in
+                guard !Task.isCancelled, let self, let window, self.window === window, !wantsConcealed else { return }
                 let field = responder as? NSTextField
+                if let field, field.window === window, !field.isEnabled { return }
+                let selection = fieldSelection
+                focusedResponder = nil
+                fieldSelection = nil
+                let previous = closingResponder
+                closingResponder = nil
+                guard let responder, let view = responder as? NSView, view.window === window else { return }
                 let current = window.firstResponder
                 let editor = field?.currentEditor()
-                guard current == nil || current === window || current === responder || current === editor else {
-                    return
-                }
+                guard
+                    current == nil || current === window || current === previous
+                        || current === responder || current === editor
+                else { return }
                 guard
                     current === responder || (editor != nil && current === editor)
                         || window.makeFirstResponder(responder)
@@ -248,8 +269,6 @@ private struct SharedMediaViewerWindowButtons: NSViewRepresentable {
                         NSRange(location: location, length: min(selection.length, count - location)))
                 }
             }
-            focusedResponder = nil
-            fieldSelection = nil
         }
     }
 }
