@@ -193,12 +193,11 @@ struct MessengerCommands: Commands {
                 .disabled(!canUseMessenger)
 
                 Button(L10n.string("Focus Sidebar Search", locale: locale)) {
-                    guard canUseMessenger, messenger?.workspace.isChatListVisible == true else { return }
+                    guard canUseMessenger else { return }
                     sidebarSearchFocus?.request()
                 }
                 .keyboardShortcut("f", modifiers: [.command, .option])
-                .disabled(
-                    !canUseMessenger || messenger?.workspace.isChatListVisible != true || sidebarSearchFocus == nil)
+                .disabled(!canUseMessenger || sidebarSearchFocus == nil)
             }
         }
         // No SidebarCommands: the chat list can't be hidden for now (M-19), so View › Hide Sidebar

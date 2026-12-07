@@ -154,6 +154,8 @@ struct whitenoise_macApp: App {
             }
         }
         .onChange(of: runtimeIdentity, initial: true) {
+            // Profile pictures are fetched only through the open runtime; none open, none fetched.
+            ProfileImageLoader.shared.install(runtime: workspace.client)
             unlinksObservation?.cancel()
             guard let client = workspace.client else { return }
             unlinksObservation = Task { [weak workspace, weak session] in
@@ -349,8 +351,11 @@ struct whitenoise_macApp: App {
                 workspace.stopTimelineListener()
             }
             workspace.timelineTaskGroupId = model.groupIdHex
-            let identityAssets = snapshot.identities.compactMap(\.avatarAsset)
-            await avatarAssets?.load(assets: identityAssets)
+            // The header's avatar too: a chat opened from search or a notification may have no
+            // chat-list row whose retained asset the toolbar could draw.
+            let avatarAssetsInView =
+                snapshot.identities.compactMap(\.avatarAsset) + [snapshot.header.avatarAsset].compactMap { $0 }
+            await avatarAssets?.load(assets: avatarAssetsInView)
             let timelineRecords = BlockedConversationPresentation.timelineRecords(
                 snapshot: snapshot,
                 blockedAccountIDs: blockedUsers?.blockedAccountIDs ?? []
