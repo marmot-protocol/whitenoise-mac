@@ -3355,6 +3355,7 @@ private struct MessageVideoPoster: View {
                 WNColor.overlayTertiary
             }
         }
+        .accessibilityHidden(true)
         .onTranscriptVisibilityChange { isVisible = $0 }
         .task(id: isVisible) { await loadPoster() }
     }
