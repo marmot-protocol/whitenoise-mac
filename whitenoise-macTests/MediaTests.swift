@@ -5727,24 +5727,31 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(normalizedBody.contains(".alignmentGuide(.audioRowWaveformCenter){_inSelf.waveformHeight/2}"))
     }
 
-    @Test func aSendingAudioShowsItsWaitInThePlayButtonRatherThanUnderAnOverlay() throws {
-        // Same geometry contract as the test above, across the other axis: a voice note is one row
-        // from the moment Send is pressed to the moment it is playable, so the wait belongs in the
-        // well the play button lands in. Rendering it through the shared placeholder is what makes
-        // that a guarantee instead of two hand-matched layouts — and the message-wide dimmer has to
-        // stand down for it, or the send announces itself twice and the inline spinner fades along
-        // with the row it sits in.
-        let source = try SourceContract.source(of: .pendingOutgoingMessage)
+    @MainActor
+    @Test func aSendingAudioShowsItsWaitInThePlayButtonRatherThanUnderAnOverlay() async throws {
+        let audio = PendingMediaAttachment(fileName: "voice.m4a", mediaType: "audio/mp4", data: Data(), dim: nil)
+        let message = PendingOutgoingMediaMessage(id: UUID(), attachments: [audio], caption: "")
+        let host = HostedViewWindow(
+            VStack(alignment: .trailing, spacing: 24) {
+                PendingOutgoingMessageBubble(
+                    message: message, timestampReferenceDate: message.createdAt, timestampLocale: .current)
+                // The delivered row reserves its play-button well while waiting for playable bytes.
+                MessageAudioAttachmentPlaceholder(isOutgoing: true, accessibilityLabel: "Reference")
+            }
+            .environment(WorkspaceState.preview()),
+            size: CGSize(width: 600, height: 260))
+        defer { host.close() }
 
-        #expect(
-            source.contains("MessageAudioAttachmentPlaceholder("),
-            "a pending audio row must render through the shared audio placeholder"
-        )
-        let normalizedSource = source.components(separatedBy: .whitespacesAndNewlines).joined()
-        #expect(
-            normalizedSource.contains("message.state.isInFlight&&message.inlineLoadingAudioAttachment==nil"),
-            "the centered overlay must stand down for a row that carries its own spinner"
-        )
+        let content = try #require(host.window.contentView)
+        func indicators(in view: NSView) -> [NSProgressIndicator] {
+            if let spinner = view as? NSProgressIndicator, !spinner.isHiddenOrHasHiddenAncestor { return [spinner] }
+            return view.subviews.flatMap { indicators(in: $0) }
+        }
+        try #require(await host.settle { indicators(in: content).count == 2 })
+        let centers = indicators(in: content).map { $0.convert($0.bounds, to: content).midX }
+        // Allow for the pending bubble's padding. A message-wide overlay lands halfway across
+        // the waveform, well outside the width of the reference row's leading control.
+        #expect(abs(centers[0] - centers[1]) < 24)
     }
 
     @Test func audioPlayerArmsRateControlBeforePreparingAndReappliesItAroundPlay() throws {
