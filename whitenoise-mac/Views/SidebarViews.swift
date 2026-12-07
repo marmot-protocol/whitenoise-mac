@@ -49,6 +49,7 @@ struct ChatListDrawerView: View {
     /// The drawn height of each account notice row, so the list's empty state sits under the
     /// notices instead of over them.
     @State private var noticeRowHeights: [SidebarNoticeRow: CGFloat] = [:]
+    @State private var rowMenus = ChatRowMenus()
 
     init(
         model: ChatListViewModel? = nil,
@@ -174,7 +175,8 @@ struct ChatListDrawerView: View {
                     ChatListRows(
                         chats: visibleChats,
                         archivedIds: listing.archivedIds,
-                        rowSelection: showsBulkControls ? selection : nil
+                        rowSelection: showsBulkControls ? selection : nil,
+                        menus: rowMenus
                     ) { chat in
                         if isSearching {
                             search?.setVisibleAnchor(groupIdHex: chat.id)
@@ -199,6 +201,9 @@ struct ChatListDrawerView: View {
                     }
                 }
                 .listStyle(.sidebar)
+                .chatRowMenuShortcut {
+                    if case .chat(let id) = workspace.selection { rowMenus.show(for: id) }
+                }
                 .textSelection(.disabled)
                 .toolbar {
                     ToolbarItem(placement: .automatic) {
@@ -668,12 +673,11 @@ private struct LeftEmptyDrawerState: View {
 /// selection instead of rebuilding the drawer's filtered row list.
 private struct ChatListRows: View {
     @Environment(WorkspaceState.self) private var workspace
-    /// The row whose context menu is showing, which wears the selection fill until it closes.
-    @State private var contextMenuChatId: String?
     let chats: [ChatItem]
     let archivedIds: Set<String>
     /// What each row offers for batch selection; `nil` while global message search owns the list.
     let rowSelection: ChatListSelectionViewModel?
+    let menus: ChatRowMenus
     let onRowAppear: (ChatItem) -> Void
 
     var body: some View {
@@ -686,15 +690,9 @@ private struct ChatListRows: View {
                 selection: rowSelection,
                 selectionAppearance: .resolve(
                     isOpen: chat.id == openChatId,
-                    isContextMenuTarget: chat.id == contextMenuChatId
+                    isContextMenuTarget: chat.id == menus.targetID
                 ),
-                onContextMenuTargetChange: { isTarget in
-                    if isTarget {
-                        contextMenuChatId = chat.id
-                    } else if contextMenuChatId == chat.id {
-                        contextMenuChatId = nil
-                    }
-                }
+                menus: menus
             )
             .tag(chat.id)
             // The row draws its own spacing and selection, edge to edge, with no separators.
@@ -714,7 +712,7 @@ private struct ChatSidebarRow: View {
     /// the checkmark observes the selected set on its own.
     let selection: ChatListSelectionViewModel?
     let selectionAppearance: ChatRowSelectionAppearance
-    let onContextMenuTargetChange: (Bool) -> Void
+    let menus: ChatRowMenus
 
     var body: some View {
         let isSelecting = selection?.isActive == true
@@ -734,19 +732,15 @@ private struct ChatSidebarRow: View {
                     searchResult: searchResult
                 )
             }
-            .chatRowSelectionChrome(selectionAppearance, onContextMenuTargetChange: onContextMenuTargetChange)
+            .chatRowSelectionChrome(selectionAppearance)
             // A plain-style button exposes none of its label's text on its own, so without this the
             // row reached Accessibility as an unnamed "button": name, preview and time are read as one.
             .accessibilityElement(children: .combine)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(isArchived ? "chat.archived.row.\(chat.id)" : "chat.row.\(chat.id)")
-        .contextMenu {
-            // A row's own actions would act on one chat while several are selected; the bar
-            // is where a selection is acted on.
-            if !isSelecting {
-                ChatSidebarRowMenuItems(chat: chat, isArchived: isArchived, selection: selection)
-            }
+        .chatRowContextMenu(for: chat.id, menus: menus, accountID: workspace.activeAccountId, enabled: !isSelecting) {
+            ChatSidebarRowMenuItems(chat: chat, isArchived: isArchived, selection: selection)
         }
     }
 
@@ -959,6 +953,8 @@ struct ChatRowContent: View {
                     .equatable()
                     // Regular figures, as Messages and Mail print them (M-21).
                     .font(.subheadline)
+                    .lineLimit(1)
+                    .layoutPriority(1)
                     .foregroundStyle(.secondary)
                 }
                 HStack(alignment: .top, spacing: 4) {
@@ -1009,10 +1005,14 @@ struct ChatRowContent: View {
             }
             return Self.attributedPreview(for: chat)
         }
-        // A direct chat's title already names the sender.
-        let prefix: Text =
-            !chat.isDirect
-            ? Text(verbatim: "\(searchResult.senderName): ").font(.callout.weight(.semibold)) : Text(verbatim: "")
+        let prefix: Text
+        if chat.isDirect && searchResult.isOutgoing {
+            prefix = Text(verbatim: String(format: L10n.string("You: %@", locale: locale), ""))
+        } else if chat.isDirect {
+            prefix = Text(verbatim: "")
+        } else {
+            prefix = Text(verbatim: "\(searchResult.senderName): ").font(.callout.weight(.semibold))
+        }
         return prefix + SearchMatchHighlightStyle.text(searchResult.snippet)
     }
 
