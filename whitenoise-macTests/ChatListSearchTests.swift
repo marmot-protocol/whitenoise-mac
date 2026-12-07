@@ -6,13 +6,74 @@
 //  matches, a `GroupIds` window draws them, and Select All and bulk actions read the same query.
 //
 
+import AppKit
 import Foundation
 import MarmotKit
+import SwiftUI
 import Testing
+import Vision
 
 @testable import whitenoise_mac
 
 struct ChatListSearchTests {
+    @MainActor
+    @Test func combinedSidebarRetriesMessageSearchAndOpensTheQueryThatMatched() async throws {
+        let workspace = WorkspaceState.preview()
+        let account = try #require(workspace.activeAccount)
+        let runtime = searchRuntime(groupIds: ["Design"])
+        let chats = ChatListViewModel(account: account, runtime: runtime)
+        let chatSearch = ChatListSearchViewModel(accountRef: account.id, runtime: runtime, debounce: .zero)
+        let query = try #require(ChatListSearchQuery.matches(text: "review", view: .chats))
+        runtime.chatListQueryIdsByQuery[query] = ["Design"]
+        let hit = GlobalMessageSearchResult(
+            messageId: "m1", groupId: "elsewhere", chatTitle: "Plans",
+            senderName: "Another display name", timelineAt: 1_760_000_000,
+            snippet: GlobalMessageSearchSnippet(leading: "Please ", match: "review", trailing: " the sketch"),
+            senderId: account.accountIdHex)
+        var attempts: [String] = []
+        let pending = AsyncStream<Void>.makeStream()
+        defer { pending.continuation.finish() }
+        let messages = SidebarGlobalSearchViewModel(debounce: .zero) { text, _ in
+            attempts.append(text)
+            if attempts.count == 1 { throw URLError(.notConnectedToInternet) }
+            if text == "updated" {
+                for await _ in pending.stream { break }
+                return []
+            }
+            return [hit]
+        }
+        var opened: (GlobalMessageSearchResult, String)?
+        workspace.searchText = "review"
+        let host = HostedViewWindow(
+            ChatListDrawerView(
+                model: chats, search: chatSearch, globalSearch: messages,
+                onOpenGlobalSearchResult: { opened = ($0, $1) }
+            )
+            .environment(workspace).environment(\.locale, Locale(identifier: "en"))
+            .frame(width: 420, height: 640),
+            size: CGSize(width: 420, height: 640))
+        defer { host.close() }
+
+        #expect(await host.settle { messages.error != nil && chatSearch.phase == .ready })
+        let failure = try #require(await host.settleDrawing { DrawnText.contains("Try Again", in: $0) })
+        #expect(DrawnText.contains("Chat Design", in: failure))
+        host.click(at: try #require(sidebarTextPoint("Try Again", in: failure)))
+
+        #expect(await host.settle { messages.results == [hit] })
+        let matches = try #require(await host.settleDrawing { DrawnText.contains("the sketch", in: $0) })
+        #expect(DrawnText.contains("Chat Design", in: matches))
+        #expect(DrawnText.contains("Plans", in: matches))
+        #expect(DrawnText.contains("You", in: matches))
+        #expect(attempts == ["review", "review"])
+        workspace.searchText = "updated"
+        #expect(await host.settle { attempts.last == "updated" && messages.isSearching })
+        let previousMatches = try #require(await host.settleDrawing { DrawnText.contains("the sketch", in: $0) })
+        host.click(at: try #require(sidebarTextPoint("the sketch", in: previousMatches)))
+        #expect(await host.settle { opened != nil })
+        #expect(opened?.0 == hit)
+        #expect(opened?.1 == "review")
+    }
+
     // MARK: - Query construction
 
     @Test func aSearchMatchesTitlesAndMessageTextInTheBaseView() {
@@ -695,4 +756,20 @@ private func searchRuntime(groupIds: [String], isDirect: Bool = false) -> FakeMa
         runtime.installGroupDetailsRecord(GroupDetailsFfi(group: group, members: []))
     }
     return runtime
+}
+
+/// Locate the control in the offscreen drawing so the click goes through the ordinary list row.
+private func sidebarTextPoint(_ phrase: String, in drawing: NSBitmapImageRep) -> CGPoint? {
+    guard let image = drawing.cgImage else { return nil }
+    let request = VNRecognizeTextRequest()
+    request.usesLanguageCorrection = false
+    try? VNImageRequestHandler(cgImage: image).perform([request])
+    guard
+        let match = request.results?.first(where: {
+            $0.topCandidates(1).first?.string.localizedCaseInsensitiveContains(phrase) == true
+        })
+    else { return nil }
+    return CGPoint(
+        x: match.boundingBox.midX * CGFloat(image.width) / HostedViewWindow.scale,
+        y: (1 - match.boundingBox.midY) * CGFloat(image.height) / HostedViewWindow.scale)
 }
