@@ -112,6 +112,7 @@ final class SidebarGlobalSearchViewModel {
         isSearching = false
         error = nil
         selectedResultID = nil
+        lastVisibleGroupIds = nil
     }
 
     func stop() {
