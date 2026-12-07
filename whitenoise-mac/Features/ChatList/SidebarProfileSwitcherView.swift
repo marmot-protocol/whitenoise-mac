@@ -108,13 +108,18 @@ struct SidebarProfileSwitcherView: View {
                             // As a menu does: opened with the keyboard (Space or Return on the
                             // focused bar), the first row starts highlighted; opened with the
                             // pointer, nothing is highlighted until the pointer or an arrow key moves.
-                            openedByKeyboard = NSApp.currentEvent?.type == .keyDown
+                            openedByKeyboard = [.keyDown, .keyUp].contains(NSApp.currentEvent?.type)
                             setOpen(true)
                         } label: {
                             SidebarProfileSwitcherLabel(activeAccount: activeAccount)
                         }
                         .buttonStyle(.plain)
                         .focused($isBarFocused)
+                        .onKeyPress(.return) {
+                            openedByKeyboard = true
+                            setOpen(true)
+                            return .handled
+                        }
                         // A true capsule at rest (C15); the panel keeps its radius and the glass
                         // morphs between the two.
                         .profileSwitcherGlass(
@@ -134,13 +139,10 @@ struct SidebarProfileSwitcherView: View {
             .padding(.bottom, Self.footBottomPadding)
             // The panel's top above the foot's bottom edge, for the list's foot fade; 0 when closed.
             .preference(key: SidebarFootPanelHeightKey.self, value: isOpen ? panelHeight + Self.footBottomPadding : 0)
-        // Closes like a menu: a click outside, Escape, choosing a row, the window no longer being
-        // key (another app, the Settings window), or keyboard focus moving to another control.
+            .onChange(of: activeAccount?.id) { setOpen(false) }
     }
 
-    /// The foot's padding under the bar; the batch bar uses the same. 16 pt, as the composer stands
-    /// off the bottom edge, so the two columns' feet sit level; the bar's sides keep the sidebar's
-    /// 12 pt row inset.
+    /// The bar and composer stand the same distance above the bottom edge.
     static let footBottomPadding: CGFloat = 16
 
     /// How tall the open panel may grow: from the bar's bottom edge up to just below the toolbar.
@@ -168,19 +170,22 @@ struct SidebarProfileSwitcherView: View {
         withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { isOpen = open }
     }
 
-    /// Closes the panel. Closed from the keyboard (Escape), focus returns to the bar, as it does to
-    /// a pop-up button when its menu closes; a click outside leaves focus where the click put it.
+    /// Escape returns focus to the bar after SwiftUI has inserted it.
     private func dismissPanel() {
-        let fromKeyboard = NSApp.currentEvent?.type == .keyDown
+        guard isOpen else { return }
         setOpen(false)
-        if fromKeyboard {
-            // The bar is inserted by the same update that closes the panel; focus it after that.
-            DispatchQueue.main.async { isBarFocused = true }
+        DispatchQueue.main.async {
+            if !isOpen { isBarFocused = true }
         }
     }
 
     private func choose(_ item: SidebarProfileSwitcherPanel.Item) {
+        guard isOpen else { return }
         setOpen(false)
+        // A double-click on the resting bar can land its second click on the emerging Settings row.
+        if let event = NSApp.currentEvent, [.leftMouseDown, .leftMouseUp].contains(event.type), event.clickCount > 1 {
+            return
+        }
         switch item {
         case .account(let id):
             guard id != activeAccount?.id, let account = signedInAccounts.first(where: { $0.id == id })
@@ -214,7 +219,7 @@ private enum SidebarProfileSwitcherMetrics {
 }
 
 /// The bar's contents: the active profile's avatar, its name, and the chevron that says the panel
-/// opens upward, on the open panel's insets.
+/// opens upward.
 private struct SidebarProfileSwitcherLabel: View {
     @Environment(\.locale) private var locale
     let activeAccount: AccountItem?
@@ -392,7 +397,7 @@ struct SidebarProfileSwitcherPanel: View {
         }
         .padding(MessagesLayout.sidebarProfileSwitcherPanelInset)
         .environment(\.profileSwitcherPanelCornerRadius, cornerRadius)
-        .background { OutsideClickMonitor(onOutsideClick: onDismiss, onWindowResignKey: onResign) }
+        .background { ProfilePanelEventMonitor(onResign: onResign, onEscape: onDismiss) }
         .focusable()
         .focusEffectDisabled()
         .focused($isFocused)
@@ -503,8 +508,7 @@ private struct SidebarProfileSwitcherAccountRows: View {
 }
 
 /// One row of the panel: a whole-row button with the quiet selection fill while highlighted by the
-/// pointer or the arrow keys. The fill is the chat rows' own selection gray, and its corners follow
-/// the panel's, inset by the panel's padding, so the two curves stay concentric.
+/// pointer or arrow keys. The highlight’s corners follow the panel’s inset curve.
 private struct SidebarProfileSwitcherRow<Content: View>: View {
     let isHighlighted: Bool
     @Environment(\.profileSwitcherPanelCornerRadius) private var panelCornerRadius
@@ -666,20 +670,20 @@ struct SidebarFootPanelHeightKey: PreferenceKey {
 /// window stops being key (another app or the Settings window comes forward), which a click monitor
 /// local to the app cannot see. The click still goes through, so clicking a chat both closes the
 /// panel and opens the chat.
-private struct OutsideClickMonitor: NSViewRepresentable {
-    let onOutsideClick: () -> Void
-    let onWindowResignKey: () -> Void
+private struct ProfilePanelEventMonitor: NSViewRepresentable {
+    let onResign: () -> Void
+    let onEscape: () -> Void
 
     func makeNSView(context: Context) -> MonitorView {
         let view = MonitorView()
-        view.onOutsideClick = onOutsideClick
-        view.onWindowResignKey = onWindowResignKey
+        view.onResign = onResign
+        view.onEscape = onEscape
         return view
     }
 
     func updateNSView(_ view: MonitorView, context: Context) {
-        view.onOutsideClick = onOutsideClick
-        view.onWindowResignKey = onWindowResignKey
+        view.onResign = onResign
+        view.onEscape = onEscape
     }
 
     static func dismantleNSView(_ view: MonitorView, coordinator: ()) {
@@ -687,8 +691,8 @@ private struct OutsideClickMonitor: NSViewRepresentable {
     }
 
     final class MonitorView: NSView {
-        var onOutsideClick: () -> Void = {}
-        var onWindowResignKey: () -> Void = {}
+        var onResign: () -> Void = {}
+        var onEscape: () -> Void = {}
         private var monitor: Any?
         private var resignKeyObserver: NSObjectProtocol?
 
@@ -701,15 +705,29 @@ private struct OutsideClickMonitor: NSViewRepresentable {
                 object: window,
                 queue: .main
             ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.onWindowResignKey() }
+                MainActor.assumeIsolated { self?.onResign() }
             }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) {
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) {
                 [weak self] event in
                 guard let self else { return event }
+                if event.type == .keyDown {
+                    // A window-wide Cancel shortcut otherwise gets Escape before this panel.
+                    guard event.window === self.window, self.window?.isKeyWindow == true,
+                        self.window?.attachedSheet == nil, NSApp.modalWindow == nil,
+                        event.charactersIgnoringModifiers == "\u{1b}",
+                        event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
+                    else { return event }
+                    self.stopMonitoring()
+                    self.onEscape()
+                    return nil
+                }
                 let isInside =
                     event.window === self.window
                     && self.bounds.contains(self.convert(event.locationInWindow, from: nil))
-                if !isInside { self.onOutsideClick() }
+                if !isInside {
+                    self.stopMonitoring()
+                    self.onResign()
+                }
                 return event
             }
         }
