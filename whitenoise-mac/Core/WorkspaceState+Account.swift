@@ -415,8 +415,9 @@ extension WorkspaceState {
     /// Signs in with the entered private key. Returns the profile on this Mac that key belongs to
     /// when another of its devices unlinked this Mac (`AccountUnlinked`): it can't sign in as it is,
     /// so the shell offers to delete it, after which signing in links this Mac anew.
+    /// An Add Profile sheet can follow the new checkpoint once this sign-in has installed it.
     @discardableResult
-    func login() async -> AccountItem? {
+    func login(onSetupStarted: ((String) -> Void)? = nil) async -> AccountItem? {
         guard !isAuthenticating else { return nil }
         let identity = loginIdentity.trimmingCharacters(in: .whitespacesAndNewlines)
         // Private keys only, whoever calls: the pane already disables Sign In for anything else,
@@ -476,6 +477,7 @@ extension WorkspaceState {
                 // command. Keeping the app in onboarding makes termination/relaunch resume
                 // the same checkpoint instead of opening a partially prepared account.
                 phase = .onboarding
+                onSetupStarted?(snapshot.accountIdHex)
                 return nil
             }
             // Read before `activateReadyState()`: it goes `.ready` part-way through, after which a

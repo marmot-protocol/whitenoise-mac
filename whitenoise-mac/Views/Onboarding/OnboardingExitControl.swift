@@ -63,14 +63,6 @@ enum OnboardingExitControl {
         }
     }
 
-    /// Whether this leaves the flow altogether, which a sheet's Escape does too.
-    var isCancel: Bool {
-        switch self {
-        case .cancel, .cancelSignIn, .closeWindow: true
-        case .back, .backToSetup: false
-        }
-    }
-
     var action: () -> Void {
         switch self {
         case .back(let action), .cancel(let action), .backToSetup(let action), .cancelSignIn(let action),

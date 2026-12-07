@@ -11,7 +11,6 @@ import AppKit
 import SwiftUI
 
 struct SettingsSidebarView: View {
-    @Environment(\.locale) private var locale
     let coordinator: SettingsWindowCoordinator
     let account: AccountItem
     let devicesAvailable: Bool

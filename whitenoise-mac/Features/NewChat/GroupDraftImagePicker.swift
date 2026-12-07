@@ -7,17 +7,14 @@
 
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// The group-to-be's avatar over the pill that picks its picture, with Remove beside it once
 /// there is one — the same shape as `AccountSetupProfileAvatar`, and what `whitenoise-ios`'s
 /// Set Up Group step offers.
 ///
-/// The pill opens the same two sources `ProfileImageSourceMenu` offers a profile picture: a file
-/// on this Mac, or an image found on the web through the shared `WebImageSearchSheet`. Either one
-/// goes through `AvatarCropSheet` like every other profile and group picture. The result stays
-/// here, held in `image`, until Create founds the group with it; nothing is uploaded before then,
-/// so there is no group change to retry and no advisory to host.
+/// The pill is `GroupImageSourcePicker`, shared with Edit Group Info: a file on this Mac or an
+/// image found on the web, through `AvatarCropSheet`. The result stays here, held in `image`, until
+/// Create founds the group with it; nothing is uploaded before then.
 struct GroupDraftImagePicker: View {
     let name: String
     @Binding var image: GroupDraftImage?
@@ -29,11 +26,6 @@ struct GroupDraftImagePicker: View {
     /// Where a failed file pick is reported. A failed load or crop shows in the crop editor.
     var onError: (String) -> Void = { _ in }
 
-    @State private var isSourceListPresented = false
-    @State private var isFileImporterPresented = false
-    @State private var isWebSearchPresented = false
-    @State private var cropModel: AvatarCropViewModel?
-
     static let avatarSize: CGFloat = 84
 
     var body: some View {
@@ -41,23 +33,15 @@ struct GroupDraftImagePicker: View {
             GroupDraftAvatar(name: name, image: image, size: Self.avatarSize)
 
             HStack(spacing: 8) {
-                Button {
-                    isSourceListPresented = true
-                } label: {
-                    Text(L10n.string(image == nil ? "Add photo" : "Change photo"))
-                }
-                .accessibilityIdentifier("compose.groupImage")
-                .popover(isPresented: $isSourceListPresented, arrowEdge: .bottom) {
-                    ProfileImageSourceList(
-                        chooseFile: {
-                            isSourceListPresented = false
-                            isFileImporterPresented = true
-                        },
-                        findOnWeb: {
-                            isSourceListPresented = false
-                            isWebSearchPresented = true
-                        }
-                    )
+                GroupImageSourcePicker(
+                    hasImage: image != nil,
+                    searchClient: searchClient,
+                    imageSourceLoader: imageSourceLoader,
+                    accessibilityIdentifier: "compose.groupImage",
+                    onPick: { image = $0 },
+                    onError: onError
+                ) {
+                    GroupDraftAvatar(name: name, image: image, size: GroupImageSourcePickerLayout.searchAvatarSize)
                 }
 
                 if image != nil {
@@ -74,84 +58,6 @@ struct GroupDraftImagePicker: View {
             .disabled(!isEnabled)
         }
         .frame(maxWidth: .infinity)
-        .fileImporter(
-            isPresented: $isFileImporterPresented,
-            allowedContentTypes: [.image],
-            allowsMultipleSelection: false
-        ) { result in
-            switch result {
-            case .success(let urls):
-                guard let url = urls.first else { return }
-                cropModel = AvatarCropViewModel(
-                    loadData: { try await AvatarImageCropSource.data(fromFileURL: url) },
-                    commit: { data in
-                        image = try await GroupDraftImage.prepared(fromCroppedImageData: data)
-                    }
-                )
-            case .failure(let error):
-                onError(UserFacingError.message(for: error))
-            }
-        }
-        .avatarCropSheet($cropModel)
-        .sheet(isPresented: $isWebSearchPresented) {
-            GroupDraftWebImageSheet(
-                name: name,
-                image: $image,
-                searchClient: searchClient,
-                imageSourceLoader: imageSourceLoader,
-                onClose: { isWebSearchPresented = false }
-            )
-        }
-    }
-}
-
-/// `WebImageSearchSheet` for the group-to-be. Committing the crop hands the picture to the draft
-/// and closes the search with it.
-private struct GroupDraftWebImageSheet: View {
-    let name: String
-    @Binding var image: GroupDraftImage?
-    let imageSourceLoader: any GroupImageSourceLoading
-    let onClose: () -> Void
-
-    @State private var model: WebImageSearchViewModel
-    @State private var cropModel: AvatarCropViewModel?
-
-    init(
-        name: String,
-        image: Binding<GroupDraftImage?>,
-        searchClient: any GroupImageSearchClient,
-        imageSourceLoader: any GroupImageSourceLoading,
-        onClose: @escaping () -> Void
-    ) {
-        self.name = name
-        _image = image
-        self.imageSourceLoader = imageSourceLoader
-        self.onClose = onClose
-        _model = State(initialValue: WebImageSearchViewModel(client: searchClient))
-    }
-
-    var body: some View {
-        WebImageSearchSheet(
-            model: model,
-            onCancel: onClose,
-            onNext: crop
-        ) {
-            WebImageSearchHeader(title: L10n.string("Find Image on Web")) {
-                GroupDraftAvatar(name: name, image: image, size: 46)
-            }
-        }
-        .avatarCropSheet($cropModel)
-    }
-
-    private func crop(_ result: GroupImageSearchResult) {
-        let loader = imageSourceLoader
-        cropModel = AvatarCropViewModel(
-            loadData: { try await AvatarImageCropSource.data(for: result, using: loader) },
-            commit: { data in
-                image = try await GroupDraftImage.prepared(fromCroppedImageData: data)
-                onClose()
-            }
-        )
     }
 }
 
