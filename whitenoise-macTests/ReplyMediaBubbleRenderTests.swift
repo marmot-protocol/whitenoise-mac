@@ -28,7 +28,7 @@ import Testing
         #expect(media.inline.map(\.id) == ["gif", "doc", "voice"])
         #expect(media.fillsShell)
         #expect(media.shellWidth == MessageVisualMediaGrid.width)
-        // A voice note alone still sits in the shell, as wide as an album.
+        // A voice-only shell keeps the compact player's width.
         let voiceOnly = MessageBubbleMedia([attachment("voice", "audio/mp4", "voice.m4a")])
         #expect(voiceOnly.shellWidth == 260 - 2 * MessageReplyMediaLayout.outerInset)
         #expect(MessageBubbleMedia([]).shellWidth == nil)

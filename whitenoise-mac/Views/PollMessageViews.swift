@@ -38,8 +38,7 @@ struct PollMessageRow: View {
     /// Opens the "View Votes" sheet from the card's right-click menu. Nil while nobody has voted,
     /// which leaves the item out.
     var onViewVotes: (() -> Void)? = nil
-    /// The message's own actions (Message Info, Select, Delete…), built when the card's right-click
-    /// menu opens, as a bubble's menu builds them.
+    /// The poll's message actions, including Message Info or Remove for a failed send.
     var menuActions: () -> [MessageRowAction] = { [] }
     /// The own poll's delivery mark (`MessageItem.pollDeliveryIndicator`); `.none` draws nothing.
     var deliveryIndicator: MessageDeliveryIndicator = .none
@@ -247,6 +246,7 @@ private struct PollFooterStatus: View {
         // The vote in flight shows at the line's end, so the text keeps its width and wrapping.
         Text(PollFooter.text(poll: poll, isOpen: isOpen, canVote: canVote))
             .help(PollFooter.deadlineHelp(poll: poll, isOpen: isOpen) ?? "")
+            .padding(.trailing, 20)
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlay(alignment: .trailing) {
                 if showsPendingProgress {
@@ -421,9 +421,10 @@ private struct PollOptionRowContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                // The vote in flight replaces the circle in its own slot, so the label never moves.
+                // Keep the confirmed check until the new vote lands. Only an unconfirmed
+                // target swaps its circle for progress; neither mark moves the label.
                 Group {
-                    if visualState.isPendingChange {
+                    if visualState.isPendingChange && !visualState.isConfirmedSelection {
                         ProgressView()
                             .controlSize(.mini)
                             .tint(polarity.content)

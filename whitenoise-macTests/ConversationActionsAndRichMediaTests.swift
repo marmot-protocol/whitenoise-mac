@@ -147,7 +147,7 @@ struct ConversationActionsAndRichMediaTests {
     @Test func pendingPollVoteSwitchKeepsConfirmedOptionVisuallyDistinctFromPendingTarget() async throws {
         // Confirmed single-choice vote is on option 0 ("Museum"); a vote switching to option 1
         // ("Library") is still in flight. Option 0 must keep its filled confirmed symbol while
-        // option 1 keeps its hollow unconfirmed symbol, so the two leading indicators do not
+        // option 1 shows the unconfirmed vote in flight, so the two leading indicators do not
         // collapse into identical spinners.
         let openPoll = MessagePoll(
             question: "Pick one",
@@ -180,7 +180,7 @@ struct ConversationActionsAndRichMediaTests {
 
         // Sample the leading icon column to the left of each label (same horizontal band,
         // centered vertically on each row's text baseline). A filled checkmark.circle.fill inks
-        // substantially more dark pixels than an unfilled circle.
+        // substantially more dark pixels than the small pending indicator.
         let museumLeadingInk = Self.darkPixelCount(
             in: drawn,
             rectInPoints: CGRect(x: 16, y: museumCenter.y - 10, width: 32, height: 20)

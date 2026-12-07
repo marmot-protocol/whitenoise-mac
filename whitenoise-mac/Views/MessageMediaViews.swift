@@ -1889,9 +1889,6 @@ private extension View {
         }
     }
 
-    /// The 44 pt target of an audio row's bare control glyph, as iOS's player: no well behind it.
-    /// Shared by the placeholder's spinner and retry icon and by the player's play/stop icon, so a
-    /// finished download swaps the glyph without moving anything around it.
     /// The circular well behind an audio row's control. Shared by the placeholder's spinner and
     /// retry icon and by the player's play/stop icon, so a finished download swaps the glyph
     /// without moving anything around it.
@@ -4478,7 +4475,7 @@ struct MessageRowAction: Identifiable {
         dismiss: @escaping () -> Void = {}
     ) -> [MessageRowAction] {
         var actions: [MessageRowAction] = []
-        let isUndelivered = message.isUndeliveredSend(at: now)
+        let isUndelivered = message.isUndeliveredSend(at: now) || message.pollDeliveryIndicator == .failed
         // Dropped rather than disabled while a retry is already running, so this list agrees with
         // the hover strip's Retry, which stands down for that window too. `retryDelivery` would
         // refuse the second call anyway; the point is not to offer a click that does nothing.
