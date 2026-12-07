@@ -38,13 +38,17 @@ nonisolated struct ChatEmojiCatalog: Sendable {
         entriesByGroup[group] ?? []
     }
 
-    /// A configured or recently selected variant can be absent from the bundled catalog.
-    func entries(forStoredEmoji values: [String]) -> [ChatEmojiCatalogEntry] {
-        values.compactMap { value in
-            if let entry = lookup[value] { return entry }
-            guard let emoji = EmojiPresentation.singleEmoji(in: value) else { return nil }
-            return ChatEmojiCatalogEntry(emoji: emoji, name: emoji, group: 0, keywords: [])
+    /// Settings can hold a variant the bundled catalog does not list.
+    func quickReactions(from configured: [String]) -> [ChatEmojiCatalogEntry] {
+        configured.map { emoji in
+            lookup[emoji] ?? ChatEmojiCatalogEntry(emoji: emoji, name: emoji, group: 0, keywords: [])
         }
+    }
+
+    func recents(from emojiOrder: [String]) -> [ChatEmojiCatalogEntry] {
+        // A selection from Quick Reactions can be a valid variant outside the bundled catalog.
+        let available = emojiOrder.filter { lookup[$0] != nil || EmojiPresentation.singleEmoji(in: $0) == $0 }
+        return quickReactions(from: available)
     }
 }
 
@@ -470,7 +474,7 @@ struct ChatEmojiPicker: View {
         if onEditQuickReactions != nil, !quickReactions.isEmpty {
             sections.append(.quick)
         }
-        if !model.catalog.entries(forStoredEmoji: recentEmoji).isEmpty {
+        if !model.catalog.recents(from: recentEmoji).isEmpty {
             sections.append(.recent)
         }
         if let custom, !CustomEmojiSendCatalog.pickerGroups(custom.sendables).isEmpty {
@@ -519,7 +523,7 @@ private struct ChatEmojiGridContent: View {
                         if trimmed.isEmpty {
                             if let onEditQuickReactions, !quickReactions.isEmpty {
                                 ChatEmojiQuickReactionsSection(
-                                    entries: model.catalog.entries(forStoredEmoji: quickReactions),
+                                    entries: model.catalog.quickReactions(from: quickReactions),
                                     disabledEmoji: disabledEmoji,
                                     onEdit: onEditQuickReactions,
                                     onPick: onPickStandard
@@ -527,7 +531,7 @@ private struct ChatEmojiGridContent: View {
                                 .reportsFrame(.quick, key: "quick", order: 0, to: railTracker)
                                 .id("quick")
                             }
-                            let recents = model.catalog.entries(forStoredEmoji: recentEmoji)
+                            let recents = model.catalog.recents(from: recentEmoji)
                             if !recents.isEmpty {
                                 ChatEmojiSection(
                                     title: L10n.string("Recently Used"),

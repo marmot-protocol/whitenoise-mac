@@ -1822,12 +1822,13 @@ struct PureValueTests {
         #expect(ChatEmojiSearch.results(in: catalog, query: "face").map(\.emoji) == ["😂", "😀"])
     }
 
-    @Test func storedEmojiIncludeSelectedVariantsMissingFromTheCatalog() {
+    @Test func quickAndRecentEmojiKeepSelectedVariantsMissingFromTheCatalog() {
         let catalog = ChatEmojiCatalog(entries: [
             ChatEmojiCatalogEntry(emoji: "👍", name: "thumbs up", group: 1, keywords: [])
         ])
 
-        #expect(catalog.entries(forStoredEmoji: ["👍🏽", "👍"]).map(\.emoji) == ["👍🏽", "👍"])
+        #expect(catalog.quickReactions(from: ["👍🏽", "👍"]).map(\.emoji) == ["👍🏽", "👍"])
+        #expect(catalog.recents(from: ["👍🏽", "👍", "missing"]).map(\.emoji) == ["👍🏽", "👍"])
     }
 
     @Test func emojiCatalogPreservesEntriesPartitionsByGroupAndToleratesDuplicateEmojiKeys() {
@@ -1847,7 +1848,7 @@ struct PureValueTests {
         #expect(catalog.entries(forGroup: 3).isEmpty)
         #expect(catalog.entries(forGroup: 7).map(\.name) == ["red heart", "duplicate heart"])
         #expect(
-            catalog.entries(forStoredEmoji: ["👋", "❤️", "😀", "missing"]).map(\.name)
+            catalog.recents(from: ["👋", "❤️", "😀", "missing"]).map(\.name)
                 == ["waving hand", "red heart", "grinning face"]
         )
     }
