@@ -9851,7 +9851,7 @@ struct TimelineTests: WorkspaceTestSupport {
         )
         await state.refreshConversationMetadata(for: chat)
         try #require(await host.settle { host.window.attachedSheet == nil && state.messagePendingDeletion == nil })
-        // An answer delivered concurrently with the role change must also be harmless.
+        // The previously offered admin answer must still be harmless after dismissal.
         await adminAnswer.confirmDeletionForEveryone(in: state)
         #expect(runtime.deletedMessage == nil)
 
