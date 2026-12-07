@@ -182,7 +182,12 @@ import Testing
         } else {
             try #require(await host.clickLabel(other.displayName))
             #expect(await host.settle { workspace.activeAccountId == other.id })
-            #expect(workspace.showsMessengerChrome)
+            #expect(
+                await host.settleDrawing { drawing in
+                    DrawnText.contains(other.displayName, in: drawing) && DrawnText.contains(switchTitle, in: drawing)
+                        && !DrawnText.contains(active.displayName, in: drawing)
+                        && !DrawnText.contains(addTitle, in: drawing)
+                } != nil)
         }
     }
 
