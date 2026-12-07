@@ -1300,6 +1300,7 @@ private struct ConversationView: View {
                         ),
                         libraryEscapeAction: libraryEscapeAction,
                         isViewerPresented: mediaViewer?.content != nil,
+                        allowsEntryFocus: libraryAllowsEntryFocus,
                         sharedMediaCategory: $sharedMediaCategory,
                         onOpenSharedMediaViewer: { openSharedMediaViewer($0) }
                     )
@@ -1874,11 +1875,15 @@ private struct ConversationView: View {
         )
     }
 
+    /// Keep input in a foreground viewer, Find, the recipient picker or message selection.
+    /// Sending and dictation can own Escape without leaving the covered composer focused.
+    private var libraryAllowsEntryFocus: Bool {
+        imageGallery == nil && !model.search.isActive && !workspace.isNewChatComposerVisible
+            && !workspace.isTimelineSelectionMode && session.accountScope?.globalMessageSearch.isActive != true
+    }
+
     private var libraryEscapeAction: (() -> Void)? {
-        guard mediaViewer?.content == nil, imageGallery == nil, !model.search.isActive, !model.dictation.isActive,
-            !workspace.isNewChatComposerVisible, !workspace.isTimelineSelectionMode,
-            session.accountScope?.globalMessageSearch.isActive != true
-        else { return nil }
+        guard mediaViewer?.content == nil, libraryAllowsEntryFocus, !model.dictation.isActive else { return nil }
 
         // While the library has focus, the composer field cannot receive its editor commands.
         // One Escape handles one draft action before the sidebar selection or navigation.
@@ -2209,6 +2214,7 @@ private struct GroupDetailsPane: View {
     @Binding var isSharedMediaLibraryPresented: Bool
     let libraryEscapeAction: (() -> Void)?
     let isViewerPresented: Bool
+    let allowsEntryFocus: Bool
     @Binding var sharedMediaCategory: SharedMediaLibraryCategory
     let onOpenSharedMediaViewer: (SharedMediaViewerPresentation) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -2240,6 +2246,7 @@ private struct GroupDetailsPane: View {
                     category: $sharedMediaCategory,
                     onEscape: libraryEscapeAction,
                     isViewerPresented: isViewerPresented,
+                    allowsEntryFocus: allowsEntryFocus,
                     onBack: { isSharedMediaLibraryPresented = false },
                     onOpenMedia: onOpenSharedMediaViewer
                 )
