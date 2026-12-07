@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 
@@ -89,6 +90,45 @@ private func waitUntil(
 
 @MainActor
 struct DictationControllerTests {
+    @Test func focusingTheCropSheetInSettingsStopsChatDictation() async throws {
+        let script = ScriptedDictationEngine()
+        let controller = ComposerDictationController(engine: script.engine)
+        controller.begin(localeIdentifiers: ["en"]) { _ in Issue.record("Cancelled dictation delivered a result") }
+        await waitUntil { controller.state == .listening }
+
+        func offscreenWindow() -> NSWindow {
+            let window = NSWindow(
+                contentRect: NSRect(x: -10_000, y: -10_000, width: 200, height: 160),
+                styleMask: [.titled], backing: .buffered, defer: false)
+            window.animationBehavior = .none
+            window.isReleasedWhenClosed = false
+            return window
+        }
+        let settings = offscreenWindow()
+        let picker = offscreenWindow()
+        let crop = offscreenWindow()
+        let chat = offscreenWindow()
+        defer {
+            picker.endSheet(crop)
+            settings.endSheet(picker)
+            for window in [crop, picker, settings, chat] { window.close() }
+        }
+        settings.beginSheet(picker, completionHandler: nil)
+        picker.beginSheet(crop, completionHandler: nil)
+        try #require(crop.sheetParent === picker && picker.sheetParent === settings)
+        let workspace = WorkspaceState.preview()
+        let router = SettingsWindowCoordinator(workspace: workspace)
+        router.register(settings)
+
+        router.cancelChatDictation(controller, whenFocused: chat)
+        #expect(controller.state == .listening)
+        router.cancelChatDictation(controller, whenFocused: crop)
+        #expect(controller.state == .idle)
+        #expect(script.cancelCount == 1)
+        script.report(DictationTranscript(finalized: "late words"))
+        #expect(controller.transcript.text.isEmpty)
+    }
+
     @Test func stopHandsBackWhatWasHeard() async {
         let script = ScriptedDictationEngine()
         script.finishResult = DictationResult(text: "see you at six", isComplete: true)
