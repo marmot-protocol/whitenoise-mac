@@ -519,8 +519,21 @@ struct GroupsTests: WorkspaceTestSupport {
 
         let alice = try #require(state.groupDetailsSnapshot?.members.first { $0.id == aliceIdHex })
         await state.showContactDetails(for: alice)
-        state.closeContactDetails()
+        let contact = try #require(state.contactDetailsTarget)
+        let profile = HostedViewWindow(
+            ContactDetailsView(
+                contact: contact,
+                blockedUsersModel: BlockedUsersViewModel(accountRef: account.accountIdHex, runtime: runtime),
+                returnsToGroupInfo: true
+            )
+            .environment(state)
+            .environment(SessionState()),
+            size: CGSize(width: 360, height: 640)
+        )
+        defer { profile.close() }
 
+        profile.clickHeaderBack()
+        #expect(await profile.settle { state.contactDetailsTarget == nil })
         #expect(state.isGroupDetailsPresented)
         #expect(state.commonGroupsForContact.isEmpty)
         #expect(model.groups.map(\.id) == ["group"])
