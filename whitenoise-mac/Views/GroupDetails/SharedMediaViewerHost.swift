@@ -190,7 +190,15 @@ private struct SharedMediaViewerWindowButtons: NSViewRepresentable {
 
         private func conceal(in window: NSWindow) {
             concealedWindow = window
-            focusedResponder = window.firstResponder
+            let responder = window.firstResponder
+            if let editor = responder as? NSTextView, editor.isFieldEditor,
+                let field = editor.delegate as? NSTextField, field.window === window
+            {
+                // AppKit detaches its shared field editor when this viewer takes focus.
+                focusedResponder = field
+            } else {
+                focusedResponder = responder
+            }
             window.makeFirstResponder(self)
             for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
                 guard let button = window.standardWindowButton(type), !button.isHidden else { continue }
