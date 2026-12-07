@@ -35,7 +35,8 @@ struct ChatRowSelectionBackground: View {
                 .fill(Color(nsColor: .unemphasizedSelectedContentBackgroundColor))
         case .contextMenuTarget:
             RoundedRectangle(cornerRadius: MessagesLayout.chatRowSelectionCornerRadius, style: .continuous)
-                .fill(Color(nsColor: .unemphasizedSelectedContentBackgroundColor).opacity(Self.contextMenuTargetOpacity))
+                .fill(
+                    Color(nsColor: .unemphasizedSelectedContentBackgroundColor).opacity(Self.contextMenuTargetOpacity))
         }
     }
 
@@ -43,207 +44,213 @@ struct ChatRowSelectionBackground: View {
     static let contextMenuTargetOpacity: Double = 0.5
 }
 
-/// Turns off the sidebar list's own selection drawing for the row it sits in, so the system
-/// accent never shows under `ChatRowSelectionBackground`, and reports when a context menu is
-/// showing for that row, so the row can wear the same quiet fill instead of the list's accent
-/// outline.
-///
-/// SwiftUI has no modifier for a `List`'s selection highlight on macOS, and the list's selection
-/// has to stay: it owns arrow-key navigation (`ChatListRowClickPolicy`). The highlight is drawn by
-/// the AppKit row view hosting the row, so this sets that row view's `selectionHighlightStyle` to
-/// `.none`, which keeps selection and keyboard navigation and only stops the drawing. The table
-/// itself is left alone: its style also decides the sidebar's row geometry. Each row carries one,
-/// so a row view the table reuses is switched off again when the row lands in it.
-///
-/// SwiftUI has no callback for a context menu opening either. While a row's context menu is up,
-/// the table reports that row as its `clickedRow`, so this watches menus begin and end tracking and
-/// compares that row with its own.
-struct NativeListSelectionHighlightSuppressor: NSViewRepresentable {
-    /// Called with `true` when a context menu opens on this row and `false` when it closes.
-    var onContextMenuTargetChange: (Bool) -> Void = { _ in }
+/// Each sidebar owns its menu anchors. A keyboard or accessibility request targets the same row
+/// as a secondary click, without consulting the table's last clicked row.
+@MainActor
+@Observable
+final class ChatRowMenus {
+    private(set) var targetID: String?
+    private let anchors = NSMapTable<NSString, ChatRowMenuView>.strongToWeakObjects()
 
-    func makeNSView(context: Context) -> SuppressingView {
-        let view = SuppressingView()
-        view.onContextMenuTargetChange = onContextMenuTargetChange
-        return view
+    func register(_ view: ChatRowMenuView, for id: String) {
+        anchors.setObject(view, forKey: id as NSString)
     }
 
-    func updateNSView(_ nsView: SuppressingView, context: Context) {
-        nsView.onContextMenuTargetChange = onContextMenuTargetChange
-        nsView.suppressEnclosingRowHighlight()
-    }
+    @discardableResult
+    func show(for id: String?, event: NSEvent? = nil) -> Bool {
+        guard let id, let view = anchors.object(forKey: id as NSString), view.chatID == id,
+            view.window != nil, !view.visibleRect.isEmpty, targetID == nil, let menu = view.makeMenu?()
+        else { return false }
 
-    final class SuppressingView: NSView {
-        var onContextMenuTargetChange: ((Bool) -> Void)?
-        private var isContextMenuTarget = false
-        private var menuObservers: [NSObjectProtocol] = []
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            suppressEnclosingRowHighlight()
-            if window == nil {
-                stopObservingMenus()
-                setContextMenuTarget(false)
-            } else if menuObservers.isEmpty {
-                startObservingMenus()
-            }
+        targetID = id
+        view.trackingMenu = menu
+        defer {
+            view.trackingMenu = nil
+            targetID = nil
         }
-
-        override func viewDidMoveToSuperview() {
-            super.viewDidMoveToSuperview()
-            suppressEnclosingRowHighlight()
+        if let event {
+            NSMenu.popUpContextMenu(menu, with: event, for: view)
+        } else {
+            let visible = view.visibleRect
+            menu.popUp(positioning: nil, at: NSPoint(x: visible.midX, y: visible.midY), in: view)
         }
-
-        /// A row view the table reuses, or parents after this view arrived, can have the table's
-        /// style put back on it without this view moving, and `updateNSView` has no inputs to
-        /// change. Layout runs whenever the row is placed or resized, so it re-checks there.
-        override func layout() {
-            super.layout()
-            suppressEnclosingRowHighlight()
-        }
-
-        override func viewWillDraw() {
-            super.viewWillDraw()
-            suppressEnclosingRowHighlight()
-        }
-
-        /// Never takes a click: the row's button underneath does.
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-        isolated deinit {
-            stopObservingMenus()
-        }
-
-        func suppressEnclosingRowHighlight() {
-            guard let rowView = enclosingRowView else { return }
-            if let tableView = rowView.superview as? NSTableView {
-                TableContextMenuOutline.suppress(in: tableView)
-            }
-            guard rowView.selectionHighlightStyle != .none else { return }
-            rowView.selectionHighlightStyle = .none
-        }
-
-        private var enclosingRowView: NSTableRowView? {
-            var ancestor = superview
-            while let view = ancestor {
-                if let rowView = view as? NSTableRowView { return rowView }
-                if view is NSTableView { return nil }
-                ancestor = view.superview
-            }
-            return nil
-        }
-
-        private func startObservingMenus() {
-            let center = NotificationCenter.default
-            menuObservers = [
-                center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) {
-                    [weak self] _ in
-                    MainActor.assumeIsolated { self?.menuDidBeginTracking() }
-                },
-                center.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) {
-                    [weak self] _ in
-                    MainActor.assumeIsolated { self?.setContextMenuTarget(false) }
-                },
-            ]
-        }
-
-        private func stopObservingMenus() {
-            menuObservers.forEach(NotificationCenter.default.removeObserver)
-            menuObservers = []
-        }
-
-        /// Only a menu opened by a secondary click counts, so a toolbar or filter menu opened while
-        /// the table still remembers an earlier click never marks a row.
-        private func menuDidBeginTracking() {
-            guard let event = NSApp.currentEvent,
-                event.type == .rightMouseDown
-                    || (event.type == .leftMouseDown && event.modifierFlags.contains(.control)),
-                let rowView = enclosingRowView,
-                let tableView = rowView.superview as? NSTableView
-            else { return }
-            let row = tableView.row(for: rowView)
-            setContextMenuTarget(row >= 0 && row == tableView.clickedRow)
-        }
-
-        private func setContextMenuTarget(_ isTarget: Bool) {
-            guard isTarget != isContextMenuTarget else { return }
-            isContextMenuTarget = isTarget
-            onContextMenuTargetChange?(isTarget)
-        }
+        return true
     }
 }
 
-/// Keeps AppKit's outline off the row a context menu was opened on. The row wears the quiet
-/// selection fill for that instead (`ChatRowSelectionAppearance`), and the outline, drawn in the
-/// accent over it, read as a focus ring on a list that never shows one.
-///
-/// AppKit has no switch for it: the table draws it in `drawContextMenuHighlightForRow:`. So the
-/// list's own table gets a subclass, made once per table class at runtime, in which that method
-/// draws nothing; every other table in the app is left as it is. If AppKit stops calling the
-/// method, the outline comes back and nothing else changes. A table another observer has already
-/// subclassed this way (key-value observing) is left alone.
-@MainActor
-private enum TableContextMenuOutline {
-    private static let prefix = "WNNoContextMenuOutline_"
-    private static let selector = NSSelectorFromString("drawContextMenuHighlightForRow:")
+/// The overlay takes secondary clicks only. AppKit presents a menu owned by the row's overlay,
+/// so the table never draws a second context-menu outline. Normal clicks and arrow keys stay
+/// with the SwiftUI button and List.
+final class ChatRowMenuView: NSView {
+    var chatID: String?
+    weak var menus: ChatRowMenus?
+    weak var trackingMenu: NSMenu?
+    var makeMenu: (() -> NSMenu)?
+    private let rowHitArea = ChatRowMenuHitArea()
 
-    /// Tables already looked at, so the row views' layout and draw passes that call this skip the
-    /// class lookup after the first.
-    private static let handled = NSHashTable<NSTableView>.weakObjects()
-
-    static func suppress(in tableView: NSTableView) {
-        guard !handled.contains(tableView) else { return }
-        guard let current = object_getClass(tableView) else { return }
-        let currentName = NSStringFromClass(current)
-        if currentName.hasPrefix(prefix) {
-            handled.add(tableView)
-            return
-        }
-        // Under key-value observing the table is not marked handled, so a later pass tries again
-        // once observation ends.
-        guard !currentName.hasPrefix("NSKVONotifying_"), let method = class_getInstanceMethod(current, selector)
-        else { return }
-        guard let subclass = subclass(of: current, named: prefix + currentName, method: method) else { return }
-        object_setClass(tableView, subclass)
-        handled.add(tableView)
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        // In batch selection a secondary click still belongs here. It must not reach the
+        // underlying button and change the set of selected chats when there are no menu actions.
+        guard let event = NSApp.currentEvent,
+            event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
+        else { return nil }
+        return super.hitTest(point)
     }
 
-    private static func subclass(of base: AnyClass, named name: String, method: Method) -> AnyClass? {
-        if let existing = NSClassFromString(name) { return existing }
-        guard let made = objc_allocateClassPair(base, name, 0) else { return nil }
-        let drawNothing: @convention(block) (AnyObject, Int) -> Void = { _, _ in }
-        class_addMethod(made, selector, imp_implementationWithBlock(drawNothing), method_getTypeEncoding(method))
-        // `-class` still names the table's own class, as key-value observing's subclasses do, so
-        // nothing that asks the table what it is sees the swap.
-        let classSelector = NSSelectorFromString("class")
-        if let classMethod = class_getInstanceMethod(base, classSelector) {
-            let reportBase: @convention(block) (AnyObject) -> AnyClass = { _ in base }
-            class_addMethod(made, classSelector, imp_implementationWithBlock(reportBase), method_getTypeEncoding(classMethod))
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        guard let event else { return false }
+        return event.type == .rightMouseDown || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        menus?.show(for: chatID, event: event)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if event.modifierFlags.contains(.control) {
+            menus?.show(for: chatID, event: event)
+        } else {
+            super.mouseDown(with: event)
         }
-        objc_registerClassPair(made)
-        return made
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil {
+            trackingMenu?.cancelTrackingWithoutAnimation()
+            removeRowHitArea()
+        }
+        suppressNativeSelection()
+    }
+
+    override func viewDidMoveToSuperview() {
+        super.viewDidMoveToSuperview()
+        suppressNativeSelection()
+    }
+
+    override func layout() {
+        super.layout()
+        suppressNativeSelection()
+    }
+
+    override func viewWillDraw() {
+        super.viewWillDraw()
+        suppressNativeSelection()
+    }
+
+    func removeRowHitArea() {
+        rowHitArea.removeFromSuperview()
+    }
+
+    func suppressNativeSelection() {
+        var ancestor = superview
+        while let view = ancestor {
+            if let row = view as? NSTableRowView {
+                // The selection extends beyond the hosting cell, so its edges must receive
+                // secondary clicks at row level before the cell clips hit testing to its bounds.
+                if window != nil, rowHitArea.superview !== row {
+                    rowHitArea.removeFromSuperview()
+                    rowHitArea.anchor = self
+                    rowHitArea.frame = row.bounds
+                    rowHitArea.autoresizingMask = [.width, .height]
+                    row.addSubview(rowHitArea, positioned: .above, relativeTo: nil)
+                }
+                if row.selectionHighlightStyle != .none { row.selectionHighlightStyle = .none }
+                return
+            }
+            if view is NSTableView { break }
+            ancestor = view.superview
+        }
+        removeRowHitArea()
+    }
+}
+
+/// Routes only the painted part of this row, including what extends beyond its cell.
+private final class ChatRowMenuHitArea: NSView {
+    weak var anchor: ChatRowMenuView?
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard let anchor, anchor.window != nil, anchor.window === window,
+            anchor.acceptsFirstMouse(for: NSApp.currentEvent),
+            anchor.bounds.contains(anchor.convert(point, from: superview))
+        else { return nil }
+        return self
+    }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+        anchor?.acceptsFirstMouse(for: event) == true
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        anchor?.rightMouseDown(with: event)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        anchor?.mouseDown(with: event)
+    }
+}
+
+private struct ChatRowMenuAnchor<Items: View>: NSViewRepresentable {
+    let id: String
+    let menus: ChatRowMenus
+    let enabled: Bool
+    let items: Items
+
+    func makeNSView(context: Context) -> ChatRowMenuView {
+        ChatRowMenuView()
+    }
+
+    func updateNSView(_ view: ChatRowMenuView, context: Context) {
+        if view.chatID != id || !enabled { view.trackingMenu?.cancelTrackingWithoutAnimation() }
+        view.chatID = id
+        view.menus = menus
+        let environment = context.environment
+        view.makeMenu = enabled ? { NSHostingMenu(rootView: items.environment(\.self, environment)) } : nil
+        menus.register(view, for: id)
+        view.suppressNativeSelection()
+    }
+
+    static func dismantleNSView(_ view: ChatRowMenuView, coordinator: ()) {
+        view.trackingMenu?.cancelTrackingWithoutAnimation()
+        view.makeMenu = nil
+        view.removeRowHitArea()
     }
 }
 
 extension View {
-    /// A chat row's selection chrome: the inner padding, a whole-row click target, the app-drawn
-    /// selection fill and, under it, the switch that keeps the list's own highlight off (M-22).
-    func chatRowSelectionChrome(
-        _ appearance: ChatRowSelectionAppearance,
-        onContextMenuTargetChange: @escaping (Bool) -> Void = { _ in }
+    func chatRowContextMenu<Items: View>(
+        for id: String,
+        menus: ChatRowMenus,
+        accountID: String? = nil,
+        enabled: Bool = true,
+        @ViewBuilder items: () -> Items
     ) -> some View {
+        overlay {
+            ChatRowMenuAnchor(id: id, menus: menus, enabled: enabled, items: items())
+                .id(accountID)
+                .padding(.horizontal, -MessagesLayout.chatRowFillOutset)
+                .accessibilityHidden(true)
+        }
+        .accessibilityAction(.showMenu) { menus.show(for: id) }
+        .chatRowMenuShortcut { menus.show(for: id) }
+    }
+
+    /// A focused row handles the shortcut itself. With focus on the List, its handler uses
+    /// the selected row. Caps Lock and keypad state do not change the shortcut.
+    func chatRowMenuShortcut(_ showMenu: @escaping () -> Void) -> some View {
+        onKeyPress(.return, phases: .down) { press in
+            let shortcuts: EventModifiers = [.command, .option, .control, .shift]
+            guard press.modifiers.intersection(shortcuts) == .control else { return .ignored }
+            showMenu()
+            return .handled
+        }
+    }
+
+    /// Keep the native list's selection and keyboard focus while drawing the row's own fill.
+    func chatRowSelectionChrome(_ appearance: ChatRowSelectionAppearance) -> some View {
         padding(.horizontal, MessagesLayout.chatRowSelectionPadding)
             .contentShape(Rectangle())
-            .background {
-                ChatRowSelectionBackground(appearance: appearance)
-                    .background {
-                        NativeListSelectionHighlightSuppressor(
-                            onContextMenuTargetChange: onContextMenuTargetChange
-                        )
-                    }
-            }
-            // Past the sidebar list's own row inset on both sides, so the avatar starts on the
-            // traffic lights' leading edge and the fill keeps its padding outside that line.
+            .background { ChatRowSelectionBackground(appearance: appearance) }
             .padding(.horizontal, -MessagesLayout.chatRowFillOutset)
     }
 }
@@ -252,7 +259,7 @@ extension View {
 /// row's context menu to see the quiet fill.
 private struct ChatRowSelectionPreviewList: View {
     @State private var openChatId: String? = ChatItem.samples.first?.id
-    @State private var contextMenuChatId: String?
+    @State private var menus = ChatRowMenus()
 
     var body: some View {
         let chats = Array(ChatItem.samples.prefix(4))
@@ -260,17 +267,11 @@ private struct ChatRowSelectionPreviewList: View {
             ForEach(chats) { chat in
                 let appearance = ChatRowSelectionAppearance.resolve(
                     isOpen: chat.id == openChatId,
-                    isContextMenuTarget: chat.id == contextMenuChatId
+                    isContextMenuTarget: chat.id == menus.targetID
                 )
                 ChatRowContent(chat: chat)
-                    .chatRowSelectionChrome(appearance) { isTarget in
-                        if isTarget {
-                            contextMenuChatId = chat.id
-                        } else if contextMenuChatId == chat.id {
-                            contextMenuChatId = nil
-                        }
-                    }
-                    .contextMenu {
+                    .chatRowSelectionChrome(appearance)
+                    .chatRowContextMenu(for: chat.id, menus: menus) {
                         Button(String("Pin")) {}
                     }
                     .tag(chat.id)
@@ -279,6 +280,7 @@ private struct ChatRowSelectionPreviewList: View {
             }
         }
         .listStyle(.sidebar)
+        .chatRowMenuShortcut { menus.show(for: openChatId) }
     }
 }
 

@@ -58,6 +58,7 @@ struct ChatListDrawerView: View {
     /// A pending request (`⇧⌘F`, the toolbar's Search) to put the caret in the search field, even when
     /// it already shows a query. The field clears it once it has taken focus.
     @State private var searchFieldFocusRequest: UUID?
+    @State private var rowMenus = ChatRowMenus()
 
     init(
         model: ChatListViewModel? = nil,
@@ -213,6 +214,7 @@ struct ChatListDrawerView: View {
                                 showsMessageSnippets: messageResults == nil,
                                 rowSelection: showsBulkControls ? selection : nil,
                                 batchSelection: selection,
+                                menus: rowMenus,
                                 titleHighlight: isSearching
                                     ? MessageSearchHighlight(query: workspace.searchText) : nil,
                                 searchHighlightedChatId: isSearchFocused ? searchHighlightedChatId : nil,
@@ -265,6 +267,9 @@ struct ChatListDrawerView: View {
                         }
                     }
                     .listStyle(.sidebar)
+                    .chatRowMenuShortcut {
+                        if case .chat(let id) = workspace.selection { rowMenus.show(for: id) }
+                    }
                     .focused($isChatListFocused)
                     .textSelection(.disabled)
                     // ↑ / ↓ step through the message matches while the search field has focus; Return
@@ -871,8 +876,6 @@ private struct LeftEmptyDrawerState: View {
 /// selection instead of rebuilding the drawer's filtered row list.
 private struct ChatListRows: View {
     @Environment(WorkspaceState.self) private var workspace
-    /// The row whose context menu is showing, which wears the selection fill until it closes.
-    @State private var contextMenuChatId: String?
     let chats: [ChatItem]
     let archivedIds: Set<String>
     /// Whether a search shows each chat's matching message in place of its last one.
@@ -880,6 +883,7 @@ private struct ChatListRows: View {
     /// What each row offers for batch selection; `nil` outside selection mode.
     let rowSelection: ChatListSelectionViewModel?
     let batchSelection: ChatListSelectionViewModel?
+    let menus: ChatRowMenus
     /// While searching, the query marked in each chat's name.
     var titleHighlight: MessageSearchHighlight?
     /// The chat result the arrow keys reached from the search field.
@@ -904,15 +908,9 @@ private struct ChatListRows: View {
                 selection: rowSelection,
                 selectionAppearance: .resolve(
                     isOpen: chat.id == filledChatId,
-                    isContextMenuTarget: chat.id == contextMenuChatId
+                    isContextMenuTarget: chat.id == menus.targetID
                 ),
-                onContextMenuTargetChange: { isTarget in
-                    if isTarget {
-                        contextMenuChatId = chat.id
-                    } else if contextMenuChatId == chat.id {
-                        contextMenuChatId = nil
-                    }
-                }
+                menus: menus
             )
             // While a batch is being picked the reached row gets no fill (the fills mean
             // "picked"), so a thin outline shows which chat Return will toggle (M-43, M-47).
@@ -945,7 +943,7 @@ private struct ChatSidebarRow: View {
     /// the checkmark observes the selected set on its own.
     let selection: ChatListSelectionViewModel?
     let selectionAppearance: ChatRowSelectionAppearance
-    let onContextMenuTargetChange: (Bool) -> Void
+    let menus: ChatRowMenus
 
     var body: some View {
         let isSelecting = selection?.isActive == true
@@ -966,19 +964,15 @@ private struct ChatSidebarRow: View {
                     titleHighlight: titleHighlight
                 )
             }
-            .chatRowSelectionChrome(selectionAppearance, onContextMenuTargetChange: onContextMenuTargetChange)
+            .chatRowSelectionChrome(selectionAppearance)
             // A plain-style button exposes none of its label's text on its own, so without this the
             // row reached Accessibility as an unnamed "button": name, preview and time are read as one.
             .accessibilityElement(children: .combine)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(isArchived ? "chat.archived.row.\(chat.id)" : "chat.row.\(chat.id)")
-        .contextMenu {
-            // A row's own actions would act on one chat while several are selected; the bar
-            // is where a selection is acted on.
-            if !isSelecting {
-                ChatSidebarRowMenuItems(chat: chat, isArchived: isArchived, selection: selection)
-            }
+        .chatRowContextMenu(for: chat.id, menus: menus, accountID: workspace.activeAccountId, enabled: !isSelecting) {
+            ChatSidebarRowMenuItems(chat: chat, isArchived: isArchived, selection: selection)
         }
     }
 
@@ -1196,6 +1190,8 @@ struct ChatRowContent: View {
                     .equatable()
                     // Regular figures, as Messages and Mail print them (M-21).
                     .font(.subheadline)
+                    .lineLimit(1)
+                    .layoutPriority(1)
                     .foregroundStyle(.secondary)
                 }
                 HStack(alignment: .top, spacing: 4) {
@@ -1246,13 +1242,15 @@ struct ChatRowContent: View {
             }
             return Self.attributedPreview(for: chat)
         }
-        // A direct chat's title already names the sender (M-43).
-        let prefix: Text =
-            !chat.isDirect
-            ? Text(verbatim: "\(searchResult.senderName): ").font(.callout.weight(.semibold)) : Text(verbatim: "")
-        let snippet = searchResult.snippet.trimmedToWords()
-        // The match in bold, monochrome (M-43).
-        return prefix + SearchMatchHighlightStyle.sidebarText(snippet)
+        let prefix: Text
+        if chat.isDirect && searchResult.isOutgoing {
+            prefix = Text(verbatim: String(format: L10n.string("You: %@", locale: locale), ""))
+        } else if chat.isDirect {
+            prefix = Text(verbatim: "")
+        } else {
+            prefix = Text(verbatim: "\(searchResult.senderName): ").font(.callout.weight(.semibold))
+        }
+        return prefix + SearchMatchHighlightStyle.sidebarText(searchResult.snippet.trimmedToWords())
     }
 
     /// Recovers the sender prefix from the composed preview line rather than rebuilding it from
