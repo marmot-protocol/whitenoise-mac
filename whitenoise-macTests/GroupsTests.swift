@@ -412,19 +412,28 @@ struct GroupsTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func closingAStandaloneProfileFromItsLeadingControlCollapsesTheInspector() async throws {
+    @Test(arguments: [false, true])
+    func profileHeaderCollapsesOnlyAStandaloneInspector(returnsToGroupInfo: Bool) async throws {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
+        let details = groupDetailsFixture(selfAccountIdHex: account.accountIdHex)
+        runtime.installGroupDetails(details)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
+        if returnsToGroupInfo {
+            let chat = try #require(state.activeChats.first { $0.id == details.group.groupIdHex })
+            state.selectChat(chat)
+            await state.showGroupDetails(for: chat)
+        }
         await state.showContactDetails(accountIdHex: "alice", displayName: "Alice", pictureURL: nil)
         let contact = try #require(state.contactDetailsTarget)
-        try #require(!state.isGroupDetailsPresented)
+        try #require(state.isGroupDetailsPresented == returnsToGroupInfo)
 
         let profile = NSHostingController(
             rootView: ContactDetailsView(
                 contact: contact,
-                blockedUsersModel: BlockedUsersViewModel(accountRef: account.accountIdHex, runtime: runtime)
+                blockedUsersModel: BlockedUsersViewModel(accountRef: account.accountIdHex, runtime: runtime),
+                returnsToGroupInfo: state.isGroupDetailsPresented
             )
             .environment(state)
             .environment(SessionState()))
@@ -452,7 +461,8 @@ struct GroupsTests: WorkspaceTestSupport {
         host.click(at: CGPoint(x: frame.minX + 25, y: windowHeight - frame.maxY + 21))
 
         #expect(state.contactDetailsTarget == nil)
-        #expect(inspector.isCollapsed)
+        #expect(state.isGroupDetailsPresented == returnsToGroupInfo)
+        #expect(inspector.isCollapsed == !returnsToGroupInfo)
     }
 
     @MainActor
