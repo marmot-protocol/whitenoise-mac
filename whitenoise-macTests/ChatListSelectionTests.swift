@@ -6,8 +6,10 @@
 //  whitenoise-ios and Android) and the account-scoped model that runs the bulk actions.
 //
 
+import AppKit
 import Foundation
 import MarmotKit
+import SwiftUI
 import Testing
 
 @testable import whitenoise_mac
@@ -114,6 +116,64 @@ struct ChatListSelectionTests {
     }
 
     // MARK: - Model
+
+    @MainActor
+    @Test(arguments: [false, true])
+    func selectedChatRowsOfferOneConfirmationForThePickedGroups(alreadyLeft: Bool) async throws {
+        let ids = ["first", "second", "open"]
+        let runtime = selectionRuntime(groupIds: ids, selfMembership: alreadyLeft ? .left : .member)
+        runtime.chatListIdsByView[alreadyLeft ? .left : .chats] = ids
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        workspace.activeAccountId = "account"
+        let chats = ids.map { selectionChat($0, selfMembership: alreadyLeft ? .left : .member) }
+        if alreadyLeft {
+            workspace.archivedChatsByAccount["account"] = chats
+            workspace.chatListFilter = .left
+        } else {
+            workspace.chatsByAccount["account"] = chats
+        }
+        workspace.selection = .chat("open")
+        let model = ChatListSelectionViewModel(accountRef: "account", runtime: runtime)
+        let english = Locale(identifier: "en")
+        let host = HostedViewWindow(
+            ChatListDrawerView(selection: model).environment(workspace).environment(\.locale, english),
+            size: CGSize(width: 320, height: 500))
+        defer { host.close() }
+
+        func rowMenu(_ id: String, in root: NSView?) -> NSMenu? {
+            guard let root else { return nil }
+            if let row = root as? ChatRowMenuView, row.chatID == id, let menu = row.makeMenu?() {
+                menu.update()
+                return menu
+            }
+            for child in root.subviews {
+                if let menu = rowMenu(id, in: child) { return menu }
+            }
+            return nil
+        }
+
+        // An unpicked row keeps its own menu. Select adds it without opening its chat.
+        let select = L10n.string("Select", locale: english)
+        for id in ids.prefix(2) {
+            try #require(await host.settle { rowMenu(id, in: host.window.contentView)?.item(withTitle: select) != nil })
+            let menu = try #require(rowMenu(id, in: host.window.contentView))
+            menu.performActionForItem(at: menu.indexOfItem(withTitle: select))
+        }
+        #expect(model.selectedIds == ["first", "second"])
+        #expect(workspace.selection == .chat("open"))
+
+        let action = L10n.string(alreadyLeft ? "Delete…" : "Leave…", locale: english)
+        try #require(
+            await host.settle { rowMenu("first", in: host.window.contentView)?.item(withTitle: action) != nil })
+        let menu = try #require(rowMenu("first", in: host.window.contentView))
+        #expect(menu.item(withTitle: L10n.plural("%lld selected", Int64(2), locale: english)) != nil)
+        #expect(menu.item(withTitle: L10n.string(alreadyLeft ? "Unarchive" : "Archive"))?.isEnabled == true)
+        #expect(menu.item(withTitle: select) == nil)
+        menu.performActionForItem(at: menu.indexOfItem(withTitle: action))
+        await model.task?.value
+        #expect((alreadyLeft ? model.pendingDelete?.groupIds : model.pendingLeave?.groupIds) == ["first", "second"])
+        #expect(runtime.leaveGroupCallCount == 0 && runtime.deleteGroupLocalCallCount == 0)
+    }
 
     @MainActor
     @Test func clickingThroughASelectionTogglesAndEndsCleanly() {
