@@ -165,6 +165,10 @@ extension View {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var isInComposerPanel = false
+}
+
 /// A floating composer surface in a window of its own, over the conversation, in AppKit's glass:
 /// the material of the Chat Info Custom… panel and the system's menus. SwiftUI's glass,
 /// drawn inside the conversation, bends whatever lies right under its rim, so the transcript's dark
@@ -223,6 +227,7 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
                                 shape.strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5)
                             }
                         }
+                        .environment(\.isInComposerPanel, true)
                         .environment(\.self, context.environment)
                 ),
                 from: view
