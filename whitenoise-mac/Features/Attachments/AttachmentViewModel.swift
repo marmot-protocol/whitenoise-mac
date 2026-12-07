@@ -170,16 +170,50 @@ final class AttachmentViewModel {
     /// explicit request deliberately leaves that work alone and the tap would otherwise do nothing.
     @discardableResult
     func downloadExplicitly(_ target: AttachmentLocalTargetFfi) async throws -> String? {
-        let reference =
-            if await currentTransferState(of: target)?.needsRearmToDownload ?? true {
-                try await runtime.downloadAttachmentAgain(
-                    accountRef: accountRef, groupIdHex: groupIdHex, target: target)
-            } else {
-                try await runtime.requestExplicitAttachment(
-                    accountRef: accountRef, groupIdHex: groupIdHex, target: target)
-            }
+        let reference = try await requestExplicitDownload(target)
         await refreshLocalAssets()
         return reference
+    }
+
+    private func requestExplicitDownload(_ target: AttachmentLocalTargetFfi) async throws -> String? {
+        if await currentTransferState(of: target)?.needsRearmToDownload ?? true {
+            return try await runtime.downloadAttachmentAgain(
+                accountRef: accountRef, groupIdHex: groupIdHex, target: target)
+        }
+        return try await runtime.requestExplicitAttachment(
+            accountRef: accountRef, groupIdHex: groupIdHex, target: target)
+    }
+
+    /// The viewer can outlive Chat Info. Follow only the item the person opened, for the
+    /// lifetime of its page task. A successful request acknowledges demand before bytes exist.
+    func assetForViewer(_ target: AttachmentLocalTargetFfi) async throws -> AttachmentLocalAssetFfi {
+        let assets = try await localAssets(for: [target])
+        try Task.checkCancellation()
+        if let asset = assets.first, asset.reference != nil { return asset }
+        guard try await requestExplicitDownload(target) != nil else {
+            throw AttachmentFeatureError.assetBecameUnavailable
+        }
+        try Task.checkCancellation()
+        let subscription = try await runtime.subscribeAttachmentTransfers(
+            accountRef: accountRef, groupIdHex: groupIdHex, targets: [target])
+        defer { runtime.cancelAttachmentTransfers(subscription: subscription) }
+        while let snapshot = try await runtime.nextAttachmentTransferSnapshot(subscription: subscription) {
+            try Task.checkCancellation()
+            guard snapshot.items.count == 1, let state = snapshot.items.first?.state else {
+                throw AttachmentFeatureError.invalidPage
+            }
+            if state == .ready {
+                let assets = try await localAssets(for: [target])
+                guard let asset = assets.first, asset.reference != nil else {
+                    throw AttachmentFeatureError.assetBecameUnavailable
+                }
+                return asset
+            }
+            if state.needsRearmToDownload || state == .unavailable || state == .notRequested {
+                throw AttachmentFeatureError.assetBecameUnavailable
+            }
+        }
+        throw AttachmentFeatureError.assetBecameUnavailable
     }
 
     /// The target's state read from the core at tap time. The observed `transfersByTarget` cannot

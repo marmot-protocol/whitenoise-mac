@@ -106,6 +106,7 @@
         var attachmentLocalAssetResults: [AttachmentLocalAssetFfi] = []
         var attachmentLocalAssetsHook: (@Sendable () async -> Void)?
         var attachmentTransferSnapshots: [AttachmentTransferSnapshotFfi] = []
+        let attachmentReadyGate = AsyncFfiGate()
         var attachmentTransferDelayNanoseconds: UInt64 = 0
         private(set) var attachmentTransferSubscriptionCount = 0
         private(set) var attachmentTransferCancellationCount = 0
@@ -1906,7 +1907,11 @@
         func nextAttachmentTransferSnapshot(subscription: AttachmentTransferSubscription) async throws
             -> AttachmentTransferSnapshotFfi?
         {
-            try await subscription.next()
+            let snapshot = try await subscription.next()
+            if snapshot?.items.contains(where: { $0.state == .ready }) == true {
+                await attachmentReadyGate.passIfArmed()
+            }
+            return snapshot
         }
 
         func cancelAttachmentTransfers(subscription: AttachmentTransferSubscription) {

@@ -423,6 +423,56 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         #expect(workspace.pendingMessageNavigation == target)
     }
 
+    @Test func pagingToADownloadingPhotoDisplaysItWhenReadyWithChatInfoClosed() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let model = AttachmentViewModel(accountRef: "desktop", groupIdHex: "g1", runtime: runtime)
+        model.endTransferObservation(model.beginTransferObservation())
+        let items = ["first", "second"].map { name in
+            RetainedAttachmentItem(
+                entry: Self.sharedImageEntry(messageId: name, fileName: name + ".png", timelineAt: 1))
+        }
+        let target = try #require(items[1].target)
+        var presentation = try #require(
+            SharedMediaViewerPresentation(items: items, initial: items[0], origin: .transcript))
+        let first = try Self.testPNGData(width: 16, height: 16)
+        presentation.initialDownload = MessageMediaDownload(
+            payload: DownloadedMediaPayload(id: "first", data: first), fileName: "first.png",
+            mediaType: "image/png", sizeBytes: UInt64(first.count))
+        let second = try #require(DrawnPixels.fixturePNG())
+        runtime.explicitAttachmentRequestResult = "transfer-intent"
+        runtime.attachmentTransferSnapshots = [AttachmentTransferStateFfi.downloading, .ready].map { state in
+            AttachmentTransferSnapshotFfi(items: [
+                AttachmentTransferStatusFfi(
+                    reference: "transfer-intent", state: state, attempt: 1,
+                    received: 0, total: nil, retryAt: nil)
+            ])
+        }
+        runtime.attachmentReadyGate.isEnabled = true
+        let host = HostedViewWindow(
+            SharedMediaViewerOverlay(presentation: presentation, model: model, senders: [:], onClose: {}),
+            size: CGSize(width: 480, height: 320))
+        defer {
+            runtime.attachmentReadyGate.release()
+            host.close()
+        }
+        // The first photo already has bytes. Only clicking Next starts the second download.
+        _ = await host.steadyDrawing()
+        #expect(runtime.explicitAttachmentRequestTargets.isEmpty)
+        host.click(at: CGPoint(x: 443, y: 160))
+        try #require(await host.settle { runtime.attachmentReadyGate.didReach })
+        #expect(runtime.explicitAttachmentRequestTargets == [target])
+        let waiting = try #require(host.snapshot())
+        #expect(DrawnPixels.fixturePixels(in: waiting) == 0)
+
+        runtime.attachmentBytesByReference["retained-photo"] = second
+        runtime.attachmentLocalAssetResults = [
+            AttachmentLocalAssetFfi(reference: "retained-photo", byteCount: UInt64(second.count))
+        ]
+        runtime.attachmentReadyGate.release()
+        #expect(await host.settleDrawing { DrawnPixels.fixturePixels(in: $0) > 0 } != nil)
+        #expect(runtime.explicitAttachmentRequestTargets == [target])
+    }
+
     @Test(arguments: [false, true])
     func closingSharedMediaRestoresTheEditedFieldAndItsSelection(beforeLayout: Bool) async throws {
         let viewer = SharedMediaViewerHost()
