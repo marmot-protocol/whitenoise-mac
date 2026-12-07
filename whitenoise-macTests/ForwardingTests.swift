@@ -187,6 +187,7 @@ struct ForwardingTests {
             #expect(files.canForwardRemainder)
             try #require(await host.steadyDrawing() != nil)
             selected.message = outgoing(failed: true)
+            try #require(await host.settle { model.unavailableFiles == nil && model.messages.isEmpty })
             model.forwardAvailableFiles()
             await model.waitUntilIdle()
         }
@@ -205,6 +206,58 @@ struct ForwardingTests {
         model.forward(to: target)
         await model.waitUntilIdle()
         #expect(sends == 1)
+    }
+
+    @Test func anIdleForwardPickerMovesAnUnconfirmedMessageToSkippedAtItsDeadline() async throws {
+        let sentAt = Date.now.addingTimeInterval(2 - MessageItem.pendingDeliveryGrace)
+        let message = MessageItem(
+            id: "pending", senderName: "Me", body: "Still sending", sentAt: sentAt, isOutgoing: true)
+        let model = MessageForwardViewModel(messages: [message], dependencies: .inert)
+        try #require(model.messages.map(\.id) == [message.id])
+        let host = HostedViewWindow(
+            MessageForwardSheet(model: model, chats: [target], onClose: {}), size: CGSize(width: 420, height: 520))
+        defer { host.close() }
+
+        // Neither a source mutation nor a click wakes this sheet.
+        #expect(await host.settle { model.messages.isEmpty && model.skippedMessages.map(\.id) == [message.id] })
+    }
+
+    @Test func aSkippedPreviewTracksDeletionAndRemovalWithoutChangingTheDestinationChoice() async throws {
+        @Observable final class Source {
+            var rows: [MessageItem] = []
+        }
+        let source = Source()
+        let eligible = MessageItem(
+            id: "eligible", senderName: "Alice", body: "Keep me", sentAt: .now, isOutgoing: false)
+        let sentAt = Date.now
+        func failed(deleted: Bool) -> MessageItem {
+            MessageItem(
+                id: "failed", senderName: "Me", body: "Old text", sentAt: sentAt, isDeleted: deleted,
+                invalidationStatus: MessageItem.localPublishFailedStatus, isOutgoing: true)
+        }
+        source.rows = [eligible, failed(deleted: false)]
+        var sent: [String] = []
+        var dependencies = MessageForwardDependencies.inert
+        dependencies.sendText = { text, _ in sent.append(text) }
+        let model = MessageForwardViewModel(
+            messages: source.rows, currentSelection: { source.rows }, dependencies: dependencies)
+        let host = HostedViewWindow(
+            MessageForwardSheet(model: model, chats: [target], onClose: {}), size: CGSize(width: 420, height: 520))
+        defer { host.close() }
+        try #require(await host.steadyDrawing() != nil)
+        #expect(model.skippedMessages.only?.preview == .text("Old text"))
+
+        source.rows = [eligible, failed(deleted: true)]
+        try #require(await host.settle { model.skippedMessages.only?.preview == .deleted })
+        source.rows = [eligible]
+        try #require(
+            await host.settle {
+                model.skippedMessages.only?.id == "failed" && model.skippedMessages.only?.preview == nil
+            })
+        #expect(sent.isEmpty)
+        model.forward(to: target)
+        await model.waitUntilIdle()
+        #expect(sent == ["Keep me"])
     }
 
     @Test func aSecondDeliveryUpdateDuringPickerRefreshStillReenablesForwarding() async throws {
@@ -264,7 +317,7 @@ struct ForwardingTests {
         #expect(sent.isEmpty)
         let skipped = try #require(model.skippedMessages.only)
         #expect(skipped.senderName == expired.senderName && skipped.sentAt == expired.sentAt)
-        #expect(skipped.current == nil)
+        #expect(skipped.preview == nil)
         #expect(model.messages.map(\.id) == [remaining.id])
 
         model.forward(to: target)
