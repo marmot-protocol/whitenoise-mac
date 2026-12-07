@@ -27,12 +27,28 @@ struct ChatListFilterMenuTests {
         try sendKey("l", code: 37, to: window)
         #expect(choices.isEmpty)
         try sendKey("\r", code: 36, to: window)
-        // Another toolbar action can tear the closing menu down immediately.
+        // The toolbar becomes usable before the previous panel finishes fading away. Another
+        // toolbar action can remove it and reopen the menu while that completion is pending.
+        let previousPanel = try #require(window.window.childWindows?.first)
+        try #require(await window.settle { !host.isHandedOff })
         menu.dismissImmediately()
+        try #require(
+            menu.open(host: host, selection: .unread, locale: Locale(identifier: "fi"), reduceMotion: true) {
+                choices.append($0)
+            })
+        let replacement = try #require(window.window.childWindows?.first)
+        #expect(previousPanel !== replacement)
 
+        // Give the old fade its full interval before interacting with the replacement.
+        try await Task.sleep(for: .milliseconds(350))
+        #expect(host.isHandedOff)
+        #expect(window.window.childWindows?.first === replacement)
         #expect(choices == [.unread])
-        #expect(!host.isHandedOff)
-        #expect(window.window.childWindows?.isEmpty != false)
+        try sendKey("\u{F701}", code: 125, to: window)
+        try sendKey("\r", code: 36, to: window)
+        #expect(await window.settle { window.window.childWindows?.isEmpty != false })
+        #expect(choices == [.unread, .invites])
+        withExtendedLifetime(previousPanel) {}
     }
 
     @available(macOS 26, *)
