@@ -47,18 +47,22 @@ nonisolated enum GroupMemberListCSV {
         return text
     }
 
-    /// The CSV for `members`: one row per distinct member (by id, ignoring case; the first
-    /// occurrence wins), in the given order, with `name` and `display_name` read through
-    /// `loadProfile` once per member. Blocking when `loadProfile` is; call it off the main actor.
+    /// The CSV for `members`, built off the main actor: one row per distinct member (by id,
+    /// ignoring case; the first occurrence wins), in the given order, with `name` and
+    /// `display_name` read through `loadProfile` once per member. A member without a stored
+    /// profile gets empty names; a failed read or cancellation throws, so a partial list is
+    /// never returned.
+    @concurrent
     static func csv(
         members: [GroupMemberListMember],
-        loadProfile: (String) -> UserProfileMetadataFfi?
-    ) -> String {
+        loadProfile: @Sendable (String) async throws -> UserProfileMetadataFfi?
+    ) async throws -> String {
         var seen = Set<String>()
         var entries: [GroupMemberListEntry] = []
         for member in members {
             guard seen.insert(member.id.lowercased()).inserted else { continue }
-            let profile = loadProfile(member.id)
+            try Task.checkCancellation()
+            let profile = try await loadProfile(member.id)
             entries.append(
                 GroupMemberListEntry(
                     npub: member.npub,

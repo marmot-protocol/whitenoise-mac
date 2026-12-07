@@ -13,6 +13,7 @@ struct GroupDeveloperSection: View {
     /// The MLS epoch from the live conversation header, so it advances with every commit
     /// without a separate `groupMlsState` read. `nil` until the window's header arrives.
     let epoch: UInt64?
+    let memberListModel: GroupMemberListViewModel
 
     var body: some View {
         Section(L10n.string("Developer")) {
@@ -44,17 +45,28 @@ struct GroupDeveloperSection: View {
 
             HStack(spacing: 10) {
                 Button {
-                    Task { await workspace.copySelectedGroupMemberList() }
+                    guard let client = workspace.client else { return }
+                    memberListModel.copy(
+                        members: snapshot.members.map {
+                            GroupMemberListMember(id: $0.id, npub: $0.npub, isAdmin: $0.isAdmin)
+                        },
+                        client: client,
+                        copyText: { workspace.copyText($0) }
+                    )
                 } label: {
                     Label(L10n.string("Copy Member List"), systemImage: "doc.on.doc")
                 }
-                .disabled(workspace.isCopyingGroupMemberList)
+                .disabled(memberListModel.isCopying || snapshot.members.isEmpty || workspace.client == nil)
 
-                if workspace.isCopyingGroupMemberList {
+                if memberListModel.isCopying {
                     ProgressView()
                         .controlSize(.small)
-                } else if let status = workspace.groupMemberListCopyStatus {
-                    Label(status, systemImage: "checkmark.circle")
+                } else if let error = memberListModel.errorMessage {
+                    Label(error, systemImage: "exclamationmark.triangle")
+                        .font(.callout)
+                        .foregroundStyle(WNColor.intentionErrorContent)
+                } else if memberListModel.didCopy {
+                    Label(L10n.string("Copied"), systemImage: "checkmark.circle")
                         .font(.callout)
                         .foregroundStyle(WNColor.intentionSuccessContent)
                 }

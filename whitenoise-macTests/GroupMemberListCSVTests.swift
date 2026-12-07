@@ -4,6 +4,7 @@
 //
 
 import MarmotKit
+import Synchronization
 import Testing
 
 @testable import whitenoise_mac
@@ -102,8 +103,8 @@ struct GroupMemberListCSVTests {
         #expect(csv == "npub,name,display_name,admin\nnpub1a,a b,,false\n")
     }
 
-    @Test func readsKindZeroNamesOncePerDistinctMember() {
-        var loaded: [String] = []
+    @Test func readsKindZeroNamesOncePerDistinctMember() async throws {
+        let loaded = Mutex<[String]>([])
         let profiles: [String: UserProfileMetadataFfi] = [
             "aa": profile(name: " alice ", displayName: "Alice"),
             "bb": profile(name: nil, displayName: "Bob"),
@@ -113,10 +114,10 @@ struct GroupMemberListCSVTests {
             member("cc", admin: false),
         ]
 
-        let csv = GroupMemberListCSV.csv(
+        let csv = try await GroupMemberListCSV.csv(
             members: members,
             loadProfile: { id in
-                loaded.append(id)
+                loaded.withLock { $0.append(id) }
                 return profiles[id]
             })
 
@@ -124,7 +125,41 @@ struct GroupMemberListCSVTests {
             csv
                 == "npub,name,display_name,admin\nnpub1aa,alice,Alice,false\nnpub1bb,,Bob,true\nnpub1cc,,,false\n"
         )
-        #expect(loaded == ["aa", "bb", "cc"])
+        #expect(loaded.withLock { $0 } == ["aa", "bb", "cc"])
+    }
+
+    @Test func failedProfileReadCopiesNothing() async {
+        struct ReadFailed: Error {}
+        let loaded = Mutex<[String]>([])
+        let members = [member("aa", admin: false), member("bb", admin: false), member("cc", admin: false)]
+
+        await #expect(throws: ReadFailed.self) {
+            _ = try await GroupMemberListCSV.csv(
+                members: members,
+                loadProfile: { id in
+                    loaded.withLock { $0.append(id) }
+                    if id == "bb" { throw ReadFailed() }
+                    return nil
+                })
+        }
+        #expect(loaded.withLock { $0 } == ["aa", "bb"])
+    }
+
+    @Test func cancelledCopyStopsReadingProfiles() async {
+        let loaded = Mutex<[String]>([])
+        let members = [member("aa", admin: false), member("bb", admin: false)]
+        let task = Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await GroupMemberListCSV.csv(
+                members: members,
+                loadProfile: { id in
+                    loaded.withLock { $0.append(id) }
+                    return nil
+                })
+        }
+
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(loaded.withLock { $0 }.isEmpty)
     }
 
     private func member(_ id: String, admin: Bool) -> GroupMemberListMember {

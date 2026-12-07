@@ -23,6 +23,8 @@ struct GroupDetailsSheet: View {
     /// A direct chat's groups in common. Kept apart from the contact profile's list, which a
     /// member's profile sliding in over this pane clears again when it closes.
     @State private var groupsInCommon = GroupsInCommonViewModel()
+    /// The developer section's Copy Member List, reset with the editors.
+    @State private var memberListModel = GroupMemberListViewModel()
     let chat: ChatItem
     let conversationModel: ConversationViewModel
     let attachmentModel: AttachmentViewModel
@@ -121,6 +123,7 @@ struct GroupDetailsSheet: View {
         isAddMembersPresented = false
         infoEditModel?.cancel()
         infoEditModel = nil
+        memberListModel.reset()
     }
 
     var body: some View {
@@ -237,7 +240,8 @@ struct GroupDetailsSheet: View {
                     GroupDetailsAdvancedSection(relays: snapshot.relays, groupIdHex: snapshot.groupIdHex)
                     if workspace.developerMode {
                         GroupDeveloperSection(
-                            snapshot: snapshot, epoch: conversationModel.snapshot?.header.epoch)
+                            snapshot: snapshot, epoch: conversationModel.snapshot?.header.epoch,
+                            memberListModel: memberListModel)
                     }
 
                     // 7. Destructive actions (terminal section)
@@ -274,6 +278,9 @@ struct GroupDetailsSheet: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onDisappear {
+            memberListModel.reset()
+        }
         .onChange(of: chat.id) { _, _ in
             invalidateEditors()
         }
