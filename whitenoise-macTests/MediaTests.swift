@@ -5462,6 +5462,14 @@ struct MediaTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func visualMediaTileTapActionRetriesFailedVideoBeforeGallery() {
+        // When hidden photos are reachable, the count opens the gallery even if its
+        // cover tile failed. Ordinary failed images and videos still retry.
+        for kind: MessageMediaKind in [.image, .video] {
+            #expect(
+                MessageVisualMediaTileInteraction.tapAction(
+                    downloadState: .failed("network"), attachmentKind: kind, hasOverflowImage: true
+                ) == .openImageGallery)
+        }
         #expect(
             MessageVisualMediaTileInteraction.tapAction(
                 downloadState: .failed("network"),
