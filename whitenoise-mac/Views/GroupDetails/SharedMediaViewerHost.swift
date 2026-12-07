@@ -160,6 +160,7 @@ private struct SharedMediaViewerWindowButtons: NSViewRepresentable {
         /// What had keyboard focus when the viewer opened, given back when it closes in case
         /// hiding the toolbar moved it.
         private weak var focusedResponder: NSResponder?
+        private var fieldSelection: NSRange?
 
         override var acceptsFirstResponder: Bool { wantsConcealed }
 
@@ -196,6 +197,7 @@ private struct SharedMediaViewerWindowButtons: NSViewRepresentable {
             {
                 // AppKit detaches its shared field editor when this viewer takes focus.
                 focusedResponder = field
+                fieldSelection = editor.selectedRange()
             } else {
                 focusedResponder = responder
             }
@@ -215,9 +217,20 @@ private struct SharedMediaViewerWindowButtons: NSViewRepresentable {
             if let responder = focusedResponder, window.firstResponder !== responder,
                 responder === window || (responder as? NSView)?.window === window
             {
-                window.makeFirstResponder(responder)
+                if window.makeFirstResponder(responder), let fieldSelection,
+                    let field = responder as? NSTextField, let editor = field.currentEditor() as? NSTextView,
+                    window.firstResponder === editor
+                {
+                    // Focusing an NSTextField selects its contents. Restore the original caret or
+                    // selection, bounded by the text the field holds now.
+                    let count = (editor.string as NSString).length
+                    let location = min(fieldSelection.location, count)
+                    editor.setSelectedRange(
+                        NSRange(location: location, length: min(fieldSelection.length, count - location)))
+                }
             }
             focusedResponder = nil
+            fieldSelection = nil
         }
     }
 }
