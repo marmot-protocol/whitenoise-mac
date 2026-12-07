@@ -391,7 +391,11 @@ struct ConversationMessageRow: View {
                     // Remove for a poll that never went out, as a bubble's failed send offers it.
                     let discard: (() -> Void)? =
                         message.isLocalPublishFailure
-                        ? { Task { await FailedSendDiscard.run(message, model: conversationModel, workspace: workspace) } }
+                        ? {
+                            Task {
+                                await FailedSendDiscard.run(message, model: conversationModel, workspace: workspace)
+                            }
+                        }
                         : nil
                     return MessageRowAction.all(for: message, workspace: workspace, discardFailedSend: discard)
                 },
