@@ -182,6 +182,11 @@ import os
             host.close()
         }
 
+        try #require(
+            await host.settle {
+                library.hasLoadedInstalled && runtime.syncStickerPacksCallCount == 1 && !library.isSyncing
+                    && !library.isInstallingDefaults
+            })
         let empty = try #require(await host.steadyDrawing())
         Self.openBrowser(in: host, library: library)
         _ = try #require(

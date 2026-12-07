@@ -876,7 +876,7 @@ private struct ConversationView: View {
     /// Whether a file dropped on the conversation would join the draft: never behind a notice
     /// that replaces the composer, and never into an edit, which keeps the message's media.
     private var canAcceptFileDrop: Bool {
-        canUseComposer && workspace.editingMessageContext == nil
+        canUseComposer && !model.isSendingRecordedTake && workspace.editingMessageContext == nil
     }
 
     var body: some View {
@@ -1528,7 +1528,7 @@ private struct ConversationView: View {
 
     private var canShowEmojiPicker: Bool {
         imageGallery == nil && !isSharedMediaLibraryPresented && sharedMediaViewer == nil
-            && !workspace.isTimelineSelectionMode && !workspace.isRecordingVoiceMessage
+            && !workspace.isTimelineSelectionMode && !workspace.isRecordingVoiceMessage && !model.isSendingRecordedTake
             && workspace.stagedVoiceMessage == nil
             && ConversationFooterLayout.showsComposer(for: chat, isBlockedDirectPeer: isBlockedDirectPeer)
     }
@@ -1625,7 +1625,9 @@ private struct ConversationView: View {
         // Reply, edit and attachments sit inside the field, above the text. A recording bar takes
         // the field's place, so there they stay stacked above it. Dictation keeps the field: its
         // words arrive at the caret as they are heard.
-        let showsTextField = !workspace.isRecordingVoiceMessage && workspace.stagedVoiceMessage == nil
+        let showsTextField =
+            !model.isSendingRecordedTake && !workspace.isRecordingVoiceMessage
+            && workspace.stagedVoiceMessage == nil
         let showsDraftContext = workspace.editingMessageContext != nil || workspace.replyDraftContext != nil
         let draftContext = ComposerDraftContextView(
             editing: workspace.editingMessageContext,
@@ -1801,7 +1803,13 @@ private struct ConversationView: View {
                                         }
                                     }
                                 },
-                                onSend: sendComposer,
+                                onSend: {
+                                    if model.dictation.isActive {
+                                        model.dictation.stop()
+                                    } else {
+                                        sendComposer()
+                                    }
+                                },
                                 focusRequestID: composerFocusRequester.requestID,
                                 onFocusRequestConsumed: composerFocusRequester.consume,
                                 caret: composerCaret,
@@ -1858,6 +1866,8 @@ private struct ConversationView: View {
                                     }
                                 },
                                 onSend: sendComposer,
+                                onCancelDictation: model.dictation.isActive
+                                    ? { cancelDictation(restoringDraft: true) } : nil,
                                 onCancelEdit: { workspace.cancelEditingMessage() }
                             )
                         }
@@ -1928,7 +1938,10 @@ private struct ConversationView: View {
             }
         }
 
-        if workspace.isRecordingVoiceMessage {
+        if model.isSendingRecordedTake {
+            ProgressView(L10n.string("Sending…"))
+                .controlSize(.small)
+        } else if workspace.isRecordingVoiceMessage {
             VoiceRecordingComposerView(
                 samples: workspace.voiceRecordingSamples,
                 durationSeconds: workspace.voiceRecordingDurationSeconds,
@@ -1961,11 +1974,13 @@ private struct ConversationView: View {
     /// arrived stays, as before. Otherwise the staged take is the whole draft, and it is sent only
     /// while it is still the one this stop staged, in the same chat.
     private func sendVoiceRecording() {
-        guard let draftKey = workspace.selectedComposerDraftKey,
+        guard !model.isSendingRecordedTake, let draftKey = workspace.selectedComposerDraftKey,
             let recordingURL = workspace.voiceRecordingURL
         else { return }
         let replyID = workspace.replyDraftContext?.targetMessageId
+        model.isSendingRecordedTake = true
         Task {
+            defer { model.isSendingRecordedTake = false }
             guard workspace.selectedComposerDraftKey == draftKey, workspace.voiceRecordingURL == recordingURL else {
                 return
             }
@@ -2003,7 +2018,7 @@ private struct ConversationView: View {
     private func closeComposerEmojiPicker() {
         guard isComposerEmojiPickerPresented else { return }
         isComposerEmojiPickerPresented = false
-        composerFocusRequester.request()
+        composerCaret.focusPreservingSelection()
     }
 
     private func makeInsertion(emoji: String, range: NSRange? = nil) -> ComposerEmojiInsertion {

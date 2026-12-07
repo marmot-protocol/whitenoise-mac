@@ -76,6 +76,8 @@ final class ConversationViewModel {
     /// Dictation into this conversation's composer; cancelled when the conversation goes away,
     /// so words spoken for one chat never land in another's draft.
     let dictation: ComposerDictationController
+    /// Keep this chat’s editor unavailable while the recording’s Send action prepares its take.
+    var isSendingRecordedTake = false
     /// Why the last press of the composer's mic did not start a recording, until dismissed or the
     /// next press. Scoped to this conversation, so it goes away with the chat it was said in.
     private(set) var voiceRecordingNotice: VoiceRecordingStartFailure?

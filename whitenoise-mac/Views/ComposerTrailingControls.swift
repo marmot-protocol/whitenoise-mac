@@ -31,6 +31,7 @@ struct ComposerTrailingControls: View {
     let onVoiceMessage: () -> Void
     let onDictate: () -> Void
     let onSend: () -> Void
+    var onCancelDictation: (() -> Void)? = nil
     /// Ends an edit from the field (M-189): the edit card has no ✕ of its own.
     var onCancelEdit: (() -> Void)? = nil
 
@@ -64,7 +65,10 @@ struct ComposerTrailingControls: View {
             if showsDictation {
                 // Stays with text in the field: what is dictated goes in at the caret, so the next
                 // part of a message can be spoken where it belongs.
-                ComposerDictationButton(isDictating: isDictating, isDisabled: !isDictationEnabled, action: onDictate)
+                ComposerDictationButton(
+                    isDictating: isDictating, isDisabled: !isDictationEnabled,
+                    action: onDictate, onCancel: onCancelDictation
+                )
             }
 
             if isEditing, let onCancelEdit {

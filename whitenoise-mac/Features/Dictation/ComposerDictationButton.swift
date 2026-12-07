@@ -10,9 +10,10 @@ struct ComposerDictationButton: View {
     var isDictating = false
     let isDisabled: Bool
     let action: () -> Void
+    var onCancel: (() -> Void)? = nil
 
     var body: some View {
-        ComposerInlineIconButton(
+        let microphone = ComposerInlineIconButton(
             title: isDictating ? L10n.string("Finish dictation") : L10n.string("Dictate"),
             systemImage: isDictating ? "mic.fill" : "mic",
             isActive: isDictating,
@@ -20,6 +21,18 @@ struct ComposerDictationButton: View {
             accessibilityIdentifier: "composer.dictation.start",
             action: action
         )
+        if let onCancel {
+            // The secondary action lives outside the primary button, which is disabled while
+            // the final words are settling. The user can still discard those words.
+            ZStack { microphone }
+                .contentShape(.rect)
+                .contextMenu {
+                    Button(L10n.string("Cancel dictation"), action: onCancel)
+                }
+                .accessibilityAction(named: Text(L10n.string("Cancel dictation")), onCancel)
+        } else {
+            microphone
+        }
     }
 }
 
