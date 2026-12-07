@@ -71,12 +71,15 @@ final class RelaySettingsViewModel {
 
     /// The sheet closes only after the relay lists naming the new relay have been published.
     @discardableResult
-    func addRelay(_ url: String, roles: Set<RelayRole>) async -> Bool {
+    func addRelay(
+        _ url: String, roles: Set<RelayRole>, onFailure: ((RelaySettingsError) -> Void)? = nil
+    ) async -> Bool {
         guard isActive else { return false }
         let relay = RelayURLValidator.normalized(url)
         guard !relay.isEmpty, !roles.isEmpty else { return false }
+        let reportFailure = onFailure ?? { self.error = $0 }
         guard RelayURLValidator.isAcceptable(relay) else {
-            error = .invalidURL
+            reportFailure(.invalidURL)
             return false
         }
 
@@ -88,7 +91,7 @@ final class RelaySettingsViewModel {
             relays.append(relay)
             lists[role] = relays
         }
-        return await publish(lists)
+        return await publish(lists, onFailure: reportFailure)
     }
 
     func removeRelay(_ url: String) async {
@@ -146,11 +149,14 @@ final class RelaySettingsViewModel {
 
     /// True when every list was published.
     @discardableResult
-    private func publish(_ lists: [RelayRole: [String]]) async -> Bool {
+    private func publish(
+        _ lists: [RelayRole: [String]], onFailure: ((RelaySettingsError) -> Void)? = nil
+    ) async -> Bool {
         guard isActive, let runtime, !lists.isEmpty, !isSaving else { return false }
         guard lists.values.allSatisfy({ !$0.isEmpty }) else { return false }
+        let reportFailure = onFailure ?? { self.error = $0 }
         guard lists.values.joined().allSatisfy(RelayURLValidator.isAcceptable) else {
-            error = .invalidURL
+            reportFailure(.invalidURL)
             return false
         }
 
@@ -194,7 +200,7 @@ final class RelaySettingsViewModel {
         } catch {
             guard isActive, !Task.isCancelled else { return false }
             settings = published.map(RelaySettingsSnapshot.init(lists:)) ?? previous
-            self.error = .unavailable(UserFacingError.message(for: error))
+            reportFailure(.unavailable(UserFacingError.message(for: error)))
             return false
         }
     }

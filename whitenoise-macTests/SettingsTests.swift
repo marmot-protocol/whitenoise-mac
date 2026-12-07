@@ -3657,11 +3657,13 @@ struct SettingsTests: WorkspaceTestSupport {
         let failure = URLError(.cannotConnectToHost)
         runtime.relayPublishErrors = [.inbox: failure]
 
-        let completed = await model.addRelay(relay, roles: [.profile, .inbox])
+        var sheetError: RelaySettingsError?
+        let completed = await model.addRelay(relay, roles: [.profile, .inbox]) { sheetError = $0 }
         #expect(!completed)
         #expect(model.settings.nip65.contains(relay))
         #expect(!model.settings.inbox.contains(relay))
-        #expect(model.error == .unavailable(UserFacingError.message(for: failure)))
+        #expect(sheetError == .unavailable(UserFacingError.message(for: failure)))
+        #expect(model.error == nil)
 
         // Inbox is available again. Profile already succeeded and cannot be reached this time.
         runtime.relayPublishErrors = [.profile: failure]

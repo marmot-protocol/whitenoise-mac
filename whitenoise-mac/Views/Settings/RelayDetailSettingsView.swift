@@ -64,7 +64,7 @@ struct RelayDetailSettingsView: View {
             // One `Use For` section, one switch per role, each explaining itself in its subtitle
             // (M-33). Removal ends the section as its trailing footer action. A note above it says
             // only why it is unavailable; the confirmation states what removing costs.
-            SettingsSection(title: L10n.string("Use For"), footer: removalFooter) {
+            SettingsSection(title: L10n.string("Use For"), footer: removalFooter, keepsFooterBelowControls: true) {
                 ForEach(RelayRole.allCases) { role in
                     RelayRoleToggle(
                         model: model,

@@ -109,14 +109,12 @@ struct AddRelaySheet: View {
         attemptedKey = RelayURLValidator.identity(relay)
         isAdding = true
         Task {
-            let added = await model.addRelay(relay, roles: roles)
+            let added = await model.addRelay(relay, roles: roles) { addError = $0.message }
             if added {
                 dismiss()
             } else {
                 isAdding = false
-                addError =
-                    model.error?.message
-                    ?? String(format: L10n.string("Couldn’t add %@. Try again in a moment."), relay)
+                if addError == nil { addError = L10n.string("Relay update failed") }
             }
         }
     }
