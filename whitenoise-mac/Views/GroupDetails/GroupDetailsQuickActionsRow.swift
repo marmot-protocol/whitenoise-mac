@@ -73,8 +73,8 @@ struct GroupDetailsQuickActionsRow: View {
                     DisappearingMenuItems(
                         currentSeconds: disappearingMessageSecs,
                         canEdit: canEditGroup,
-                        onSelect: setDisappearing,
-                        onCustom: presentCustomDuration
+                        groupIdHex: groupIdHex, workspace: workspace, session: session,
+                        disappearingAnchor: disappearingAnchor, customDurationPanel: customDurationPanel
                     )
                 }
                 .disabled(isGroupCommitInFlight)
@@ -130,38 +130,6 @@ struct GroupDetailsQuickActionsRow: View {
                     )
                 )
             }
-        }
-    }
-
-    // MARK: Disappearing messages
-
-    private func presentCustomDuration() {
-        let accountID = workspace.activeAccountId
-        // After the menu has closed, so the panel takes key from the window, not from the menu.
-        DispatchQueue.main.async {
-            guard workspace.activeAccountId == accountID, workspace.selectedChat?.id == groupIdHex else { return }
-            customDurationPanel.open(below: disappearingAnchor.view, locale: locale) {
-                DisappearingCustomDurationPanel(currentSeconds: disappearingMessageSecs) {
-                    customDurationPanel.close()
-                } onSet: { seconds in
-                    customDurationPanel.close()
-                    guard workspace.activeAccountId == accountID else { return }
-                    setDisappearing(seconds)
-                }
-            }
-        }
-    }
-
-    private func setDisappearing(_ seconds: UInt64) {
-        let accountID = workspace.activeAccountId
-        Task {
-            guard workspace.activeAccountId == accountID, workspace.selectedChat?.id == groupIdHex,
-                let current = workspace.groupDetailsSnapshot, current.groupIdHex == groupIdHex,
-                current.disappearingMessageSecs != seconds
-            else { return }
-            await workspace.setDisappearingMessages(
-                groupIdHex: groupIdHex, seconds: seconds,
-                advisory: session.accountScope?.groupChangeAdvisory)
         }
     }
 
