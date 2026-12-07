@@ -65,6 +65,17 @@ final class SessionState {
         await updateProductAnalyticsActivity(.accountChanged)
     }
 
+    func signInForAddProfile(_ sheet: AddProfileSheetModel, in workspace: WorkspaceState, presentationID: UUID) async {
+        let unlinked = await workspace.login { accountIdHex in
+            guard workspace.activeAccount?.accountIdHex == accountIdHex,
+                sheet.didFinishSignIn(in: workspace, presentationID: presentationID),
+                let scope = self.accountScope, scope.account.accountIdHex == accountIdHex
+            else { return }
+            scope.onboarding.resumeAfterCancelledSignIn()
+        }
+        if let unlinked { deviceUnlinks.present(unlinked) }
+    }
+
     /// The Dock / ⌘-Tab badge. MDK's attention snapshot covers every signed-in account, so the
     /// active scope's model carries the whole total. Between scopes (an account switch) the
     /// count is unknown (`nil`) and the badge keeps its last value, unless the account it left
