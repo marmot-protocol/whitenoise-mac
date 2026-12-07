@@ -316,6 +316,12 @@ nonisolated struct MarkdownDisplayTableRow: Identifiable {
     let cells: [MarkdownDisplayTableCell]
 }
 
+/// A profile mention keeps its identity when its label, color, or search highlighting changes.
+nonisolated enum MarkdownMentionAttribute: AttributedStringKey {
+    typealias Value = Bool
+    static let name = "whitenoise.markdownMention"
+}
+
 nonisolated fileprivate struct MarkdownDisplayLink {
     enum Presentation {
         case underlined
@@ -518,7 +524,10 @@ nonisolated enum MarkdownDisplayInlineBuilder {
             attributed.link = link.url
             // A link is the one run that keeps the app's blue; everything else in a bubble,
             // mentions included, takes the bubble's own content color through its tint.
-            if link.presentation == .underlined {
+            switch link.presentation {
+            case .mention:
+                attributed[MarkdownMentionAttribute.self] = true
+            case .underlined:
                 attributed.underlineStyle = .single
                 attributed.foregroundColor = WNColor.intentionInfoContent
             }

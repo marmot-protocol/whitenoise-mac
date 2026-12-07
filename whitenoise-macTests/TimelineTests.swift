@@ -172,7 +172,10 @@ struct TimelineTests: WorkspaceTestSupport {
         // An outgoing 200 × 40 bubble in a 300 pt row, 80 pt of pills, then the footer.
         func layout(footerWidth: CGFloat) -> MessageRowContentStack.Frames {
             MessageRowContentStack.frames(
-                sizes: [CGSize(width: 200, height: 40), CGSize(width: 80, height: 22), CGSize(width: footerWidth, height: 16)],
+                sizes: [
+                    CGSize(width: 200, height: 40), CGSize(width: 80, height: 22),
+                    CGSize(width: footerWidth, height: 16),
+                ],
                 roles: [.content, .reactions, .footer],
                 in: CGRect(x: 0, y: 0, width: 300, height: 0), isOutgoing: true, spacing: 8)
         }
@@ -198,6 +201,14 @@ struct TimelineTests: WorkspaceTestSupport {
             roles: [.content, .content, .reactions],
             in: CGRect(x: 0, y: 0, width: 300, height: 0), isOutgoing: false, spacing: 4)
         #expect(named.frames[2].maxX == 48)
+    }
+
+    @Test func stickerKeepsItsArtworkClearOfReactionChips() {
+        let layout = MessageRowContentStack.frames(
+            sizes: [CGSize(width: 60, height: 60), CGSize(width: 34, height: 22)],
+            roles: [.content, .reactions], in: CGRect(x: 0, y: 0, width: 100, height: 0),
+            isOutgoing: false, spacing: 4, hasSurfaceForReactions: false)
+        #expect(layout.frames[1].minY == layout.frames[0].maxY + 4)
     }
 
     @Test func reactionChipsDrawOnePillPerEmojiRatherThanOneMergedCluster() {
@@ -587,11 +598,8 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(!structured.supportsInlineMetadata)
     }
 
-    /// A mention is colored by the palette, not by which bubble it lands in — that is the property
-    /// that let the fill-dependent chip go away. The row's attributed string is built once here,
-    /// off-main and never rewritten during a body pass, so this also pins that a sent and a
-    /// received copy of the same mention come out identical.
-    @Test func mentionTakesTheMentionColorRegardlessOfBubbleDirection() {
+    /// The display model supplies a tappable profile reference. The bubble draws its weight and pill.
+    @Test func mentionKeepsItsProfileLinkAndInheritsTheBubbleColor() {
         let npub = "npub1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq0l5v8"
         let tokens = MarkdownDocumentFfi(
             blocks: [
@@ -616,10 +624,10 @@ struct TimelineTests: WorkspaceTestSupport {
 
         for isOutgoing in [true, false] {
             let run = mentionRun(isOutgoing: isOutgoing)
+            #expect(run?.link == URL(string: "nostr:\(npub)"))
+            #expect(run?[MarkdownMentionAttribute.self] == true)
+            #expect(run?.underlineStyle == nil)
             #expect(run?.foregroundColor == nil)
-            #expect(run?.inlinePresentationIntent?.contains(.stronglyEmphasized) == true)
-            // No background chip in either direction; the chip is what used to have to know the
-            // fill, and reintroducing one is the regression this guards.
             #expect(run?.backgroundColor == nil)
         }
     }
@@ -7651,7 +7659,8 @@ struct TimelineTests: WorkspaceTestSupport {
         let source = try SourceContract.source(of: .pendingOutgoingMessage)
 
         #expect(source.contains("MessageInlineActionIcon(systemName: \"arrow.clockwise\""))
-        #expect(source.contains("MessageOverflowMenu(actions: MessageRowAction.all(for: message, workspace: workspace))"))
+        #expect(
+            source.contains("MessageOverflowMenu(actions: MessageRowAction.all(for: message, workspace: workspace))"))
         // Remove belongs in the menu with the other destructive actions, never as a control of its
         // own on the bubble.
         #expect(!source.contains("discardPendingOutgoingMediaMessage"))
@@ -8280,6 +8289,167 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(runtime.sendTextCallCount == 2)
         #expect(state.selectedPendingOutgoingTextMessages.first?.state == .admitted)
         #expect(state.selectedPendingOutgoingTextMessages.first?.clientToken == failed.clientToken)
+    }
+
+    @MainActor
+    @Test func retryingATextSendAfterRefusedNewMembersMintsANewClientTokenAndPreservesRejectedToken() async throws {
+        let account = desktopAccount()
+        let group = messageGroup()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(group)
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+
+        runtime.sendTextError = MarmotKitError.Publish(details: "new members joined")
+        runtime.localSendStatusFallback = .refusedNewMembers
+        state.draftText = "hello updated group"
+        await state.sendDraft()
+        await Self.settleOutgoingTextSends(state)
+
+        let refused = try #require(state.selectedPendingOutgoingTextMessages.first)
+        let firstToken = refused.clientToken
+        #expect(refused.state == .failed)
+        #expect(refused.needsFreshClientTokenOnRetry)
+        #expect(runtime.sentTextClientTokens == [firstToken])
+
+        // Retrying after `.refusedNewMembers` must mint a fresh client token because MDK treats the
+        // refused token as final. If that retry then fails with `.rejected`, the new token stays
+        // pinned so a subsequent retry does not create a duplicate semantic send.
+        runtime.localSendStatusFallback = .rejected
+        state.retryPendingOutgoingTextMessage(refused.id)
+        let afterFirstRetry = try #require(state.selectedPendingOutgoingTextMessages.first)
+        let secondToken = afterFirstRetry.clientToken
+        #expect(afterFirstRetry.id == refused.id)
+        #expect(secondToken != firstToken)
+        #expect(!afterFirstRetry.needsFreshClientTokenOnRetry)
+        #expect(afterFirstRetry.state == .publishing)
+
+        await Self.settlePendingOutgoingTextSends(state)
+        let rejected = try #require(state.selectedPendingOutgoingTextMessages.first)
+        #expect(rejected.state == .failed)
+        #expect(!rejected.needsFreshClientTokenOnRetry)
+        #expect(rejected.clientToken == secondToken)
+
+        runtime.sendTextError = nil
+        runtime.localSendStatusFallback = nil
+        state.retryPendingOutgoingTextMessage(rejected.id)
+        await Self.settlePendingOutgoingTextSends(state)
+
+        #expect(runtime.sentTextClientTokens == [firstToken, secondToken, secondToken])
+        let admitted = try #require(state.selectedPendingOutgoingTextMessages.first)
+        #expect(admitted.state == .admitted)
+        #expect(admitted.clientToken == secondToken)
+    }
+
+    @MainActor
+    @Test func interruptedTextSendAlreadyAdmittedDoesNotFailOrRotateClientToken() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+
+        runtime.sendTextError = MarmotKitError.Publish(details: "interrupted await")
+        runtime.localSendStatusFallback = .queued(messageIdHex: "admitted-1")
+        state.draftText = "already queued"
+        await state.sendDraft()
+        await Self.settleOutgoingTextSends(state)
+
+        let pending = try #require(state.selectedPendingOutgoingTextMessages.first)
+        #expect(pending.state == .admitted)
+        #expect(!pending.needsFreshClientTokenOnRetry)
+        #expect(runtime.sentTextClientTokens == [pending.clientToken])
+        // Retrying an admitted row is a no-op and never sends a duplicate.
+        state.retryPendingOutgoingTextMessage(pending.id)
+        await Self.settlePendingOutgoingTextSends(state)
+        #expect(runtime.sentTextClientTokens == [pending.clientToken])
+    }
+
+    @MainActor
+    @Test func retryingAMediaSendAfterRefusedNewMembersMintsANewClientTokenOnceAndPreservesRejectedToken() async throws
+    {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        let state = WorkspaceState(clientFactory: { runtime })
+        let attachment = PendingMediaAttachment(
+            fileName: "notes.txt",
+            mediaType: "text/plain",
+            data: Data("hello media".utf8),
+            dim: nil
+        )
+        await state.bootstrap()
+        let draftKey = try #require(state.selectedComposerDraftKey)
+
+        runtime.sendMediaAttachmentsError = MarmotKitError.Publish(details: "new members joined")
+        runtime.localSendStatusFallback = .refusedNewMembers
+        state.appendPendingMediaAttachment(attachment, for: draftKey)
+        await state.sendDraft()
+        await Self.settlePendingOutgoingMediaSends(state)
+
+        let refused = try #require(state.selectedPendingOutgoingMediaMessages.first)
+        let firstToken = refused.clientToken
+        #expect(refused.state == .failed)
+        #expect(refused.needsFreshClientTokenOnRetry)
+
+        // Two Retry presses in one turn stay single-flight and mint exactly one fresh client token.
+        runtime.localSendStatusFallback = .rejected
+        state.retryPendingOutgoingMediaMessage(refused.id)
+        state.retryPendingOutgoingMediaMessage(refused.id)
+        let afterFirstRetry = try #require(state.selectedPendingOutgoingMediaMessages.first)
+        let secondToken = afterFirstRetry.clientToken
+        #expect(afterFirstRetry.id == refused.id)
+        #expect(secondToken != firstToken)
+        #expect(!afterFirstRetry.needsFreshClientTokenOnRetry)
+        #expect(afterFirstRetry.state == .uploading)
+
+        await Self.settlePendingOutgoingMediaSends(state)
+        let rejected = try #require(state.selectedPendingOutgoingMediaMessages.first)
+        #expect(rejected.state == .failed)
+        #expect(!rejected.needsFreshClientTokenOnRetry)
+        #expect(rejected.clientToken == secondToken)
+
+        // After `.rejected`, Retry reuses the second token so MDK deduplicates the submission.
+        runtime.sendMediaAttachmentsError = nil
+        runtime.localSendStatusFallback = nil
+        state.retryPendingOutgoingMediaMessage(rejected.id)
+        await Self.settlePendingOutgoingMediaSends(state)
+
+        let sends = runtime.tokenizedMediaSubmissions.filter { $0.request.send }
+        #expect(sends.map(\.clientToken) == [firstToken, secondToken, secondToken])
+    }
+
+    @MainActor
+    @Test func interruptedMediaSendAlreadyAdmittedDoesNotFailOrRotateClientToken() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        let state = WorkspaceState(clientFactory: { runtime })
+        let attachment = PendingMediaAttachment(
+            fileName: "notes.txt",
+            mediaType: "text/plain",
+            data: Data("hello media".utf8),
+            dim: nil
+        )
+        await state.bootstrap()
+        let draftKey = try #require(state.selectedComposerDraftKey)
+
+        runtime.sendMediaAttachmentsError = MarmotKitError.Publish(details: "interrupted await")
+        runtime.localSendStatusFallback = .engineOwned(messageIdHex: "admitted-media-1")
+        state.appendPendingMediaAttachment(attachment, for: draftKey)
+        await state.sendDraft()
+        await Self.settlePendingOutgoingMediaSends(state)
+
+        let pending = try #require(state.selectedPendingOutgoingMediaMessages.first)
+        #expect(pending.state == .publishing)
+        #expect(!pending.needsFreshClientTokenOnRetry)
+        let initialTokens = runtime.tokenizedMediaSubmissions.filter { $0.request.send }.map(\.clientToken)
+        #expect(initialTokens == [pending.clientToken])
+
+        state.retryPendingOutgoingMediaMessage(pending.id)
+        await Self.settlePendingOutgoingMediaSends(state)
+        let finalTokens = runtime.tokenizedMediaSubmissions.filter { $0.request.send }.map(\.clientToken)
+        #expect(finalTokens == [pending.clientToken])
     }
 
     @MainActor

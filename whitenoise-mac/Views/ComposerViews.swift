@@ -2119,14 +2119,13 @@ struct MessageInfoSheet: View {
                         MessageInfoRow(title: L10n.string("From"), value: message.senderName)
                         MessageInfoRow(
                             title: L10n.string("Sent"),
-                            value: DisplayText.longDateTimeTimestamp(for: message.sentAt)
+                            value: DisplayText.messageDateTime(for: message.sentAt)
                         )
-                        // A disappearing message's own expiry lives here, as on iOS, not in the
-                        // bubble's footer.
+                        // Message Info gives the absolute expiry behind the footer's countdown.
                         if message.hasFiniteRetentionExpiry, let expiresAt = message.retentionExpiresAt {
                             MessageInfoRow(
                                 title: L10n.string("Expires"),
-                                value: DisplayText.longDateTimeTimestamp(
+                                value: DisplayText.messageDateTime(
                                     for: Date(timeIntervalSince1970: TimeInterval(expiresAt)))
                             )
                         }

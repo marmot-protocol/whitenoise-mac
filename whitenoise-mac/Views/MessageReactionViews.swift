@@ -58,17 +58,16 @@ struct MessageReactionChips: View {
 }
 
 extension MessageReactionChips {
-    /// The visible pill: a step under iOS's 22 pt, because a Mac transcript is read at arm's length
-    /// in a pointer-sized type scale, where iOS's touch-sized pill reads oversized.
-    static let pillHeight: CGFloat = 20
-    /// A lone emoji's pill stays round-ended rather than shrinking to a circle.
-    static let pillMinWidth: CGFloat = 28
-    static let horizontalInset: CGFloat = 5
-    /// 12 pt emoji and an 11 pt semibold count, in points: the pill is a fixed 20 pt.
-    static let emojiSize: CGFloat = 12
-    static let countFont = Font.system(size: 11, weight: .semibold).monospacedDigit()
-    /// A custom emoji's image, a little larger than the text emoji.
-    static let customEmojiSize: CGFloat = 14
+    /// The visible pill, sized as iOS sizes it.
+    static let pillHeight: CGFloat = 22
+    /// A lone emoji's pill stays round-ended rather than shrinking to a circle (iOS: 34).
+    static let pillMinWidth: CGFloat = 34
+    static let horizontalInset: CGFloat = 7
+    /// The guide specifies 14 pt emoji and bold monospaced counts (T06).
+    static let emojiSize: CGFloat = 14
+    static let countFont = Font.caption.bold().monospacedDigit()
+    /// A custom emoji's image, a little larger than the text emoji, as iOS caps it (20).
+    static let customEmojiSize: CGFloat = 18
     /// Gap between adjacent pills. Tight enough that the row still reads as one attachment to the
     /// bubble rather than as separate buttons.
     static let pillSpacing: CGFloat = 3
@@ -91,8 +90,10 @@ private struct MessageReactionChipPill<Label: View>: View {
             }
             .font(.system(size: MessageReactionChips.emojiSize))
             .padding(.horizontal, MessageReactionChips.horizontalInset)
-            .frame(minWidth: MessageReactionChips.pillMinWidth, minHeight: MessageReactionChips.pillHeight,
-                   maxHeight: MessageReactionChips.pillHeight)
+            .frame(
+                minWidth: MessageReactionChips.pillMinWidth, minHeight: MessageReactionChips.pillHeight,
+                maxHeight: MessageReactionChips.pillHeight
+            )
             .background {
                 // iOS's pill: your own reaction is the deeper fill, both keep the system hairline.
                 GlassCapsuleBackground(
@@ -170,6 +171,7 @@ nonisolated struct MessageReactionChipRow: Equatable {
 struct MessageRowContentStack: Layout {
     let isOutgoing: Bool
     let spacing: CGFloat
+    var hasSurfaceForReactions = true
 
     /// How far the pills reach up over the message's bottom edge (iOS: 7 of the 22 pt pill).
     static let reactionOverlap: CGFloat = 7
@@ -189,7 +191,7 @@ struct MessageRowContentStack: Layout {
         let width = proposal.width.map { min($0, natural) } ?? natural
         let layout = Self.frames(
             sizes: sizes, roles: roles, in: CGRect(x: 0, y: 0, width: width, height: 0),
-            isOutgoing: isOutgoing, spacing: spacing)
+            isOutgoing: isOutgoing, spacing: spacing, hasSurfaceForReactions: hasSurfaceForReactions)
         return CGSize(width: width, height: layout.height)
     }
 
@@ -197,7 +199,7 @@ struct MessageRowContentStack: Layout {
         let sizes = Self.sizes(of: subviews, width: bounds.width)
         let layout = Self.frames(
             sizes: sizes, roles: subviews.map(Self.role(of:)), in: bounds, isOutgoing: isOutgoing,
-            spacing: spacing)
+            spacing: spacing, hasSurfaceForReactions: hasSurfaceForReactions)
         for (subview, frame) in zip(subviews, layout.frames) {
             subview.place(
                 at: frame.origin, anchor: .topLeading,
@@ -213,7 +215,7 @@ struct MessageRowContentStack: Layout {
         let sizes = Self.sizes(of: subviews, width: bounds.width)
         let layout = Self.frames(
             sizes: sizes, roles: subviews.map(Self.role(of:)), in: bounds, isOutgoing: isOutgoing,
-            spacing: spacing)
+            spacing: spacing, hasSurfaceForReactions: hasSurfaceForReactions)
         if guide == .messageRowContentBottom {
             return layout.bodyBottom
         }
@@ -239,7 +241,8 @@ struct MessageRowContentStack: Layout {
 
     /// Every part's frame. Pure, so the row's geometry is testable without rendering.
     nonisolated static func frames(
-        sizes: [CGSize], roles: [Role], in bounds: CGRect, isOutgoing: Bool, spacing: CGFloat
+        sizes: [CGSize], roles: [Role], in bounds: CGRect, isOutgoing: Bool, spacing: CGFloat,
+        hasSurfaceForReactions: Bool = true
     ) -> Frames {
         // The pills and the footer hang off the message body (the last part before them), not
         // the widest part: a sender name wider than a short bubble must not pull them past it.
@@ -270,7 +273,9 @@ struct MessageRowContentStack: Layout {
                     in: bounds.minX...bounds.maxX, contentWidth: contentWidth, reactionsWidth: size.width,
                     isOutgoing: isOutgoing, inset: sideInset)
                 frame = CGRect(
-                    origin: CGPoint(x: x, y: placedContent ? anchor - reactionOverlap : anchor), size: size)
+                    origin: CGPoint(
+                        x: x, y: anchor + (placedContent ? (hasSurfaceForReactions ? -reactionOverlap : spacing) : 0)),
+                    size: size)
                 reactionsFrame = frame
                 placedHanging = true
             case .footer:
@@ -278,7 +283,7 @@ struct MessageRowContentStack: Layout {
                 let x =
                     isOutgoing
                     ? max(bounds.minX, contentMaxX - sideInset - size.width)
-                    : min(bounds.maxX - size.width, contentMinX + sideInset)
+                    : max(bounds.minX, min(bounds.maxX - size.width, contentMinX + sideInset))
                 frame = CGRect(origin: CGPoint(x: x, y: anchor + footerGap), size: size)
                 if let reactions = reactionsFrame {
                     let gap = isOutgoing ? frame.minX - reactions.maxX : reactions.minX - frame.maxX
@@ -342,23 +347,23 @@ struct MessageRowContentStack: Layout {
 }
 
 /// Marks the footer (status, time, Edited) inside a `MessageRowContentStack`.
-struct MessageRowFooterKey: LayoutValueKey {
+nonisolated struct MessageRowFooterKey: LayoutValueKey {
     static let defaultValue = false
 }
 
 /// Marks the reaction pills inside a `MessageRowContentStack`.
-struct MessageRowReactionsKey: LayoutValueKey {
+nonisolated struct MessageRowReactionsKey: LayoutValueKey {
     static let defaultValue = false
 }
 
 /// Marks the message itself inside a `MessageRowContentStack` (its bubble, media, sticker or
 /// attachments), as opposed to the sender's name above it and the reactions and status under it.
-struct MessageRowBodyKey: LayoutValueKey {
+nonisolated struct MessageRowBodyKey: LayoutValueKey {
     static let defaultValue = false
 }
 
 /// The widest a part of a `MessageRowContentStack` is offered; nil offers it the row's width.
-struct MessageRowMaxWidthKey: LayoutValueKey {
+nonisolated struct MessageRowMaxWidthKey: LayoutValueKey {
     static let defaultValue: CGFloat? = nil
 }
 
@@ -417,7 +422,13 @@ nonisolated struct MessageInlineActionPresentation: Equatable, Sendable {
         let supportsChatActions: Bool
         let canReact: Bool
         let isSelectionMode: Bool
+
+        func permitsPicker(for id: String) -> Bool {
+            messageID == id && supportsChatActions && !isSelectionMode && canReact
+        }
     }
+
+    private var eligibility: Eligibility?
 
     private(set) var popover: Popover?
     private(set) var messageID: String?
@@ -434,6 +445,7 @@ nonisolated struct MessageInlineActionPresentation: Equatable, Sendable {
     /// that message, so SwiftUI resetting one binding cannot close the other popover.
     mutating func setPresented(_ isPresented: Bool, _ popover: Popover, for messageID: String) {
         if isPresented {
+            guard eligibility?.permitsPicker(for: messageID) != false else { return }
             self.popover = popover
             self.messageID = messageID
         } else if self.isPresented(popover, for: messageID) {
@@ -464,13 +476,8 @@ nonisolated struct MessageInlineActionPresentation: Equatable, Sendable {
     /// Closes an open popover that the row no longer offers: another message, a row that has lost
     /// its chat actions, selection mode, or a message that can no longer take reactions.
     mutating func reconcile(with eligibility: Eligibility) {
-        guard popover != nil else { return }
-        let isStillOffered =
-            messageID == eligibility.messageID
-            && eligibility.supportsChatActions
-            && !eligibility.isSelectionMode
-            && eligibility.canReact
-        if !isStillOffered { dismiss() }
+        self.eligibility = eligibility
+        if let messageID, !eligibility.permitsPicker(for: messageID) { dismiss() }
     }
 
     private mutating func dismiss() {
