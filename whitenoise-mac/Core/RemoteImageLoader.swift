@@ -653,14 +653,16 @@ private nonisolated final class RemoteImageLoadRegistry<Value: Sendable>: @unche
     }
 
     func cancelAll(forKeyPrefix prefix: String) {
-        let tasksToCancel: [Task<Value?, Never>]
+        removeTasks { $0.hasPrefix(prefix) }.forEach { $0.cancel() }
+    }
 
+    /// Detach matching tasks under the owning cache-generation lock, then cancel outside both locks.
+    func removeTasks(matching predicate: (String) -> Bool) -> [Task<Value?, Never>] {
         lock.lock()
-        let matchingKeys = tasks.keys.filter { $0.hasPrefix(prefix) }
-        tasksToCancel = matchingKeys.compactMap { tasks.removeValue(forKey: $0)?.task }
+        let matchingKeys = tasks.keys.filter(predicate)
+        let tasksToCancel = matchingKeys.compactMap { tasks.removeValue(forKey: $0)?.task }
         lock.unlock()
-
-        tasksToCancel.forEach { $0.cancel() }
+        return tasksToCancel
     }
 
     #if DEBUG
@@ -1023,6 +1025,23 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
         }
         localCacheKeys.removeAll(keepingCapacity: true)
         cacheStateLock.unlock()
+    }
+
+    /// Drops decoded local images whose local cache id starts with `prefix` and cancels any
+    /// in-flight decodes for them. Used by `ProfileImageLoader` to evict stale decoded bitmaps on
+    /// `prime(url:data:)` and privacy wipes without disturbing unrelated local attachment decodes.
+    func removeLocalDecodedImages(forLocalImageIDPrefix prefix: String) {
+        let keyPrefix = "\(CacheScope.local.rawValue)|\(prefix)"
+        let inFlightMarker = "|\(keyPrefix)"
+        cacheStateLock.lock()
+        let tasksToCancel = inFlight.removeTasks { $0.contains(inFlightMarker) }
+        let matchingKeys = localCacheKeys.filter { $0.hasPrefix(keyPrefix) }
+        for key in matchingKeys {
+            cache.removeObject(forKey: key as NSString)
+            localCacheKeys.remove(key)
+        }
+        cacheStateLock.unlock()
+        tasksToCancel.forEach { $0.cancel() }
     }
 
     #if DEBUG

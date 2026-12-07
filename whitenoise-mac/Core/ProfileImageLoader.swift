@@ -45,11 +45,15 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
     private let decoder: RemoteImageLoader
     private let now: @Sendable () -> Date
     private let failureRetryInterval: TimeInterval
+    private let beforeDecode: (@Sendable () async -> Void)?
     private var download: Download?
     private var sourceCache: RemoteImageLoader.BoundedSourceByteCache
     private var primedSources: [PrimedSource] = []
     private var failedAt: [String: Date] = [:]
     private var inFlight: [String: Task<Data?, Never>] = [:]
+    /// Per-URL generation bumped by `prime(url:data:)` so replacing a picture at an already-decoded
+    /// URL invalidates prior decoded bitmaps and disowns in-flight loads of the old bytes.
+    private var urlVersions: [String: Int] = [:]
     /// Bumped by `clearCache()` and `install`. A download is shared by every view showing that URL,
     /// so no caller's cancellation can stop it; a privacy wipe or a runtime swap has to be able to
     /// disown one already running, so its bytes never land in a cache the wipe just emptied.
@@ -60,13 +64,15 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
         sourceCacheTotalCostLimit: Int = ProfileImageLoader.defaultSourceCacheTotalCostLimit,
         failureRetryInterval: TimeInterval = ProfileImageLoader.defaultFailureRetryInterval,
         now: @escaping @Sendable () -> Date = Date.init,
-        download: Download? = nil
+        download: Download? = nil,
+        beforeDecode: (@Sendable () async -> Void)? = nil
     ) {
         self.decoder = decoder
         self.sourceCache = RemoteImageLoader.BoundedSourceByteCache(totalCostLimit: sourceCacheTotalCostLimit)
         self.failureRetryInterval = failureRetryInterval
         self.now = now
         self.download = download
+        self.beforeDecode = beforeDecode
     }
 
     /// Routes fetches to `runtime`, or stops fetching when it is nil (the runtime closed).
@@ -79,6 +85,7 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
 
     func install(download: Download?) {
         lock.lock()
+        let previousEpoch = epoch
         self.download = download
         epoch &+= 1
         // A failure belonged to the runtime that reported it.
@@ -87,6 +94,7 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
         inFlight.removeAll()
         lock.unlock()
         tasks.forEach { $0.cancel() }
+        decoder.removeLocalDecodedImages(forLocalImageIDPrefix: Self.epochKeyPrefix(previousEpoch))
     }
 
     /// The URL `image(for:)` would fetch for `raw`, or nil when `RemoteImageURLPolicy` refuses it.
@@ -99,7 +107,8 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
     /// and network-free, so a view can draw a warm avatar on its first frame.
     func decodedImage(for url: URL, maxPixelSize: CGFloat) -> LoadedImage? {
         guard let url = Self.sanitizedURL(url) else { return nil }
-        return decoder.decodedImage(forLocalImageID: Self.decodeKey(for: url), maxPixelSize: maxPixelSize)
+        let key = currentDecodeKey(for: url)
+        return decoder.decodedImage(forLocalImageID: key, maxPixelSize: maxPixelSize)
     }
 
     /// Fetches `url` through MDK (or memory) and downsamples it to `maxPixelSize`. Nil means draw
@@ -107,16 +116,25 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
     /// not an image.
     func image(for url: URL, maxPixelSize: CGFloat) async -> LoadedImage? {
         guard let url = Self.sanitizedURL(url) else { return nil }
-        let key = Self.decodeKey(for: url)
-        if let cached = decoder.decodedImage(forLocalImageID: key, maxPixelSize: maxPixelSize) {
+        if let cached = decodedImage(for: url, maxPixelSize: maxPixelSize) {
             return cached
         }
         guard let fetched = await data(for: url) else { return nil }
-        guard let loaded = await decoder.image(for: fetched.data, cacheKey: key, maxPixelSize: maxPixelSize) else {
-            recordFailure(for: url, epoch: fetched.epoch)
+        if let beforeDecode {
+            await beforeDecode()
+        }
+        guard isCurrent(epoch: fetched.epoch, urlVersion: fetched.urlVersion, for: url) else {
             return nil
         }
-        store(fetched.data, for: url, epoch: fetched.epoch)
+        let key = Self.decodeKey(for: url, epoch: fetched.epoch, urlVersion: fetched.urlVersion)
+        guard let loaded = await decoder.image(for: fetched.data, cacheKey: key, maxPixelSize: maxPixelSize) else {
+            recordFailure(for: url, epoch: fetched.epoch, urlVersion: fetched.urlVersion)
+            return nil
+        }
+        guard storeIfCurrent(fetched.data, for: url, epoch: fetched.epoch, urlVersion: fetched.urlVersion) else {
+            decoder.removeLocalDecodedImages(forLocalImageIDPrefix: "\(key)|")
+            return nil
+        }
         return loaded
     }
 
@@ -126,16 +144,23 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
     /// (the user's own picture); a wrong pairing shows one image under another's URL.
     func prime(url: URL, data: Data) {
         guard let url = Self.sanitizedURL(url), !data.isEmpty, UInt64(data.count) <= Self.maxBytes else { return }
-        lock.lock()
-        defer { lock.unlock() }
         let key = url.absoluteString
+        lock.lock()
+        let currentEpoch = epoch
+        let previousVersion = urlVersions[key, default: 0]
+        urlVersions[key] = previousVersion &+ 1
         sourceCache.remove(forKey: key)
         failedAt.removeValue(forKey: key)
+        let staleTask = inFlight.removeValue(forKey: key)
         primedSources.removeAll { $0.url == key }
         primedSources.append(PrimedSource(url: key, data: data))
         if primedSources.count > Self.primedSourceLimit {
             primedSources.removeFirst(primedSources.count - Self.primedSourceLimit)
         }
+        lock.unlock()
+        staleTask?.cancel()
+        let previousDecodeKey = Self.decodeKey(for: url, epoch: currentEpoch, urlVersion: previousVersion)
+        decoder.removeLocalDecodedImages(forLocalImageIDPrefix: "\(previousDecodeKey)|")
     }
 
     /// Drops every picture held in memory and disowns downloads in flight. Called by the same
@@ -146,30 +171,55 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
         sourceCache.removeAll()
         primedSources.removeAll()
         failedAt.removeAll()
+        urlVersions.removeAll()
         let tasks = Array(inFlight.values)
         inFlight.removeAll()
         lock.unlock()
         tasks.forEach { $0.cancel() }
+        decoder.removeLocalDecodedImages(forLocalImageIDPrefix: Self.decodeKeyPrefix)
     }
 
     // MARK: - Private
 
-    /// Decoded images live in `RemoteImageLoader`'s local scope under this key.
-    private static func decodeKey(for url: URL) -> String {
-        "profile-picture|\(url.absoluteString)"
+    private static let decodeKeyPrefix = "profile-picture|"
+
+    private static func epochKeyPrefix(_ epoch: Int) -> String {
+        "\(decodeKeyPrefix)\(epoch)|"
     }
 
-    private func data(for url: URL) async -> (data: Data, epoch: Int)? {
+    /// Decoded images live in `RemoteImageLoader`'s local scope under this key, scoped by epoch
+    /// and per-URL prime version so a privacy wipe or fresh `prime(url:data:)` cannot serve or
+    /// collide with a stale decode.
+    private static func decodeKey(for url: URL, epoch: Int, urlVersion: Int) -> String {
+        "\(decodeKeyPrefix)\(epoch)|\(urlVersion)|\(url.absoluteString)"
+    }
+
+    private func currentDecodeKey(for url: URL) -> String {
+        lock.lock()
+        let epoch = self.epoch
+        let urlVersion = urlVersions[url.absoluteString, default: 0]
+        lock.unlock()
+        return Self.decodeKey(for: url, epoch: epoch, urlVersion: urlVersion)
+    }
+
+    private func isCurrent(epoch: Int, urlVersion: Int, for url: URL) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return self.epoch == epoch && urlVersions[url.absoluteString, default: 0] == urlVersion
+    }
+
+    private func data(for url: URL) async -> (data: Data, epoch: Int, urlVersion: Int)? {
         let key = url.absoluteString
         lock.lock()
         let epoch = self.epoch
+        let urlVersion = urlVersions[key, default: 0]
         if let primed = primedSources.last(where: { $0.url == key }) {
             lock.unlock()
-            return (primed.data, epoch)
+            return (primed.data, epoch, urlVersion)
         }
         if let cached = sourceCache.data(forKey: key) {
             lock.unlock()
-            return (cached, epoch)
+            return (cached, epoch, urlVersion)
         }
         if let failed = failedAt[key], now().timeIntervalSince(failed) < failureRetryInterval {
             lock.unlock()
@@ -197,28 +247,32 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
 
         lock.lock()
         defer { lock.unlock() }
-        guard self.epoch == epoch else { return nil }
+        guard self.epoch == epoch, urlVersions[key, default: 0] == urlVersion else { return nil }
         if inFlight[key] == task { inFlight.removeValue(forKey: key) }
         guard let data else {
             failedAt[key] = now()
             return nil
         }
-        return (data, epoch)
+        return (data, epoch, urlVersion)
     }
 
-    private func store(_ data: Data, for url: URL, epoch: Int) {
+    private func storeIfCurrent(_ data: Data, for url: URL, epoch: Int, urlVersion: Int) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         let key = url.absoluteString
-        guard self.epoch == epoch, !primedSources.contains(where: { $0.url == key }) else { return }
-        sourceCache.store(data, forKey: key)
+        guard self.epoch == epoch, urlVersions[key, default: 0] == urlVersion else { return false }
+        if !primedSources.contains(where: { $0.url == key }) {
+            sourceCache.store(data, forKey: key)
+        }
+        return true
     }
 
-    private func recordFailure(for url: URL, epoch: Int) {
+    private func recordFailure(for url: URL, epoch: Int, urlVersion: Int) {
         lock.lock()
         defer { lock.unlock() }
-        guard self.epoch == epoch else { return }
-        failedAt[url.absoluteString] = now()
+        let key = url.absoluteString
+        guard self.epoch == epoch, urlVersions[key, default: 0] == urlVersion else { return }
+        failedAt[key] = now()
     }
 }
 
@@ -227,7 +281,7 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
 /// (`ProfileImageLoader`). One statement, so a wipe cannot clear one and forget the other.
 nonisolated enum RemoteImageCaches {
     static func clearAll() {
-        RemoteImageLoader.shared.clearCache()
         ProfileImageLoader.shared.clearCache()
+        RemoteImageLoader.shared.clearCache()
     }
 }
