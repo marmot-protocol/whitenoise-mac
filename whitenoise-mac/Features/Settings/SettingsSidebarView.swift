@@ -30,9 +30,8 @@ struct SettingsSidebarView: View {
     @State private var isSwitcherOpen = false
     /// Opened from the keyboard: the panel starts with its first row highlighted, as a menu does.
     @State private var switcherOpenedByKeyboard = false
-    /// When a click outside last closed the panel. That click's mouse-down closes it before its
-    /// mouse-up reaches Switch Profile, which must then not open it again.
-    @State private var switcherClosedAt: TimeInterval = 0
+    /// A mouse-down that closed the panel can still activate Switch Profile on the matching mouse-up.
+    @State private var closingMouseEventNumber: Int64?
     /// The profile card's and the list's frames, to place the panel under the card.
     @State private var cardFrame: CGRect = .zero
     @State private var listFrame: CGRect = .zero
@@ -131,8 +130,8 @@ struct SettingsSidebarView: View {
                         // The card's corners, so the two read as one family rather than stitched.
                         cornerRadius: SettingsSidebarProfileCardMetrics.cornerRadius,
                         onChoose: chooseInSwitcher,
-                        onDismiss: dismissSwitcher,
-                        onResign: { setSwitcherOpen(false) }
+                        onDismiss: { setSwitcherOpen(false) },
+                        onResign: resignSwitcher
                     )
                     // The profile card's own surface, so the panel reads as part of it.
                     .background(
@@ -171,19 +170,22 @@ struct SettingsSidebarView: View {
     }
 
     private func openSwitcher() {
-        // The mouse-up of the click that just closed the panel from outside it.
-        if ProcessInfo.processInfo.systemUptime - switcherClosedAt < 0.5 { return }
-        switcherOpenedByKeyboard = NSApp.currentEvent?.type == .keyDown
+        let event = NSApp.currentEvent
+        if let closingMouseEventNumber, event?.type == .leftMouseUp || event?.type == .leftMouseDown,
+            event?.cgEvent?.getIntegerValueField(.mouseEventNumber) == closingMouseEventNumber
+        {
+            return
+        }
+        closingMouseEventNumber = nil
+        switcherOpenedByKeyboard = event?.type == .keyDown || event?.type == .keyUp
         setSwitcherOpen(true)
     }
 
-    private func dismissSwitcher() {
-        // Only an open panel's close counts: a monitor still winding down with the closed panel
-        // must not make the next click on Switch Profile look like the one that closed it.
+    private func resignSwitcher(on event: NSEvent?) {
         guard isSwitcherOpen else { return }
-        // The outside-click monitor runs before the click becomes the current event, so the clock,
-        // not the event, says when.
-        switcherClosedAt = ProcessInfo.processInfo.systemUptime
+        if let event, event.type == .leftMouseDown {
+            closingMouseEventNumber = event.cgEvent?.getIntegerValueField(.mouseEventNumber)
+        }
         setSwitcherOpen(false)
     }
 
@@ -350,9 +352,8 @@ private struct SettingsSidebarAddProfileRow: View {
     }
 }
 
-/// With other signed-in profiles, the card's second row shows their avatars overlapping and opens a
-/// native menu listing every signed-in profile (the active one checked), then Add Profile…. Picking
-/// a profile runs the same switch as the chat list's profile switcher.
+/// Shows the other profiles’ avatars and opens the chat list’s profile panel beneath the card.
+/// Settings offers the signed-in profiles and Add Profile in that panel.
 private struct SettingsSidebarSwitchProfileRow: View {
     @Environment(\.locale) private var locale
     let otherAccounts: [AccountItem]
