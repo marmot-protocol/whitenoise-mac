@@ -283,7 +283,8 @@ struct GroupImagePickerSheet: View {
     var body: some View {
         WebImageSearchSheet(
             model: model,
-            isCommitting: workspace.isSavingGroupImage || isGroupCommitInFlight,
+            isCommitting: workspace.isSavingGroupImage,
+            isEditingUnavailable: isGroupCommitInFlight,
             hostError: workspace.lastError,
             onCancel: { workspace.closeGroupImagePicker() },
             onNext: { result in

@@ -37,6 +37,8 @@ struct WebImageSearchSheet<Header: View, Sources: View>: View {
     @Bindable var model: WebImageSearchViewModel
     /// True while the host is saving a picture; the sheet holds still until it is done.
     var isCommitting = false
+    /// Other group changes can disable image editing while leaving Cancel available.
+    var isEditingUnavailable = false
     /// An error the host owns — a file that would not open, a save that failed — shown under the
     /// search. The search's own failures are the model's.
     var hostError: String?
@@ -59,7 +61,7 @@ struct WebImageSearchSheet<Header: View, Sources: View>: View {
                 WebImageSearchField(
                     model: model,
                     focus: $focus,
-                    isDisabled: isCommitting
+                    isDisabled: isCommitting || isEditingUnavailable
                 )
 
                 sources()
@@ -76,13 +78,14 @@ struct WebImageSearchSheet<Header: View, Sources: View>: View {
             WebImageSearchResults(
                 model: model,
                 focus: $focus,
-                isDisabled: isCommitting,
+                isDisabled: isCommitting || isEditingUnavailable,
                 onNext: next
             )
 
             WebImageSearchFooter(
                 selection: model.selection,
                 isCommitting: isCommitting,
+                isEditingUnavailable: isEditingUnavailable,
                 claimsReturn: focus != .search,
                 onCancel: onCancel,
                 onNext: next
@@ -95,7 +98,7 @@ struct WebImageSearchSheet<Header: View, Sources: View>: View {
     }
 
     private func next() {
-        guard !isCommitting, let selection = model.selection else { return }
+        guard !isCommitting, !isEditingUnavailable, let selection = model.selection else { return }
         onNext(selection)
     }
 }
@@ -380,13 +383,14 @@ private struct WebImageSearchEmptyState: View {
 private struct WebImageSearchFooter: View {
     let selection: GroupImageSearchResult?
     let isCommitting: Bool
+    let isEditingUnavailable: Bool
     /// False while the search field has focus, so Return there still runs the search.
     let claimsReturn: Bool
     let onCancel: () -> Void
     let onNext: () -> Void
 
     private var canContinue: Bool {
-        selection != nil && !isCommitting
+        selection != nil && !isCommitting && !isEditingUnavailable
     }
 
     var body: some View {
