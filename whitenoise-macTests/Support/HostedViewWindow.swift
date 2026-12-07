@@ -147,6 +147,21 @@ final class HostedViewWindow {
         }
     }
 
+    /// Click the center of a visible label, including labels drawn by SwiftUI rather than AppKit.
+    func clickLabel(_ label: String) async -> Bool {
+        var point: CGPoint?
+        let found = await settle {
+            guard let drawing = snapshot(), let box = DrawnText.bounds(of: label, in: drawing),
+                let size = window.contentView?.bounds.size
+            else { return false }
+            point = CGPoint(x: box.midX * size.width, y: (1 - box.midY) * size.height)
+            return true
+        }
+        guard found, let point else { return false }
+        click(at: point)
+        return true
+    }
+
     /// A click on the trailing control of a page header (`StickerPageHeader`): 14pt in from the
     /// trailing edge, centred in the header's 10pt-padded row.
     func clickHeaderTrailingControl() {
@@ -278,14 +293,9 @@ enum DrawnText {
     /// spaces. Vision's own result order is not reading order, so a phrase that wraps could
     /// otherwise come back with another line spliced into it.
     static func recognized(in rep: NSBitmapImageRep, level: VNRequestTextRecognitionLevel = .accurate) -> String {
-        guard let image = rep.cgImage else { return "" }
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = level
-        request.usesLanguageCorrection = false
-        try? VNImageRequestHandler(cgImage: image).perform([request])
         // Vision's boxes are normalized with the origin at the bottom left; a row is the band of
         // height one hundredth of the image its line's middle falls in.
-        let lines = (request.results ?? []).sorted { lhs, rhs in
+        let lines = observations(in: rep, level: level).sorted { lhs, rhs in
             let lhsRow = Int((1 - lhs.boundingBox.midY) * 100)
             let rhsRow = Int((1 - rhs.boundingBox.midY) * 100)
             return lhsRow != rhsRow ? lhsRow < rhsRow : lhs.boundingBox.minX < rhs.boundingBox.minX
@@ -293,12 +303,37 @@ enum DrawnText {
         return lines.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
     }
 
+    /// Vision reports normalized rectangles with the origin at the image’s lower left.
+    static func bounds(of label: String, in rep: NSBitmapImageRep) -> CGRect? {
+        let target = normalized(label)
+        for level: VNRequestTextRecognitionLevel in [.accurate, .fast] {
+            if let observation = observations(in: rep, level: level).first(where: {
+                $0.topCandidates(1).first.map { normalized($0.string) == target } == true
+            }) {
+                return observation.boundingBox
+            }
+        }
+        return nil
+    }
+
+    private static func observations(
+        in rep: NSBitmapImageRep, level: VNRequestTextRecognitionLevel
+    ) -> [VNRecognizedTextObservation] {
+        guard let image = rep.cgImage else { return [] }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = level
+        request.usesLanguageCorrection = false
+        try? VNImageRequestHandler(cgImage: image).perform([request])
+        return request.results ?? []
+    }
+
     /// Vertical strokes that recognition swaps in 10-point type: CI's runner read "reviewed by
     /// White Noise" as "revlewed by White Nolse". Folded to one letter on both sides of a match.
     private static let narrowGlyphs: Set<Character> = ["i", "l", "1", "|"]
 
     private static func normalized(_ text: String) -> String {
-        let folded = text.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
+        let folded = text.lowercased().replacingOccurrences(of: "…", with: "...")
+            .replacingOccurrences(of: "\u{2019}", with: "'")
             .replacingOccurrences(of: "\u{2018}", with: "'")
             .map { narrowGlyphs.contains($0) ? "i" : $0 }
         return String(folded).split(whereSeparator: \.isWhitespace).joined()
