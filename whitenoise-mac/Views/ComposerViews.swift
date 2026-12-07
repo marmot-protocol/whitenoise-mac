@@ -16,6 +16,20 @@ import MarmotKit
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// AppKit ranges index UTF-16 code units. Canonically equivalent spellings can have different
+/// boundaries, so edits guarded by an NSRange need the exact representation of the draft.
+nonisolated struct ComposerEditorText: Equatable {
+    let string: String
+
+    init(_ string: String) {
+        self.string = string
+    }
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.string.utf16.elementsEqual(rhs.string.utf16)
+    }
+}
+
 /// Text the field inserts on its next update without moving the caret elsewhere: an emoji at the
 /// selection, or dictated words at the caret dictation started from (`range`). A `range` no longer
 /// inside the text falls back to the selection.
@@ -23,15 +37,33 @@ struct ComposerEmojiInsertion: Equatable {
     let id = UUID()
     let emoji: String
     var range: NSRange?
+    var draftKey: WorkspaceState.ComposerDraftKey?
+    var editedMessageID: String?
+    var expectedText: ComposerEditorText?
+    /// An emoji pick returns to typing. A speech update respects the current first responder.
+    var requestsFocus = true
+    /// Escape reinstates selected identities together with the text it restores.
+    var restoredMentions: [ComposerMentionSelection]?
 }
 
 /// Where the field's caret is, kept outside SwiftUI's observation: it changes with every caret move
-/// and nothing redraws from it. Dictation reads it when it starts: its words go in there (M-180,
-/// M-194).
+/// and nothing redraws from it. Dictation reads it when it starts: its words go in there (M-180).
 @MainActor
 final class ComposerCaretTracker {
+    weak var textView: NSTextView?
+
+    func focusPreservingSelection() {
+        guard let textView else { return }
+        textView.window?.makeFirstResponder(textView)
+    }
+
     private var selection = NSRange(location: NSNotFound, length: 0)
     private var textLength = 0
+
+    func reset() {
+        selection = NSRange(location: NSNotFound, length: 0)
+        textLength = 0
+    }
 
     func update(selection: NSRange, textLength: Int) {
         self.selection = selection
@@ -50,12 +82,14 @@ final class ComposerCaretTracker {
 }
 
 /// Where a draft taller than the field is scrolled to, for the field's own scroll knob: the text
-/// view's system scroller is off, because it would take a column beside the text and draw a track
-/// (M-195). The text view reports here; the knob reads it and drags through it.
+/// view's system scroller is off, because it would take a column beside the text and draw a track.
+/// The text view reports here; the knob reads it and drags through it.
 @MainActor @Observable
 final class ComposerTextScroll {
     /// The draft is taller than the field.
     private(set) var overflows = false
+    /// Expanding can reveal more lines, even if the expanded field currently shows the full draft.
+    var exceedsCollapsedHeight = false
     /// The scrolled offset, 0 at the top of the draft and 1 at its end.
     private(set) var position: CGFloat = 0
     /// The share of the draft in view, 0 to 1.
@@ -85,7 +119,7 @@ final class ComposerTextScroll {
     }
 }
 
-/// The field's scroll knob while the draft is taller than the field (M-195): a thin gray capsule on
+/// The field's scroll knob while the draft is taller than the field: a thin gray capsule on
 /// the field's trailing edge, no track, 4 pt in from the edge like the attachment tiles. Dragging
 /// it, or clicking where it runs, scrolls the draft.
 struct ComposerScrollKnob: View {
@@ -112,13 +146,15 @@ struct ComposerScrollKnob: View {
                     DragGesture(minimumDistance: 0)
                         .onChanged { value in
                             guard travel > 0 else { return }
-                            let start = dragStart ?? {
-                                // A press off the knob first brings its centre under the pointer.
-                                let knob = travel * position
-                                let onKnob = value.startLocation.y >= knob && value.startLocation.y <= knob + length
-                                let origin = onKnob ? position : (value.startLocation.y - length / 2) / travel
-                                return max(0, min(1, origin))
-                            }()
+                            let start =
+                                dragStart
+                                ?? {
+                                    // A press off the knob first brings its centre under the pointer.
+                                    let knob = travel * position
+                                    let onKnob = value.startLocation.y >= knob && value.startLocation.y <= knob + length
+                                    let origin = onKnob ? position : (value.startLocation.y - length / 2) / travel
+                                    return max(0, min(1, origin))
+                                }()
                             dragStart = start
                             onScroll(start + value.translation.height / travel)
                         }
@@ -230,6 +266,7 @@ struct ComposerMessageInputView: View {
     @Binding var text: String
     let placeholder: String
     let emojiInsertion: ComposerEmojiInsertion?
+    var validateInsertion: (ComposerEmojiInsertion, String) -> Bool = { _, _ in true }
     let onEmojiInsertionConsumed: (UUID) -> Void
     let mentionInsertion: ComposerMentionInsertion?
     let onMentionInsertionConsumed: (UUID) -> Void
@@ -261,6 +298,7 @@ struct ComposerMessageInputView: View {
                 text: $text,
                 measuredHeight: $measuredHeight,
                 emojiInsertion: emojiInsertion,
+                validateInsertion: validateInsertion,
                 onEmojiInsertionConsumed: onEmojiInsertionConsumed,
                 mentionInsertion: mentionInsertion,
                 onMentionInsertionConsumed: onMentionInsertionConsumed,
@@ -348,14 +386,12 @@ enum ComposerFieldLayout {
     static let innerCornerRadius: CGFloat = MessagesLayout.composerFieldCornerRadius - innerInset
     /// Above and below the text line inside the field.
     static let textLineInset: CGFloat = 4
-    /// From the field's top to the edit line: the text's own distance from the field's bottom.
-    static let editLineTopInset: CGFloat = textLineInset + textVerticalInset
     /// From the composer's leading edge to the field's, while the `+` circle is beside it.
     static let fieldLeadingWithAttachmentButton: CGFloat = MessagesLayout.composerControlSize + attachmentButtonSpacing
 }
 
-/// The tab above the composer field that gives the draft sixteen lines and folds it back
-/// (M-184, M-190, M-194), after Signal's: a small flat pill of translucent gray with a chevron, centred
+/// The tab above the composer field that expands an overflowing draft and folds it back
+/// (M-184, M-190), after Signal's: a small flat pill of translucent gray with a chevron, centred
 /// over the field and clear of it. Flat, because glass over the field's glass reads as mud.
 struct ComposerExpandPill: View {
     /// Between the pill and the field's top edge.
@@ -378,7 +414,7 @@ struct ComposerExpandPill: View {
                 .foregroundStyle(.secondary)
                 .frame(width: 28, height: 14)
                 .background(Color(nsColor: .secondarySystemFill), in: Capsule())
-                // The composer controls' hover wash, laid over the pill's own fill (M-194).
+                // The composer controls' hover wash, laid over the pill's own fill.
                 .background(Color.primary.opacity(isHovering ? 0.07 : 0), in: Capsule())
                 // A larger target than the drawn pill, as the composer's ✕ has.
                 .padding(Self.hitPadding)
@@ -636,6 +672,7 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
     @Binding var text: String
     @Binding var measuredHeight: CGFloat
     let emojiInsertion: ComposerEmojiInsertion?
+    var validateInsertion: (ComposerEmojiInsertion, String) -> Bool = { _, _ in true }
     let onEmojiInsertionConsumed: (UUID) -> Void
     let mentionInsertion: ComposerMentionInsertion?
     let onMentionInsertionConsumed: (UUID) -> Void
@@ -694,7 +731,7 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         let scrollView = NSScrollView()
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
-        // No system scroller: the field draws its own knob on its trailing edge (M-195). The
+        // No system scroller: the field draws its own knob on its trailing edge. The
         // draft still scrolls with the wheel, the trackpad and the caret.
         scrollView.hasVerticalScroller = false
         scrollView.contentView.postsBoundsChangedNotifications = true
@@ -717,10 +754,14 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         textView.font = Self.typingFont
         textView.textColor = WNNSColor.textPrimary
         textView.insertionPointColor = WNNSColor.textPrimary
-        // Selection in ink: black under white text in Light, white under black in Dark (M-195).
+        // Selection in ink: black under white text in Light, white under black in Dark.
         textView.selectedTextAttributes = [
-            .backgroundColor: NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .white : .black },
-            .foregroundColor: NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .black : .white },
+            .backgroundColor: NSColor(name: nil) {
+                $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .white : .black
+            },
+            .foregroundColor: NSColor(name: nil) {
+                $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .black : .white
+            },
         ]
         // Plain text is the baseline; only a mention marker adds attributes on top of it.
         textView.typingAttributes = Self.plainTypingAttributes
@@ -734,7 +775,7 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         configureHandlers(for: textView, coordinator: context.coordinator)
         // Selection stops at each line's last character, as in Signal, instead of running to the
-        // field's edge on every line but the last (M-195).
+        // field's edge on every line but the last.
         textView.textContainer?.replaceLayoutManager(ComposerTightSelectionLayoutManager())
 
         scrollView.documentView = textView
@@ -757,6 +798,7 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         context.coordinator.onMentionCommand = onMentionCommand
         context.coordinator.onEditCommand = onEditCommand
         context.coordinator.caret = caret
+        caret?.textView = scrollView.documentView as? NSTextView
         context.coordinator.scroll = scroll
         context.coordinator.maxHeight = maxHeight
 
@@ -764,7 +806,7 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         configureHandlers(for: textView, coordinator: context.coordinator)
         // No `textView.font =` here: the setter re-fonts the whole storage, which strips a draft
         // mention's bold on every SwiftUI update. `makeNSView` sets the typing font once.
-        if textView.string != text {
+        if ComposerEditorText(textView.string) != ComposerEditorText(text) {
             textView.string = text
         }
         context.coordinator.scheduleMentionSynchronization(
@@ -772,7 +814,7 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
             insertion: mentionInsertion,
             in: textView
         )
-        context.coordinator.scheduleEmojiInsertion(emojiInsertion, into: textView)
+        context.coordinator.scheduleEmojiInsertion(emojiInsertion, into: textView, validate: validateInsertion)
         context.coordinator.scheduleFocus(focusRequestID, in: textView)
         DispatchQueue.main.async {
             context.coordinator.updateMeasuredHeight(for: textView)
@@ -786,6 +828,12 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         textView.returnKeySendHandler = { [weak coordinator, weak textView] in
             guard let coordinator, let textView else { return }
             coordinator.handleReturnKeySend(in: textView)
+        }
+        textView.windowResizeHandler = { [weak coordinator, weak textView] in
+            guard let coordinator, let textView, coordinator.maxHeight > ComposerMessageInputMetrics.maxHeight else {
+                return
+            }
+            coordinator.updateMeasuredHeight(for: textView)
         }
         textView.windowAttachHandler = { [weak coordinator, weak textView] in
             guard let coordinator, let textView else { return }
@@ -846,17 +894,26 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
             self.onEditCommand = onEditCommand
         }
 
-        func scheduleEmojiInsertion(_ insertion: ComposerEmojiInsertion?, into textView: NSTextView) {
+        func scheduleEmojiInsertion(
+            _ insertion: ComposerEmojiInsertion?, into textView: NSTextView,
+            validate: @escaping (ComposerEmojiInsertion, String) -> Bool = { _, _ in true }
+        ) {
             guard let insertion, insertion.id != lastEmojiInsertionID else { return }
             lastEmojiInsertionID = insertion.id
             DispatchQueue.main.async { [self] in
+                guard validate(insertion, textView.string) else { return }
                 let length = (textView.string as NSString).length
-                let selectedRange = insertion.range.flatMap { NSMaxRange($0) <= length ? $0 : nil }
+                let selectedRange =
+                    insertion.range.flatMap { NSMaxRange($0) <= length ? $0 : nil }
                     ?? textView.selectedRange()
                 textView.insertText(insertion.emoji, replacementRange: selectedRange)
+                if let restored = insertion.restoredMentions {
+                    ComposerMentionMarkerStore.replaceAll(with: restored, in: textView)
+                    publishMentionSelections(for: textView)
+                }
                 text.wrappedValue = textView.string
                 updateMeasuredHeight(for: textView)
-                textView.window?.makeFirstResponder(textView)
+                if insertion.requestsFocus { textView.window?.makeFirstResponder(textView) }
                 onEmojiInsertionConsumed(insertion.id)
             }
         }
@@ -1068,7 +1125,18 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
             guard let clip = notification.object as? NSClipView,
                 let scrollView = clip.enclosingScrollView ?? (clip.superview as? NSScrollView)
             else { return }
-            scroll?.update(from: scrollView)
+            if notification.name == NSView.frameDidChangeNotification,
+                let textView = scrollView.documentView as? NSTextView
+            {
+                // SwiftUI has applied the new viewport. Remeasure at its width and reconcile the
+                // document height after the field shrinks, outside the representable update.
+                DispatchQueue.main.async { [weak self, weak textView] in
+                    guard let self, let textView else { return }
+                    self.updateMeasuredHeight(for: textView)
+                }
+            } else {
+                scroll?.update(from: scrollView)
+            }
         }
 
         func updateMeasuredHeight(for textView: NSTextView) {
@@ -1080,23 +1148,27 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
             let usedHeight = layoutManager.usedRect(for: textContainer).height
             let insetHeight = textView.textContainerInset.height * 2
             let contentHeight = ceil(usedHeight + insetHeight)
-            // Expanded, the field never takes more than half the window, so a short window keeps
-            // the conversation in view (M-190), and it holds that height whatever the draft's
-            // length: expanding an empty or short draft gives it the room to write in (M-194).
+            let exceedsCollapsedHeight = contentHeight > ComposerMessageInputMetrics.maxHeight
+            if let scroll, scroll.exceedsCollapsedHeight != exceedsCollapsedHeight {
+                scroll.exceedsCollapsedHeight = exceedsCollapsedHeight
+            }
+            // An overflowing draft can expand up to 16 lines or half the window (T08, M-190).
             let isExpandedField = maxHeight > ComposerMessageInputMetrics.maxHeight
             var cap = maxHeight
             if isExpandedField, let window = textView.window {
                 cap = max(ComposerMessageInputMetrics.maxHeight, min(maxHeight, window.contentLayoutRect.height / 2))
             }
-            let height = isExpandedField
-                ? cap
-                : min(cap, max(ComposerMessageInputMetrics.minHeight, contentHeight))
+            let height = min(cap, max(ComposerMessageInputMetrics.minHeight, contentHeight))
             if abs(measuredHeight.wrappedValue - height) > 0.5 {
                 measuredHeight.wrappedValue = height
             }
             // Past the cap the draft scrolls inside the field, and the field's knob says there is
             // more above or below.
             if let scrollView = textView.enclosingScrollView {
+                let documentHeight = max(contentHeight, scrollView.contentView.bounds.height)
+                if abs(textView.frame.height - documentHeight) > 0.5 {
+                    textView.setFrameSize(NSSize(width: textView.frame.width, height: documentHeight))
+                }
                 scroll?.update(from: scrollView)
             }
         }
@@ -1272,6 +1344,11 @@ final class ComposerTightSelectionLayoutManager: NSLayoutManager {
         for index in 0..<rectCount {
             var rect = rectArray[index]
             let point = NSPoint(x: rect.minX - origin.x + 0.5, y: rect.midY - origin.y)
+            if extraLineFragmentTextContainer === container, extraLineFragmentRect.contains(point) {
+                rect.size.width = min(rect.width, Self.emptyLineWidth)
+                rects.append(rect)
+                continue
+            }
             let glyph = glyphIndex(for: point, in: container)
             let used = lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
             let textEnd = used.maxX + origin.x
@@ -1290,6 +1367,7 @@ final class ComposerPasteInterceptingTextView: NSTextView {
     var mediaPasteHandler: (() -> Bool)?
     var returnKeySendHandler: (() -> Void)?
     var windowAttachHandler: (() -> Void)?
+    var windowResizeHandler: (() -> Void)?
     /// Whether the key being handled arrived while text was marked. The input context ends the
     /// composition before the key's command reaches the delegate, so `hasMarkedText()` is
     /// already false by then.
@@ -1297,7 +1375,16 @@ final class ComposerPasteInterceptingTextView: NSTextView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        NotificationCenter.default.removeObserver(self, name: NSWindow.didResizeNotification, object: nil)
+        if let window {
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(windowResized), name: NSWindow.didResizeNotification, object: window)
+        }
         windowAttachHandler?()
+    }
+
+    @objc private func windowResized() {
+        windowResizeHandler?()
     }
 
     override func paste(_ sender: Any?) {
@@ -1415,7 +1502,7 @@ struct PendingMediaDraftStrip: View {
 
     var body: some View {
         ScrollView(.horizontal) {
-            // Tiles stand as far apart as the strip stands from the field's edge (M-194).
+            // Tiles stand as far apart as the strip stands from the field's edge.
             HStack(spacing: ComposerFieldLayout.innerInset) {
                 ForEach(attachments) { attachment in
                     ZStack(alignment: .topTrailing) {
@@ -1508,7 +1595,8 @@ struct ComposerDismissDisc: View {
                     case .destructive:
                         Circle().fill(WNColor.fillDestructive)
                     case .standard:
-                        Circle().fill(colorScheme == .dark ? Color(white: 0.32, opacity: 0.9) : Color.white.opacity(0.85))
+                        Circle().fill(
+                            colorScheme == .dark ? Color(white: 0.32, opacity: 0.9) : Color.white.opacity(0.85))
                     }
                 }
                 .frame(width: hitSize, height: hitSize)
@@ -1534,8 +1622,9 @@ struct ComposerDismissDisc: View {
 enum PendingMediaDraftTileMetrics {
     static let cornerControlSize: CGFloat = 20
     /// Puts the 16 pt disc 4 pt from the tile's top and trailing edges, the tile's own inset in the
-    /// field (M-194).
-    static let cornerControlInset: CGFloat = ComposerFieldLayout.innerInset - (cornerControlSize - ComposerDismissDisc.discSize) / 2
+    /// field.
+    static let cornerControlInset: CGFloat =
+        ComposerFieldLayout.innerInset - (cornerControlSize - ComposerDismissDisc.discSize) / 2
 }
 
 struct PendingMediaDraftTile: View {
@@ -1766,6 +1855,7 @@ struct VoiceRecordingComposerView: View {
         HStack(spacing: ComposerFieldLayout.columnSpacing) {
             HStack(spacing: VoiceComposerFieldMetrics.timerSpacing) {
                 VoiceRecordingMicIndicator()
+                    .accessibilityAction(named: Text(L10n.string("Finish recording")), onStop)
                 VoiceComposerDurationLabel(seconds: durationSeconds)
                 VoiceRecordingWaveformView(
                     levels: samples,
@@ -2314,31 +2404,28 @@ enum ComposerReplyTitle {
     }
 }
 
-/// The edit being composed: the pencil and "Editing message" alone, on the field's text column
-/// (M-194). The message itself is already in the field below, so the line does not quote it again,
-/// and the field's trailing ✕ cancels the edit, beside Save (M-189).
+/// The edit card names the mode and uses the same inset surface as a reply (T08). The
+/// field's trailing controls own Save and Cancel (M-189).
 struct EditComposerContextView: View {
     let context: MessageEditContext
     var isEmbedded = false
 
     var body: some View {
-        // No card (M-194): the field's trailing ✕ ends the edit, so the line only names the mode,
-        // in the gray of a section title so it never reads as part of the message below it.
-        HStack(spacing: ComposerFieldLayout.columnSpacing) {
+        ComposerContextCard(
+            isEmbedded: isEmbedded,
+            cancelTitle: L10n.string("Cancel edit"),
+            cancel: nil
+        ) {
             Image(systemName: "pencil")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
+        } content: {
             Text(L10n.string("Editing message"))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(WNColor.textPrimary)
                 .lineLimit(1)
         }
-        .font(.subheadline.weight(.semibold))
-        .foregroundStyle(.secondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.leading, isEmbedded ? ComposerFieldLayout.textColumn : 0)
-        // From the field's top as far as the text sits from its bottom (the text line's 4 pt plus
-        // its own inset); the text line drops its top 4 pt under it, so the field keeps its height
-        // and the line sits closer to the text it belongs to (M-195).
-        .padding(.top, isEmbedded ? ComposerFieldLayout.editLineTopInset : 0)
-        .accessibilityElement(children: .combine)
     }
 }
 
@@ -2369,7 +2456,7 @@ struct ComposerDraftContextView: View {
 /// iOS's reply card (M-182): a filled rounded box holding the quote bar, the text, and the
 /// composer's ✕ disc in the top trailing corner. Inside the field it sits 4 pt from the field's
 /// edges, as the Send disc does, with corners concentric to the field's (M-188); the bar stands as
-/// far from the text as from the card's edge, and the ✕ 4 pt in from its corner (M-194).
+/// far from the text as from the card's edge, and the ✕ 4 pt in from its corner.
 private struct ComposerContextCard<Mark: View, Content: View>: View {
     let isEmbedded: Bool
     let cancelTitle: String
@@ -2379,7 +2466,7 @@ private struct ComposerContextCard<Mark: View, Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        // The mark stands as far from the text as from the card's edge (M-194).
+        // The mark stands as far from the text as from the card's edge.
         HStack(alignment: .center, spacing: ComposerContextCardMetrics.markInset) {
             mark
                 .fixedSize(horizontal: true, vertical: false)
@@ -2412,7 +2499,7 @@ private struct ComposerContextCard<Mark: View, Content: View>: View {
 
 private enum ComposerContextCardMetrics {
     /// The ✕'s click area, laid flush in the card's corner so the 16 pt disc sits 4 pt from the
-    /// card's top and trailing edges, as the card sits in the field (M-194).
+    /// card's top and trailing edges, as the card sits in the field.
     static let cancelHitSize: CGFloat = ComposerDismissDisc.discSize + 2 * ComposerFieldLayout.innerInset
     /// The card's edge to the quote bar, and the bar to the text.
     static let markInset: CGFloat = ComposerFieldLayout.textColumn - ComposerFieldLayout.innerInset
@@ -2432,7 +2519,7 @@ private enum ComposerContextCardMetrics {
             context: MessageEditContext(
                 targetMessageId: "msg-2",
                 senderName: "You",
-                originalBody: "Typo in the earlier note",
+                originalWireBody: "Typo in the earlier note",
                 preservedDraft: "",
                 preservedMentionSelections: [],
                 preservedReplyContext: nil,
@@ -2469,7 +2556,7 @@ private enum ComposerContextCardMetrics {
                 editing: MessageEditContext(
                     targetMessageId: "msg-2",
                     senderName: "You",
-                    originalBody: "Typo in the earlier note",
+                    originalWireBody: "Typo in the earlier note",
                     preservedDraft: "",
                     preservedMentionSelections: [],
                     preservedReplyContext: nil,

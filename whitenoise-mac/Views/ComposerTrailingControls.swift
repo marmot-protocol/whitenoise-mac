@@ -10,6 +10,8 @@
 import SwiftUI
 
 struct ComposerTrailingControls: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     let isSending: Bool
     /// Holds Emoji's highlight while its panel is showing (M-181).
     let isEmojiPickerOpen: Bool
@@ -24,6 +26,7 @@ struct ComposerTrailingControls: View {
     let showsSend: Bool
     let isEditing: Bool
     let canSend: Bool
+    var emojiAnchor: ComposerControlAnchor? = nil
     let onEmoji: () -> Void
     let onVoiceMessage: () -> Void
     let onDictate: () -> Void
@@ -32,6 +35,7 @@ struct ComposerTrailingControls: View {
     var onCancelEdit: (() -> Void)? = nil
 
     var body: some View {
+        let transition: AnyTransition = reduceMotion ? .identity : .scale(scale: 0.6).combined(with: .opacity)
         HStack(alignment: .bottom, spacing: ComposerFieldLayout.columnSpacing) {
             ComposerInlineIconButton(
                 title: L10n.string("Emoji"),
@@ -41,6 +45,9 @@ struct ComposerTrailingControls: View {
                 accessibilityIdentifier: "composer.emoji",
                 action: onEmoji
             )
+            .background {
+                if let emojiAnchor { ComposerControlAnchorView(anchor: emojiAnchor) }
+            }
 
             if showsVoiceMessage, !isEditing {
                 // The iOS composer's voice symbol; the microphone is Dictate's.
@@ -51,7 +58,7 @@ struct ComposerTrailingControls: View {
                     accessibilityIdentifier: "composer.voiceMessage",
                     action: onVoiceMessage
                 )
-                .transition(.scale(scale: 0.6).combined(with: .opacity))
+                .transition(transition)
             }
 
             if showsDictation {
@@ -75,12 +82,12 @@ struct ComposerTrailingControls: View {
                     action: onSend
                 )
                 // Voice and Send trade places rather than jump.
-                .transition(.scale(scale: 0.6).combined(with: .opacity))
+                .transition(transition)
             }
         }
-        .animation(.snappy, value: showsSend)
-        .animation(.snappy, value: isEditing && canSend)
-        .animation(.snappy, value: showsVoiceMessage)
+        .animation(reduceMotion ? nil : .snappy, value: showsSend)
+        .animation(reduceMotion ? nil : .snappy, value: isEditing && canSend)
+        .animation(reduceMotion ? nil : .snappy, value: showsVoiceMessage)
     }
 }
 
@@ -97,7 +104,9 @@ private struct ComposerCancelEditButton: View {
                 .labelStyle(.iconOnly)
                 .font(.body.weight(.semibold))
                 .foregroundStyle(.secondary)
-                .frame(width: MessagesLayout.composerInlineControlSize, height: MessagesLayout.composerInlineControlSize)
+                .frame(
+                    width: MessagesLayout.composerInlineControlSize, height: MessagesLayout.composerInlineControlSize
+                )
                 .background(Color(nsColor: .secondarySystemFill), in: Circle())
                 .contentShape(Circle())
         }

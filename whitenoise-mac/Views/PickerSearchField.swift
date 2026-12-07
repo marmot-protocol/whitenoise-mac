@@ -17,7 +17,6 @@ import SwiftUI
 struct PickerSearchField: View {
     let prompt: String
     @Binding var text: String
-    var showsSearchIcon = true
     var focusOnAppear = false
     var accessibilityIdentifier: String? = nil
 
@@ -25,12 +24,10 @@ struct PickerSearchField: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            if showsSearchIcon {
-                Image(systemName: "magnifyingglass")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-            }
+            Image(systemName: "magnifyingglass")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
             TextField(prompt, text: $text)
                 .textFieldStyle(.plain)
                 .font(.body)
@@ -73,6 +70,9 @@ extension View {
     /// scoped to the popover's own window rather than the main conversation window.
     func pickerEscapeHandler(_ action: @escaping () -> Void) -> some View {
         background {
+            ComposerPanelEscapeAction(action: action)
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
             Button(action: action) { EmptyView() }
                 .buttonStyle(.plain)
                 .keyboardShortcut(.cancelAction)
@@ -80,6 +80,7 @@ extension View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
+        .onExitCommand(perform: action)
     }
 
     /// An opaque system page behind a picker popover's content, so the transcript's high-contrast

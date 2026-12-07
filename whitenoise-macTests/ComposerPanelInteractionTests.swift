@@ -1,0 +1,192 @@
+import AppKit
+import MarmotKit
+import SwiftUI
+import Testing
+
+@testable import whitenoise_mac
+
+/// Exercise the composer panels in an isolated unit-test window.
+@Suite(.serialized) @MainActor struct ComposerPanelInteractionTests {
+    @Test func attachmentKeysChooseOnlyAvailableActionsAndLeaveModifiedReturnForTyping() async throws {
+        guard #available(macOS 26, *) else { return }
+        let state = AttachmentMenuState()
+        let size = CGSize(width: 240, height: 180)
+        let host = HostedViewWindow(AttachmentMenuFixture(state: state), size: size)
+        defer { host.close() }
+        let open = CGPoint(x: size.width / 2, y: size.height - 18)
+
+        host.click(at: open)
+        #expect(await host.settle { state.options != nil })
+        #expect(state.options == [.files, .customEmoji, .poll])
+        let menu = try #require(Self.subview(ComposerSurfaceEventMonitor.MonitorView.self, in: host.window.contentView))
+        let down = try Self.key(125, "\u{F701}", in: host.window)
+        let enter = try Self.key(36, "\r", in: host.window)
+        #expect(menu.onKeyDown(down))
+        #expect(state.highlight == .files)
+        #expect(menu.onKeyDown(down))
+        #expect(state.highlight == .customEmoji)
+        #expect(menu.onKeyDown(enter))
+        #expect(await host.settle { state.actions == [.customEmoji] && state.options == nil })
+        #expect(state.chosen == nil)
+
+        host.click(at: open)
+        #expect(await host.settle { state.options != nil })
+        let reopened = try #require(
+            Self.subview(ComposerSurfaceEventMonitor.MonitorView.self, in: host.window.contentView))
+        #expect(reopened.onKeyDown(down))
+        #expect(!reopened.onKeyDown(try Self.key(36, "\r", modifiers: .shift, in: host.window)))
+        #expect(await host.settle { state.options == nil })
+        #expect(state.actions == [.customEmoji])
+    }
+
+    @Test func floatingEmojiPickerClearsSearchBeforeDismissingWithoutAnInsertion() async throws {
+        let state = EmojiPanelState()
+        let size = CGSize(width: 700, height: 600)
+        let host = HostedViewWindow(EmojiPanelFixture(state: state), size: size)
+        defer { host.close() }
+
+        state.isOpen = true
+        #expect(await host.settle { host.window.childWindows?.isEmpty == false })
+        let panel = try #require(host.window.childWindows?.first)
+        #expect(panel.parent === host.window)
+        #expect(host.window.frame.insetBy(dx: -1, dy: -1).contains(panel.frame))
+        let escape = try Self.key(53, "\u{1B}", in: panel)
+        #expect(await host.settle { panel.firstResponder is NSTextView })
+        let search = try #require(panel.firstResponder as? NSTextView)
+        search.insertText("party", replacementRange: search.selectedRange())
+        #expect(search.string == "party")
+        NSApp.sendEvent(escape)
+        #expect(
+            await host.settle {
+                guard let currentSearch = Self.subview(NSTextField.self, in: panel.contentView) else { return false }
+                return currentSearch.stringValue.isEmpty
+            })
+        #expect(state.isOpen)
+        NSApp.sendEvent(escape)
+        #expect(await host.settle { !state.isOpen })
+        #expect(host.window.childWindows?.isEmpty != false)
+        #expect(state.insertions.isEmpty)
+    }
+
+    @Test func stagedRecordingIgnoresReturnAndOnlySendsOnItsOwnButton() async throws {
+        var sent = 0
+        var discarded = 0
+        let take = PendingMediaAttachment(
+            fileName: "voice-note.m4a", mediaType: "audio/mp4", data: Data([0]), dim: nil,
+            durationSeconds: 4, waveformSamples: [0.2, 0.7, 0.4], isVoiceMessage: true)
+        let size = CGSize(width: 440, height: 56)
+        let host = HostedViewWindow(
+            VoiceMessageDraftComposerView(
+                attachment: take, isSending: false, canSend: true, sendHelp: L10n.string("Send"),
+                onDiscard: { discarded += 1 }, onSend: { sent += 1 }
+            )
+            .frame(width: size.width), size: size)
+        defer { host.close() }
+        host.window.makeFirstResponder(host.window.contentView)
+        let enter = try Self.key(36, "\r", in: host.window)
+        #expect(!host.window.performKeyEquivalent(with: enter))
+        #expect(sent == 0)
+        host.click(at: CGPoint(x: size.width - 18, y: size.height / 2))
+        #expect(await host.settle { sent == 1 })
+        #expect(discarded == 0)
+    }
+
+    @Test func choosingBetweenTwoMembersNamedAlexInsertsTheSelectedAccount() async throws {
+        let candidates = ["1", "2"].map { id in
+            ComposerMentionCandidate(
+                details: GroupMemberDetailsFfi(
+                    memberIdHex: String(repeating: id, count: 64), account: nil, local: false,
+                    isAdmin: false, isSelf: false, npub: "npub1-member-\(id)", displayName: "Alex"))
+        }
+        let editor = NSTextView()
+        editor.string = "Hi @Al"
+        let scope = WorkspaceState.ComposerDraftKey(accountId: "account", chatId: "group")
+        let context = ComposerMentionContext(query: "Al", tokenRange: NSRange(location: 3, length: 3))
+        let coordinator = ComposerMessageTextViewRepresentable.Coordinator(
+            text: .constant(editor.string), measuredHeight: .constant(0), mentionSelections: .constant([]),
+            mentionContextScope: scope, onPasteMedia: { _ in }, onSend: {})
+        let size = CGSize(width: 300, height: ComposerMentionPickerMetrics.height(forRows: 2))
+        let host = HostedViewWindow(
+            ComposerMentionPicker(candidates: candidates, highlightedIndex: 0, onHighlight: { _ in }) { candidate in
+                coordinator.insertMentionIfNeeded(
+                    ComposerMentionInsertion(scope: scope, context: context, candidate: candidate), into: editor)
+            }, size: size)
+        defer { host.close() }
+        host.click(at: CGPoint(x: 90, y: size.height - ComposerMentionPickerMetrics.rowHeight / 2))
+        #expect(await host.settle { editor.string == "Hi @Alex " })
+        #expect(ComposerMentionMarkerStore.selections(in: editor).map(\.npub) == [candidates[1].npub])
+    }
+
+    private static func key(
+        _ code: UInt16, _ text: String, modifiers: NSEvent.ModifierFlags = [], in window: NSWindow
+    ) throws -> NSEvent {
+        try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: modifiers,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code))
+    }
+
+    private static func subview<T: NSView>(_ type: T.Type, in root: NSView?) -> T? {
+        guard let root else { return nil }
+        if let match = root as? T { return match }
+        return root.subviews.lazy.compactMap { subview(type, in: $0) }.first
+    }
+}
+
+@MainActor @Observable private final class AttachmentMenuState {
+    var options: [ComposerAttachmentOption]?
+    var chosen: ComposerAttachmentOption?
+    var highlight: ComposerAttachmentOption?
+    var actions: [ComposerAttachmentOption] = []
+
+    func close() {
+        highlight = nil
+        options = nil
+    }
+}
+
+private struct AttachmentMenuFixture: View {
+    @Bindable var state: AttachmentMenuState
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Spacer()
+            if let options = state.options {
+                ComposerAttachmentPanel(
+                    options: options, highlighted: $state.highlight,
+                    onSelect: {
+                        state.close()
+                        state.chosen = $0
+                    }, onClose: state.close)
+            }
+            ComposerAttachmentMenu(
+                giphyAPIKey: nil, isDisabled: false, onAttachFiles: { state.actions.append(.files) }, sendGIF: { _ in },
+                onCustomEmoji: { state.actions.append(.customEmoji) }, onCreatePoll: { state.actions.append(.poll) },
+                menuRequest: $state.options, chosenOption: $state.chosen, closeMenu: state.close)
+        }
+        .frame(width: 240, height: 180)
+    }
+}
+
+@MainActor @Observable private final class EmojiPanelState {
+    var isOpen = false
+    var insertions: [String] = []
+}
+
+private struct EmojiPanelFixture: View {
+    let state: EmojiPanelState
+
+    var body: some View {
+        VStack {
+            Spacer()
+            ComposerGlassWindow(isPresented: state.isOpen, pageOpacity: 0.9, onOutsideClick: { state.isOpen = false }) {
+                ChatEmojiPicker(quickReactions: ["🐾"], onEditQuickReactions: {}, onDismiss: { state.isOpen = false }) {
+                    state.insertions.append($0)
+                }
+            }
+            .frame(width: 330, height: 350)
+        }
+        .frame(width: 700, height: 600)
+    }
+}

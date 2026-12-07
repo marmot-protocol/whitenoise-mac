@@ -38,6 +38,13 @@ nonisolated struct ChatEmojiCatalog: Sendable {
         entriesByGroup[group] ?? []
     }
 
+    /// Settings can hold a variant the bundled catalog does not list.
+    func quickReactions(from configured: [String]) -> [ChatEmojiCatalogEntry] {
+        configured.map { emoji in
+            lookup[emoji] ?? ChatEmojiCatalogEntry(emoji: emoji, name: emoji, group: 0, keywords: [])
+        }
+    }
+
     func recents(from emojiOrder: [String]) -> [ChatEmojiCatalogEntry] {
         emojiOrder.compactMap { lookup[$0] }
     }
@@ -222,7 +229,7 @@ private enum ChatEmojiRailSelection: Hashable {
 private let chatEmojiGridCoordinateSpace = "chatEmojiGrid"
 
 /// Works out the rail's section from where every drawn section sits in the grid, on each scroll
-/// step (M-194): the section spanning a line just inside the grid's top edge, and at the end of the
+/// step: the section spanning a line just inside the grid's top edge, and at the end of the
 /// grid, where the last sections can never reach the top, the last one in view. A rail tap pins its
 /// section there until the grid scrolls away from the end. Earlier the sections reported only as
 /// they crossed the top line, so the rail stuck on a section a fast scroll skipped past, and at the
@@ -240,7 +247,9 @@ private final class ChatEmojiRailTracker {
         let maxY: CGFloat
     }
 
-    private static let topLine: CGFloat = 1
+    /// The first section starts below the fade at rest. Track the first unobscured point.
+    static let topFade: CGFloat = 6
+    private static let topLine = topFade + 1
 
     private var entries: [String: Entry] = [:]
     private var viewportHeight: CGFloat = 0
@@ -251,6 +260,11 @@ private final class ChatEmojiRailTracker {
 
     func sectionMoved(key: String, section: ChatEmojiRailSelection, order: Int, frame: CGRect) {
         entries[key] = Entry(section: section, order: order, minY: frame.minY, maxY: frame.maxY)
+        resolve()
+    }
+
+    func remove(key: String) {
+        entries.removeValue(forKey: key)
         resolve()
     }
 
@@ -320,6 +334,7 @@ struct ChatEmojiPicker: View {
 
     @StateObject private var model = ChatEmojiPickerModel()
     @State private var query = ""
+    @State private var searchFieldID = UUID()
     /// The rail's section, from `railTracker`; nil until it has one, when the rail highlights the
     /// first section shown.
     @State private var visibleSection: ChatEmojiRailSelection?
@@ -362,6 +377,7 @@ struct ChatEmojiPicker: View {
                             text: $query,
                             focusOnAppear: true
                         )
+                        .id(searchFieldID)
                         .padding(.horizontal, ChatEmojiPickerMetrics.inset)
                         .padding(.top, ChatEmojiPickerMetrics.inset)
                         // The grid's own top margin and fade make up the rest of the gap.
@@ -393,10 +409,8 @@ struct ChatEmojiPicker: View {
                             )
                         }
                     }
-                    // Once the catalog has drawn its sections, a picker opened for the custom emoji
-                    // scrolls to them.
-                    .onChange(of: model.catalog.entries.isEmpty) { _, isEmpty in
-                        guard startsAtCustomEmoji, !isEmpty, !didScrollToStart else { return }
+                    .onChange(of: canScrollToCustomEmoji, initial: true) { _, available in
+                        guard startsAtCustomEmoji, available, !didScrollToStart else { return }
                         didScrollToStart = true
                         DispatchQueue.main.async {
                             proxy.scrollTo(ChatEmojiRailSelection.custom.scrollID, anchor: .top)
@@ -405,9 +419,6 @@ struct ChatEmojiPicker: View {
                     }
                 }
                 .pickerEscapeHandler(handleEscape)
-                // In the composer's glass window, Escape arrives as the window's cancel command,
-                // which the shortcut above never sees.
-                .onExitCommand(perform: handleEscape)
             }
         }
         .frame(width: ChatEmojiPickerMetrics.width, height: ChatEmojiPickerMetrics.height)
@@ -431,7 +442,8 @@ struct ChatEmojiPicker: View {
         }
         // A query replaces the sections and clearing it rebuilds them at the top, so the rail starts
         // again from the first section until the grid reports otherwise.
-        .onChange(of: query) { railTracker.reset() }
+        .onChange(of: isShowingSections) { railTracker.reset() }
+        .onChange(of: isBrowsingEmojiSets) { railTracker.reset() }
         .onAppear {
             railTracker.onChange = { visibleSection = $0 }
         }
@@ -441,6 +453,9 @@ struct ChatEmojiPicker: View {
     private func handleEscape() {
         if !query.isEmpty {
             query = ""
+            // AppKit can keep displaying the discarded text while its field editor owns focus.
+            // Reopen this empty search with its ordinary first-responder behavior.
+            searchFieldID = UUID()
         } else if let onDismiss {
             onDismiss()
         } else {
@@ -456,6 +471,10 @@ struct ChatEmojiPicker: View {
     /// are still recorded against the whole history.
     private var shownRecentEmoji: [String] {
         recentExclusions.isEmpty ? recentEmoji : recentEmoji.filter { !recentExclusions.contains($0) }
+    }
+
+    private var canScrollToCustomEmoji: Bool {
+        !model.catalog.entries.isEmpty && isShowingSections && railSections.contains(.custom)
     }
 
     /// The rail's jumps, only to sections the grid actually shows, in the grid's order.
@@ -513,7 +532,7 @@ private struct ChatEmojiGridContent: View {
                         if trimmed.isEmpty {
                             if let onEditQuickReactions, !quickReactions.isEmpty {
                                 ChatEmojiQuickReactionsSection(
-                                    entries: model.catalog.recents(from: quickReactions),
+                                    entries: model.catalog.quickReactions(from: quickReactions),
                                     disabledEmoji: disabledEmoji,
                                     onEdit: onEditQuickReactions,
                                     onPick: onPickStandard
@@ -542,7 +561,8 @@ private struct ChatEmojiGridContent: View {
                                         disabledEmoji: disabledEmoji, onPick: onPickCustom
                                     )
                                     .reportsFrame(
-                                        .custom, key: "custom-\(group.id)", order: 100 + index, to: railTracker)
+                                        .custom, key: "custom-\(group.id)", order: 100 + index, to: railTracker
+                                    )
                                     // The rail's Custom Emoji control scrolls to the first group.
                                     .id(group.id == groups.first?.id ? "custom" : "custom-\(group.id)")
                                 }
@@ -562,7 +582,8 @@ private struct ChatEmojiGridContent: View {
                                 )
                                 .reportsFrame(
                                     .category(category.id), key: "category-\(category.id)", order: 1000 + index,
-                                    to: railTracker)
+                                    to: railTracker
+                                )
                                 .id("category-\(category.id)")
                             }
                         } else if !standardMatches.isEmpty {
@@ -577,7 +598,7 @@ private struct ChatEmojiGridContent: View {
                     .padding(.horizontal, ChatEmojiPickerMetrics.inset)
                 }
                 // Rows dissolve under the search field and above the rail rather than being cut.
-                .pickerScrollEdgeFade()
+                .pickerScrollEdgeFade(top: ChatEmojiRailTracker.topFade)
                 .coordinateSpace(.named(chatEmojiGridCoordinateSpace))
                 .onScrollGeometryChange(for: ChatEmojiGridScroll.self) { geometry in
                     ChatEmojiGridScroll(
@@ -658,7 +679,7 @@ private struct ChatEmojiEditQuickReactionsCell: View {
         let title = L10n.string("Edit Quick Reactions in Settings")
         Button(action: action) {
             // An outlined symbol with the composer controls' circular wash under the pointer, so it
-            // reads as a control beside the emoji, like Emoji, Voice and Dictate (M-195).
+            // reads as a control beside the emoji, like Emoji, Voice and Dictate.
             // Drawn at the emoji's own size (24 pt) so it lines up with the row.
             Image(systemName: "ellipsis.circle")
                 .font(.system(size: 22))
@@ -826,6 +847,7 @@ extension View {
         } action: { frame in
             tracker.sectionMoved(key: key, section: section, order: order, frame: frame)
         }
+        .onDisappear { tracker.remove(key: key) }
     }
 }
 
@@ -875,4 +897,3 @@ private struct ChatEmojiRailButton: View {
         onPick: { _ in }
     )
 }
-

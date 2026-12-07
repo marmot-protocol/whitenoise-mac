@@ -1114,7 +1114,7 @@ nonisolated struct MessageReplyContext: Hashable {
 nonisolated struct MessageEditContext: Hashable {
     let targetMessageId: String
     let senderName: String
-    let originalBody: String
+    let originalWireBody: String
     let preservedDraft: String
     let preservedMentionSelections: [ComposerMentionSelection]
     let preservedReplyContext: MessageReplyContext?

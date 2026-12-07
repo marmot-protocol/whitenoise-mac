@@ -28,7 +28,7 @@
                 return DictationSession(
                     finish: {
                         feed.cancel()
-                        return DictationResult(text: words.joined(separator: " "), isComplete: true)
+                        return DictationResult(text: transcript.text, isComplete: true)
                     },
                     cancel: { feed.cancel() }
                 )

@@ -435,21 +435,13 @@ private struct StickerPackBrowserPage: View {
                         footer: L10n.string("Paste a Sonar sticker pack link or an naddr.")
                     ) {
                         HStack(spacing: 8) {
-                            // The pickers' capsule field, without the magnifying glass: this takes a
-                            // link rather than searching.
-                            PickerSearchField(
-                                prompt: L10n.string("Sticker pack link"),
-                                text: $link,
-                                showsSearchIcon: false,
-                                accessibilityIdentifier: "stickers.link"
-                            )
-                            .onSubmit(lookUp)
+                            TextField(L10n.string("Sticker pack link"), text: $link)
+                                .textFieldStyle(.roundedBorder)
+                                .onSubmit(lookUp)
+                                .accessibilityIdentifier("stickers.link")
                             Button(L10n.string("Open Link"), action: lookUp)
                                 .wnSecondaryButtonStyle()
-                                // A regular capsule, the field's own height and shape beside it.
-                                .wnButtonShape(.capsule)
-                                .buttonBorderShape(.capsule)
-                                .controlSize(.regular)
+                                .controlSize(.small)
                                 .disabled(StickerPackPresentation.lookupInput(link) == nil || lookupRequest != nil)
                         }
                     }

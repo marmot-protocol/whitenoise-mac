@@ -112,12 +112,10 @@ struct ComposerAttachmentMenu: View {
     /// What was chosen in the conversation's menu; the `+` acts on it once the panel has gone,
     /// and clears it.
     @Binding var chosenOption: ComposerAttachmentOption?
+    let closeMenu: () -> Void
 
     @State private var popoverPage: ComposerAttachmentPopoverPage?
-    /// When the panel last closed. A click on the circle's ✕ closes the panel as an outside click
-    /// first; that same click must not open it again.
-    @State private var menuClosedAt = Date.distantPast
-    @State private var anchor = ComposerAttachmentMenuAnchor()
+    var anchor = ComposerControlAnchor()
 
     private var availableOptions: [ComposerAttachmentOption] {
         ComposerAttachmentOption.available(
@@ -130,7 +128,8 @@ struct ComposerAttachmentMenu: View {
 
     var body: some View {
         ComposerAttachmentCircle(
-            anchor: anchor, isDisabled: isDisabled, isMenuOpen: menuRequest != nil, open: toggle)
+            anchor: anchor, isDisabled: isDisabled, isMenuOpen: menuRequest != nil, open: toggle
+        )
         .popover(
             isPresented: Binding(
                 get: { popoverPage != nil },
@@ -150,25 +149,21 @@ struct ComposerAttachmentMenu: View {
             }
         }
         .onChange(of: isDisabled) { _, disabled in
-            if disabled { menuRequest = nil }
-        }
-        .onChange(of: menuRequest == nil) { _, closed in
-            if closed { menuClosedAt = Date() }
+            if disabled { closeMenu() }
         }
         .onChange(of: chosenOption) { _, option in
             guard let option else { return }
             chosenOption = nil
-            // Once the panel has gone, so a picker or panel never opens over it still fading.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) { select(option) }
+            guard !isDisabled, availableOptions.contains(option) else { return }
+            select(option)
         }
     }
 
     private func toggle() {
         guard menuRequest == nil else {
-            withAnimation(.snappy(duration: 0.24)) { menuRequest = nil }
+            closeMenu()
             return
         }
-        guard Date().timeIntervalSince(menuClosedAt) > 0.35 else { return }
         open()
     }
 
@@ -214,7 +209,7 @@ struct ComposerAttachmentMenu: View {
 /// The `+`'s 36 pt glass circle, the size of the one-line field beside it. While the menu is
 /// open the `+` turns into a ✕ in place, which closes it (M-191).
 private struct ComposerAttachmentCircle: View {
-    let anchor: ComposerAttachmentMenuAnchor
+    let anchor: ComposerControlAnchor
     let isDisabled: Bool
     let isMenuOpen: Bool
     let open: () -> Void
@@ -232,7 +227,7 @@ private struct ComposerAttachmentCircle: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .background(ComposerAttachmentMenuAnchorView(anchor: anchor))
+        .background(ComposerControlAnchorView(anchor: anchor))
         .disabled(isDisabled)
         .help(title)
         .accessibilityLabel(title)
@@ -246,7 +241,9 @@ private struct ComposerAttachmentCircle: View {
                 .background {
                     Circle()
                         .fill(.regularMaterial)
-                        .overlay { Circle().strokeBorder(Color(nsColor: .separatorColor).opacity(0.5), lineWidth: 0.75) }
+                        .overlay {
+                            Circle().strokeBorder(Color(nsColor: .separatorColor).opacity(0.5), lineWidth: 0.75)
+                        }
                 }
         }
     }
@@ -270,6 +267,7 @@ struct ComposerAttachmentPanel: View {
     @Binding var highlighted: ComposerAttachmentOption?
     let onSelect: (ComposerAttachmentOption) -> Void
     let onClose: () -> Void
+    var opener: ComposerControlAnchor? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -292,7 +290,7 @@ struct ComposerAttachmentPanel: View {
         .frame(width: ComposerAttachmentPanelMetrics.width, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .background {
-            ComposerSurfaceEventMonitor(onOutsideClick: onClose, onKeyDown: handleKey)
+            ComposerSurfaceEventMonitor(onOutsideClick: onClose, opener: opener, onKeyDown: handleKey)
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.string("Add attachment"))
@@ -302,6 +300,7 @@ struct ComposerAttachmentPanel: View {
     }
 
     private func handleKey(_ event: NSEvent) -> Bool {
+        if let editor = event.window?.firstResponder as? NSTextView, editor.hasMarkedText() { return false }
         switch event.keyCode {
         case ComposerSurfaceKey.escape:
             onClose()
@@ -310,6 +309,10 @@ struct ComposerAttachmentPanel: View {
         case ComposerSurfaceKey.downArrow:
             moveHighlight(by: 1)
         case ComposerSurfaceKey.returnKey, ComposerSurfaceKey.enter:
+            if event.modifierFlags.contains(.shift) {
+                onClose()
+                return false
+            }
             guard let highlighted else { return true }
             onSelect(highlighted)
         default:
@@ -322,11 +325,16 @@ struct ComposerAttachmentPanel: View {
 
     private func moveHighlight(by step: Int) {
         guard !options.isEmpty else { return }
-        guard let highlighted, let index = options.firstIndex(of: highlighted) else {
-            self.highlighted = step > 0 ? options.first : options.last
-            return
+        let index: Int
+        if let highlighted, let current = options.firstIndex(of: highlighted) {
+            index = min(max(current + step, 0), options.count - 1)
+        } else {
+            index = step > 0 ? 0 : options.count - 1
         }
-        self.highlighted = options[min(max(index + step, 0), options.count - 1)]
+        let next = options[index]
+        guard highlighted != next else { return }
+        highlighted = next
+        AccessibilityNotification.Announcement(L10n.string(next.titleKey)).post()
     }
 }
 
@@ -377,8 +385,13 @@ private struct ComposerAttachmentPanelRow: View {
 
 /// Holds the AppKit view the `+` menu is positioned from, and builds and runs the menu.
 @MainActor
-private final class ComposerAttachmentMenuAnchor {
+final class ComposerControlAnchor {
     weak var view: NSView?
+
+    func contains(_ event: NSEvent) -> Bool {
+        guard let view, let window = view.window, event.window === window else { return false }
+        return view.bounds.contains(view.convert(event.locationInWindow, from: nil))
+    }
 
     /// Between the control's top edge and the menu's bottom edge.
     private static let gap: CGFloat = 6
@@ -445,8 +458,8 @@ private final class ComposerAttachmentMenuTarget: NSObject {
 }
 
 /// A zero-content view behind the `+` control, so the menu can be positioned from its frame.
-private struct ComposerAttachmentMenuAnchorView: NSViewRepresentable {
-    let anchor: ComposerAttachmentMenuAnchor
+struct ComposerControlAnchorView: NSViewRepresentable {
+    let anchor: ComposerControlAnchor
 
     func makeNSView(context: Context) -> NSView {
         let view = NSView(frame: .zero)
@@ -476,7 +489,7 @@ private enum ComposerAttachmentPopoverPage {
             onCustomEmoji: {},
             onCreatePoll: {},
             menuRequest: .constant(nil),
-            chosenOption: .constant(nil)
+            chosenOption: .constant(nil), closeMenu: {}
         )
         ComposerAttachmentMenu(
             giphyAPIKey: nil,
@@ -484,7 +497,7 @@ private enum ComposerAttachmentPopoverPage {
             onAttachFiles: {},
             sendGIF: { _ in },
             menuRequest: .constant(nil),
-            chosenOption: .constant(nil)
+            chosenOption: .constant(nil), closeMenu: {}
         )
     }
     .padding()
