@@ -8,6 +8,7 @@
 
 import Foundation
 import MarmotKit
+import SwiftUI
 import Testing
 import UniformTypeIdentifiers
 
@@ -526,9 +527,23 @@ struct SignOutSheetExitTests: WorkspaceTestSupport {
         await state.bootstrap()
         let active = try #require(state.activeAccount)
 
-        await state.signOutAccount(active)
+        let host = HostedViewWindow(
+            SignOutSheet(account: active)
+                .environment(state)
+                .environment(SessionState())
+                .environment(settings),
+            size: CGSize(width: 380, height: 480))
+        defer { host.close() }
+        let submit = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: host.window.windowNumber, context: nil, characters: "\r",
+                charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
 
-        #expect(settings.lastError != nil)
+        #expect(host.window.performKeyEquivalent(with: submit))
+        #expect(await host.settle { settings.lastError == RelayListReadFailed().errorDescription })
+        #expect(runtime.signedOutAccountRefs == [active.accountRef])
+        #expect(runtime.removedAccountRefs.isEmpty)
         #expect(state.activeAccountId == "Desktop Account")
         #expect(!SignOutSheet.exitSucceeded(for: active, wipedLocalData: false, in: state.accounts))
     }
