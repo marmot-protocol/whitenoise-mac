@@ -34,6 +34,27 @@ struct MessengerCommandContext {
         return chat
     }
 
+    var isInspectorOpen: Bool {
+        workspace.isGroupDetailsPresented || workspace.contactDetailsTarget != nil
+    }
+
+    /// Menu commands request the destination explicitly. The native inspector binding also
+    /// receives automatic split-view reveals caused by resizing, which must leave Chat Info closed.
+    func toggleInspector(for chatID: String) {
+        guard activeChat(matching: chatID) != nil, !workspace.isTimelineSelectionMode else { return }
+        if isInspectorOpen {
+            var transaction = Transaction(animation: nil)
+            transaction.disablesAnimations = true
+            InspectorCollapse.collapseNow(in: NSApp.keyWindow)
+            withTransaction(transaction) { workspace.closeGroupDetails() }
+        } else {
+            Task {
+                guard let chat = activeChat(matching: chatID), !workspace.isTimelineSelectionMode else { return }
+                await workspace.showGroupDetails(for: chat)
+            }
+        }
+    }
+
     func newChat() {
         guard isAvailable, !workspace.isNewChatComposerVisible else { return }
         workspace.showNewChat()
@@ -214,7 +235,16 @@ struct MessengerCommands: Commands {
             }
         }
         SidebarCommands()
-        InspectorCommands()
+        CommandGroup(after: .sidebar) {
+            let chatID = messenger?.workspace.selectedChat?.id
+            Button(
+                L10n.string(messenger?.isInspectorOpen == true ? "Hide Inspector" : "Show Inspector", locale: locale)
+            ) {
+                if let chatID { messenger?.toggleInspector(for: chatID) }
+            }
+            .keyboardShortcut("i", modifiers: [.control, .command])
+            .disabled(!canUseMessenger || chatID == nil || messenger?.workspace.isTimelineSelectionMode == true)
+        }
         CommandMenu(L10n.string("Conversation", locale: locale)) {
             if let messenger, let conversation, conversation.accountID == messenger.accountID,
                 let chat = messenger.activeChat(matching: conversation.chatID)
@@ -343,20 +373,8 @@ struct ConversationMenuItems: View {
             )
         )
 
-        let isInspectorOpen = workspace.isGroupDetailsPresented || workspace.contactDetailsTarget != nil
-        Button(L10n.string(isInspectorOpen ? "Hide Chat Info" : "Show Chat Info", locale: locale)) {
-            if isInspectorOpen {
-                // At once, not sliding: the pane's content is gone on the first frame of a slide (M-148).
-                var transaction = Transaction(animation: nil)
-                transaction.disablesAnimations = true
-                InspectorCollapse.collapseNow(in: NSApp.keyWindow)
-                withTransaction(transaction) { workspace.closeGroupDetails() }
-            } else {
-                Task {
-                    guard isCurrent() else { return }
-                    await workspace.showGroupDetails(for: chat)
-                }
-            }
+        Button(L10n.string(messenger.isInspectorOpen ? "Hide Chat Info" : "Show Chat Info", locale: locale)) {
+            messenger.toggleInspector(for: chat.id)
         }
         .disabled(workspace.isTimelineSelectionMode)
 

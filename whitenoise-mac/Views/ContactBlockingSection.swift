@@ -97,12 +97,13 @@ extension View {
         model: BlockedUsersViewModel?,
         accountID: String,
         reporter: ModerationReporter?,
-        blocksThroughReporter: Bool = false
+        blocksThroughReporter: Bool = false,
+        onFailure: ((String) -> Void)? = nil
     ) -> some View {
         modifier(
             ContactBlockConfirmation(
                 intent: intent, model: model, accountID: accountID, reporter: reporter,
-                blocksThroughReporter: blocksThroughReporter))
+                blocksThroughReporter: blocksThroughReporter, onFailure: onFailure))
     }
 }
 
@@ -112,6 +113,7 @@ private struct ContactBlockConfirmation: ViewModifier {
     let accountID: String
     let reporter: ModerationReporter?
     let blocksThroughReporter: Bool
+    let onFailure: ((String) -> Void)?
 
     func body(content: Content) -> some View {
         content.confirmationDialog(
@@ -139,7 +141,13 @@ private struct ContactBlockConfirmation: ViewModifier {
                     if intent, blocksThroughReporter, let reporter, let reportedAccountId {
                         reporter.startBlocking(accountIdHex: reportedAccountId, reporting: false)
                     } else {
-                        Task { await model?.setBlocked(intent, accountID: accountID) }
+                        Task {
+                            guard let model else { return }
+                            await model.setBlocked(intent, accountID: accountID)
+                            if let onFailure, !Task.isCancelled, model.isBlocked(accountID: accountID) != intent {
+                                onFailure(model.error ?? L10n.string("Please try again."))
+                            }
+                        }
                     }
                 }
             }
