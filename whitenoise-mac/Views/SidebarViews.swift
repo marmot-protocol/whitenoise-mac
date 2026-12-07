@@ -896,8 +896,8 @@ private struct ChatListRows: View {
 
     var body: some View {
         let openChatId: String? = if case .chat(let id) = workspace.selection { id } else { nil }
-        // While the arrow keys walk the results, only the reached result is filled; the open chat's
-        // fill returns when that highlight clears (M-43).
+        // Outside batch selection, the keyboard target takes the open chat’s fill until focus
+        // leaves the results (M-43).
         let filledChatId: String? =
             searchHighlightedChatId == nil && !reachedMessageResult ? openChatId : searchHighlightedChatId
         let isBatchSelectionActive = batchSelection?.isActive == true
@@ -909,7 +909,7 @@ private struct ChatListRows: View {
                 titleHighlight: titleHighlight,
                 selection: rowSelection,
                 selectionAppearance: .resolve(
-                    isOpen: chat.id == filledChatId,
+                    isOpen: !isBatchSelectionActive && chat.id == filledChatId,
                     isContextMenuTarget: chat.id == menus.targetID
                 ),
                 menus: menus
