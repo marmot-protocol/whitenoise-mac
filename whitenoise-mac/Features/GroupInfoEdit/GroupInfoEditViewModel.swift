@@ -1,0 +1,321 @@
+//
+//  GroupInfoEditViewModel.swift
+//  whitenoise-mac
+//
+//  One edit of a group's picture, name and description. Ported from the iOS client's
+//  `GroupInfoEditSheet`, which edits the three together.
+//
+
+import Foundation
+import MarmotKit
+import Observation
+
+/// What editing group info needs from the rest of the app. Installed by the inspector, which owns
+/// the legacy group-details and chat-list state these touch.
+nonisolated struct GroupInfoEditHooks: Sendable {
+    /// Another group commit is running. Saving joins the inspector's one-commit-at-a-time rule
+    /// rather than racing it.
+    var isOtherGroupCommitInFlight: @MainActor () -> Bool = { false }
+    /// A save started (`true`) or finished (`false`), so the inspector can hold its other group
+    /// changes until it is done.
+    var savingDidChange: @MainActor (Bool) -> Void = { _ in }
+    /// Something reached the group. Runs once per save, after the last commit and before the save
+    /// reports back, failed saves included when an earlier part went through. `imageChanged` says
+    /// whether the picture was among the commits, so cached group images can be dropped.
+    var groupDidChange: @MainActor (_ imageChanged: Bool) async -> Void = { _ in }
+}
+
+/// The drafts behind `GroupInfoEditSheet` and the save that publishes them.
+///
+/// The picture, and the name with the description, are separate commits in MDK. Save runs each
+/// part that changed, picture first, and keeps going after a part fails so one refusal does not
+/// throw away an unrelated edit. A part that went through becomes the new starting point: the
+/// sheet stays open on the failure, and a second Save sends only what is still unsaved. Choosing
+/// Wait on an advisory prompt stops the save there instead, since the user asked to hold the group.
+@MainActor
+@Observable
+final class GroupInfoEditViewModel: Identifiable {
+    /// The picture as edited, against what the group has published.
+    enum ImageEdit: Equatable {
+        case unchanged
+        case replaced(GroupDraftImage)
+        case removed
+    }
+
+    /// What the group carries, as far as this edit knows: what it opened with, moved forward by
+    /// each part a save commits.
+    struct Published: Equatable {
+        /// The group's own name; empty for an unnamed group, never the "Unnamed group" placeholder.
+        var name: String
+        var description: String
+        /// MDK's encrypted group image.
+        var hasEncryptedImage: Bool
+        /// A legacy public-URL avatar, which a new picture or Remove also clears.
+        var hasLegacyURLAvatar: Bool
+
+        var hasImage: Bool { hasEncryptedImage || hasLegacyURLAvatar }
+    }
+
+    let id = UUID()
+    let groupIdHex: String
+    var name: String
+    var description: String
+    private(set) var imageEdit: ImageEdit = .unchanged
+    private(set) var published: Published
+    private(set) var isSaving = false
+    /// Why the last save, or the last picture pick, stopped. A partial save names what did go
+    /// through ahead of what did not.
+    private(set) var error: String?
+    /// The sheet is the surface on top while a save runs, so it hosts its own advisory alert.
+    let advisory = GroupChangeAdvisoryPrompter()
+
+    @ObservationIgnored private let accountRef: String
+    @ObservationIgnored private let runtime: any MarmotRuntime
+    @ObservationIgnored private let hooks: GroupInfoEditHooks
+    /// The `.replaced` picture is already the group's image, and only the legacy URL clear after it
+    /// is left. A retry then sends just that clear instead of uploading the picture again.
+    @ObservationIgnored private var isReplacementPublished = false
+
+    init(
+        accountRef: String,
+        groupIdHex: String,
+        published: Published,
+        runtime: any MarmotRuntime,
+        hooks: GroupInfoEditHooks = GroupInfoEditHooks()
+    ) {
+        self.accountRef = accountRef
+        self.groupIdHex = groupIdHex
+        self.published = published
+        self.name = published.name
+        self.description = published.description
+        self.runtime = runtime
+        self.hooks = hooks
+    }
+
+    private var trimmedName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var trimmedDescription: String { description.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var profileChanged: Bool {
+        trimmedName != published.name || trimmedDescription != published.description
+    }
+
+    var imageChanged: Bool {
+        switch imageEdit {
+        case .unchanged: false
+        case .replaced: true
+        case .removed: published.hasImage
+        }
+    }
+
+    var hasChanges: Bool { profileChanged || imageChanged }
+
+    /// A named group cannot be renamed to nothing. An unnamed one stays unnamed with its name
+    /// field empty: `nil` tells MDK to keep the name as it is.
+    var isNameMissing: Bool { trimmedName.isEmpty && !published.name.isEmpty }
+
+    /// Also waits out another group commit. The hook reads observable state, so Save comes back
+    /// on its own once that commit ends.
+    var canSave: Bool { hasChanges && !isSaving && !isNameMissing && !hooks.isOtherGroupCommitInFlight() }
+
+    /// Whether the sheet draws a picture rather than initials.
+    var showsImage: Bool {
+        switch imageEdit {
+        case .unchanged: published.hasImage
+        case .replaced: true
+        case .removed: false
+        }
+    }
+
+    func chooseImage(_ image: GroupDraftImage) {
+        guard !isSaving else { return }
+        imageEdit = .replaced(image)
+        isReplacementPublished = false
+    }
+
+    func removeImage() {
+        guard !isSaving else { return }
+        imageEdit = published.hasImage ? .removed : .unchanged
+        isReplacementPublished = false
+    }
+
+    /// A file pick that failed before the crop editor could open.
+    func reportPickError(_ message: String) {
+        error = message
+    }
+
+    /// The sheet went away, possibly under a running save (an account or chat switch). Declines the
+    /// waiting advisory prompt and any the save would raise later, since the alert went with the
+    /// sheet: the save stops at its next advisory as if the user chose Wait, still reports the
+    /// parts that already went through, and clears `isSaving`.
+    func cancel() {
+        advisory.close()
+    }
+
+    /// Publishes every part that changed. Returns whether all of them went through, so the sheet
+    /// closes only then; otherwise `error` says what is still unsaved and why.
+    func save() async -> Bool {
+        guard hasChanges, !isSaving else { return false }
+        guard !isNameMissing else {
+            error = L10n.string("Group name cannot be empty.")
+            return false
+        }
+        guard !hooks.isOtherGroupCommitInFlight() else {
+            // `canSave` already holds Save back; this covers a press that raced the other commit.
+            error = L10n.string("Another change is still saving. Try again in a moment.")
+            return false
+        }
+        setSaving(true)
+        defer { setSaving(false) }
+        error = nil
+
+        // One consent covers the whole save: the user agreed to this edit, not to each commit.
+        let consents = GroupChangeAdvisoryConsents()
+        // Set by the first commit of a part, so a part that half went through (a new picture
+        // published, the legacy URL clear after it refused) still has the result read back.
+        var imageCommitted = false
+        var profileCommitted = false
+        var failures: [String] = []
+        var stopped = false
+
+        if imageChanged {
+            do {
+                try await saveImage(consents: consents, committed: &imageCommitted)
+            } catch {
+                stopped = record(error, into: &failures)
+            }
+        }
+        if profileChanged, !stopped {
+            do {
+                try await saveProfile(consents: consents)
+                profileCommitted = true
+            } catch {
+                stopped = record(error, into: &failures)
+            }
+        }
+
+        if imageCommitted || profileCommitted {
+            await hooks.groupDidChange(imageCommitted)
+        }
+
+        guard !failures.isEmpty else { return !stopped }
+        let reason = failures.joined(separator: "\n")
+        // Named by what reached the group, so a picture that published before a later step of its
+        // own failed (the legacy URL clear) still reads as saved.
+        switch (imageCommitted, profileCommitted) {
+        case (true, true):
+            error = String(format: L10n.string("Group image, name and description saved. %@"), reason)
+        case (true, false):
+            error = String(format: L10n.string("Group image saved. %@"), reason)
+        case (false, true):
+            error = String(format: L10n.string("Name and description saved. %@"), reason)
+        case (false, false):
+            error = reason
+        }
+        return false
+    }
+
+    private func setSaving(_ saving: Bool) {
+        isSaving = saving
+        hooks.savingDidChange(saving)
+    }
+
+    /// Adds a failure's message, and answers whether the save should stop: the user chose Wait,
+    /// or the sheet went away.
+    private func record(_ error: Error, into failures: inout [String]) -> Bool {
+        switch error {
+        case let declined as GroupChangeAdvisoryDeclined:
+            failures.append(declined.advisory.declinedMessage)
+            return true
+        case is CancellationError:
+            return true
+        default:
+            failures.append(UserFacingError.message(for: error))
+            return false
+        }
+    }
+
+    private func saveImage(consents: GroupChangeAdvisoryConsents, committed: inout Bool) async throws {
+        let accountRef = accountRef
+        let groupIdHex = groupIdHex
+        let runtime = runtime
+        switch imageEdit {
+        case .unchanged:
+            return
+        case .replaced(let draft):
+            if !isReplacementPublished {
+                let attachment = draft.attachment
+                try await perform(consents: consents) {
+                    try await runtime.updateGroupImage(
+                        accountRef: accountRef, groupIdHex: groupIdHex,
+                        plaintext: attachment.data, mediaType: attachment.mediaType)
+                }
+                committed = true
+                published.hasEncryptedImage = true
+                isReplacementPublished = true
+            }
+            if published.hasLegacyURLAvatar {
+                try await clearLegacyURLAvatar(consents: consents)
+                committed = true
+            }
+        case .removed:
+            if published.hasLegacyURLAvatar {
+                try await clearLegacyURLAvatar(consents: consents)
+                committed = true
+            }
+            if published.hasEncryptedImage {
+                try await perform(consents: consents) {
+                    try await runtime.clearGroupImage(accountRef: accountRef, groupIdHex: groupIdHex)
+                }
+                committed = true
+                published.hasEncryptedImage = false
+            }
+        }
+        imageEdit = .unchanged
+        isReplacementPublished = false
+    }
+
+    private func clearLegacyURLAvatar(consents: GroupChangeAdvisoryConsents) async throws {
+        let accountRef = accountRef
+        let groupIdHex = groupIdHex
+        let runtime = runtime
+        try await perform(consents: consents) {
+            try await runtime.updateGroupAvatarUrl(
+                accountRef: accountRef, groupIdHex: groupIdHex, url: nil, dim: nil, thumbhash: nil)
+        }
+        published.hasLegacyURLAvatar = false
+    }
+
+    private func saveProfile(consents: GroupChangeAdvisoryConsents) async throws {
+        let accountRef = accountRef
+        let groupIdHex = groupIdHex
+        let runtime = runtime
+        let name = trimmedName
+        let description = trimmedDescription
+        try await perform(consents: consents) {
+            try await runtime.updateGroupProfile(
+                accountRef: accountRef,
+                groupIdHex: groupIdHex,
+                // Never the "Unnamed group" placeholder: that would publish it, localized, as the
+                // group's real name to everyone.
+                name: name.isEmpty ? nil : name,
+                description: description
+            )
+        }
+        if !name.isEmpty { published.name = name }
+        published.description = description
+    }
+
+    private func perform<Result>(
+        consents: GroupChangeAdvisoryConsents,
+        _ change: () async throws -> Result
+    ) async throws {
+        _ = try await GroupChangeAdvisoryRetry.perform(
+            prompter: advisory,
+            consents: consents,
+            runtime: runtime,
+            accountRef: accountRef,
+            groupIdHex: groupIdHex,
+            change
+        )
+    }
+}

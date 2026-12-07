@@ -132,11 +132,13 @@ nonisolated enum AvatarPalette {
     /// its own: white in Light, and in Dark two steps up from the sidebar's neutral 800, the
     /// lightness of the accents' deep fills.
     static let neutral = AvatarColorSet(
-        fill: Color(nsColor: .wnDynamic(
-            "wn.avatarNeutralFill", light: WNColorRamp.white, dark: WNColorRamp.neutral650)),
+        fill: Color(
+            nsColor: .wnDynamic(
+                "wn.avatarNeutralFill", light: WNColorRamp.white, dark: WNColorRamp.neutral650)),
         // The selection ring, kept well off the fill in both appearances (`AvatarPaletteTests`).
-        border: Color(nsColor: .wnDynamic(
-            "wn.avatarNeutralBorder", light: WNColorRamp.neutral200, dark: WNColorRamp.neutral400)),
+        border: Color(
+            nsColor: .wnDynamic(
+                "wn.avatarNeutralBorder", light: WNColorRamp.neutral200, dark: WNColorRamp.neutral400)),
         content: WNColor.fillContentSecondary)
 
     static var accentCount: Int { accents.count }
@@ -402,18 +404,6 @@ enum MessagesLayout {
     /// slides the text right rather than under the buttons.
     static let windowTrafficLightZoneWidth: CGFloat = 78
     static let chatRowAvatarSize: CGFloat = 38
-    /// The pin disc on a pinned chat's avatar: the unread badge's circle, so the two marks on a
-    /// row are one size.
-    static let chatAvatarPinBadgeSize: CGFloat = WNBadge.Metrics.circleDiameter
-    /// How far the pin disc moves out from the avatar's bottom-trailing corner box so its centre
-    /// lands on the avatar's edge, at the 45° point of the circle, rather than past it.
-    /// Rounded to the half point, so the disc and its glyph land on whole pixels on a Retina
-    /// display: at the exact 2.43 pt the glyph snapped half a pixel off the anti-aliased circle.
-    static var chatAvatarPinBadgeOffset: CGFloat {
-        let radius = chatRowAvatarSize / 2
-        let exact = radius + radius * cos(.pi / 4) - (chatRowAvatarSize - chatAvatarPinBadgeSize / 2)
-        return (exact * 2).rounded() / 2
-    }
     /// The active profile's avatar in Settings' sidebar.
     ///
     /// Deliberately the same value as `chatRowAvatarSize`: those are the app's identity rows, and
@@ -757,17 +747,22 @@ struct MessageBubbleShape: Shape {
 /// ramp step — a translucent mark would take that accent's hue and stop reading as chrome. A mid
 /// gray disc was tried and read low-contrast in both appearances (board round 2026-12-04c).
 struct ChatAvatarPinBadge: View {
+    @Environment(\.displayScale) private var displayScale
+    @ScaledMetric(relativeTo: .caption2) private var diameter = WNBadge.Metrics.circleDiameter
+
     var body: some View {
+        // The overlay is aligned at the avatar's corner. Move the disc's centre to the 45°
+        // point of the avatar's edge and round the displacement to the display's pixel grid.
+        let radius = MessagesLayout.chatRowAvatarSize / 2
+        let exactOffset = diameter / 2 - radius * (1 - cos(.pi / 4))
+        let offset = (exactOffset * displayScale).rounded() / displayScale
         // Fitted by its drawn shape, then nudged down half a point: the pin's head carries its
         // weight, so a box-centred pin reads high in the circle (board round 2026-12-03d).
         WNCenteredSymbol(name: "pin", size: WNBadge.Metrics.symbolSize, opticalOffset: 0.5)
             .foregroundStyle(WNColor.backgroundContentPrimary)
-            .frame(
-                width: MessagesLayout.chatAvatarPinBadgeSize,
-                height: MessagesLayout.chatAvatarPinBadgeSize
-            )
+            .frame(width: diameter, height: diameter)
             .background(WNColor.backgroundPrimary, in: Circle())
-            .offset(x: MessagesLayout.chatAvatarPinBadgeOffset, y: MessagesLayout.chatAvatarPinBadgeOffset)
+            .offset(x: offset, y: offset)
             .accessibilityLabel(L10n.string("Pinned"))
     }
 }

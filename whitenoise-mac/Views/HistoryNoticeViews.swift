@@ -56,10 +56,16 @@ struct AccountHistoryNoticesView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         // On the boxes' text column: the sidebar rows have no inset of their own.
                         // Less the box's outset to the rows' fills (`chatRowFillOutset`).
-                        .padding(.leading, placement == .sidebarRow
-                            ? WNSidebarCallout.textColumnLeading - MessagesLayout.chatRowFillOutset : 0)
-                        .padding(.trailing, placement == .sidebarRow
-                            ? WNSidebarCallout.padding - MessagesLayout.chatRowFillOutset : 0)
+                        .padding(
+                            .leading,
+                            placement == .sidebarRow
+                                ? WNSidebarCallout.textColumnLeading - MessagesLayout.chatRowFillOutset : 0
+                        )
+                        .padding(
+                            .trailing,
+                            placement == .sidebarRow
+                                ? WNSidebarCallout.padding - MessagesLayout.chatRowFillOutset : 0
+                        )
                         .padding(.bottom, placement == .sidebarRow ? WNSidebarCallout.verticalMargin : 0)
                 }
             }

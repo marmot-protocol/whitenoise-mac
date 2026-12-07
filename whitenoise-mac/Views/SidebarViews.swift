@@ -49,6 +49,8 @@ struct ChatListDrawerView: View {
     /// The drawn height of each account notice row, so the list's empty state sits under the
     /// notices instead of over them.
     @State private var noticeRowHeights: [SidebarNoticeRow: CGFloat] = [:]
+    @State private var listHeight: CGFloat = 0
+    @State private var rowMenus = ChatRowMenus()
 
     init(
         model: ChatListViewModel? = nil,
@@ -171,66 +173,9 @@ struct ChatListDrawerView: View {
                         onRowHeightChange: { row, height in noticeRowHeights[row] = height }
                     )
 
-                    ChatListRows(
-                        chats: visibleChats,
-                        archivedIds: listing.archivedIds,
-                        rowSelection: showsBulkControls ? selection : nil
-                    ) { chat in
-                        if isSearching {
-                            search?.setVisibleAnchor(groupIdHex: chat.id)
-                            if chat.id == visibleChats.last?.id { search?.pageForward() }
-                            if chat.id == visibleChats.first?.id { search?.pageBackward() }
-                            return
-                        }
-                        guard filter == .active else { return }
-                        model?.setVisibleWindowAnchor(groupIdHex: chat.id)
-                        if chat.id == visibleChats.last?.id {
-                            Task { await model?.pageWindow(.forward) }
-                        }
-                        if chat.id == visibleChats.first?.id {
-                            Task { await model?.pageWindow(.backward) }
-                        }
-                    }
-
-                    if isSearching, search?.isTruncated == true, search?.hasMoreRows == false {
-                        ChatListSearchTruncatedNote()
-                            .listRowSeparator(.hidden)
-                            .listRowInsets(EdgeInsets(top: 4, leading: 8, bottom: 8, trailing: 8))
-                    }
-                }
-                .listStyle(.sidebar)
-                .textSelection(.disabled)
-                .toolbar {
-                    ToolbarItem(placement: .automatic) {
-                        ChatListFilterMenu()
-                    }
-                    ToolbarItem(placement: .automatic) {
-                        Button(action: openGlobalMessageSearch) {
-                            Label(
-                                L10n.string("Search all messages", locale: locale),
-                                systemImage: "text.magnifyingglass"
-                            )
-                        }
-                        .help(L10n.string("Search all messages", locale: locale))
-                        .accessibilityIdentifier("chat.search.global")
-                    }
-                    // In every filter, Archived included (M-20).
-                    ToolbarItem(placement: .automatic) {
-                        Button {
-                            workspace.showNewChat()
-                        } label: {
-                            Label(L10n.string("New chat", locale: locale), systemImage: "square.and.pencil")
-                        }
-                        .help(L10n.string("New chat", locale: locale))
-                    }
-                }
-                .accessibilityIdentifier(isShowingArchived ? "chat.archived.list" : "chat.list")
-                .overlay {
-                    if visibleChats.isEmpty {
-                        // The notices are the list's first rows, so the empty state is centered in
-                        // the space under them (on the whole list when there are none) and never
-                        // draws over them. Only the failed search's Try Again takes clicks; the
-                        // other states are informational and let clicks through to the notices.
+                    // Keep the empty state under the notices in the same scroll view. A tall
+                    // stack or a short window can scroll all the way to the retry button.
+                    if visibleChats.isEmpty, isSearching || filter != .active || !workspace.hasNoChats {
                         Group {
                             if isSearching, search?.phase != .ready, search?.phase != .failed {
                                 ProgressView()
@@ -266,25 +211,86 @@ struct ChatListDrawerView: View {
                                     case .left:
                                         LeftEmptyDrawerState()
                                     case .active:
-                                        // An account with no chats at all is told so by the detail
-                                        // pane, which has room for the invitation to start one and
-                                        // nothing else to say. Repeating it here left the window
-                                        // holding two notices about the same nothing. When the
-                                        // active drawer is empty only because everything is
-                                        // archived, the detail pane is back to "Select a chat" and
-                                        // this rail is the only place that fact can be stated.
-                                        if !workspace.hasNoChats {
-                                            EmptyDrawerState()
-                                        }
+                                        // A profile with no chats already has its explanation in the
+                                        // detail pane. Here an empty active list means all chats are archived.
+                                        EmptyDrawerState()
                                     }
                                 }
                                 .allowsHitTesting(false)
                             }
                         }
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .padding(.top, noticeRowHeights.values.reduce(0, +))
+                        .frame(
+                            maxWidth: .infinity, minHeight: max(0, listHeight - noticeRowHeights.values.reduce(0, +))
+                        )
+                        .listRowInsets(EdgeInsets())
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                        .selectionDisabled()
+                    }
+
+                    ChatListRows(
+                        chats: visibleChats,
+                        archivedIds: listing.archivedIds,
+                        rowSelection: showsBulkControls ? selection : nil,
+                        menus: rowMenus
+                    ) { chat in
+                        if isSearching {
+                            search?.setVisibleAnchor(groupIdHex: chat.id)
+                            if chat.id == visibleChats.last?.id { search?.pageForward() }
+                            if chat.id == visibleChats.first?.id { search?.pageBackward() }
+                            return
+                        }
+                        guard filter == .active else { return }
+                        model?.setVisibleWindowAnchor(groupIdHex: chat.id)
+                        if chat.id == visibleChats.last?.id {
+                            Task { await model?.pageWindow(.forward) }
+                        }
+                        if chat.id == visibleChats.first?.id {
+                            Task { await model?.pageWindow(.backward) }
+                        }
+                    }
+
+                    if isSearching, search?.isTruncated == true, search?.hasMoreRows == false {
+                        ChatListSearchTruncatedNote()
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(EdgeInsets(top: 4, leading: 8, bottom: 8, trailing: 8))
                     }
                 }
+                .listStyle(.sidebar)
+                .onGeometryChange(for: CGFloat.self) {
+                    $0.size.height
+                } action: {
+                    listHeight = $0
+                }
+                .chatRowMenuShortcut {
+                    if case .chat(let id) = workspace.selection { rowMenus.show(for: id) }
+                }
+                .textSelection(.disabled)
+                .toolbar {
+                    ToolbarItem(placement: .automatic) {
+                        ChatListFilterMenu()
+                    }
+                    ToolbarItem(placement: .automatic) {
+                        Button(action: openGlobalMessageSearch) {
+                            Label(
+                                L10n.string("Search all messages", locale: locale),
+                                systemImage: "text.magnifyingglass"
+                            )
+                        }
+                        .help(L10n.string("Search all messages", locale: locale))
+                        .accessibilityIdentifier("chat.search.global")
+                    }
+                    // In every filter, Archived included (M-20).
+                    ToolbarItem(placement: .automatic) {
+                        Button {
+                            workspace.showNewChat()
+                        } label: {
+                            Label(L10n.string("New chat", locale: locale), systemImage: "square.and.pencil")
+                        }
+                        .help(L10n.string("New chat", locale: locale))
+                    }
+                }
+                .accessibilityIdentifier(isShowingArchived ? "chat.archived.list" : "chat.list")
                 .onChange(of: workspace.searchText) { _, _ in
                     // MDK's search (`ChatListSearchViewModel`) decides which chats match and owns
                     // the progress shown in the list. This legacy search only supplies each
@@ -537,7 +543,9 @@ private struct SidebarAccountNoticeRows: View {
         if let deviceLinking, AccountDeviceWarningsBanner.hasWarnings(deviceLinking) { rows.append(.deviceWarnings) }
         if let historyNotices, !historyNotices.accountNotices.isEmpty { rows.append(.historyNotices) }
         if let recoveryStatus, recoveryStatus.isCatchingUp { rows.append(.catchingUp) }
-        if showsPostLinkNotice, let deviceLinking, deviceLinking.showsPostLinkChatsNotice { rows.append(.postLinkChats) }
+        if showsPostLinkNotice, let deviceLinking, deviceLinking.showsPostLinkChatsNotice {
+            rows.append(.postLinkChats)
+        }
         return rows
     }
 
@@ -668,12 +676,11 @@ private struct LeftEmptyDrawerState: View {
 /// selection instead of rebuilding the drawer's filtered row list.
 private struct ChatListRows: View {
     @Environment(WorkspaceState.self) private var workspace
-    /// The row whose context menu is showing, which wears the selection fill until it closes.
-    @State private var contextMenuChatId: String?
     let chats: [ChatItem]
     let archivedIds: Set<String>
     /// What each row offers for batch selection; `nil` while global message search owns the list.
     let rowSelection: ChatListSelectionViewModel?
+    let menus: ChatRowMenus
     let onRowAppear: (ChatItem) -> Void
 
     var body: some View {
@@ -686,15 +693,9 @@ private struct ChatListRows: View {
                 selection: rowSelection,
                 selectionAppearance: .resolve(
                     isOpen: chat.id == openChatId,
-                    isContextMenuTarget: chat.id == contextMenuChatId
+                    isContextMenuTarget: chat.id == menus.targetID
                 ),
-                onContextMenuTargetChange: { isTarget in
-                    if isTarget {
-                        contextMenuChatId = chat.id
-                    } else if contextMenuChatId == chat.id {
-                        contextMenuChatId = nil
-                    }
-                }
+                menus: menus
             )
             .tag(chat.id)
             // The row draws its own spacing and selection, edge to edge, with no separators.
@@ -714,7 +715,7 @@ private struct ChatSidebarRow: View {
     /// the checkmark observes the selected set on its own.
     let selection: ChatListSelectionViewModel?
     let selectionAppearance: ChatRowSelectionAppearance
-    let onContextMenuTargetChange: (Bool) -> Void
+    let menus: ChatRowMenus
 
     var body: some View {
         let isSelecting = selection?.isActive == true
@@ -734,19 +735,15 @@ private struct ChatSidebarRow: View {
                     searchResult: searchResult
                 )
             }
-            .chatRowSelectionChrome(selectionAppearance, onContextMenuTargetChange: onContextMenuTargetChange)
+            .chatRowSelectionChrome(selectionAppearance)
             // A plain-style button exposes none of its label's text on its own, so without this the
             // row reached Accessibility as an unnamed "button": name, preview and time are read as one.
             .accessibilityElement(children: .combine)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier(isArchived ? "chat.archived.row.\(chat.id)" : "chat.row.\(chat.id)")
-        .contextMenu {
-            // A row's own actions would act on one chat while several are selected; the bar
-            // is where a selection is acted on.
-            if !isSelecting {
-                ChatSidebarRowMenuItems(chat: chat, isArchived: isArchived, selection: selection)
-            }
+        .chatRowContextMenu(for: chat.id, menus: menus, accountID: workspace.activeAccountId, enabled: !isSelecting) {
+            ChatSidebarRowMenuItems(chat: chat, isArchived: isArchived, selection: selection)
         }
     }
 
@@ -959,6 +956,8 @@ struct ChatRowContent: View {
                     .equatable()
                     // Regular figures, as Messages and Mail print them (M-21).
                     .font(.subheadline)
+                    .lineLimit(1)
+                    .layoutPriority(1)
                     .foregroundStyle(.secondary)
                 }
                 HStack(alignment: .top, spacing: 4) {
@@ -1009,10 +1008,14 @@ struct ChatRowContent: View {
             }
             return Self.attributedPreview(for: chat)
         }
-        // A direct chat's title already names the sender.
-        let prefix: Text =
-            !chat.isDirect
-            ? Text(verbatim: "\(searchResult.senderName): ").font(.callout.weight(.semibold)) : Text(verbatim: "")
+        let prefix: Text
+        if chat.isDirect && searchResult.isOutgoing {
+            prefix = Text(verbatim: String(format: L10n.string("You: %@", locale: locale), ""))
+        } else if chat.isDirect {
+            prefix = Text(verbatim: "")
+        } else {
+            prefix = Text(verbatim: "\(searchResult.senderName): ").font(.callout.weight(.semibold))
+        }
         return prefix + SearchMatchHighlightStyle.text(searchResult.snippet)
     }
 
