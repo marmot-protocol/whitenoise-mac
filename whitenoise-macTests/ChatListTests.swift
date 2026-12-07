@@ -4368,6 +4368,47 @@ struct ChatListTests: WorkspaceTestSupport {
         #expect(!runtime.refreshedProfileIds.contains(namedGroupPeer))
     }
 
+    /// The sidebar draws `ChatListViewModel.chats(view:nicknames:)`, so a nickname for the person a
+    /// group-system event is about has to reach the line there, not only through `ChatItem(row:)`.
+    @MainActor
+    @Test func sidebarSystemEventPreviewTakesTheSubjectsNickname() async throws {
+        let account = desktopAccount()
+        let bobId = String(repeating: "b", count: 64)
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroups([messageGroup()])
+        var row = chatListRow(
+            groupIdHex: "group",
+            title: "Test Group",
+            preview: "Admin added",
+            sender: account.accountIdHex,
+            timelineAt: 1_700_000_500,
+            kind: 1210
+        )
+        var event = groupSystemEvent(
+            systemType: "admin_added",
+            text: "Admin added",
+            actorAccountIdHex: account.accountIdHex,
+            subjectAccountIdHex: bobId
+        )
+        event.subjectDisplayName = "Bob"
+        row.lastMessage?.groupSystem = event
+        runtime.installChatListUpdates([.row(trigger: .newLastMessage, row: row)])
+        let model = ChatListViewModel(account: AccountItem(summary: account), runtime: runtime)
+        model.start()
+        defer { model.stop() }
+
+        let template = L10n.string("You made %@ an admin")
+        let published = String(format: template, PeerDisplayText.templateFragment("Bob"))
+        let didProject = await waitFor(attempts: 300) {
+            model.chats(view: .chats, nicknames: .none).first { $0.id == "group" }?.preview == published
+        }
+        #expect(didProject)
+
+        let nicknames = ContactNicknames(ownerAccountIdHex: account.accountIdHex, byContactIdHex: [bobId: "Bobby"])
+        let nicknamed = model.chats(view: .chats, nicknames: nicknames).first { $0.id == "group" }
+        #expect(nicknamed?.preview == String(format: template, PeerDisplayText.templateFragment("Bobby")))
+    }
+
     private static func presentedChatRow(
         _ row: ChatListRowFfi,
         preview: SelectedChatPreviewFfi = .message

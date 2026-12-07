@@ -586,8 +586,8 @@ extension WorkspaceState {
             // covers the just-sent-message case; otherwise the reference keeps its bech32 form.
             mentionNames: cachedMentionNames(groupIdHex: row.groupIdHex),
             // Scoped to the row's own account, not the active one: a delta can still land for a
-            // background account, and private labels are per-account. A memo stamped with the
-            // nickname revision, so this stays one read per row.
+            // background account, and private labels are per-account. It is a memo stamped with
+            // the nickname revision, so this is one read per row.
             nicknames: contactNicknames(forOwnerAccountIdHex: account.accountIdHex)
         )
     }
@@ -699,6 +699,7 @@ extension WorkspaceState {
             preview: current.preview,
             previewAttachmentKind: current.previewAttachmentKind,
             previewAttribution: current.previewAttribution,
+            previewSystemEvent: current.previewSystemEvent,
             updatedAt: current.updatedAt,
             lastMessageAt: current.lastMessageAt,
             avatarSeed: enrichedItem.avatarSeed,
@@ -822,9 +823,7 @@ extension WorkspaceState {
             groupAvatarURL: groupAvatarURL,
             groupImagePayload: groupImagePayload,
             mentionNames: mentionNames,
-            // Scoped to the row's own account, not the active one: a delta can still land for a
-            // background account, and private labels are per-account. A memo stamped with the
-            // nickname revision, so this stays one read per row.
+            // The row's own account's nicknames, for the reason given in `baseChatItem(from:account:)`.
             nicknames: contactNicknames(forOwnerAccountIdHex: account.accountIdHex)
         )
     }

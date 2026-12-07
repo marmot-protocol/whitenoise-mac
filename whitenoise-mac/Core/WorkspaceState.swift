@@ -248,16 +248,6 @@ final class WorkspaceState {
     /// alert surface.
     var chatActionAlert: ChatActionAlert?
     var mutatingChatPreferenceIds: Set<String> = []
-    var isChatListVisible = true
-    /// The user's chosen drawer width, always one of the widths `ChatListWidthPolicy`
-    /// allows. Read `chatListDrawerWidth` for what to actually render — a pane with no
-    /// avatar-only form is floored to the narrowest full width without overwriting the
-    /// preference stored here.
-    var chatListWidth: CGFloat {
-        didSet {
-            UserDefaults.standard.set(Double(chatListWidth), forKey: Self.chatListWidthKey)
-        }
-    }
     var draftText: String {
         get {
             guard let selectedComposerDraftKey else { return "" }
@@ -925,7 +915,6 @@ final class WorkspaceState {
     static let streamingDebugModeKey = "whitenoise.mac.streamingDebugMode"
     static let appearancePreferenceKey = "whitenoise.mac.appearancePreference"
     static let notificationPreviewModeKey = "whitenoise.mac.notificationPreviewMode"
-    static let chatListWidthKey = "whitenoise.mac.chatListWidth"
     static let deliveredNotificationKeyLimit = 256
     static let timelinePageLimit: UInt32 = 100
     /// Upper bound on the materialized live window, matching the runtime's
@@ -1199,9 +1188,6 @@ final class WorkspaceState {
         )
         self.developerMode = UserDefaults.standard.bool(forKey: Self.developerModeKey)
         self.streamingDebugMode = UserDefaults.standard.bool(forKey: Self.streamingDebugModeKey)
-        self.chatListWidth = ChatListWidthPolicy.restored(
-            storedWidth: UserDefaults.standard.object(forKey: Self.chatListWidthKey) as? Double
-        )
         let storedAppearance = UserDefaults.standard.string(forKey: Self.appearancePreferenceKey)
         self.appearancePreference = storedAppearance.flatMap(AppearancePreference.init(rawValue:)) ?? .system
         let storedPreviewMode = UserDefaults.standard.string(forKey: Self.notificationPreviewModeKey)
