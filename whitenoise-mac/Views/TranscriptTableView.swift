@@ -427,12 +427,6 @@ where Row.ID == String {
         let row: Row
         let width: CGFloat
         let height: CGFloat
-        /// The off-screen sizing host's measurement and the width it measured at. A live row's
-        /// height can differ from it (the cell knows state the host does not); when the width
-        /// changes, the row takes the host's change in height, so text reflows in the same frame
-        /// while the cell's own difference is kept.
-        var hostHeight: CGFloat = 0
-        var hostWidth: CGFloat = -1
     }
 
     /// Rows whose live cells reported a new height, re-heighted together on the next turn.
@@ -713,14 +707,10 @@ where Row.ID == String {
         let width = columnWidth
         guard abs(cached.height - height) > 0.5 else {
             if cached.width != width {
-                heights[id] = CachedHeight(
-                    row: cached.row, width: width, height: cached.height,
-                    hostHeight: cached.hostHeight, hostWidth: cached.hostWidth)
+                heights[id] = CachedHeight(row: cached.row, width: width, height: cached.height)
             }
             return
         }
-        // A preview can grow in both the cell and the sizing host without changing the row value.
-        // On the next resize, measure both widths with that content before applying the difference.
         heights[id] = CachedHeight(row: cached.row, width: width, height: height)
         // Next run-loop turn: outside the geometry callback that reported it, so the table does not
         // re-tile in the middle of SwiftUI's update. Every cell that reports in this turn is
@@ -772,11 +762,12 @@ where Row.ID == String {
         let width = columnWidth
         if let cached = heights[row.id] {
             if liveCellIds.contains(row.id), cached.row == row, cached.width != width, width > 0 {
-                let oldHost = cached.hostWidth == cached.width ? cached.hostHeight : measure(row, width: cached.width)
+                // A preview can replace a same-height placeholder without a live geometry report.
+                // Measure both widths with the current content to isolate the effect of the width change.
+                let oldHost = measure(row, width: cached.width)
                 let newHost = measure(row, width: width)
                 let height = max(1, cached.height + newHost - oldHost)
-                heights[row.id] = CachedHeight(
-                    row: row, width: width, height: height, hostHeight: newHost, hostWidth: width)
+                heights[row.id] = CachedHeight(row: row, width: width, height: height)
                 return height
             }
             if liveCellIds.contains(row.id) {
@@ -791,8 +782,7 @@ where Row.ID == String {
             }
         }
         let measured = measure(row, width: width)
-        heights[row.id] = CachedHeight(
-            row: row, width: width, height: measured, hostHeight: measured, hostWidth: width)
+        heights[row.id] = CachedHeight(row: row, width: width, height: measured)
         return measured
     }
 

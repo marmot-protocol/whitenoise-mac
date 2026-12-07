@@ -127,6 +127,27 @@ struct TranscriptTableViewTests {
         #expect(harness.height(of: id) == initialHeight + 120)
     }
 
+    @Test func aSecondResizeKeepsTheHeightWhenAPreviewReplacesItsPlaceholder() throws {
+        let harness = TranscriptTableHarness(rows: TableTestRow.range(0..<80))
+        harness.request(.top(id: "row-20", inset: 0))
+        let id = "row-22"
+        let initial = try #require(harness.height(of: id))
+
+        harness.model.liveOnlyGrowth = [id]
+        let expanded = initial + 50
+        harness.settle(until: { harness.height(of: id) == expanded })
+        harness.resize(width: 440)
+        #expect(harness.height(of: id) == expanded)
+
+        // Replace the cell's placeholder with equally tall content that the sizing host also sees.
+        harness.model.innerGrowth[id] = 50
+        harness.model.liveOnlyGrowth.remove(id)
+        harness.settle()
+        harness.resize(width: 400)
+
+        #expect(harness.height(of: id) == expanded)
+    }
+
     /// A row value change that does not resize the content (a delivery tick, a reaction count on
     /// another row's message, selection mode) must not swap a live cell's height for the sizing
     /// host's: the cell's natural height is unchanged, so it would never report the correction.
