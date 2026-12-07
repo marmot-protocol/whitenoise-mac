@@ -45,25 +45,7 @@ struct GroupDeveloperSection: View {
 
             HStack(spacing: 10) {
                 Button {
-                    guard let client = workspace.client else { return }
-                    let accountId = workspace.activeAccountId
-                    let groupIdHex = snapshot.groupIdHex
-                    memberListModel.copy(
-                        members: snapshot.members.map {
-                            GroupMemberListMember(id: $0.id, npub: $0.npub, isAdmin: $0.isAdmin)
-                        },
-                        client: client,
-                        copyText: { csv in
-                            // The workspace changes before group info's reset runs, so check
-                            // again at the write.
-                            guard workspace.activeAccountId == accountId,
-                                workspace.isGroupDetailsPresented,
-                                workspace.groupDetailsSnapshot?.groupIdHex == groupIdHex
-                            else { return false }
-                            workspace.copyText(csv)
-                            return true
-                        }
-                    )
+                    memberListModel.copy(snapshot: snapshot, workspace: workspace)
                 } label: {
                     Label(L10n.string("Copy Member List"), systemImage: "doc.on.doc")
                 }

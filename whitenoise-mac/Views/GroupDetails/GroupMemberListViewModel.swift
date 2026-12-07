@@ -22,6 +22,29 @@ final class GroupMemberListViewModel {
     private(set) var errorMessage: String?
     @ObservationIgnored private var copyTask: Task<Void, Never>?
 
+    /// Copies `snapshot`'s roster from group info. The workspace can change before group info's
+    /// `reset()` runs, so the write is skipped unless group info still shows this group for the
+    /// same account.
+    func copy(snapshot: GroupDetailsSnapshot, workspace: WorkspaceState) {
+        guard let client = workspace.client else { return }
+        let accountId = workspace.activeAccountId
+        let groupIdHex = snapshot.groupIdHex
+        copy(
+            members: snapshot.members.map {
+                GroupMemberListMember(id: $0.id, npub: $0.npub, isAdmin: $0.isAdmin)
+            },
+            client: client,
+            copyText: { [weak workspace] csv in
+                guard let workspace, workspace.activeAccountId == accountId,
+                    workspace.isGroupDetailsPresented,
+                    workspace.groupDetailsSnapshot?.groupIdHex == groupIdHex
+                else { return false }
+                workspace.copyText(csv)
+                return true
+            }
+        )
+    }
+
     /// Reads each member's stored kind 0 profile (never a nickname) on the FFI queue, then hands
     /// the CSV to `copyText`, which returns whether it reached the pasteboard. A failed read stops
     /// the copy and sets `errorMessage`. Ignored while a copy is running or before the roster has
