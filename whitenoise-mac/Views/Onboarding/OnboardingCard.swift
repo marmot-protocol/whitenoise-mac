@@ -174,6 +174,7 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
         private struct Saved {
             weak var window: NSWindow?
             let frame: NSRect
+            let fullScreenBehavior: NSWindow.CollectionBehavior
             let styleMask: NSWindow.StyleMask
             let titlebarAppearsTransparent: Bool
             let titleVisibility: NSWindow.TitleVisibility
@@ -190,8 +191,6 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
             center.addObserver(
                 self, selector: #selector(refitIfResized(_:)), name: NSWindow.didResizeNotification, object: window)
             center.addObserver(
-                self, selector: #selector(restore(_:)), name: NSWindow.willEnterFullScreenNotification, object: window)
-            center.addObserver(
                 self, selector: #selector(applyWindowStyle(_:)), name: NSWindow.didExitFullScreenNotification,
                 object: window)
             applyWindowStyle()
@@ -202,11 +201,14 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
             saved = Saved(
                 window: window,
                 frame: window.frame,
+                fullScreenBehavior: window.collectionBehavior.intersection(Self.fullScreenBehaviors),
                 styleMask: window.styleMask,
                 titlebarAppearsTransparent: window.titlebarAppearsTransparent,
                 titleVisibility: window.titleVisibility,
                 isMovableByWindowBackground: window.isMovableByWindowBackground
             )
+            window.collectionBehavior = window.collectionBehavior.subtracting(Self.fullScreenBehaviors).union(
+                .fullScreenNone)
             window.styleMask.insert(.fullSizeContentView)
             window.styleMask.remove(.resizable)
             window.titlebarAppearsTransparent = true
@@ -242,12 +244,19 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
             restore()
         }
 
-        @objc private func restore(_ notification: Notification? = nil) {
+        // Only windowed cards opt out of Full Screen. A messenger already in Full Screen stays there.
+        private static let fullScreenBehaviors: NSWindow.CollectionBehavior = [
+            .fullScreenPrimary, .fullScreenAuxiliary, .fullScreenNone,
+        ]
+
+        private func restore() {
             guard let saved, let window = saved.window else { return }
             self.saved = nil
             // Restore only the two flags the card owns. AppKit owns Full Screen and its transitions.
             let ownedStyle: NSWindow.StyleMask = [.fullSizeContentView, .resizable]
             window.styleMask = window.styleMask.subtracting(ownedStyle).union(saved.styleMask.intersection(ownedStyle))
+            window.collectionBehavior = window.collectionBehavior.subtracting(Self.fullScreenBehaviors).union(
+                saved.fullScreenBehavior)
             window.titlebarAppearsTransparent = saved.titlebarAppearsTransparent
             window.titleVisibility = saved.titleVisibility
             window.isMovableByWindowBackground = saved.isMovableByWindowBackground

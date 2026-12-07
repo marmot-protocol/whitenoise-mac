@@ -65,10 +65,17 @@ final class SessionState {
         await updateProductAnalyticsActivity(.accountChanged)
     }
 
+    func signInFromWindow(in workspace: WorkspaceState) async {
+        await signIn(in: workspace) { true }
+    }
+
     func signInForAddProfile(_ sheet: AddProfileSheetModel, in workspace: WorkspaceState, presentationID: UUID) async {
+        await signIn(in: workspace) { sheet.didFinishSignIn(in: workspace, presentationID: presentationID) }
+    }
+
+    private func signIn(in workspace: WorkspaceState, presentSetup: @escaping () -> Bool) async {
         let unlinked = await workspace.login { accountIdHex in
-            guard workspace.activeAccount?.accountIdHex == accountIdHex,
-                sheet.didFinishSignIn(in: workspace, presentationID: presentationID),
+            guard workspace.activeAccount?.accountIdHex == accountIdHex, presentSetup(),
                 let scope = self.accountScope, scope.account.accountIdHex == accountIdHex
             else { return }
             scope.onboarding.resumeAfterCancelledSignIn()

@@ -106,10 +106,11 @@ struct OnboardingSignInView: View {
         guard draft.isSubmittable, !workspace.isAuthenticating else { return }
         let presentationID = addProfile?.presentationID
         Task {
-            if let addProfile, let presentationID {
+            if let addProfile {
+                guard let presentationID else { return }
                 await session.signInForAddProfile(addProfile, in: workspace, presentationID: presentationID)
-            } else if let unlinked = await workspace.login() {
-                session.deviceUnlinks.present(unlinked)
+            } else {
+                await session.signInFromWindow(in: workspace)
             }
         }
     }
