@@ -259,8 +259,9 @@ struct WNSidebarCallout: View {
 
     /// The fields' fill in Light. Dark steps one shade up: `fillSecondary` is neutral 800 there,
     /// the sidebar's own shade, which would leave the box invisible.
-    private static let fill = Color(nsColor: .wnDynamic(
-        "wn.sidebarCalloutFill", light: WNColorRamp.neutral100, dark: WNColorRamp.neutral750))
+    private static let fill = Color(
+        nsColor: .wnDynamic(
+            "wn.sidebarCalloutFill", light: WNColorRamp.neutral100, dark: WNColorRamp.neutral750))
 }
 
 /// A sidebar callout's action (Open Devices): a small borderless text button, monochrome.

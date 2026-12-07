@@ -193,7 +193,8 @@ struct SettingsDevicesStorageRelaysViewTests {
 
         let host = HostedViewWindow(
             PostLinkChatsNoticeBanner(model: model, onOpenDevicesSettings: {})
-                .frame(width: 320),
+                .environment(\.wnCalloutPlacement, .sidebarRow)
+                .frame(width: 320, height: 180, alignment: .top),
             size: CGSize(width: 320, height: 180)
         )
         defer { host.close() }
@@ -205,8 +206,9 @@ struct SettingsDevicesStorageRelaysViewTests {
             Issue.record("Expected snapshot of PostLinkChatsNoticeBanner")
         }
 
-        model.dismissPostLinkChatsNotice()
-        #expect(!model.showsPostLinkChatsNotice)
+        // The 18 pt dismiss control is inside the callout’s top trailing padding.
+        host.click(at: CGPoint(x: 303, y: 25))
+        #expect(await host.settle { !model.showsPostLinkChatsNotice })
         #expect(Self.hostedSize(PostLinkChatsNoticeBanner(model: model, onOpenDevicesSettings: {})).height == 0)
 
         // When MDK reports live chat progress with closed chats, the banner shows the exact counts.
@@ -217,6 +219,7 @@ struct SettingsDevicesStorageRelaysViewTests {
                 onDismiss: {},
                 onOpenDevicesSettings: {}
             )
+            .environment(\.wnCalloutPlacement, .sidebarRow)
             .frame(width: 320),
             size: CGSize(width: 320, height: 180)
         )
