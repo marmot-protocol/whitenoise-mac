@@ -270,6 +270,7 @@ struct NotificationPreviewPicker: View {
             SettingsToggleLabel(title: L10n.string("Preview"))
         }
         .pickerStyle(.radioGroup)
+        .textSelection(.disabled)
         .tint(WNColor.switchOnTint)
         .accessibilityIdentifier("settings.notifications.preview")
     }
