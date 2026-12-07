@@ -1446,7 +1446,12 @@ private struct ConversationView: View {
     private func openBubbleMedia(_ gallery: MessageImageGalleryPresentation) {
         let attachment = gallery.imageAttachments[gallery.initialIndex]
         if attachment.kind == .video {
-            if attachment.localTarget(in: gallery.message) != nil { pendingBubbleMedia = gallery }
+            guard attachment.localTarget(in: gallery.message) != nil else { return }
+            var request = gallery
+            if case .loaded(let download) = workspace.mediaDownloadState(for: gallery.message, attachment: attachment) {
+                request.transcriptVideo = download
+            }
+            pendingBubbleMedia = request
             return
         }
 
@@ -1454,10 +1459,8 @@ private struct ConversationView: View {
         if let target = attachment.localTarget(in: gallery.message), mediaViewer != nil,
             var presentation = SharedMediaViewerPresentation.loaded(target, in: attachmentModel)
         {
-            if case .loaded(let download) = workspace.mediaDownloadStateStore(
-                for: gallery.message, attachment: attachment
-            ).state {
-                presentation.initialPhoto = download.payload
+            if case .loaded(let download) = workspace.mediaDownloadState(for: gallery.message, attachment: attachment) {
+                presentation.initialDownload = download
             }
             openSharedMediaViewer(presentation, clickedIn: gallery.message)
         } else {
@@ -1471,7 +1474,8 @@ private struct ConversationView: View {
         let presentation = await SharedMediaViewerPresentation.opening(target, in: attachmentModel)
         guard !Task.isCancelled, pendingBubbleMedia == gallery else { return }
         pendingBubbleMedia = nil
-        if let presentation, mediaViewer != nil {
+        if var presentation, mediaViewer != nil {
+            presentation.initialDownload = gallery.transcriptVideo
             gallery.inlineVideoPlayer?.pause()
             openSharedMediaViewer(presentation, clickedIn: gallery.message)
         } else {

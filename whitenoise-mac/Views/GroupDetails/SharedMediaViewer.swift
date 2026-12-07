@@ -62,7 +62,7 @@ struct SharedMediaViewerOverlay: View {
 
                 SharedMediaViewerPage(
                     item: selectedItem, model: model,
-                    transcriptPhoto: selectedIndex == presentation.initialIndex ? presentation.initialPhoto : nil,
+                    transcriptDownload: selectedIndex == presentation.initialIndex ? presentation.initialDownload : nil,
                     zoom: $zoom
                 ) { size in
                     if selectedItem.id == pageID { mediaSize = size }
@@ -309,7 +309,7 @@ private struct SharedMediaViewerNavigationButton: View {
 private struct SharedMediaViewerPage: View {
     let item: RetainedAttachmentItem
     let model: AttachmentViewModel
-    let transcriptPhoto: DownloadedMediaPayload?
+    let transcriptDownload: MessageMediaDownload?
     @Binding var zoom: ImageZoomState
     /// The media's own size once it is known, `nil` while it loads or when it fails.
     let onMediaSize: (CGSize?) -> Void
@@ -372,7 +372,7 @@ private struct SharedMediaViewerPage: View {
                 }
             }
         }
-        .task(id: LoadRequest(reference: retainedReference, retryID: retryID)) {
+        .task(id: LoadRequest(reference: transcriptDownload == nil ? retainedReference : nil, retryID: retryID)) {
             await load(downloadingIfNeeded: true)
         }
         .onDisappear(perform: releaseVideo)
@@ -391,14 +391,14 @@ private struct SharedMediaViewerPage: View {
     }
 
     private func load(downloadingIfNeeded: Bool) async {
-        if let transcriptPhoto {
-            phase = .image(transcriptPhoto)
-            onMediaSize(SharedMediaViewerMediaSize.image(transcriptPhoto.data))
-            return
-        }
         guard let target = item.target, let reference = item.reference else {
             phase = .failed
             onMediaSize(nil)
+            return
+        }
+        let attachment = MessageMediaAttachment(id: item.id, reference: reference)
+        if let transcriptDownload {
+            await present(transcriptDownload, attachment: attachment)
             return
         }
         guard let asset = model.localAssetsByTarget[target], let retained = asset.reference else {
@@ -420,43 +420,46 @@ private struct SharedMediaViewerPage: View {
             let bytes = try await model.readRetainedAsset(reference: retained, byteCount: asset.byteCount)
             try Task.checkCancellation()
             let payload = DownloadedMediaPayload(id: "retained:\(retained)", data: bytes)
-            guard item.category == .video else {
-                phase = .image(payload)
-                onMediaSize(SharedMediaViewerMediaSize.image(payload.data))
-                return
-            }
-            let attachment = MessageMediaAttachment(id: item.id, reference: reference)
             let download = MessageMediaDownload(
                 payload: payload,
                 fileName: attachment.fileName,
                 mediaType: attachment.mediaType,
                 sizeBytes: UInt64(payload.byteCount)
             )
-            guard let url = await MessageMediaPlaybackFileStore.fileURL(attachment: attachment, download: download)
-            else {
-                phase = .failed
-                onMediaSize(nil)
-                return
-            }
-            guard !Task.isCancelled else {
-                // Not attached to the page yet, so nothing else would ever remove it.
-                MessageMediaPlaybackFileStore.remove(at: url)
-                return
-            }
-            // A new retained reference reruns this load over a video already on screen.
-            releaseVideo()
-            videoURL = url
-            player = AVPlayer.attachmentPlayer(url: url)
-            phase = .video
-            let size = await SharedMediaViewerMediaSize.video(at: url)
-            guard !Task.isCancelled else { return }
-            onMediaSize(size)
+            await present(download, attachment: attachment)
         } catch is CancellationError {
             return
         } catch {
             phase = .failed
             onMediaSize(nil)
         }
+    }
+
+    private func present(_ download: MessageMediaDownload, attachment: MessageMediaAttachment) async {
+        guard item.category == .video else {
+            phase = .image(download.payload)
+            onMediaSize(SharedMediaViewerMediaSize.image(download.payload.data))
+            return
+        }
+        guard let url = await MessageMediaPlaybackFileStore.fileURL(attachment: attachment, download: download)
+        else {
+            phase = .failed
+            onMediaSize(nil)
+            return
+        }
+        guard !Task.isCancelled else {
+            // Not attached to the page yet, so nothing else would ever remove it.
+            MessageMediaPlaybackFileStore.remove(at: url)
+            return
+        }
+        // A new retained reference reruns this load over a video already on screen.
+        releaseVideo()
+        videoURL = url
+        player = AVPlayer.attachmentPlayer(url: url)
+        phase = .video
+        let size = await SharedMediaViewerMediaSize.video(at: url)
+        guard !Task.isCancelled else { return }
+        onMediaSize(size)
     }
 }
 
