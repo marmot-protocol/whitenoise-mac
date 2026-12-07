@@ -193,7 +193,6 @@ struct SettingsDevicesStorageRelaysViewTests {
 
         var openedDevices = false
         let banner = PostLinkChatsNoticeBanner(model: model, onOpenDevicesSettings: { openedDevices = true })
-            .environment(\.wnCalloutPlacement, .sidebarRow)
             .frame(width: 320)
         let bannerSize = Self.hostedSize(banner)
         let host = HostedViewWindow(banner, size: bannerSize)
@@ -223,7 +222,6 @@ struct SettingsDevicesStorageRelaysViewTests {
                 onDismiss: {},
                 onOpenDevicesSettings: {}
             )
-            .environment(\.wnCalloutPlacement, .sidebarRow)
             .frame(width: 320),
             size: CGSize(width: 320, height: 180)
         )
