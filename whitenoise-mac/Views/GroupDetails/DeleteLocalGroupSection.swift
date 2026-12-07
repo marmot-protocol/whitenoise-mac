@@ -23,7 +23,7 @@ struct DeleteLocalGroupRow: View {
 
     /// What the row does, drawn beneath its title.
     static var caption: String {
-        L10n.string("Removes this group from this device only. Other members aren’t affected.")
+        L10n.string("Delete this conversation locally without notifying the group")
     }
 
     var body: some View {

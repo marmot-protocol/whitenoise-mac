@@ -80,6 +80,24 @@ struct ChatInfoTimerPanelTests {
         #expect(cancels == 1)
     }
 
+    @Test func timerPanelFitsTheAnchorsDisplayAndPrefersBelowTheControl() {
+        let display = CGRect(x: -1_440, y: 80, width: 1_440, height: 900)
+        let panel = CGSize(width: 240, height: 160)
+        let middle = CGRect(x: -800, y: 500, width: 80, height: 30)
+        let bottomLeft = CGRect(x: display.minX, y: display.minY + 2, width: 60, height: 30)
+        let topRight = CGRect(x: display.maxX - 60, y: display.maxY - 30, width: 60, height: 30)
+
+        let centered = ChatInfoFloatingPanel.frame(for: panel, at: middle, visibleFrame: display)
+        #expect(centered.midX == middle.midX)
+        #expect(centered.maxY < middle.minY)
+        let above = ChatInfoFloatingPanel.frame(for: panel, at: bottomLeft, visibleFrame: display)
+        #expect(above.minY > bottomLeft.maxY)
+        #expect(display.contains(above))
+        let below = ChatInfoFloatingPanel.frame(for: panel, at: topRight, visibleFrame: display)
+        #expect(below.maxY < topRight.minY)
+        #expect(display.contains(below))
+    }
+
     private func popups(in view: NSView) -> [NSPopUpButton] {
         if let popup = view as? NSPopUpButton { return [popup] }
         return view.subviews.flatMap { popups(in: $0) }

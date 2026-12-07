@@ -43,10 +43,7 @@ struct MessengerCommandContext {
     func toggleInspector(for chatID: String) {
         guard activeChat(matching: chatID) != nil, !workspace.isTimelineSelectionMode else { return }
         if isInspectorOpen {
-            var transaction = Transaction(animation: nil)
-            transaction.disablesAnimations = true
-            InspectorCollapse.collapseNow(in: NSApp.keyWindow)
-            withTransaction(transaction) { workspace.closeGroupDetails() }
+            InspectorCollapse.closeChatInfo(in: ConversationWindowIdentity.window, workspace: workspace)
         } else {
             Task {
                 guard let chat = activeChat(matching: chatID), !workspace.isTimelineSelectionMode else { return }
