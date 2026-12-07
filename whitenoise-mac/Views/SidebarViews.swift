@@ -484,8 +484,6 @@ extension ChatListDrawerView {
     }
 }
 
-/// Native menu Picker exposing the five real chat-list filters: Chats, Unread, Invites, Archived,
-/// and Left chats (N08, C07, #1037).
 extension View {
     /// The sidebar's foot: the profile switcher, or another bar that takes its slot. The list runs on
     /// under it and fades out just above it, so rows never meet the foot at a hard line.
@@ -541,6 +539,8 @@ extension View {
     }
 }
 
+/// Native menu Picker exposing the five real chat-list filters: Chats, Unread, Invites, Archived,
+/// and Left chats (N08, C07, #1037).
 private struct ChatListFilterMenu: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.locale) private var locale
