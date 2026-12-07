@@ -1570,7 +1570,7 @@ struct MessageBubble: View {
         .background { BubbleBackground(polarity: bubblePolarity, isHighlighted: isActionTarget) }
         .modifier(
             HiddenMessageMetadata(
-                label: showsBubbleMetadata ? nil : hiddenMetadataLabel,
+                label: showsBubbleMetadata ? nil : footerMetadataLabel,
                 help: showsClusterFooter ? "" : hiddenMetadataHelp)
         )
         // The width cap is the row stack's (`MessageRowMaxWidthKey`), so these controls sit on
@@ -1651,8 +1651,8 @@ struct MessageBubble: View {
         message.isDeleted ? bubblePolarity.secondaryContent : bubblePolarity.content
     }
 
-    /// What a hidden footer would have said, kept for VoiceOver.
-    private var hiddenMetadataLabel: String {
+    /// The full spoken metadata, including on grouped rows that show only an expiry pie.
+    private var footerMetadataLabel: String {
         message.metadataLabel(at: timestampReferenceDate, indicator: footerIndicator, locale: timestampLocale)
     }
 
@@ -1734,8 +1734,9 @@ struct MessageBubble: View {
         .font(MessageTypography.footer)
     }
 
+    @ViewBuilder
     private func footerMetadata(tint: Color) -> some View {
-        HStack(spacing: 3) {
+        let metadata = HStack(spacing: 3) {
             if showsClusterFooter, MessageDeliveryMarker.systemImage(for: footerIndicator) != nil {
                 MessageDeliveryMarker(indicator: footerIndicator)
                     // Only a real failure earns the alarm color, and a message some members may lack
@@ -1780,13 +1781,13 @@ struct MessageBubble: View {
             }
         }
         .foregroundStyle(tint)
-        .accessibilityLabel(
-            message.metadataLabel(
-                at: timestampReferenceDate,
-                indicator: footerIndicator,
-                locale: timestampLocale
-            )
-        )
+
+        if !showsClusterFooter && showsBubbleMetadata {
+            // The expiry pie is decorative. In a grouped row it is the footer's only child.
+            metadata.accessibilityRepresentation { Text(verbatim: footerMetadataLabel) }
+        } else {
+            metadata.accessibilityLabel(footerMetadataLabel)
+        }
     }
 }
 
