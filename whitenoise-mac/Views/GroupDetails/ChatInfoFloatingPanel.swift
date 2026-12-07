@@ -76,14 +76,23 @@ final class ChatInfoFloatingPanel {
             }
             return event
         }
-        for name in [NSWindow.didResignKeyNotification, NSWindow.willCloseNotification] {
+        observers.append(
+            NotificationCenter.default.addObserver(
+                forName: NSWindow.didResignKeyNotification, object: parent, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    // The panel taking key from its window is not a reason to close.
+                    guard let self, NSApp.keyWindow !== self.panel else { return }
+                    self.close()
+                }
+            })
+        for (name, object) in [
+            (NSWindow.willCloseNotification, parent as AnyObject),
+            (NSApplication.didResignActiveNotification, NSApplication.shared as AnyObject),
+        ] {
             observers.append(
-                NotificationCenter.default.addObserver(forName: name, object: parent, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated {
-                        // The panel taking key from its window is not a reason to close.
-                        guard let self, NSApp.keyWindow !== self.panel else { return }
-                        self.close()
-                    }
+                NotificationCenter.default.addObserver(forName: name, object: object, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.close() }
                 })
         }
     }

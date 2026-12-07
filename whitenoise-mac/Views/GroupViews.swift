@@ -68,6 +68,7 @@ struct GroupMemberRow: View {
     @State private var showRemoveConfirmation = false
     /// The Block / Unblock question waiting for an answer, as `ContactBlockingSection` holds it.
     @State private var pendingBlockIntent: Bool?
+    @State private var blockFailure: String?
     let member: GroupMemberItem
     var avatar = GroupMemberAvatar()
     /// The account's live block list, for Block User / Unblock User. Nil leaves them out.
@@ -168,7 +169,7 @@ struct GroupMemberRow: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(member.displayName)
-                    .accessibilityHint(L10n.string("Shows this person’s profile"))
+                    .accessibilityHint(L10n.string("View Profile"))
                     .accessibilityIdentifier("group.member.row")
 
                     if items.hasItems, !isMutating {
@@ -203,8 +204,21 @@ struct GroupMemberRow: View {
             intent: $pendingBlockIntent,
             model: blockedUsersModel,
             accountID: member.id,
-            reporter: session.accountScope?.moderationReporter
+            reporter: session.accountScope?.moderationReporter,
+            onFailure: { blockFailure = $0 }
         )
+        .alert(
+            L10n.string("Something went wrong"),
+            isPresented: Binding(
+                get: { blockFailure != nil },
+                set: { if !$0 { blockFailure = nil } }
+            ),
+            presenting: blockFailure
+        ) { _ in
+            Button(L10n.string("OK"), role: .cancel) {}
+        } message: { message in
+            Text(message)
+        }
     }
 }
 
@@ -333,7 +347,7 @@ struct GroupMemberActionItems: View {
                     systemImage: follow.isFollowing ? "person.badge.minus" : "person.badge.plus",
                     action: follow.action
                 )
-                    .disabled(!follow.isEnabled)
+                .disabled(!follow.isEnabled)
             }
 
             if hasContactItems && hasRoleItems {
@@ -352,10 +366,6 @@ struct GroupMemberActionItems: View {
                 Divider()
             }
 
-            if member.canRemove {
-                Button(L10n.string("Remove from Group…"), systemImage: "minus.circle", role: .destructive, action: onRemove)
-            }
-
             if let block {
                 // Unblocking is not destructive, as on the block row.
                 Button(
@@ -365,6 +375,12 @@ struct GroupMemberActionItems: View {
                     action: block.action
                 )
                 .disabled(!block.isEnabled)
+            }
+
+            if member.canRemove {
+                Button(
+                    L10n.string("Remove from Group…"), systemImage: "minus.circle", role: .destructive, action: onRemove
+                )
             }
         }
         .menuLabelIcons()

@@ -228,12 +228,13 @@ struct RetainedMediaTile: View {
     var cornerRadius: CGFloat = 4
     /// Hands the tile to the full-pane viewer, which downloads it if the tile could not.
     let onOpen: (RetainedAttachmentItem) -> Void
-    @State private var image: Image?
-    @State private var actionError: String?
-    /// The automatic request already ran for the current absent state. Covering and uncovering
-    /// the strip restarts the task without anything changing, and must not ask the core again.
-    @State private var hasRequestedWhileAbsent = false
+    private struct LoadedPreview {
+        let reference: String
+        let image: Image
+    }
 
+    @State private var preview: LoadedPreview?
+    @State private var actionError: String?
     /// Decode budget in points for a grid tile, whose side the column decides: a three-column
     /// grid on a wide pane draws tiles well past the strip's size.
     private static let gridPointSize: CGFloat = 320
@@ -246,8 +247,8 @@ struct RetainedMediaTile: View {
                 .aspectRatio(1, contentMode: .fit)
                 .frame(width: sideLength, height: sideLength)
                 .overlay {
-                    if let image {
-                        image.resizable().scaledToFill()
+                    if let preview {
+                        preview.image.resizable().scaledToFill()
                     } else {
                         RetainedMediaTilePlaceholder(
                             item: item,
@@ -256,7 +257,7 @@ struct RetainedMediaTile: View {
                     }
                 }
                 .overlay {
-                    if item.category == .video, image != nil {
+                    if item.category == .video, preview != nil {
                         RetainedVideoPlayBadge()
                     }
                 }
@@ -273,19 +274,11 @@ struct RetainedMediaTile: View {
             case .unknown:
                 return
             case .absent:
-                clearPreview()
-                guard !hasRequestedWhileAbsent else { return }
-                // Marked before the request goes out: covering the tile cancels this task, and a
-                // repeat would move the same demand ahead of other automatic downloads.
-                hasRequestedWhileAbsent = true
+                preview = nil
                 await requestAutomatically()
             case .retained:
                 await loadPreviewIfAvailable()
             }
-        }
-        // Watched while covered too, so bytes that came and went off screen are asked for again.
-        .onChange(of: localAssetState) { _, state in
-            if state != .absent { hasRequestedWhileAbsent = false }
         }
         .contextMenu {
             RetainedAttachmentControlMenu(model: model, status: transferStatus)
@@ -325,16 +318,14 @@ struct RetainedMediaTile: View {
         }
     }
 
-    private func clearPreview() {
-        image = nil
-    }
-
     private func loadPreviewIfAvailable() async {
         guard let asset = localAsset, let retainedReference = asset.reference, let reference = item.reference
         else {
-            clearPreview()
+            preview = nil
             return
         }
+        guard preview?.reference != retainedReference else { return }
+        preview = nil
         do {
             let bytes = try await model.readRetainedAsset(
                 reference: retainedReference,
@@ -350,12 +341,12 @@ struct RetainedMediaTile: View {
             case .image:
                 let decoded = await RemoteImageLoader.shared.image(for: loadedPayload, maxPixelSize: maxPixelSize)
                 try Task.checkCancellation()
-                image = decoded.map { Image(nsImage: $0.nsImage) }
+                preview = decoded.map { LoadedPreview(reference: retainedReference, image: Image(nsImage: $0.nsImage)) }
             case .video:
                 let poster = await videoPoster(
                     payload: loadedPayload, reference: reference, maxPixelSize: maxPixelSize)
                 try Task.checkCancellation()
-                image = poster.map { Image(nsImage: $0) }
+                preview = poster.map { LoadedPreview(reference: retainedReference, image: Image(nsImage: $0)) }
             default:
                 return
             }
