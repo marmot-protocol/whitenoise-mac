@@ -59,7 +59,8 @@ struct OnboardingCardHeader: View {
     /// window takes a click: Escape on a first launch's Welcome does nothing.
     private static func shortcut(for exit: OnboardingExitControl) -> KeyboardShortcut? {
         switch exit {
-        case .back, .backToSetup: KeyboardShortcut("[", modifiers: .command)
+        case .back(let allowsShortcut, _): allowsShortcut ? KeyboardShortcut("[", modifiers: .command) : nil
+        case .backToSetup: KeyboardShortcut("[", modifiers: .command)
         case .cancel: .cancelAction
         case .cancelSignIn, .closeWindow: nil
         }
@@ -177,8 +178,6 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
             let titlebarAppearsTransparent: Bool
             let titleVisibility: NSWindow.TitleVisibility
             let isMovableByWindowBackground: Bool
-            let backgroundColor: NSColor
-            let isOpaque: Bool
         }
 
         override func viewDidMoveToWindow() {
@@ -190,9 +189,7 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
                 styleMask: window.styleMask,
                 titlebarAppearsTransparent: window.titlebarAppearsTransparent,
                 titleVisibility: window.titleVisibility,
-                isMovableByWindowBackground: window.isMovableByWindowBackground,
-                backgroundColor: window.backgroundColor,
-                isOpaque: window.isOpaque
+                isMovableByWindowBackground: window.isMovableByWindowBackground
             )
             window.styleMask.insert(.fullSizeContentView)
             window.styleMask.remove(.resizable)
@@ -236,8 +233,6 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
             window.titlebarAppearsTransparent = saved.titlebarAppearsTransparent
             window.titleVisibility = saved.titleVisibility
             window.isMovableByWindowBackground = saved.isMovableByWindowBackground
-            window.backgroundColor = saved.backgroundColor
-            window.isOpaque = saved.isOpaque
             setTrafficLightsHidden(false, in: window)
             // The messenger opens at the size and place the window had before the card.
             window.setFrame(saved.frame, display: true, animate: false)

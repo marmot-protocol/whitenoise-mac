@@ -20,7 +20,7 @@ import Foundation
 /// `controlSize` and `wnButtonShape` once on the pane instead of per button.
 enum OnboardingExitControl {
     /// Return to the pane behind this one, within the flow. The prototype's nav-bar back.
-    case back(() -> Void)
+    case back(allowsShortcut: Bool = true, () -> Void)
     /// Leave the flow for the app it was opened from. The prototype's `Cancel` toolbar item.
     case cancel(() -> Void)
     /// Return from an account-setup step's screen to the setup checklist it was opened from. A
@@ -65,7 +65,7 @@ enum OnboardingExitControl {
 
     var action: () -> Void {
         switch self {
-        case .back(let action), .cancel(let action), .backToSetup(let action), .cancelSignIn(let action),
+        case .back(_, let action), .cancel(let action), .backToSetup(let action), .cancelSignIn(let action),
             .closeWindow(let action):
             action
         }
