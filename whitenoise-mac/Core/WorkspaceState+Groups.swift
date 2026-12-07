@@ -780,9 +780,9 @@ extension WorkspaceState {
     }
 
     @discardableResult
-    func setChatArchived(_ chat: ChatItem, archived: Bool) async -> Bool {
+    func setChatArchived(_ chat: ChatItem, archived: Bool, reportingErrors: Bool = true) async -> Bool {
         guard let client, let activeAccount, archivingChatId == nil else { return false }
-        lastError = nil
+        if reportingErrors { lastError = nil }
         archivingChatId = chat.id
         defer { archivingChatId = nil }
 
@@ -795,10 +795,12 @@ extension WorkspaceState {
             await reloadChats(forceFreshSnapshot: true)
             return true
         } catch {
-            lastError =
-                archived
-                ? L10n.string("Couldn't archive chat")
-                : L10n.string("Couldn't update archive")
+            if reportingErrors {
+                lastError =
+                    archived
+                    ? L10n.string("Couldn't archive chat")
+                    : L10n.string("Couldn't update archive")
+            }
             return false
         }
     }

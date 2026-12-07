@@ -684,12 +684,14 @@ extension WorkspaceState {
     ///
     /// `expectedAccountId`, when given, is the account the request was made under: if another
     /// account is active by the time this runs, nothing is created.
+    /// A destination that presents its own failure can opt out of the New Chat error and invite UI.
     /// Returns the existing or newly opened chat ID so a caller can identify its own result.
     @discardableResult
     func startDirectChat(
         with recipient: NewChatRecipient,
         reusingExisting: Bool = true,
-        expectedAccountId: String? = nil
+        expectedAccountId: String? = nil,
+        reportingErrors: Bool = true
     ) async -> String? {
         if reusingExisting, let existing = existingDirectChat(peerAccountIdHex: recipient.accountIdHex) {
             // An archived chat comes back into the chat list first, as the chooser's open path
@@ -698,7 +700,9 @@ extension WorkspaceState {
                 // Re-checked after the await so a mid-unarchive account switch cannot select this
                 // account's chat id under the next one.
                 let accountId = activeAccountId
-                guard await setChatArchived(existing.chat, archived: false), activeAccountId == accountId else {
+                guard await setChatArchived(existing.chat, archived: false, reportingErrors: reportingErrors),
+                    activeAccountId == accountId
+                else {
                     return nil
                 }
             }
@@ -707,8 +711,10 @@ extension WorkspaceState {
         }
         guard let client, let activeAccount, !isCreatingChat else { return nil }
         if let expectedAccountId, activeAccount.id != expectedAccountId { return nil }
-        lastError = nil
-        startChatInvitePrompt = nil
+        if reportingErrors {
+            lastError = nil
+            startChatInvitePrompt = nil
+        }
         isCreatingChat = true
         creatingDirectChatIdHex = recipient.accountIdHex
         defer {
@@ -748,11 +754,13 @@ extension WorkspaceState {
                 // MDK creates nothing when the one member it was asked for is unavailable, and
                 // reports why in the outcomes rather than throwing.
                 guard let created = result.groupIdHex else {
-                    applyNothingAdded(
-                        MemberResolutionReport(outcomes: result.memberOutcomes, recipients: [recipient]),
-                        recipients: [recipient],
-                        surface: .directChat
-                    )
+                    if reportingErrors {
+                        applyNothingAdded(
+                            MemberResolutionReport(outcomes: result.memberOutcomes, recipients: [recipient]),
+                            recipients: [recipient],
+                            surface: .directChat
+                        )
+                    }
                     return nil
                 }
                 groupIdHex = created
@@ -762,7 +770,9 @@ extension WorkspaceState {
             // `startDirectConversation` may answer with an archived chat the lookup above did not
             // match to this peer. It comes back into the chat list first, as that path does.
             if let archived = archivedChatItem(accountId: accountId, chatId: groupIdHex) {
-                guard await setChatArchived(archived, archived: false), activeAccountId == accountId else { return nil }
+                guard await setChatArchived(archived, archived: false, reportingErrors: reportingErrors),
+                    activeAccountId == accountId
+                else { return nil }
             }
             insertCreatedChatIfNeeded(
                 groupIdHex: groupIdHex,
@@ -778,7 +788,7 @@ extension WorkspaceState {
             return groupIdHex
         } catch {
             guard activeAccountId == accountId else { return nil }
-            applyChatCreationFailure(error, recipients: [recipient], surface: .directChat)
+            if reportingErrors { applyChatCreationFailure(error, recipients: [recipient], surface: .directChat) }
             return nil
         }
     }

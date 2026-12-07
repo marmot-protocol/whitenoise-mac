@@ -159,6 +159,23 @@ struct SupportChatTests {
         #expect(model.showsFailure == !leavesSupport)
     }
 
+    @Test func aFailedSupportStartKeepsItsInviteAndErrorOutOfNewChat() async throws {
+        let (state, runtime, _) = try await Self.workspace()
+        let model = SupportChatViewModel(pubkey: Self.supportKey, runtime: runtime)
+        runtime.missingKeyPackageAccountIdHexByMemberRef = [Self.supportKey: Self.supportAccountIdHex]
+        await model.resolveContact()
+        state.showNewChat()
+        state.newChatQuery = "another person"
+        state.lastError = "Earlier lookup failed"
+
+        await model.start(from: .workspace(state))
+
+        #expect(model.showsFailure)
+        #expect(state.newChatQuery == "another person")
+        #expect(state.lastError == "Earlier lookup failed")
+        #expect(state.visibleStartChatInvitePrompt == nil)
+    }
+
     /// A build without a support account shows the links alone instead of a chat that cannot start.
     @Test func aBuildWithoutASupportKeyHasNoSupportChat() async throws {
         #expect(SupportContactBuildConfig.current(infoDictionary: [:]) == nil)

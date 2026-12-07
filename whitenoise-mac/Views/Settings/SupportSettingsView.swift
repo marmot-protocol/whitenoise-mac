@@ -16,12 +16,13 @@ struct SupportSettingsView<Conversation: View>: View {
     @ViewBuilder let conversation: () -> Conversation
 
     var body: some View {
-        Group {
+        ZStack {
             if model.isUnavailable {
                 SupportLinksSettingsView()
             } else if let chatId = model.supportChatId(from: source) {
                 if selectedChatId == chatId {
                     conversation()
+                        .onChange(of: chatId, initial: true) { _, shown in model.didShow(shown) }
                         .toolbar {
                             ToolbarItem(placement: .primaryAction) {
                                 SupportLinksMenu()

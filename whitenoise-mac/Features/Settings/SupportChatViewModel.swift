@@ -50,7 +50,8 @@ extension SupportChatSource {
             },
             startDirectChat: { [weak workspace] recipient, accountId in
                 guard let workspace, workspace.activeAccountId == accountId else { return nil }
-                return await workspace.startDirectChat(with: recipient, expectedAccountId: accountId)
+                return await workspace.startDirectChat(
+                    with: recipient, expectedAccountId: accountId, reportingErrors: false)
             }
         )
     }
@@ -131,6 +132,11 @@ final class SupportChatViewModel {
             row.isDirect, row.selfMembership == .member, row.directPeerAccountIdHex == nil
         else { return nil }
         return row.id
+    }
+
+    /// A chat that was already selected when Support appeared counts as shown for this visit.
+    func didShow(_ chatId: String) {
+        openedChatId = chatId
     }
 
     /// Whether this appearance has yet to open the support chat on its own.
