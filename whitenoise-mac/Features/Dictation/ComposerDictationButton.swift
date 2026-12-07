@@ -13,25 +13,24 @@ struct ComposerDictationButton: View {
     var onCancel: (() -> Void)? = nil
 
     var body: some View {
-        let microphone = ComposerInlineIconButton(
-            title: isDictating ? L10n.string("Finish dictation") : L10n.string("Dictate"),
-            systemImage: isDictating ? "mic.fill" : "mic",
-            isActive: isDictating,
-            isDisabled: isDisabled,
-            accessibilityIdentifier: "composer.dictation.start",
-            action: action
-        )
-        if let onCancel {
-            // The secondary action lives outside the primary button, which is disabled while
-            // the final words are settling. The user can still discard those words.
-            ZStack { microphone }
-                .contentShape(.rect)
-                .contextMenu {
-                    Button(L10n.string("Cancel dictation"), action: onCancel)
-                }
-                .accessibilityAction(named: Text(L10n.string("Cancel dictation")), onCancel)
-        } else {
-            microphone
+        // The secondary action sits outside the primary button, which is disabled while the
+        // final words settle. Keep the same button mounted when its actions change.
+        ZStack {
+            ComposerInlineIconButton(
+                title: isDictating ? L10n.string("Finish dictation") : L10n.string("Dictate"),
+                systemImage: isDictating ? "mic.fill" : "mic",
+                isActive: isDictating,
+                isDisabled: isDisabled,
+                accessibilityIdentifier: "composer.dictation.start",
+                action: action
+            )
+        }
+        .contentShape(.rect)
+        .contextMenu {
+            if let onCancel { Button(L10n.string("Cancel dictation"), action: onCancel) }
+        }
+        .accessibilityActions {
+            if let onCancel { Button(L10n.string("Cancel dictation"), action: onCancel) }
         }
     }
 }
