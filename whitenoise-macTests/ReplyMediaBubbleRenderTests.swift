@@ -56,18 +56,26 @@ import Testing
     }
 
     @Test func aPlainImageSitsInItsOwnBubbleToo() throws {
-        let rep = try Self.rasterize(Self.row(Self.message(reply: false)), in: .aqua)
-        let swatch = try Self.rasterize(
-            Rectangle().fill(MessagesPalette.bubbleFill(isOutgoing: true)).frame(width: 8, height: 8),
+        let message = Self.message(reply: false)
+        let rep = try Self.rasterize(Self.row(message), in: .aqua)
+        let photo = MessageVisualMediaGrid.layout(for: message.contentMediaAttachments).size
+        // M-197 gives a photo a 6 pt inset on all four sides. Three points from its
+        // trailing edge, the bubble's continuous corners shorten the visible run at both ends.
+        let rim: CGFloat = 6
+        let reference = try Self.rasterize(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(MessagesPalette.bubbleFill(isOutgoing: true))
+                .frame(width: photo.width + 2 * rim, height: photo.height + 2 * rim)
+                .background(WNColor.backgroundPrimary),
             in: .aqua
         )
-        let fill = try #require(swatch.colorAt(x: 8, y: 8)?.usingColorSpace(.sRGB))
-        let column = Self.bubbleInsetColumn
-        let gridHeight = MessageVisualMediaGrid.layout(for: Self.message(reply: false).contentMediaAttachments)
-            .size.height
-
-        // No reply, and still the bubble's 6 pt rim runs the image's whole height beside it.
-        #expect(CGFloat(Self.longestRun(of: fill, inColumn: column, of: rep)) > gridHeight * Self.scale)
+        let fill = try #require(
+            reference.colorAt(x: reference.pixelsWide / 2, y: reference.pixelsHigh / 2)?.usingColorSpace(.sRGB))
+        let columnFromEdge = Int(rim / 2 * Self.scale)
+        let expected = Self.longestRun(of: fill, inColumn: reference.pixelsWide - columnFromEdge, of: reference)
+        try #require(expected > 0)
+        let actual = Self.longestRun(of: fill, inColumn: Self.bubbleInsetColumn, of: rep)
+        #expect(abs(actual - expected) <= 1)
     }
 
     // MARK: - Helpers
