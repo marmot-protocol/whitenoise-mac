@@ -136,6 +136,7 @@ struct MessengerShellView: View {
         }
         // Over the split view — chat list, conversation and inspector alike — and under the
         // banners and toasts below, so a save started from the viewer confirms itself over it.
+        .disabled(mediaViewer.content != nil)
         .overlay { SharedMediaViewerLayer(host: mediaViewer) }
         // The viewer covers the window's toolbar and buttons too, so they step aside while it is up.
         .sharedMediaViewerWindowChrome(mediaViewer)
@@ -1517,7 +1518,8 @@ private struct ConversationView: View {
                     : RemoteImageURLPolicy.sanitizedURL(
                         from: workspace.peerProfileFFICache[member.id]?.resolved.profilePicture)
                 senders[member.id.lowercased()] = SharedMediaViewerSender(
-                    accountIdHex: member.id, displayName: member.displayName, pictureURL: pictureURL)
+                    accountIdHex: member.id, displayName: member.displayName,
+                    pictureURL: pictureURL ?? senders[member.id.lowercased()]?.pictureURL)
             }
         }
         mediaViewer?.present(presentation, model: attachmentModel, senders: senders)
