@@ -424,7 +424,8 @@ final class SettingsWindowCoordinator {
             lastError = nil
             self.lastErrorAccountID = nil
         }
-        let adopted = availablePage(pendingPage ?? page, developerModeEnabled: workspace.developerMode)
+        let adopted = availablePage(
+            pendingPage ?? page.pageAfterActiveAccountChange, developerModeEnabled: workspace.developerMode)
         if adopted != page { step = nil }
         page = adopted
         pendingPage = nil
