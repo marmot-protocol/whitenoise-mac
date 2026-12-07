@@ -505,7 +505,6 @@ struct SettingsTests: WorkspaceTestSupport {
             first.close()
             #expect(!router.isPresented)
 
-            router.open(show: {})
             let reopened = showSettingsWindow()
             #expect(reopened.window.toolbarStyle == .unified)
             #expect(router.page == .appearance)
@@ -514,6 +513,12 @@ struct SettingsTests: WorkspaceTestSupport {
             router.navigate(to: .deleteProfile)
             reopened.close()
             #expect(!router.isPresented)
+
+            let restored = showSettingsWindow()
+            #expect(router.page == .profile)
+            #expect(!router.canGoBack)
+            router.navigate(to: .deleteProfile)
+            restored.close()
 
             router.open(show: {})
             #expect(router.page == .profile)
