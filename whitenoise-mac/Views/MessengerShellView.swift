@@ -1247,8 +1247,14 @@ private struct ConversationView: View {
                         accountDevicesModel: accountDevicesModel,
                         blockedUsersModel: blockedUsersModel,
                         onSearchInChat: openSearch,
-                        onOpenSharedMediaLibrary: { isSharedMediaLibraryPresented = true },
-                        onOpenSharedMediaViewer: { sharedMediaViewer = $0 }
+                        onOpenSharedMediaLibrary: {
+                            imageGallery = nil
+                            isSharedMediaLibraryPresented = true
+                        },
+                        onOpenSharedMediaViewer: { media in
+                            imageGallery = nil
+                            sharedMediaViewer = media
+                        }
                     )
                 }
             }
