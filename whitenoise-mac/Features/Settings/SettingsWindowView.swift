@@ -46,7 +46,12 @@ struct SettingsWindowView: View {
                         }
                     }
                 }
-                .navigationTitle(coordinator.title(in: workspace.preferredLocale))
+                .navigationTitle(
+                    coordinator.title(in: workspace.preferredLocale) { groupIdHex in
+                        scope.settingsModel.manageStorage.chat(
+                            for: groupIdHex, nicknames: workspace.activeContactNicknames)?.title
+                    }
+                )
                 .deviceLinkSheet(
                     coordinator.hostsDeviceLinkSheet ? scope.deviceLinking : nil,
                     profileName: account.displayName,

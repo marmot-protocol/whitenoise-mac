@@ -148,7 +148,7 @@ struct ManageStorageViewTests {
         await model.clearCache()
         #expect(!runtime.didClearAvatarCache)
 
-        settings.show(.storageChat(groupIdHex: "a1", title: "Weekend Hike"))
+        settings.show(.storageChat(groupIdHex: "a1"))
         #expect(await Self.settle(host.window) { !model.attachmentPages(.chat("a1")).hasMore })
         _ = await host.steadyDrawing()
 

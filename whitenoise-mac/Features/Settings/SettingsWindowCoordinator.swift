@@ -21,8 +21,8 @@ enum SettingsStep: Hashable {
     /// A relay's detail, by `RelayEndpointItem.id`, with the name it was opened under.
     case relay(id: String, name: String)
     case largestAttachments
-    /// One chat's attachments, with the chat title it was opened under.
-    case storageChat(groupIdHex: String, title: String)
+    /// One chat's attachments, identified independently of its current display name.
+    case storageChat(groupIdHex: String)
 
     /// The page that draws this step.
     var page: SettingsPage {
@@ -34,16 +34,6 @@ enum SettingsStep: Hashable {
         }
     }
 
-    func title(in locale: Locale) -> String {
-        switch self {
-        case .relay(_, let name):
-            name
-        case .largestAttachments:
-            L10n.string("Largest Attachments", locale: locale)
-        case .storageChat(_, let title):
-            title
-        }
-    }
 }
 
 /// Where the Settings window is: a page, and the step inside it when one is open.
@@ -78,8 +68,17 @@ final class SettingsWindowCoordinator {
     var location: SettingsLocation { SettingsLocation(page: page, step: step) }
 
     /// The window title: the open step, or else the page (M-33).
-    func title(in locale: Locale) -> String {
-        step?.title(in: locale) ?? page.title(in: locale)
+    func title(in locale: Locale, storageChatTitle: (String) -> String?) -> String {
+        switch step {
+        case .relay(_, let name):
+            name
+        case .largestAttachments:
+            L10n.string("Largest Attachments", locale: locale)
+        case .storageChat(let groupIdHex):
+            storageChatTitle(groupIdHex) ?? L10n.string("Conversation unavailable", locale: locale)
+        case nil:
+            page.title(in: locale)
+        }
     }
 
     private var interruptedPage: SettingsPage?
