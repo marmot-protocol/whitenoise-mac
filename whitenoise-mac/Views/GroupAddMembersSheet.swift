@@ -86,7 +86,10 @@ struct GroupAddMembersSheet: View {
                     // window's own automatic first responder is cleared too (`opensWithoutFieldFocus`).
                     MemberSearchField(
                         accessibilityIdentifier: "addMembers.search", keyboard: keyboard, reportsErrors: false,
-                        showsPaste: true, autofocus: false
+                        showsPaste: true, autofocus: false,
+                        onSubmitWithoutHighlight: {
+                            if returnInvites { beginInvite() }
+                        }
                     )
                     // The large pill (C15, M-81), the same "Name or npub" field New Chat and New
                     // Group show, with its Paste button.
@@ -138,12 +141,9 @@ struct GroupAddMembersSheet: View {
                 returnInvites: returnInvites,
                 isInFlight: isInviteInFlight,
                 isCancelDisabled: isCommitting,
-                isDisabled: (reachableStaged.isEmpty && pendingIdentifier == nil)
-                    || isGroupCommitInFlight
-                    || workspace.isResolvingNewChat
-                    || isFoldingIdentifier,
+                isDisabled: isInviteDisabled,
                 onCancel: { dismiss() },
-                onInvite: { inviteTask = Task { await inviteStaged() } }
+                onInvite: beginInvite
             )
             .addMembersChromeBackground(edge: .bottom)
         }
@@ -182,6 +182,19 @@ struct GroupAddMembersSheet: View {
     private var pendingIdentifier: String? {
         let query = workspace.newChatQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         return !query.isEmpty && workspace.looksLikeMemberRef(query) ? query : nil
+    }
+
+    private var isInviteDisabled: Bool {
+        (reachableStaged.isEmpty && pendingIdentifier == nil) || isGroupCommitInFlight
+            || workspace.isResolvingNewChat || isInviteInFlight
+    }
+
+    private func beginInvite() {
+        guard !isInviteDisabled, inviteTask == nil else { return }
+        inviteTask = Task {
+            defer { inviteTask = nil }
+            await inviteStaged()
+        }
     }
 
     private var returnInvites: Bool {

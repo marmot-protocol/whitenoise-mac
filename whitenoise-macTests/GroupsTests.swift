@@ -3198,6 +3198,28 @@ struct GroupsTests: WorkspaceTestSupport {
     }
 
     @MainActor
+    @Test func submittingARecipientSearchUsesOnlyARowStillInTheResults() {
+        let picker = ComposePickerKeyboard()
+        var selected: [String] = []
+        let bob = ComposeKeyboardEntry(id: "bob") { selected.append("bob") }
+        let carol = ComposeKeyboardEntry(id: "carol") { selected.append("carol") }
+        picker.entries = { [bob, carol] }
+        #expect(picker.handle(.down))
+        #expect(picker.handle(.enter))
+        #expect(selected == ["bob"])
+
+        // Bob joined while the query stayed the same. Submitting again cannot pick him or
+        // silently transfer the previous highlight to Carol.
+        picker.entries = { [carol] }
+        #expect(!picker.handle(.enter))
+        #expect(picker.highlightedID == nil)
+        #expect(selected == ["bob"])
+        #expect(picker.handle(.down))
+        #expect(picker.handle(.enter))
+        #expect(selected == ["bob", "carol"])
+    }
+
+    @MainActor
     @Test func returnInvitesOnlyWhenItDoesNotBelongToARecipientRowOrANameSearch() {
         #expect(!GroupInviteStaging.returnInvites(query: "bo", isIdentifier: false, hasHighlightedRow: false))
         #expect(GroupInviteStaging.returnInvites(query: "", isIdentifier: false, hasHighlightedRow: false))

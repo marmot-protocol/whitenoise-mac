@@ -363,6 +363,7 @@ struct MemberSearchField: View {
     /// Whether the field takes the keyboard when it appears. On in the New Group pane; off in a
     /// sheet, where opening it does not focus a field (M-31).
     var autofocus = true
+    var onSubmitWithoutHighlight: (() -> Void)? = nil
 
     var body: some View {
         @Bindable var workspace = workspace
@@ -377,7 +378,12 @@ struct MemberSearchField: View {
                 if !editing { keyboard.highlightedID = nil }
             }
         )
-        .composeKeyboardKeys { keyboard.handle($0) }
+        .composeKeyboardKeys { key in
+            if keyboard.handle(key) { return true }
+            guard key == .enter, let onSubmitWithoutHighlight else { return false }
+            onSubmitWithoutHighlight()
+            return true
+        }
         .debouncedNewChatQueryResolution(for: workspace.newChatQuery, reportingErrors: reportsErrors)
         .userDiscovery(for: workspace.newChatQuery)
     }
@@ -481,8 +487,9 @@ struct MemberSearchResults: View {
         }
         // Registered again whenever the rows on offer change, so the route always walks this
         // value's rows with its current `isLocked` and `onToggle`, not the first appearance's.
-        .onChange(of: keyboardEntries.map(\.id), initial: true) { _, _ in
+        .onChange(of: keyboardEntries.map(\.id), initial: true) { _, ids in
             keyboard.entries = { keyboardEntries }
+            if let id = keyboard.highlightedID, !ids.contains(id) { keyboard.highlightedID = nil }
         }
         .onDisappear {
             keyboard.highlightedID = nil
@@ -1277,6 +1284,7 @@ enum ComposeKeyboardNavigation {
         highlighted: inout String?
     ) -> Bool {
         let index = highlighted.flatMap { id in entries.firstIndex { $0.id == id } }
+        if index == nil { highlighted = nil }
         switch key {
         case .down:
             guard !entries.isEmpty else { return false }
@@ -1296,23 +1304,16 @@ enum ComposeKeyboardNavigation {
 }
 
 extension View {
-    /// Hands plain ↑, ↓ and Return typed in a compose field to `handle`, the way the conversation's
-    /// search field steps through its matches. Keys arrive only while the field has focus; a key
-    /// `handle` declines goes on to the field as usual. Shift-↓ still selects text, and while an
-    /// input method is composing (marked text) the keys stay with its candidate list.
+    /// Let the field editor submit Return and keypad Enter, including after IME composition.
+    /// Modified arrows and an input method’s candidate list keep their native key handling.
     fileprivate func composeKeyboardKeys(_ handle: @escaping (ComposeKeyboardKey) -> Bool) -> some View {
-        onKeyPress(keys: [.upArrow, .downArrow, .return], phases: .down) { press in
+        onKeyPress(keys: [.upArrow, .downArrow], phases: .down) { press in
             guard press.modifiers.intersection([.shift, .control, .option, .command]).isEmpty,
                 (NSApp.keyWindow?.firstResponder as? NSTextView)?.hasMarkedText() != true
             else { return .ignored }
-            let key: ComposeKeyboardKey
-            switch press.key {
-            case .upArrow: key = .up
-            case .downArrow: key = .down
-            default: key = .enter
-            }
-            return handle(key) ? .handled : .ignored
+            return handle(press.key == .upArrow ? .up : .down) ? .handled : .ignored
         }
+        .onSubmit { _ = handle(.enter) }
     }
 }
 
