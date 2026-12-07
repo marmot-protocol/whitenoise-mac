@@ -703,8 +703,8 @@ private struct SignInRow: View {
                     Button(L10n.string("Link This Device…")) {
                         if !revealsSheetElsewhere { model.showAddNewDevice() }
                     }
-                        .wnSecondaryButtonStyle()
-                        .disabled(busy)
+                    .wnSecondaryButtonStyle()
+                    .disabled(busy)
                     // Neutral: red belongs to the confirmation's own button (M-22).
                     Button(L10n.string("This Wasn’t Me…")) { confirmingReject = true }
                         .wnSecondaryButtonStyle()
