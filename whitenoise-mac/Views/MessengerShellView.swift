@@ -1335,7 +1335,7 @@ private struct ConversationView: View {
                             }
                         ),
                         libraryEscapeAction: libraryEscapeAction,
-                        isViewerPresented: mediaViewer?.content != nil,
+                        viewerOrigin: mediaViewer?.content?.presentation.origin,
                         allowsEntryFocus: libraryAllowsEntryFocus,
                         sharedMediaCategory: $sharedMediaCategory,
                         onOpenSharedMediaViewer: { openSharedMediaViewer($0) }
@@ -2299,7 +2299,7 @@ private struct GroupDetailsPane: View {
     /// the page's Escape return here.
     @Binding var isSharedMediaLibraryPresented: Bool
     let libraryEscapeAction: (() -> Void)?
-    let isViewerPresented: Bool
+    let viewerOrigin: SharedMediaViewerPresentation.Origin?
     let allowsEntryFocus: Bool
     @Binding var sharedMediaCategory: SharedMediaLibraryCategory
     let onOpenSharedMediaViewer: (SharedMediaViewerPresentation) -> Void
@@ -2331,11 +2331,11 @@ private struct GroupDetailsPane: View {
                     model: attachmentModel,
                     category: $sharedMediaCategory,
                     onEscape: libraryEscapeAction,
-                    isViewerPresented: isViewerPresented,
+                    viewerOrigin: viewerOrigin,
                     allowsEntryFocus: allowsEntryFocus,
                     onOpenMedia: onOpenSharedMediaViewer
                 )
-                .disabled(isViewerPresented)
+                .disabled(viewerOrigin != nil)
                 .transition(reduceMotion ? .opacity : .move(edge: .trailing))
                 .zIndex(1)
             }

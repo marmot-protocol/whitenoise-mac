@@ -75,7 +75,14 @@ enum SharedMediaMonthGrouping {
 /// What the window-wide media viewer pages through: every loaded photo and video it can actually
 /// show, opened at the one that was clicked.
 struct SharedMediaViewerPresentation: Identifiable, Equatable {
+    enum Origin: Equatable {
+        case chatInfo
+        case library
+        case transcript
+    }
+
     let id: String
+    let origin: Origin
     let items: [RetainedAttachmentItem]
     let initialIndex: Int
     /// The clicked photo or video already loaded in the transcript.
@@ -83,9 +90,10 @@ struct SharedMediaViewerPresentation: Identifiable, Equatable {
 
     /// `nil` when the clicked item has nothing to show — a rejected attachment, or one that is
     /// not a photo or video.
-    init?(items: [RetainedAttachmentItem], initial: RetainedAttachmentItem) {
+    init?(items: [RetainedAttachmentItem], initial: RetainedAttachmentItem, origin: Origin = .chatInfo) {
         let viewable = items.filter { $0.isVisualMedia && $0.reference != nil }
         guard let initialIndex = viewable.firstIndex(where: { $0.id == initial.id }) else { return nil }
+        self.origin = origin
         self.id = "shared-media-viewer:\(initial.id)"
         self.items = viewable
         self.initialIndex = initialIndex
