@@ -741,8 +741,9 @@
         }
         private var _lastTimelineSubscription: FakeTimelineMessagesSubscription?
         var chatListStreamEndsAfterUpdates = false
-        /// Simulates async relay/runtime latency before a chat-list subscription is ready.
+        /// Pauses a snapshot read while a test runs another operation.
         let presentedChatListGate = AsyncFfiGate()
+        /// Simulates async relay/runtime latency before a chat-list subscription is ready.
         var chatListSubscriptionDelayNanoseconds: UInt64 = 0
         /// Ordered script of web-of-trust search updates every `searchUsers` subscription replays.
         var userSearchUpdates: [UserSearchUpdateFfi] = []

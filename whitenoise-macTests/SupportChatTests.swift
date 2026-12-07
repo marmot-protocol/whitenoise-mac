@@ -191,13 +191,14 @@ struct SupportChatTests {
         runtime.presentedChatListGate.isEnabled = false
 
         runtime.releaseCreateGroupGate()
-        await start.value
+        #expect(await waitFor { !model.isStarting })
         #expect(model.supportChatId(from: source) == "created-group")
         #expect(state.selection == nil)
         #expect(runtime.chatListSubscriptionCount == reads + 1)
 
         runtime.presentedChatListGate.release()
         await reload.value
+        await start.value
         #expect(state.selection != nil)
     }
 
