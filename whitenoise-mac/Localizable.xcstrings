@@ -206,68 +206,68 @@
         }
       }
     },
-    "Each prompt includes your npub, a public key, never your private key. The agent explains the connector and asks for your approval before installing it. Only use an agent you trust." : {
+    "Each prompt includes your npub, a public key, never your private key. The prompt asks the agent to explain the connector and get your approval before installing it. Only use an agent you trust." : {
       "comment" : "Settings > AI Agents: footer explaining what the prompts contain and the approval step.",
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Jede Anweisung enthält deinen npub, einen öffentlichen Schlüssel, niemals deinen privaten Schlüssel. Der Agent erklärt den Connector und bittet dich um Zustimmung, bevor er ihn installiert. Verwende nur einen Agenten, dem du vertraust."
+            "value" : "Jede Anweisung enthält deinen npub, einen öffentlichen Schlüssel, niemals deinen privaten Schlüssel. Die Anweisung fordert den Agenten auf, den Connector zu erklären und vor der Installation deine Zustimmung einzuholen. Verwende nur einen Agenten, dem du vertraust."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cada instrucción incluye tu npub, una llave pública, nunca tu llave privada. El agente explica el conector y te pide aprobación antes de instalarlo. Usa solo un agente en el que confíes."
+            "value" : "Cada instrucción incluye tu npub, una llave pública, nunca tu llave privada. La instrucción le pide al agente que explique el conector y solicite tu aprobación antes de instalarlo. Usa solo un agente en el que confíes."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Jokainen kehote sisältää npub-tunnuksesi, joka on julkinen avain, ei koskaan yksityistä avaintasi. Agentti selittää liittimen ja pyytää hyväksyntääsi ennen sen asentamista. Käytä vain agenttia, johon luotat."
+            "value" : "Jokainen kehote sisältää npub-tunnuksesi, joka on julkinen avain, ei koskaan yksityistä avaintasi. Kehotteessa agenttia pyydetään selittämään, miten liitin toimii, ja pyytämään hyväksyntäsi ennen asennusta. Käytä vain agenttia, johon luotat."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chaque invite contient votre npub, une clé publique, jamais votre clé privée. L’agent explique le connecteur et demande votre accord avant de l’installer. N’utilisez qu’un agent de confiance."
+            "value" : "Chaque invite contient votre npub, une clé publique, jamais votre clé privée. L’invite demande à l’agent d’expliquer le connecteur et d’obtenir votre accord avant de l’installer. N’utilisez qu’un agent de confiance."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ogni prompt include il tuo npub, una chiave pubblica, mai la tua chiave privata. L’agente spiega il connettore e chiede la tua approvazione prima di installarlo. Usa solo un agente di cui ti fidi."
+            "value" : "Ogni prompt include il tuo npub, una chiave pubblica, mai la tua chiave privata. Il prompt chiede all’agente di spiegare il connettore e di ottenere la tua approvazione prima di installarlo. Usa solo un agente di cui ti fidi."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cada prompt inclui seu npub, uma chave pública, nunca sua chave privada. O agente explica o conector e pede sua aprovação antes de instalá-lo. Use apenas um agente em que você confia."
+            "value" : "Cada prompt inclui seu npub, uma chave pública, nunca sua chave privada. O prompt pede ao agente que explique o conector e obtenha sua aprovação antes de instalá-lo. Use apenas um agente em que você confia."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Каждый запрос содержит ваш npub — открытый ключ, но никогда не ваш закрытый ключ. Агент объясняет коннектор и просит вашего одобрения перед его установкой. Используйте только агента, которому доверяете."
+            "value" : "Каждый запрос содержит ваш npub — открытый ключ, но никогда не ваш закрытый ключ. В запросе агенту предлагается объяснить, как работает коннектор, и получить ваше согласие перед установкой. Используйте только агента, которому доверяете."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Her istem npub’ınızı, yani açık bir anahtarı içerir; özel anahtarınızı asla içermez. Ajan bağlayıcıyı açıklar ve kurmadan önce onayınızı ister. Yalnızca güvendiğiniz bir ajanı kullanın."
+            "value" : "Her istem npub’ınızı, yani açık bir anahtarı içerir; özel anahtarınızı asla içermez. İstem, ajandan bağlayıcıyı açıklamasını ve kurmadan önce onayınızı almasını ister. Yalnızca güvendiğiniz bir ajanı kullanın."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每条提示都包含你的 npub（公钥），绝不包含你的私钥。代理会先解释连接器，并在安装前请求你的批准。请仅使用你信任的代理。"
+            "value" : "每条提示都包含你的 npub（公钥），绝不包含你的私钥。提示会要求代理说明连接器的作用，并在安装前征得你的同意。请仅使用你信任的代理。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每則提示都包含你的 npub（公開金鑰），絕不包含你的私密金鑰。代理會先解釋連接器，並在安裝前請求你的批准。請僅使用你信任的代理。"
+            "value" : "每則提示都包含你的 npub（公開金鑰），絕不包含你的私密金鑰。提示會要求代理說明連接器的用途，並在安裝前取得你的同意。請僅使用你信任的代理。"
           }
         }
       }
@@ -52119,6 +52119,138 @@
         }
       }
     },
+    "Group image saved. %@" : {
+      "comment" : "Shown when saving group info changed the picture but another part failed; the argument is why.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gruppenbild gespeichert. %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imagen del grupo guardada. %@"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ryhmän kuva tallennettu. %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Image du groupe enregistrée. %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Immagine del gruppo salvata. %@"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imagem do grupo salva. %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Изображение группы сохранено. %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grup görseli kaydedildi. %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "群组图片已保存。%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "群組圖片已儲存。%@"
+          }
+        }
+      }
+    },
+    "Group image, name and description saved. %@" : {
+      "comment" : "Shown when saving group info changed the picture, name and description but part of the picture change failed; the argument is why.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gruppenbild, Name und Beschreibung gespeichert. %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imagen, nombre y descripción del grupo guardados. %@"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ryhmän kuva, nimi ja kuvaus tallennettu. %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Image, nom et description du groupe enregistrés. %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Immagine, nome e descrizione del gruppo salvati. %@"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imagem, nome e descrição do grupo salvos. %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Изображение, название и описание группы сохранены. %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grup görseli, adı ve açıklaması kaydedildi. %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "群组图片、名称和描述已保存。%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "群組圖片、名稱和描述已儲存。%@"
+          }
+        }
+      }
+    },
     "Group Info" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -69439,6 +69571,72 @@
         }
       }
     },
+    "Name and description saved. %@" : {
+      "comment" : "Shown when saving group info changed the name and description but the picture failed; the argument is why.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name und Beschreibung gespeichert. %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nombre y descripción guardados. %@"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nimi ja kuvaus tallennettu. %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nom et description enregistrés. %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nome e descrizione salvati. %@"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nome e descrição salvos. %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Название и описание сохранены. %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ad ve açıklama kaydedildi. %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名称和描述已保存。%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名稱和描述已儲存。%@"
+          }
+        }
+      }
+    },
     "Name from profile: %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -85990,6 +86188,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "讀取與寫入"
+          }
+        }
+      }
+    },
+    "Read more" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mehr lesen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leer más"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lue lisää"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lire la suite"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Leggi altro"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ler mais"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Читать дальше"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Devamını oku"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "阅读更多"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "閱讀更多"
           }
         }
       }

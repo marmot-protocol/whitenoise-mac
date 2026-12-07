@@ -75,15 +75,20 @@ struct LaunchAtLoginRow: View {
 
     var body: some View {
         let title = L10n.string("Launch White Noise at Login")
+        let subtitle = L10n.string("Open the White Noise window automatically when you log in to your Mac.")
 
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 8) {
-                SettingsToggleLabel(
-                    title: title,
-                    subtitle: L10n.string(
-                        "Open the White Noise window automatically when you log in to your Mac."
-                    )
-                )
+                Button {
+                    setEnabled(!controller.isEnabled)
+                } label: {
+                    SettingsToggleLabel(title: title, subtitle: subtitle)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .textSelection(.disabled)
+                .focusable(false)
+                .accessibilityHidden(true)
 
                 LaunchAtLoginStatusLine(controller: controller)
             }
@@ -98,6 +103,7 @@ struct LaunchAtLoginRow: View {
                 Text(title)
             }
             .labelsHidden()
+            .accessibilityHint(Text(subtitle))
         }
         .alert(
             failure?.title ?? "",

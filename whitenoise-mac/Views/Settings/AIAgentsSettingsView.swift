@@ -20,7 +20,7 @@ struct AIAgentsSettingsView: View {
             } footer: {
                 SettingsFooterText(
                     L10n.string(
-                        "Each prompt includes your npub, a public key, never your private key. The agent explains the connector and asks for your approval before installing it. Only use an agent you trust."
+                        "Each prompt includes your npub, a public key, never your private key. The prompt asks the agent to explain the connector and get your approval before installing it. Only use an agent you trust."
                     )
                 )
             }
@@ -99,8 +99,6 @@ private struct AIAgentConnectorSettingsRow: View {
             .disabled(npub == nil)
             .sheet(isPresented: $isShowingPrompt) {
                 AIAgentPromptSheet(title: connector.name, prompt: prompt)
-                    // The sheet inherits the settings scaffold's capsule; sheets keep their own shape.
-                    .wnButtonShape(.rounded)
             }
 
             SettingsCopyButton(
@@ -183,9 +181,9 @@ enum PromptLinks {
         let whole = NSRange(text.startIndex..., in: text)
         for match in detector.matches(in: text, range: whole) {
             guard let url = match.url,
-                  let range = Range(match.range, in: text),
-                  let lower = AttributedString.Index(range.lowerBound, within: result),
-                  let upper = AttributedString.Index(range.upperBound, within: result)
+                let range = Range(match.range, in: text),
+                let lower = AttributedString.Index(range.lowerBound, within: result),
+                let upper = AttributedString.Index(range.upperBound, within: result)
             else { continue }
             result[lower..<upper].link = url
         }
