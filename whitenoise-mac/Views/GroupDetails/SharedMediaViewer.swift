@@ -48,6 +48,7 @@ struct SharedMediaViewerOverlay: View {
 
     var body: some View {
         GeometryReader { geometry in
+            let pageID = selectedItem.id
             let mediaBox = SharedMediaViewerLayout.mediaBox(in: geometry.size)
             let mediaRect = SharedMediaViewerLayout.fittedRect(for: mediaSize, in: mediaBox)
 
@@ -63,7 +64,9 @@ struct SharedMediaViewerOverlay: View {
                     item: selectedItem, model: model,
                     transcriptPhoto: selectedIndex == presentation.initialIndex ? presentation.initialPhoto : nil,
                     zoom: $zoom
-                ) { mediaSize = $0 }
+                ) { size in
+                    if selectedItem.id == pageID { mediaSize = size }
+                }
                 .id(selectedItem.id)
                 .frame(width: mediaBox.width, height: mediaBox.height)
                 .alignmentGuide(.leading) { _ in -mediaBox.minX }
@@ -314,6 +317,12 @@ private struct SharedMediaViewerPage: View {
     @State private var player: AVPlayer?
     @State private var videoURL: URL?
     @State private var isHoveringVideo = false
+    @State private var retryID = 0
+
+    private struct LoadRequest: Equatable {
+        let reference: String?
+        let retryID: Int
+    }
 
     private enum Phase {
         case loading
@@ -349,14 +358,21 @@ private struct SharedMediaViewerPage: View {
                         }
                         .onHover { isHoveringVideo = $0 }
                         .onAppear { player.play() }
+                        .onReceive(
+                            NotificationCenter.default.publisher(
+                                for: AVPlayerItem.didPlayToEndTimeNotification,
+                                object: player.currentItem)
+                        ) { _ in
+                            player.seek(to: .zero)
+                        }
                 }
             case .failed:
                 SharedMediaViewerUnavailable {
-                    Task { await load(downloadingIfNeeded: true) }
+                    retryID += 1
                 }
             }
         }
-        .task(id: retainedReference) {
+        .task(id: LoadRequest(reference: retainedReference, retryID: retryID)) {
             await load(downloadingIfNeeded: true)
         }
         .onDisappear(perform: releaseVideo)
