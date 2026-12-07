@@ -1205,7 +1205,7 @@ private struct ConversationView: View {
                     }
                     workspace.completePendingMessageNavigation(target)
                 }
-                // Find and message selection never stack: each has its own Done and Escape. Find is
+                // Find and message selection never stack. Find is
                 // off while selecting, and entering selection puts an open Find bar away.
                 .focusedSceneValue(
                     \.conversationSearch,
@@ -2466,7 +2466,8 @@ private struct ConversationFooter<Composer: View>: View {
             if isSelectionMode, let selectionBar {
                 selectionBar
                     .padding(.horizontal, 16)
-                    .padding(.bottom, 16) // The composer's bottom inset once mac-composer lands (ConversationFooterLayout.bottomInset).
+                    // Align the bar with the composer's bottom inset.
+                    .padding(.bottom, 16)
             } else if !isSelectionMode {
                 VStack(spacing: 8) {
                     // The core rejects sends to a group the local account left or was

@@ -28,8 +28,8 @@ struct ConversationSelectionBar: View {
             }
             .buttonStyle(.plain)
             .keyboardShortcut(escapeEndsMessageSelection ? .cancelAction : nil)
-            .help(L10n.string("Done", locale: locale))
-            .accessibilityLabel(L10n.string("Done", locale: locale))
+            .help(L10n.string("Cancel selection", locale: locale))
+            .accessibilityLabel(L10n.string("Cancel selection", locale: locale))
             .accessibilityIdentifier("conversation.selection.cancel")
 
             ConversationSelectionCount(count: workspace.selectedTimelineMessageIds.count)

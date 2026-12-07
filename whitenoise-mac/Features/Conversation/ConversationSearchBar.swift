@@ -5,9 +5,8 @@ import SwiftUI
 ///
 /// The three sit on the transcript's leading 16 pt line, in that order, as floating glass controls of
 /// one 36 pt height: a round ✕ that closes Find, the glass field, and one capsule holding both
-/// arrows. The field takes all the width the ✕ and the arrows leave, so the bar spans the
-/// transcript like the composer below it, and gives up width first as the pane narrows, down to
-/// `minFieldWidth`.
+/// arrows. The field is bounded so the count stays beside the query instead of a window's width
+/// away from it, and it gives up width first as the pane narrows, down to `minFieldWidth`.
 ///
 /// The ✕ circle closes Find; the small ✕ inside the field only clears the query. Return and
 /// `⇧⌘G` / ↑ step to the previous (older / higher) match, `⌘G` / ↓ steps to the next (newer /
@@ -18,6 +17,8 @@ struct ConversationSearchBar: View {
     @Bindable var model: ConversationSearchViewModel
     let onClose: () -> Void
 
+    /// The field's widest; it narrows with the pane below this.
+    static let maxFieldWidth: CGFloat = 340
     /// The field's narrowest, which still keeps the bar inside the transcript's narrowest width.
     static let minFieldWidth: CGFloat = 140
 
@@ -37,8 +38,8 @@ struct ConversationSearchBar: View {
             }
             // The caret in ink, as everywhere else that takes typing (M-22).
             .tint(WNColor.fillPrimary)
-            .frame(minWidth: Self.minFieldWidth, maxWidth: .infinity)
-            // Ahead of the controls, so the field takes the space they leave.
+            .frame(minWidth: Self.minFieldWidth, maxWidth: Self.maxFieldWidth)
+            // Ahead of the spacer, so the field reaches its width before any space is left over.
             .layoutPriority(1)
             .onSubmit(submitSearch)
             // ↑ / ↓ step like the chevrons beside the field. The field is one line, so the caret
@@ -48,6 +49,8 @@ struct ConversationSearchBar: View {
             .onExitCommand(perform: onClose)
 
             ConversationSearchStepControls(model: model)
+
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
