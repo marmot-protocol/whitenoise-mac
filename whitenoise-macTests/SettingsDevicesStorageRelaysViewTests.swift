@@ -191,20 +191,24 @@ struct SettingsDevicesStorageRelaysViewTests {
             accountRef: account.accountIdHex, accountIdHex: account.accountIdHex, runtime: runtime)
         await model.refreshAll()
 
-        let host = HostedViewWindow(
-            PostLinkChatsNoticeBanner(model: model, onOpenDevicesSettings: {})
-                .environment(\.wnCalloutPlacement, .sidebarRow)
-                .frame(width: 320, height: 180, alignment: .top),
-            size: CGSize(width: 320, height: 180)
-        )
+        var openedDevices = false
+        let banner = PostLinkChatsNoticeBanner(model: model, onOpenDevicesSettings: { openedDevices = true })
+            .environment(\.wnCalloutPlacement, .sidebarRow)
+            .frame(width: 320)
+        let bannerSize = Self.hostedSize(banner)
+        let host = HostedViewWindow(banner, size: bannerSize)
         defer { host.close() }
         #expect(await host.settle { model.showsPostLinkChatsNotice })
         if let drawing = host.snapshot() {
             #expect(DrawnText.contains("Missing older chats?", in: drawing))
-            #expect(DrawnText.contains("Open Devices", in: drawing))
         } else {
             Issue.record("Expected snapshot of PostLinkChatsNoticeBanner")
         }
+
+        // Open Devices is the last line of the card, below the wrapping explanation.
+        host.click(at: CGPoint(x: 65, y: bannerSize.height - 23))
+        #expect(await host.settle { openedDevices })
+        #expect(model.showsPostLinkChatsNotice)
 
         // The 18 pt dismiss control is inside the callout’s top trailing padding.
         host.click(at: CGPoint(x: 303, y: 25))
