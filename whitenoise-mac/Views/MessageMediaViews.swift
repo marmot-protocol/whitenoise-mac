@@ -4502,7 +4502,7 @@ struct MessageRowAction: Identifiable {
         // An undelivered send keeps only what still works on it: Retry, Copy Text, and Delete or
         // Remove. Forwarding, editing, inspecting or selecting a message the group never had would
         // all act on something nobody received.
-        if !isUndelivered, message.canForward {
+        if message.canForward(at: now) {
             actions.append(
                 MessageRowAction(
                     kind: .forward, title: L10n.string("Forward…"), systemImage: "arrowshape.turn.up.right", role: nil

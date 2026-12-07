@@ -275,6 +275,42 @@ struct TranscriptTableViewTests {
         #expect(viewport.visibleRowIds.contains("row-22"))
     }
 
+    @Test func theComposerExcludesCoveredRowsWhileKeepingThePartlyVisibleRow() async throws {
+        let rows = (0..<80).map { TableTestRow(index: $0, lines: 1) }
+        let harness = TranscriptTableHarness(rows: rows)
+        harness.scrollByReader(toTopOf: "row-20")
+        let clip = try #require(harness.tableView?.enclosingScrollView?.contentView)
+        let top = try #require(harness.offset(of: "row-22"))
+        let height = try #require(harness.height(of: "row-22"))
+        harness.model.bottomObscuredHeight = clip.bounds.height - top - height / 2
+        harness.settle()
+        await harness.deliverReports()
+        let viewport = try #require(harness.model.lastViewport)
+        #expect(viewport.visibleRowIds.last == "row-22")
+        #expect(!viewport.isAtBottom)
+
+        // The conversation's footer row supplies clearance for the composer at the foot.
+        harness.model.bottomObscuredHeight = 2.5 * height
+        let footer = (80..<83).map { TableTestRow(index: $0, lines: 1) }
+        harness.set(rows: rows + footer)
+        harness.scrollByReaderToBottom()
+        await harness.deliverReports()
+        let foot = try #require(harness.model.lastViewport)
+        #expect(foot.isAtBottom)
+        #expect(foot.visibleRowIds.contains("row-79"))
+    }
+
+    @Test func changingTheTopRowsContentUpdatesTheFloatingDateInput() async throws {
+        let rows = TableTestRow.range(0..<80)
+        let harness = TranscriptTableHarness(rows: rows)
+        harness.scrollByReader(toTopOf: "row-20")
+        await harness.deliverReports()
+        let old = try #require(harness.model.topRow)
+        harness.set(rows: rows.map { $0.id == old.id ? $0.touched() : $0 })
+        await harness.deliverReports()
+        #expect(harness.model.topRow == old.touched())
+    }
+
     @Test func cellsReportWhetherTheyAreOnScreen() {
         let harness = TranscriptTableHarness(rows: TableTestRow.range(0..<120))
         harness.request(.bottom)
@@ -451,6 +487,8 @@ final class TranscriptTableHarnessModel {
     var rows: [TableTestRow]
     var request: TranscriptScrollRequest?
     var topObscuredHeight: CGFloat = 0
+    var bottomObscuredHeight: CGFloat = 0
+    var topRow: TableTestRow?
     var lastViewport: TranscriptViewport?
     /// Extra height a row's content grows by from inside, without its row value changing.
     var innerGrowth: [String: CGFloat] = [:]
@@ -484,7 +522,9 @@ struct TranscriptTableHarnessView: View {
                 onLiveScrollChanged: { _ in },
                 onScrollRequestApplied: { model.appliedRequestIds.append($0) },
                 topObscuredHeight: model.topObscuredHeight,
+                bottomObscuredHeight: model.bottomObscuredHeight,
                 anchorsPosition: { !$0.isChrome },
+                onTopRowChanged: { row, _ in model.topRow = row },
                 holdsTop: { old, new in model.growthHoldsTop && new.lines > old.lines },
                 cell: { row in
                     HarnessRowContent(model: model, row: row)
