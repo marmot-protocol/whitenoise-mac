@@ -26,11 +26,16 @@ private struct SidebarRowFadeInstaller: NSViewRepresentable {
         view.install()
     }
 
+    static func dismantleNSView(_ view: Probe, coordinator: ()) {
+        view.uninstall()
+    }
+
     final class Probe: NSView {
         var fadeHeight: CGFloat = 0
         var coveredHeight: CGFloat = 0
         private weak var clipView: NSClipView?
         private let fade = CAGradientLayer()
+        private var pendingInstall: DispatchWorkItem?
         private var observers: [NSObjectProtocol] = []
 
         override func viewDidMoveToWindow() {
@@ -39,12 +44,29 @@ private struct SidebarRowFadeInstaller: NSViewRepresentable {
         }
 
         func install() {
-            // After this layout pass, once the list's scroll view beside it exists.
-            DispatchQueue.main.async { [weak self] in self?.apply() }
+            pendingInstall?.cancel()
+            guard window != nil else {
+                uninstall()
+                return
+            }
+            // SwiftUI may replace the list's scroll view during this layout pass.
+            let work = DispatchWorkItem { [weak self] in self?.apply() }
+            pendingInstall = work
+            DispatchQueue.main.async(execute: work)
+        }
+
+        func uninstall() {
+            pendingInstall?.cancel()
+            pendingInstall = nil
+            detach()
         }
 
         private func apply() {
-            guard let clipView = clipView ?? findScrollView()?.contentView else { return }
+            pendingInstall = nil
+            guard let clipView = findScrollView()?.contentView else {
+                detach()
+                return
+            }
             if clipView !== self.clipView {
                 attach(to: clipView)
             }
@@ -122,12 +144,12 @@ private struct SidebarRowFadeInstaller: NSViewRepresentable {
         }
 
         override func removeFromSuperview() {
-            detach()
+            uninstall()
             super.removeFromSuperview()
         }
 
-        deinit {
-            observers.forEach(NotificationCenter.default.removeObserver)
+        isolated deinit {
+            uninstall()
         }
     }
 }
