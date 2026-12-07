@@ -12,6 +12,7 @@ struct MessageForwardSheet: View {
     let chats: [ChatItem]
     let onClose: () -> Void
     @State private var query = ""
+    @State private var showsSkipped = true
 
     var body: some View {
         let targets = chats.filter { chat in
@@ -24,6 +25,28 @@ struct MessageForwardSheet: View {
                 Text(L10n.string("Forward To"))
                     .font(.headline)
                     .foregroundStyle(WNColor.textPrimary)
+
+                if !model.skippedMessages.isEmpty {
+                    DisclosureGroup(L10n.string("Skipped"), isExpanded: $showsSkipped) {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 4) {
+                                ForEach(model.skippedMessages) { message in
+                                    LabeledContent {
+                                        Text(message.sentAt, style: .time)
+                                    } label: {
+                                        Text(
+                                            message.isDeleted
+                                                ? L10n.string("Message deleted") : message.replyPreviewText
+                                        )
+                                        .lineLimit(1)
+                                        Text(message.senderName)
+                                    }
+                                }
+                            }
+                        }
+                        .frame(maxHeight: 88)
+                    }
+                }
 
                 MessagesSearchField(
                     text: $query,
@@ -50,7 +73,7 @@ struct MessageForwardSheet: View {
                             MessageForwardTargetRow(
                                 chat: chat,
                                 isBusy: model.busyChatId == chat.id,
-                                isDisabled: model.isBusy,
+                                isDisabled: model.isBusy || model.messages.isEmpty,
                                 action: { model.forward(to: chat) }
                             )
                         }

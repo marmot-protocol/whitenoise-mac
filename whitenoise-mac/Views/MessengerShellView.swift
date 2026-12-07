@@ -1242,9 +1242,7 @@ private struct ConversationView: View {
                     if let exclusions { model.search.exclusions = exclusions }
                 }
                 .overlay(alignment: .top) {
-                    // From macOS 26 the date sits in the transcript's own strip (above). Before,
-                    // centred in the strip the transcript fades out while the date shows, so it
-                    // never covers a row at full contrast.
+                    // On earlier macOS the date floats over the unchanged transcript edge (T04, T12).
                     if !nativeScrollEdges {
                         TranscriptPinnedDateView(model: pinnedDate, now: timestampReferenceDate)
                             .frame(height: TranscriptPinnedDateView.bandHeight)

@@ -234,6 +234,7 @@ struct ChatEmojiPicker: View {
             if isBrowsingEmojiSets, let library = custom?.emojiSets {
                 EmojiSetBrowser(library: library, onBack: { isBrowsingEmojiSets = false })
             } else {
+                let recentEntries = model.catalog.recents(from: shownRecentEmoji)
                 ScrollViewReader { proxy in
                     VStack(spacing: 0) {
                         PickerSearchField(
@@ -247,7 +248,7 @@ struct ChatEmojiPicker: View {
                         ChatEmojiGridContent(
                             model: model,
                             query: query,
-                            recentEmoji: shownRecentEmoji,
+                            recentEntries: recentEntries,
                             disabledEmoji: disabledEmoji,
                             custom: custom,
                             onPickStandard: { emoji in
@@ -260,6 +261,8 @@ struct ChatEmojiPicker: View {
                         Divider()
                         ChatEmojiCategoryRail(
                             hasCustom: custom != nil,
+                            hasRecents: query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                && !recentEntries.isEmpty,
                             selection: $selectedRail,
                             proxy: proxy
                         )
@@ -297,7 +300,7 @@ struct ChatEmojiPicker: View {
 private struct ChatEmojiGridContent: View {
     @ObservedObject var model: ChatEmojiPickerModel
     let query: String
-    let recentEmoji: [String]
+    let recentEntries: [ChatEmojiCatalogEntry]
     let disabledEmoji: Set<String>
     let custom: CustomEmojiPickerContent?
     let onPickStandard: (String) -> Void
@@ -343,11 +346,10 @@ private struct ChatEmojiGridContent: View {
                             }
                         }
                         if trimmed.isEmpty {
-                            let recents = model.catalog.recents(from: recentEmoji)
-                            if !recents.isEmpty {
+                            if !recentEntries.isEmpty {
                                 ChatEmojiSection(
                                     title: L10n.string("Recently used"),
-                                    entries: recents,
+                                    entries: recentEntries,
                                     disabledEmoji: disabledEmoji,
                                     onPick: onPickStandard
                                 )
@@ -441,6 +443,7 @@ private struct ChatEmojiGridCell: View {
 
 private struct ChatEmojiCategoryRail: View {
     let hasCustom: Bool
+    let hasRecents: Bool
     @Binding var selection: ChatEmojiRailSelection
     let proxy: ScrollViewProxy
 
@@ -456,13 +459,15 @@ private struct ChatEmojiCategoryRail: View {
                     proxy.scrollTo("custom", anchor: .top)
                 }
             }
-            ChatEmojiRailButton(
-                systemImage: "clock.fill",
-                label: L10n.string("Recently used"),
-                selected: selection == .recent
-            ) {
-                selection = .recent
-                proxy.scrollTo("recent", anchor: .top)
+            if hasRecents {
+                ChatEmojiRailButton(
+                    systemImage: "clock.fill",
+                    label: L10n.string("Recently used"),
+                    selected: selection == .recent
+                ) {
+                    selection = .recent
+                    proxy.scrollTo("recent", anchor: .top)
+                }
             }
             ForEach(ChatEmojiCategory.all) { category in
                 ChatEmojiRailButton(

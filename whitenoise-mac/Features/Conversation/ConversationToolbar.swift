@@ -398,20 +398,24 @@ private struct ConversationSelectionToolbarActions: View {
     var body: some View {
         let workspace = messenger.workspace
         let messages = workspace.selectedTimelineMessagesForAction
-        let canForward = messages.contains(where: \.canForward)
+        let forwardDates = messages.filter(\.isPendingDelivery).map {
+            $0.sentAt.addingTimeInterval(MessageItem.pendingDeliveryGrace)
+        }
         // Must match `WorkspaceState.deleteSelectedMessages`: bulk deletion acts only on messages
         // the user may delete for everyone (never silently mixing in local hides).
         let canDelete = messages.contains { workspace.messageDeletionCapability($0).canDeleteForEveryone }
 
-        Button {
-            guard messenger.activeChat(matching: chatId) != nil else { return }
-            workspace.startForwarding(messages)
-        } label: {
-            Label(L10n.string("Forward", locale: locale), systemImage: "arrowshape.turn.up.right")
+        TimelineView(.explicit(([Date.distantPast] + forwardDates).sorted())) { _ in
+            Button {
+                guard messenger.activeChat(matching: chatId) != nil else { return }
+                workspace.startForwarding(workspace.selectedTimelineMessagesForAction)
+            } label: {
+                Label(L10n.string("Forward", locale: locale), systemImage: "arrowshape.turn.up.right")
+            }
+            .help(L10n.string("Forward", locale: locale))
+            .disabled(!messages.contains { $0.canForward(at: .now) })
+            .accessibilityIdentifier("conversation.selection.forward")
         }
-        .help(L10n.string("Forward", locale: locale))
-        .disabled(!canForward)
-        .accessibilityIdentifier("conversation.selection.forward")
 
         Button(role: .destructive) {
             Task {
