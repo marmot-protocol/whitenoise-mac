@@ -1761,6 +1761,20 @@ struct PureValueTests {
         #expect(requester.requestID == nil)
         settingsWindow.key = false
 
+        // Crop is presented from the profile-picture sheet. A completed chat action cannot
+        // move the insertion point behind that second sheet either.
+        let picker = ShellTestWindow()
+        let crop = ShellTestWindow()
+        settingsWindow.testSheet = picker
+        picker.testSheet = crop
+        crop.key = true
+        requester.request()
+        coordinator.scheduleFocus(requester.requestID, in: textView)
+        await drainMainQueue()
+        #expect(window.firstResponder !== textView)
+        #expect(requester.requestID == nil)
+        crop.key = false
+
         // A fresh request (Reply clicked again) focuses again.
         requester.request()
         coordinator.scheduleFocus(requester.requestID, in: textView)
