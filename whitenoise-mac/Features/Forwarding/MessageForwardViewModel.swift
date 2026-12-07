@@ -118,15 +118,7 @@ final class MessageForwardViewModel: Identifiable {
     /// available, or stops to ask when some are not.
     func forward(to chat: ChatItem) {
         guard phase == .choosing, chat.canUseComposer, !messages.isEmpty else { return }
-        // A delivery can fail or be confirmed while the picker is open. If the set changes,
-        // show the updated choices before accepting a destination again.
-        let now = Date.now
-        let current = currentSelection()
-        let eligible = current.filter { $0.canForward(at: now) }
-        let changed = eligible.map(\.id) != messages.map(\.id)
-        messages = eligible
-        skippedMessages = current.filter { !$0.canForward(at: now) }
-        guard !changed, !eligible.isEmpty else { return }
+        guard refreshForwardableSelection() else { return }
         phase = .preparing(chatId: chat.id)
         task = Task { [weak self] in
             guard let self else { return }
@@ -137,8 +129,10 @@ final class MessageForwardViewModel: Identifiable {
             guard !Task.isCancelled else { return }
             if plan.isComplete {
                 await send(plan, to: chat)
-            } else {
+            } else if refreshForwardableSelection() {
                 phase = .confirmingUnavailableFiles(MessageForwardUnavailableFiles(chat: chat, plan: plan))
+            } else {
+                phase = .choosing
             }
         }
     }
@@ -174,7 +168,24 @@ final class MessageForwardViewModel: Identifiable {
         await task?.value
     }
 
+    /// A delivery can fail or be confirmed while the picker, attachment fetch or file
+    /// confirmation is open. A changed set needs a fresh destination choice before sending.
+    private func refreshForwardableSelection() -> Bool {
+        let now = Date.now
+        let current = currentSelection()
+        let eligible = current.filter { $0.canForward(at: now) }
+        let changed = eligible.map(\.id) != messages.map(\.id)
+        messages = eligible
+        skippedMessages = current.filter { !$0.canForward(at: now) }
+        return !changed && !eligible.isEmpty
+    }
+
     private func send(_ plan: MessageForwardPlan, to chat: ChatItem) async {
+        guard !Task.isCancelled else { return }
+        guard refreshForwardableSelection() else {
+            phase = .choosing
+            return
+        }
         phase = .sending(chatId: chat.id)
         do {
             // One message at a time, in transcript order: each send is admitted before the next

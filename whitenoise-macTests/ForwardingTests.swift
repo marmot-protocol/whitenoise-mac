@@ -139,6 +139,53 @@ struct ForwardingTests {
         #expect(!state.isForwardPickerPresented)
     }
 
+    @Test(arguments: [false, true])
+    func aDeliveryFailureBeforeTheForwardStartsReturnsToThePicker(whileConfirming: Bool) async throws {
+        let attachment = MessageMediaAttachment(
+            id: "photo",
+            reference: mediaAttachmentReference(
+                sourceEpoch: 1, mediaType: "image/png", fileName: "photo.png",
+                ciphertextSha256: String(repeating: "a", count: 64), plaintextSha256: String(repeating: "b", count: 64)
+            )
+        )
+        let sentAt = Date.now
+        func outgoing(failed: Bool) -> MessageItem {
+            MessageItem(
+                id: "outgoing", senderName: "Me", body: "Caption", sentAt: sentAt,
+                invalidationStatus: failed ? MessageItem.localPublishFailedStatus : nil,
+                isOutgoing: true, mediaAttachments: [attachment]
+            )
+        }
+        var selected = outgoing(failed: false)
+        var sends = 0
+        let model = MessageForwardViewModel(
+            messages: [selected], currentSelection: { [selected] },
+            dependencies: MessageForwardDependencies(
+                fetchAttachment: { _, _ in
+                    if whileConfirming { return nil }
+                    selected = outgoing(failed: true)
+                    return MessageMediaDownload(
+                        data: Data([1]), fileName: "photo.png", mediaType: "image/png", sizeBytes: 1
+                    )
+                },
+                sendText: { _, _ in sends += 1 }, sendMedia: { _, _ in sends += 1 },
+                reportError: { _ in }, finish: {}
+            )
+        )
+        model.forward(to: target)
+        await model.waitUntilIdle()
+        if whileConfirming {
+            let files = try #require(model.unavailableFiles)
+            #expect(files.canForwardRemainder)
+            selected = outgoing(failed: true)
+            model.forwardAvailableFiles()
+            await model.waitUntilIdle()
+        }
+        #expect(sends == 0)
+        #expect(model.phase == .choosing)
+        #expect(model.skippedMessages.map(\.id) == ["outgoing"])
+    }
+
     @Test func decliningTheUnavailableFilesPromptSendsNothing() async throws {
         let (model, state, runtime) = try await openForward(attachments: [
             (fileName: "photo.jpg", mediaType: "image/jpeg", data: Data([0x01]), isAvailable: true),
