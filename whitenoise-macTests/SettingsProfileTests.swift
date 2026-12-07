@@ -127,6 +127,65 @@ import Testing
         #expect(coordinator.page == .storage)
     }
 
+    @Test(arguments: [true, false])
+    func settingsProfileCardRoutesAChoiceAndRemovesUnavailableProfiles(otherSignsOut: Bool) async throws {
+        let previousAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
+        defer { restoreDefault(previousAccount, forKey: WorkspaceState.activeAccountKey) }
+        var first = desktopAccount()
+        first.label = "Cedar"
+        var second = first
+        second.label = "Maple"
+        second.accountIdHex = String(repeating: "2", count: 64)
+        let runtime = FakeMarmotRuntime(accounts: [first, second])
+        for account in [first, second] {
+            runtime.installProfile(
+                accountIdHex: account.accountIdHex,
+                profile: UserProfileMetadataFfi(
+                    name: nil, displayName: account.label, about: nil, picture: nil, nip05: nil, lud16: nil))
+        }
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        await workspace.bootstrap()
+        let active = try #require(workspace.activeAccount)
+        let other = try #require(workspace.signedInAccounts.first { $0.id != active.id })
+        let coordinator = SettingsWindowCoordinator(workspace: workspace)
+        coordinator.open(at: .appearance)
+        let host = HostedViewWindow(
+            ProfileCardFixture(workspace: workspace, coordinator: coordinator),
+            size: CGSize(width: MessagesLayout.settingsSidebarWidth, height: MessagesLayout.settingsWindowSize.height))
+        coordinator.register(host.window)
+        defer { host.close() }
+
+        let locale = workspace.preferredLocale
+        let switchTitle = L10n.string("Switch Profile", locale: locale)
+        let addTitle = L10n.string("Add Profile…", locale: locale)
+        try #require(await host.clickLabel(switchTitle))
+        try #require(await host.settleDrawing { DrawnText.contains(other.displayName, in: $0) } != nil)
+        if otherSignsOut {
+            // The account list changes while the panel is open. The card must offer Add Profile
+            // again, without delivering a stale choice or starting a switch.
+            _ = try await runtime.signOut(accountRef: other.accountRef, deleteKeyPackages: false)
+            try await workspace.accountRoster.reload(from: runtime)
+            // The identity appears in both the card and the panel. Once the panel is gone,
+            // only the card's name remains, with Add Profile as its action.
+            try #require(
+                await host.settleDrawing { drawing in
+                    let words = DrawnText.recognized(in: drawing).split(whereSeparator: \.isWhitespace)
+                    return words.filter { $0 == active.displayName }.count == 1
+                        && !words.contains(Substring(other.displayName)) && DrawnText.contains(addTitle, in: drawing)
+                } != nil)
+            let addProfile = AddProfileSheetModel()
+            coordinator.installAddProfileAction { addProfile.begin(in: workspace) }
+            coordinator.installPresentationActions(showSettings: {}, showMain: {})
+            try #require(await host.clickLabel(addTitle))
+            #expect(await host.settle { addProfile.isPresented(in: workspace) })
+            #expect(workspace.activeAccountId == active.id)
+        } else {
+            try #require(await host.clickLabel(other.displayName))
+            #expect(await host.settle { workspace.activeAccountId == other.id })
+            #expect(workspace.showsMessengerChrome)
+        }
+    }
+
     @Test func appearanceAndLanguageLabelsFollowRequestedLocale() {
         let german = Locale(identifier: AppLanguage.german.rawValue)
         let spanish = Locale(identifier: AppLanguage.spanish.rawValue)
@@ -351,6 +410,23 @@ import Testing
     }
 
     // MARK: - Helpers
+
+    private struct ProfileCardFixture: View {
+        let workspace: WorkspaceState
+        let coordinator: SettingsWindowCoordinator
+        var body: some View {
+            if let account = workspace.activeAccount {
+                SettingsSidebarView(
+                    coordinator: coordinator, account: account, devicesAvailable: true,
+                    isAccountMutationInProgress: workspace.isAccountMutationInProgress,
+                    preferredLocale: workspace.preferredLocale, signedInAccounts: workspace.signedInAccounts,
+                    onSelectAccount: workspace.selectAccount
+                )
+                .environment(workspace)
+                .environment(\.locale, workspace.preferredLocale)
+            }
+        }
+    }
 
     /// One run of text the hosted view draws, whichever AppKit view backs it.
     private struct RenderedText: CustomStringConvertible {
