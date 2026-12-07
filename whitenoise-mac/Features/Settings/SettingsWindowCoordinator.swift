@@ -21,8 +21,8 @@ enum SettingsStep: Hashable {
     /// A relay's detail, by `RelayEndpointItem.id`, with the name it was opened under.
     case relay(id: String, name: String)
     case largestAttachments
-    /// One chat's attachments, with the chat title it was opened under.
-    case storageChat(groupIdHex: String, title: String)
+    /// One chat's attachments, identified independently of its current display name.
+    case storageChat(groupIdHex: String)
 
     /// The page that draws this step.
     var page: SettingsPage {
@@ -34,16 +34,6 @@ enum SettingsStep: Hashable {
         }
     }
 
-    func title(in locale: Locale) -> String {
-        switch self {
-        case .relay(_, let name):
-            name
-        case .largestAttachments:
-            L10n.string("Largest Attachments", locale: locale)
-        case .storageChat(_, let title):
-            title
-        }
-    }
 }
 
 /// Where the Settings window is: a page, and the step inside it when one is open.
@@ -74,12 +64,21 @@ final class SettingsWindowCoordinator {
     var isPresented: Bool { accountID != nil }
     var canGoBack: Bool { !backHistory.isEmpty }
     var canGoForward: Bool { !forwardHistory.isEmpty }
-    var parentPage: SettingsPage { page == .overview ? .profile : page.drawerPage }
+    var parentPage: SettingsPage { page.drawerPage }
     var location: SettingsLocation { SettingsLocation(page: page, step: step) }
 
     /// The window title: the open step, or else the page (M-33).
-    func title(in locale: Locale) -> String {
-        step?.title(in: locale) ?? page.title(in: locale)
+    func title(in locale: Locale, storageChatTitle: (String) -> String?) -> String {
+        switch step {
+        case .relay(_, let name):
+            name
+        case .largestAttachments:
+            L10n.string("Largest Attachments", locale: locale)
+        case .storageChat(let groupIdHex):
+            storageChatTitle(groupIdHex) ?? L10n.string("Conversation unavailable", locale: locale)
+        case nil:
+            page.title(in: locale)
+        }
     }
 
     private var interruptedPage: SettingsPage?
@@ -126,6 +125,7 @@ final class SettingsWindowCoordinator {
                     self.returnFromAddProfile()
                 case .focusMainWindow:
                     self.addProfileReturn = nil
+                    self.cancelDeferredReopen()
                     self.focusMainWindow()
                 case .settingsError(let message, let originAccountID):
                     let currentAccountID = self.accountID ?? workspace.activeAccountId
@@ -161,7 +161,9 @@ final class SettingsWindowCoordinator {
     }
 
     func didClose(_ notification: Notification) {
-        guard let closed = notification.object as? NSWindow, closed === window else { return }
+        guard let closed = notification.object as? NSWindow,
+            closed === window || closed === SettingsWindowIdentity.window
+        else { return }
         window = nil
         accountID = nil
         hostsDeviceLinkSheet = false
@@ -193,6 +195,7 @@ final class SettingsWindowCoordinator {
 
     func open(at destination: SettingsPage? = nil, show: (() -> Void)? = nil) {
         guard let workspace, workspace.showsMessengerChrome, let account = workspace.activeAccount else { return }
+        cancelDeferredReopen()
         if let lastErrorAccountID, lastErrorAccountID != account.id {
             lastError = nil
             self.lastErrorAccountID = nil
@@ -254,8 +257,7 @@ final class SettingsWindowCoordinator {
     func goBack() {
         guard let workspace, workspace.showsMessengerChrome else { return }
         while let previous = backHistory.popLast() {
-            let resolved = resolve(previous)
-            guard resolved != location else { continue }
+            guard let resolved = historyDestination(for: previous) else { continue }
             Self.record(location, in: &forwardHistory)
             show(resolved)
             return
@@ -265,8 +267,7 @@ final class SettingsWindowCoordinator {
     func goForward() {
         guard let workspace, workspace.showsMessengerChrome else { return }
         while let next = forwardHistory.popLast() {
-            let resolved = resolve(next)
-            guard resolved != location else { continue }
+            guard let resolved = historyDestination(for: next) else { continue }
             Self.record(location, in: &backHistory)
             show(resolved)
             return
@@ -299,14 +300,16 @@ final class SettingsWindowCoordinator {
         history.append(location)
     }
 
-    /// Back and Forward always lead somewhere else. Leaving Delete Profile records nothing, so the
-    /// page before it can end up on top of the stack (Profile, Delete Profile, Profile); a page
-    /// that resolves to the current one (Key Packages with Developer Tools off) is dropped too.
+    /// Skip pages that became unavailable. A missing relay still leads to its own Relays page.
+    private func historyDestination(for entry: SettingsLocation) -> SettingsLocation? {
+        let resolved = resolve(entry)
+        guard resolved.page == entry.page, resolved != location else { return nil }
+        return resolved
+    }
+
     private func trimHistory() {
-        let current = location
-        let leadsNowhere = { (entry: SettingsLocation) in self.resolve(entry) == current }
-        while let last = backHistory.last, leadsNowhere(last) { backHistory.removeLast() }
-        while let last = forwardHistory.last, leadsNowhere(last) { forwardHistory.removeLast() }
+        while let last = backHistory.last, historyDestination(for: last) == nil { backHistory.removeLast() }
+        while let last = forwardHistory.last, historyDestination(for: last) == nil { forwardHistory.removeLast() }
     }
 
     /// Also closes any open step: a step is a place in that history, never a starting point.
@@ -320,6 +323,10 @@ final class SettingsWindowCoordinator {
         guard let workspace, workspace.showsMessengerChrome, let accountID,
             accountID == workspace.activeAccountId
         else { return }
+        if ConversationWindowIdentity.window?.attachedSheet != nil || workspace.isImprovementsPromptPresented {
+            focusMainWindow()
+            return
+        }
         addProfileReturn = AddProfileReturn(
             accountID: accountID,
             location: location,
@@ -342,6 +349,7 @@ final class SettingsWindowCoordinator {
         if case .bootstrapping = workspace.phase {
             return
         }
+        if workspace.phase == .onboarding { cancelDeferredReopen() }
         if let origin = addProfileReturn,
             !workspace.signedInAccounts.contains(where: { $0.id == origin.accountID })
                 || workspace.phase == .ready
@@ -381,8 +389,11 @@ final class SettingsWindowCoordinator {
             clearHistory()
         }
         let resolved = availablePage(page, developerModeEnabled: workspace.developerMode)
-        if resolved != page { step = nil }
-        page = resolved
+        if resolved != page {
+            step = nil
+            page = resolved
+        }
+        trimHistory()
     }
 
     /// Reconciles a Settings window opened directly by AppKit (e.g. macOS window restoration)
@@ -418,7 +429,9 @@ final class SettingsWindowCoordinator {
         clearHistory()
         lastError = nil
         lastErrorAccountID = nil
-        window?.close()
+        // A restored Settings window can be visible before it becomes key and re-registers.
+        let settingsWindow = window ?? SettingsWindowIdentity.window
+        if settingsWindow?.isVisible == true { settingsWindow?.close() }
     }
 
     private func routeAccountMutation() {
@@ -467,7 +480,7 @@ final class SettingsWindowCoordinator {
         // Add Profile is a sheet on the main window (M-13), still attached while its Cancel runs.
         // Settings shown now would fall behind the main window when the sheet ends and hands key
         // status back to it, so it comes back once the sheet has gone.
-        if let sheetParent = NSApp.windows.first(where: { $0.attachedSheet != nil }) {
+        if let sheetParent = ConversationWindowIdentity.window, sheetParent.attachedSheet != nil {
             reopen(origin, afterSheetEndsOn: sheetParent)
         } else {
             reopen(restoring: origin)
@@ -475,8 +488,7 @@ final class SettingsWindowCoordinator {
     }
 
     private func reopen(_ origin: AddProfileReturn, afterSheetEndsOn sheetParent: NSWindow) {
-        if let sheetEndObserver { NotificationCenter.default.removeObserver(sheetEndObserver) }
-        sheetEndFallback?.cancel()
+        cancelDeferredReopen()
         sheetEndObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didEndSheetNotification, object: sheetParent, queue: .main
         ) { [weak self] _ in
@@ -494,22 +506,26 @@ final class SettingsWindowCoordinator {
 
     /// Runs once per Cancel, whichever of the sheet's end or the fallback comes first.
     private func finishReopen(restoring origin: AddProfileReturn) {
-        guard let sheetEndObserver else { return }
-        NotificationCenter.default.removeObserver(sheetEndObserver)
-        self.sheetEndObserver = nil
-        sheetEndFallback?.cancel()
-        sheetEndFallback = nil
+        guard sheetEndObserver != nil else { return }
+        cancelDeferredReopen()
         guard let workspace, workspace.activeAccountId == origin.accountID else { return }
         reopen(restoring: origin)
     }
 
+    private func cancelDeferredReopen() {
+        if let sheetEndObserver { NotificationCenter.default.removeObserver(sheetEndObserver) }
+        sheetEndObserver = nil
+        sheetEndFallback?.cancel()
+        sheetEndFallback = nil
+    }
+
     /// Opens Settings where Add Profile found it: the same page, the step inside it when that
     /// still exists, and the same Back and Forward history. If Settings was opened again some
-    /// other way in the meantime, that newer place wins and only the page is requested.
+    /// other way in the meantime, keep its newer destination.
     private func reopen(restoring origin: AddProfileReturn) {
-        let wasClosed = accountID == nil
+        guard accountID == nil else { return }
         open(at: origin.location.page)
-        guard wasClosed, accountID == origin.accountID else { return }
+        guard accountID == origin.accountID else { return }
         let restored = resolve(origin.location)
         if restored.page == page { step = restored.step }
         backHistory = origin.backHistory
@@ -536,6 +552,6 @@ final class SettingsWindowCoordinator {
         if !developerModeEnabled, destination == .keyPackages || destination == .quarantinedGroups {
             return .developerMode
         }
-        return destination
+        return destination == .overview ? .profile : destination
     }
 }

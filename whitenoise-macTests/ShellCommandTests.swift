@@ -731,7 +731,7 @@ struct ShellCommandTests: WorkspaceTestSupport {
         workspace.selectAccountFromSettings(survivor)
         #expect(workspace.activeAccountId == survivor.id)
         #expect(coordinator.accountID == survivor.id)
-        #expect(coordinator.page == .overview)
+        #expect(coordinator.page == .profile)
         #expect(settingsOpens == 2)
     }
 

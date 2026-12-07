@@ -174,6 +174,27 @@ struct ChatListTests: WorkspaceTestSupport {
         #expect(state.existingDirectChat(peerAccountIdHex: aliceIdHex)?.id == "dm")
     }
 
+    /// The reported bug: a two-person conversation someone named is a group, but MDK still hands
+    /// its row the other member's id, so a nickname for that member replaced the group's name.
+    @MainActor
+    @Test func aNicknameNeverRetitlesANamedTwoMemberGroup() {
+        let aliceIdHex = String(repeating: "a1", count: 32)
+        var row = chatListRow(groupIdHex: "club", title: "Book club", preview: "Hi", sender: aliceIdHex, timelineAt: 1)
+        row.groupName = "Book club"
+        row.conversationKind = .group
+        var presented = Self.presentedChatRow(row)
+        presented.presentation.titleSource = .group
+        presented.presentation.avatarSource = .peerProfile
+        presented.presentation.peerId = aliceIdHex
+
+        let chat = ChatItem(presented: presented, activeAccountIdHex: "me", nickname: "Ali")
+
+        #expect(chat.title == "Book club")
+        #expect(chat.publishedTitle == nil)
+        #expect(chat.directPeerAccountIdHex == nil)
+        #expect(!chat.isDirect)
+    }
+
     /// A rename has to reach the "Name: message" line of every chat that person last spoke in —
     /// including groups, which carry no nicknamed title to relabel — and it has to land on the
     /// gesture rather than waiting for that chat's next message.
@@ -505,6 +526,17 @@ struct ChatListTests: WorkspaceTestSupport {
         #expect(
             DisplayText.relativeTimestamp(for: lateOnSaturday, now: earlyOnSunday, calendar: santiago, locale: locale)
                 == "Yesterday")
+
+        // The Chinese calendar's leap sixth month began on July 25, 2025, immediately after the
+        // regular sixth month. Both months have number six.
+        var chinese = Calendar(identifier: .chinese)
+        chinese.timeZone = .gmt
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = .gmt
+        let july24 = try #require(gregorian.date(from: DateComponents(year: 2025, month: 7, day: 24, hour: 12)))
+        let july25 = try #require(gregorian.date(from: DateComponents(year: 2025, month: 7, day: 25, hour: 12)))
+        #expect(
+            DisplayText.relativeTimestamp(for: july24, now: july25, calendar: chinese, locale: locale) == "Yesterday")
 
         // A later day (a skewed clock) is dated, never named as a weekday.
         let twoDaysAhead = try daysAgo(-2)
