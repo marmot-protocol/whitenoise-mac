@@ -1280,12 +1280,19 @@ extension WorkspaceState {
         resolved: ResolvedAccountFFI?
     ) -> AccountItem {
         let base = AccountItem(summary: summary)
+        // Never the account's raw key: an unnamed account's label (and the directory name MDK
+        // falls back to it) is its hex id, which shows as a shortened npub instead.
         let displayName =
-            firstNonBlank([
-                resolved?.profileDisplayName,
-                resolved?.profileName,
-                resolved?.directoryDisplayName,
-            ]) ?? base.displayName
+            AccountDisplayName.resolve(
+                candidates: [
+                    resolved?.profileDisplayName,
+                    resolved?.profileName,
+                    resolved?.directoryDisplayName,
+                    summary.label,
+                ],
+                accountIdHex: summary.accountIdHex,
+                npub: resolved?.npub
+            )
 
         return AccountItem(
             id: base.id,
