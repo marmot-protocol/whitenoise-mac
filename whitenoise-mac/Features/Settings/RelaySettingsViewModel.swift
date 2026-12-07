@@ -91,7 +91,8 @@ final class RelaySettingsViewModel {
             relays.append(relay)
             lists[role] = relays
         }
-        return await publish(lists, onFailure: reportFailure)
+        return await publish(
+            lists, fallback: onFailure == nil ? nil : L10n.string("Relay update failed"), onFailure: reportFailure)
     }
 
     func removeRelay(_ url: String) async {
@@ -150,7 +151,7 @@ final class RelaySettingsViewModel {
     /// True when every list was published.
     @discardableResult
     private func publish(
-        _ lists: [RelayRole: [String]], onFailure: ((RelaySettingsError) -> Void)? = nil
+        _ lists: [RelayRole: [String]], fallback: String? = nil, onFailure: ((RelaySettingsError) -> Void)? = nil
     ) async -> Bool {
         guard isActive, let runtime, !lists.isEmpty, !isSaving else { return false }
         guard lists.values.allSatisfy({ !$0.isEmpty }) else { return false }
@@ -200,7 +201,7 @@ final class RelaySettingsViewModel {
         } catch {
             guard isActive, !Task.isCancelled else { return false }
             settings = published.map(RelaySettingsSnapshot.init(lists:)) ?? previous
-            reportFailure(.unavailable(UserFacingError.message(for: error)))
+            reportFailure(.unavailable(UserFacingError.message(for: error, fallback: fallback)))
             return false
         }
     }
