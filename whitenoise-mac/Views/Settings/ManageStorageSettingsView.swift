@@ -24,20 +24,14 @@ struct ManageStorageSettingsView: View {
             switch settings?.step {
             case .largestAttachments?:
                 ManageStorageLargestAttachmentsView(model: model, nicknames: nicknames)
-            case .storageChat(let groupIdHex, _)?:
+            case .storageChat(let groupIdHex)?:
                 ManageStorageChatView(model: model, nicknames: nicknames, groupIdHex: groupIdHex)
             case .relay?, nil:
                 ManageStorageOverviewView(
                     model: model,
                     nicknames: nicknames,
                     openLargestAttachments: { settings?.show(.largestAttachments) },
-                    openChat: { groupIdHex in
-                        // The title the row showed names the window while the chat is open.
-                        let title =
-                            model.chat(for: groupIdHex, nicknames: nicknames)?.title
-                            ?? L10n.string("Conversation unavailable")
-                        settings?.show(.storageChat(groupIdHex: groupIdHex, title: title))
-                    }
+                    openChat: { settings?.show(.storageChat(groupIdHex: $0)) }
                 )
             }
         }
