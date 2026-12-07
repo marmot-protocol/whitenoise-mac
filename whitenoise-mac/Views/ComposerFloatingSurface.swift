@@ -185,13 +185,14 @@ extension EnvironmentValues {
 /// is behind the window instead. Before macOS 26, the menu material.
 ///
 /// Put it where the surface's bottom trailing corner goes, at zero size, or behind the view it
-/// opens beside (`placement`). The window opens while `isPresented`, takes key so the surface's own
+/// opens beside (`messagePlacement`). The window opens while `isPresented`, takes key so the surface's own
 /// field types, asks to close on a click outside it (the click still lands), on Escape
 /// the content leaves unhandled, or when the conversation's window stops being key, and hands key
 /// back to the conversation's window when it closes, so the composer types on.
 struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
     let isPresented: Bool
-    var placement: ComposerGlassPlacement = .aboveTrailingCorner
+    /// The composer uses its trailing anchor. Message panels supply an alignment within the transcript.
+    var messagePlacement: ComposerGlassPlacement?
     /// A near-opaque page of the window's background under the content, inside the glass, for a
     /// dense surface (the emoji grid): dark bubbles behind it would otherwise show through as bands
     /// between the rows. The glass keeps its rim and shadow around it.
@@ -219,7 +220,7 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
 
     func updateNSView(_ view: AnchorView, context: Context) {
         let coordinator = context.coordinator
-        coordinator.placement = placement
+        coordinator.messagePlacement = messagePlacement
         coordinator.closesOnScroll = closesOnScroll
         coordinator.opener = opener
         coordinator.onOutsideClick = onOutsideClick
@@ -276,7 +277,7 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
     final class Coordinator {
         var onOutsideClick: () -> Void = {}
         var opener: ComposerControlAnchor?
-        var placement = ComposerGlassPlacement.aboveTrailingCorner
+        var messagePlacement: ComposerGlassPlacement?
         var closesOnScroll = false
         var cornerRadius = ComposerGlassPanel.cornerRadius
         private var panel: ComposerGlassPanelWindow?
@@ -465,7 +466,7 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
             return NSRect(x: frame.minX, y: frame.minY + bottom, width: frame.width, height: height)
         }
 
-        /// Keeps the window where `placement` puts it against the anchor.
+        /// Repositions the panel when its anchor moves or its content resizes.
         func reposition() {
             guard let panel, panel.parent != nil, !positionPanel(), closesOnScroll else { return }
             // A resize may collapse the readable area of an already visible message panel.
@@ -483,8 +484,8 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
             let size = hosting.fittingSize
             let anchorRect = anchor.convert(anchor.bounds, to: nil)
             let frame: NSRect
-            switch placement {
-            case .aboveTrailingCorner:
+            switch messagePlacement {
+            case nil:
                 let point = parent.convertPoint(
                     toScreen: anchor.convert(NSPoint(x: anchor.bounds.maxX, y: anchor.bounds.maxY), to: nil))
                 let bounds = parent.screen.map { parent.frame.intersection($0.visibleFrame) } ?? parent.frame
@@ -497,7 +498,7 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
                         y: max(bounds.minY, min(point.y, bounds.maxY - height)),
                         width: width, height: height
                     ).integral
-            case .beside, .aboveAligned, .aboveCentered:
+            case .some(let placement):
                 // The outermost window's content area, so a surface opened from another one is kept
                 // inside the conversation's window rather than inside its opener.
                 let root = sequence(first: parent, next: { $0.parent }).reduce(parent) { $1 }
@@ -553,11 +554,8 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
     }
 }
 
-/// Where `ComposerGlassWindow` stands against the view that anchors it.
+/// Where a message’s glass panel stands against its anchor in the transcript.
 enum ComposerGlassPlacement: Equatable {
-    /// The window's bottom trailing corner on the anchor's top trailing corner: the composer's
-    /// panels, above the field.
-    case aboveTrailingCorner
     /// Beside the anchor on `edge`, centred on it vertically, and kept inside the window's content
     /// area: a message's pickers, opening toward the middle of the transcript.
     case beside(HorizontalEdge)
@@ -589,12 +587,6 @@ enum ComposerGlassPlacement: Equatable {
             let leftward = (edge == .leading) == isLeftToRight
             x = leftward ? anchor.minX - gap - size.width : anchor.maxX + gap
             y = anchor.midY - size.height / 2
-        case .aboveTrailingCorner:
-            x = anchor.midX - size.width / 2
-            // Below the anchor when the room above is too short, as the quick reactions flip.
-            let above = anchor.maxY + gap
-            let below = anchor.minY - gap - size.height
-            y = above + size.height > inner.maxY && below >= inner.minY ? below : above
         case .aboveCentered:
             x = anchor.midX - size.width / 2
             let above = anchor.maxY + Self.tightGap
@@ -658,7 +650,7 @@ extension View {
         background {
             ComposerGlassWindow(
                 isPresented: isPresented,
-                placement: placement,
+                messagePlacement: placement,
                 pageOpacity: isDense ? 0.9 : 0,
                 closesOnScroll: true,
                 drawsHairline: true,
