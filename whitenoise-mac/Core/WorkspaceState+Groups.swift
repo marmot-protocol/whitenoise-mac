@@ -1436,6 +1436,7 @@ extension WorkspaceState {
                 closeGroupDetails()
             }
             if case .chat(let selectedGroupId) = selection, selectedGroupId == groupIdHex {
+                if activeAccountId == accountId, contactDetailsTarget != nil { closeContactDetails() }
                 leaveActiveConversation()
                 stopTimelineListener()
                 selection = nil

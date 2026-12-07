@@ -2272,14 +2272,11 @@ private struct ConversationFooter<Composer: View>: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 14)
-                // M-17: the centered invite prompt (and the blocked footer beside it) has no field
-                // or card of its own, so the footer's
-                // standard surface runs to the conversation's sides and bottom and keeps scrolled
-                // messages out from under its text. Inside the measured footer, so the reserved
-                // height still covers it.
+                // The native bottom accessory supplies the scroll edge. Earlier systems need
+                // a surface behind the invitation actions to keep scrolled messages out.
                 .background {
-                    if PendingGroupInviteComposerNotice.isShown(for: chat, isBlockedDirectPeer: isBlockedDirectPeer)
-                        || isBlockedDirectPeer
+                    if !ConversationScrollEdges.areNative, chat.pendingConfirmation,
+                        chat.lifecycle.allowsMessaging, !chat.isNoLongerMember
                     {
                         MessagesComposerBarBackground()
                             .ignoresSafeArea(edges: .bottom)
