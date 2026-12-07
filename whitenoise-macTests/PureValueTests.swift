@@ -470,6 +470,29 @@ struct PureValueTests {
     }
 
     @MainActor
+    @Test func markedMentionTextLeavesTabAndArrowsToTheInputMethod() {
+        var commands: [ComposerMentionCommand] = []
+        let (coordinator, textView) = tabTestCoordinator(
+            text: "@", acceptResult: true, commandCalls: { commands.append($0) }, acceptCalls: {}
+        )
+        textView.setMarkedText(
+            "a", selectedRange: NSRange(location: 1, length: 0), replacementRange: textView.selectedRange())
+        #expect(textView.hasMarkedText())
+        for selector in [
+            #selector(NSResponder.insertTab(_:)),
+            #selector(NSResponder.moveUp(_:)),
+            #selector(NSResponder.moveDown(_:)),
+        ] {
+            #expect(!coordinator.textView(textView, doCommandBy: selector))
+        }
+        #expect(commands.isEmpty)
+
+        textView.unmarkText()
+        #expect(coordinator.textView(textView, doCommandBy: #selector(NSResponder.insertTab(_:))))
+        #expect(commands == [.accept])
+    }
+
+    @MainActor
     @Test func arrowsMoveTheMentionHighlightOnlyWhileAnAtQueryIsOpen() {
         var commands: [ComposerMentionCommand] = []
         let (coordinator, textView) = tabTestCoordinator(

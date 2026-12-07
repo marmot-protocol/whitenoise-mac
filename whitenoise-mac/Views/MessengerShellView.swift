@@ -1840,14 +1840,16 @@ private struct ConversationView: View {
                                     && !workspace.isPreparingVoiceRecording,
                                 showsDictation: DictationSupport.isSupportedOS && DictationPreference.shared.isEnabled,
                                 isDictationEnabled: !workspace.isSending && !workspace.isRecordingVoiceMessage
-                                    && !workspace.isPreparingVoiceRecording && model.dictation.state != .finishing,
+                                    && !workspace.isPreparingVoiceRecording && model.dictation.state != .finishing
+                                    && dictationInsertion?.isFinishing != true,
                                 isDictating: model.dictation.isActive,
                                 // `canRecordVoiceMessage` is exactly "nothing to send and not editing",
                                 // the complement of the content `canSend` needs, so Send and Voice
                                 // trade places (M-180). An edit shows Save only once it changed.
                                 showsSend: !workspace.canRecordVoiceMessage || workspace.isSending,
                                 isEditing: workspace.editingMessageContext != nil,
-                                canSend: workspace.canSend && editHasChanges(),
+                                canSend: workspace.canSend && dictationInsertion?.isFinishing != true
+                                    && editHasChanges(),
                                 emojiAnchor: emojiButtonAnchor,
                                 onEmoji: {
                                     if isComposerEmojiPickerPresented {
@@ -2119,7 +2121,7 @@ private struct ConversationView: View {
     /// Stops dictation. `restoringDraft` puts back what was under the caret when it started,
     /// unless the draft has changed since.
     private func cancelDictation(restoringDraft: Bool) {
-        guard let insertion = dictationInsertion else {
+        guard var insertion = dictationInsertion else {
             if model.dictation.isActive { model.dictation.cancel() }
             return
         }
@@ -2133,11 +2135,12 @@ private struct ConversationView: View {
             ComposerEditorText(workspace.draftText) == insertion.expectedDraft,
             insertion.writtenLength > 0 || insertion.range.length > 0
         else { return }
-        var restore = makeInsertion(
-            emoji: (insertion.base as NSString).substring(with: insertion.range),
-            range: NSRange(location: insertion.range.location, length: insertion.writtenLength))
-        restore.restoredMentions = insertion.originalMentions
-        composerEmojiInsertion = restore
+        // An empty final transcript puts back the original text and mention identities. Wait for
+        // the field to acknowledge it just as we do for the final words after Stop.
+        insertion.pendingID = nil
+        insertion.waitingText = nil
+        dictationInsertion = insertion
+        writeDictation("", isFinal: true)
     }
 
     /// What the transcript hides from this chat, which search must skip as well.
@@ -2251,8 +2254,9 @@ private struct ConversationView: View {
     /// Sends the composer: a draft using custom emoji goes out with their images, anything else
     /// through the ordinary send.
     private func sendComposer() {
-        // Return follows Save: an edit whose text is unchanged has nothing to save.
-        guard editHasChanges() else { return }
+        // AppKit applies the final words (or the Escape restore) on the next main-queue turn.
+        // Until then even a rapid second Return must leave the draft in the editor.
+        guard dictationInsertion?.isFinishing != true, editHasChanges() else { return }
         cancelDictation(restoringDraft: false)
         withAnimation(.snappy(duration: 0.22)) { isComposerExpanded = false }
         Task {
