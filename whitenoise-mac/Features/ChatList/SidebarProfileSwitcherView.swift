@@ -92,7 +92,7 @@ struct SidebarProfileSwitcherView: View {
                             takesWindowEscape: { isOpen },
                             onChoose: choose,
                             onDismiss: dismissPanel,
-                            onResign: { setOpen(false) }
+                            onResign: { _ in setOpen(false) }
                         )
                         .profileSwitcherGlass(namespace: glassNamespace)
                         .fixedSize(horizontal: false, vertical: true)
@@ -305,9 +305,9 @@ struct SidebarProfileSwitcherPanel: View {
     var takesWindowEscape: () -> Bool = { false }
     let onChoose: (Item) -> Void
     let onDismiss: () -> Void
-    /// Closes the panel without moving focus: its window stopped being key, or keyboard focus left
-    /// the panel for another control (the sidebar search field, say), as a menu closes.
-    let onResign: () -> Void
+    /// Closes without moving focus. Supplies the mouse-down for an outside click, or nil when
+    /// keyboard focus leaves the panel or its window resigns key.
+    let onResign: (NSEvent?) -> Void
     @State private var highlighted: Item?
     @FocusState private var isFocused: Bool
     @State private var accountRowsHeight: CGFloat = 0
@@ -408,7 +408,7 @@ struct SidebarProfileSwitcherPanel: View {
         .focusEffectDisabled()
         .focused($isFocused)
         .onChange(of: isFocused) { wasFocused, focused in
-            if wasFocused && !focused { onResign() }
+            if wasFocused && !focused { onResign(nil) }
         }
         .onKeyPress(.downArrow) {
             moveHighlight(by: 1)
@@ -677,7 +677,7 @@ struct SidebarFootPanelHeightKey: PreferenceKey {
 /// local to the app cannot see. The click still goes through, so clicking a chat both closes the
 /// panel and opens the chat.
 private struct ProfilePanelEventMonitor: NSViewRepresentable {
-    let onResign: () -> Void
+    let onResign: (NSEvent?) -> Void
     let onEscape: () -> Bool
 
     func makeNSView(context: Context) -> MonitorView {
@@ -697,7 +697,7 @@ private struct ProfilePanelEventMonitor: NSViewRepresentable {
     }
 
     final class MonitorView: NSView {
-        var onResign: () -> Void = {}
+        var onResign: (NSEvent?) -> Void = { _ in }
         var onEscape: () -> Bool = { false }
         private var monitor: Any?
         private var resignKeyObserver: NSObjectProtocol?
@@ -711,7 +711,7 @@ private struct ProfilePanelEventMonitor: NSViewRepresentable {
                 object: window,
                 queue: .main
             ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.onResign() }
+                MainActor.assumeIsolated { self?.onResign(nil) }
             }
             monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .keyDown]) {
                 [weak self] event in
@@ -728,7 +728,7 @@ private struct ProfilePanelEventMonitor: NSViewRepresentable {
                 let isInside =
                     event.window === self.window
                     && self.bounds.contains(self.convert(event.locationInWindow, from: nil))
-                if !isInside { self.onResign() }
+                if !isInside { self.onResign(event) }
                 return event
             }
         }
@@ -768,7 +768,7 @@ private struct ProfilePanelEventMonitor: NSViewRepresentable {
         isAccountMutationInProgress: false,
         onChoose: { _ in },
         onDismiss: {},
-        onResign: {}
+        onResign: { _ in }
     )
     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: MessagesLayout.sidebarProfileSwitcherCornerRadius))
     .environment(workspace)
