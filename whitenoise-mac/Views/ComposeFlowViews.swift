@@ -128,6 +128,10 @@ struct NewChatPanelView: View {
         .onChange(of: workspace.newChatQuery) { _, _ in
             keyboardHighlightID = nil
         }
+        .onChange(of: keyboardHighlightID == nil || keyboardEntries.contains { $0.id == keyboardHighlightID }) {
+            _, highlightIsAvailable in
+            if !highlightIsAvailable { keyboardHighlightID = nil }
+        }
         .composePaneHeader(title: L10n.string("New Chat")) {
             workspace.composeGoBack()
         }
@@ -340,10 +344,17 @@ final class ComposePickerKeyboard {
     /// the field loses focus, so the outline shows only while the field has the keyboard.
     var highlightedID: String?
     /// The rows the results on screen offer, in order; empty while no results are showing.
-    @ObservationIgnored var entries: () -> [ComposeKeyboardEntry] = { [] }
+    @ObservationIgnored private var entries: [ComposeKeyboardEntry] = []
+
+    func replaceEntries(_ entries: [ComposeKeyboardEntry]) {
+        self.entries = entries
+        if let highlightedID, !entries.contains(where: { $0.id == highlightedID }) {
+            self.highlightedID = nil
+        }
+    }
 
     func handle(_ key: ComposeKeyboardKey) -> Bool {
-        ComposeKeyboardNavigation.handle(key, entries: entries(), highlighted: &highlightedID)
+        ComposeKeyboardNavigation.handle(key, entries: entries, highlighted: &highlightedID)
     }
 }
 
@@ -467,15 +478,7 @@ struct MemberSearchResults: View {
             }
             // The last row comes to rest clear of the fade.
             .contentMargins(.bottom, fadesAboveFooter ? footerFadeHeight : 0, for: .scrollContent)
-            .mask {
-                VStack(spacing: 0) {
-                    Color.black
-                    if fadesAboveFooter {
-                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                            .frame(height: footerFadeHeight)
-                    }
-                }
-            }
+            .composeFooterFade(height: fadesAboveFooter ? footerFadeHeight : nil)
             .accessibilityIdentifier(listAccessibilityIdentifier)
             .environment(\.composeKeyboardHighlightID, keyboard.highlightedID)
             .onChange(of: keyboard.highlightedID) { _, id in
@@ -485,16 +488,15 @@ struct MemberSearchResults: View {
         .onAppear {
             keyboard.highlightedID = nil
         }
-        // Registered again whenever the rows on offer change, so the route always walks this
-        // value's rows with its current `isLocked` and `onToggle`, not the first appearance's.
-        .onChange(of: keyboardEntries.map(\.id), initial: true) { _, ids in
-            keyboard.entries = { keyboardEntries }
-            if let id = keyboard.highlightedID, !ids.contains(id) { keyboard.highlightedID = nil }
+        // Capture the actual pickable recipients. A previously installed lookup must never
+        // read newly resolved people through an older roster's membership rules.
+        .onChange(of: keyboardRecipients, initial: true) { _, recipients in
+            keyboard.replaceEntries(
+                recipients.map { recipient in
+                    ComposeKeyboardEntry(id: recipient.accountIdHex) { toggle(recipient) }
+                })
         }
-        .onDisappear {
-            keyboard.highlightedID = nil
-            keyboard.entries = { [] }
-        }
+        .onDisappear { keyboard.replaceEntries([]) }
         .onChange(of: workspace.newChatQuery) { _, _ in
             keyboard.highlightedID = nil
         }
@@ -502,7 +504,7 @@ struct MemberSearchResults: View {
 
     /// The rows on screen, in order, as the keyboard route walks them; Return toggles the member
     /// as a click does. Locked rows (already in the group) are skipped.
-    private var keyboardEntries: [ComposeKeyboardEntry] {
+    private var keyboardRecipients: [NewChatRecipient] {
         let recipients: [NewChatRecipient]
         if trimmedQuery.isEmpty {
             recipients = workspace.composeContacts.map(\.recipient)
@@ -513,10 +515,7 @@ struct MemberSearchResults: View {
             let results = workspace.composeSearchResults(matching: trimmedQuery)
             recipients = results.known.map(\.recipient) + results.discovered.map(\.recipient)
         }
-        return
-            recipients
-            .filter { isAllowed(accountID: $0.accountIdHex) && !isLocked($0.accountIdHex) }
-            .map { recipient in ComposeKeyboardEntry(id: recipient.accountIdHex) { toggle(recipient) } }
+        return recipients.filter { isAllowed(accountID: $0.accountIdHex) && !isLocked($0.accountIdHex) }
     }
 
     /// Pickable people first, in their own order, then the locked ones, in theirs.
@@ -1304,6 +1303,21 @@ enum ComposeKeyboardNavigation {
 }
 
 extension View {
+    @ViewBuilder
+    fileprivate func composeFooterFade(height: CGFloat?) -> some View {
+        if let height {
+            mask {
+                VStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: height)
+                }
+            }
+        } else {
+            self
+        }
+    }
+
     /// Let the field editor submit Return and keypad Enter, including after IME composition.
     /// Modified arrows and an input method’s candidate list keep their native key handling.
     fileprivate func composeKeyboardKeys(_ handle: @escaping (ComposeKeyboardKey) -> Bool) -> some View {
@@ -1483,7 +1497,7 @@ private struct ComposeContactRow: View {
                 // A picked person wears the one selection fill, as a picked chat does.
                 ComposeRowBackground(
                     isPicked: selection == true,
-                    isKeyboardHighlighted: keyboardHighlightID == avatarSeed,
+                    isKeyboardHighlighted: !isLocked && keyboardHighlightID == avatarSeed,
                     isHovered: isHovered
                 )
             }

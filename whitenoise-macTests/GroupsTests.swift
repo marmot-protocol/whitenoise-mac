@@ -3203,16 +3203,16 @@ struct GroupsTests: WorkspaceTestSupport {
         var selected: [String] = []
         let bob = ComposeKeyboardEntry(id: "bob") { selected.append("bob") }
         let carol = ComposeKeyboardEntry(id: "carol") { selected.append("carol") }
-        picker.entries = { [bob, carol] }
+        picker.replaceEntries([bob, carol])
         #expect(picker.handle(.down))
         #expect(picker.handle(.enter))
         #expect(selected == ["bob"])
 
         // Bob joined while the query stayed the same. Submitting again cannot pick him or
         // silently transfer the previous highlight to Carol.
-        picker.entries = { [carol] }
-        #expect(!picker.handle(.enter))
+        picker.replaceEntries([carol])
         #expect(picker.highlightedID == nil)
+        #expect(!picker.handle(.enter))
         #expect(selected == ["bob"])
         #expect(picker.handle(.down))
         #expect(picker.handle(.enter))
