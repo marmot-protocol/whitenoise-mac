@@ -63,9 +63,11 @@ struct SettingsSidebarView: View {
                 )
                 .onGeometryChange(for: CGRect.self) {
                     $0.frame(in: .global)
-                } action: {
-                    cardFrame = $0
+                } action: { frame in
+                    if cardFrame.minY != frame.minY { setSwitcherOpen(false) }
+                    cardFrame = frame
                 }
+                .onDisappear { setSwitcherOpen(false) }
             }
 
             ForEach(
@@ -149,6 +151,9 @@ struct SettingsSidebarView: View {
             }
             .animation(reduceMotion ? nil : .smooth(duration: 0.25), value: isSwitcherOpen)
         }
+        .onChange(of: signedInAccounts.contains { $0.id != account.id }) { _, hasOtherAccounts in
+            if !hasOtherAccounts { setSwitcherOpen(false) }
+        }
         .sheet(isPresented: $isSigningOut) {
             SignOutSheet(account: account)
                 .environment(\.locale, preferredLocale)
@@ -195,6 +200,7 @@ struct SettingsSidebarView: View {
     }
 
     private func chooseInSwitcher(_ item: SidebarProfileSwitcherPanel.Item) {
+        guard isSwitcherOpen else { return }
         setSwitcherOpen(false)
         switch item {
         case .account(let id):
