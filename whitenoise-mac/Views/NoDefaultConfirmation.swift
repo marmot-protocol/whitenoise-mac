@@ -62,7 +62,7 @@ private struct NoDefaultConfirmationHost<Item: Equatable>: NSViewRepresentable {
     func makeNSView(context: Context) -> NoDefaultConfirmationWindowView {
         let view = NoDefaultConfirmationWindowView()
         view.onWindow = { [presenter = context.coordinator] window in
-            presenter.windowDidAppear(window)
+            presenter.windowDidChange(window)
         }
         return view
     }
@@ -95,7 +95,7 @@ private struct NoDefaultConfirmationHost<Item: Equatable>: NSViewRepresentable {
         /// The open alert's actions as of the latest update. The item stays the same while what an
         /// action should act on can move on (a message's reactions changing under the alert), so
         /// an answer runs the newest closures for the buttons on screen.
-        private var currentChoices: [NoDefaultConfirmationChoice] = []
+        private var activeRequest: Request?
 
         func update(
             item: Item,
@@ -104,22 +104,49 @@ private struct NoDefaultConfirmationHost<Item: Equatable>: NSViewRepresentable {
             onEnd: @escaping (Item) -> Void,
             window: NSWindow?
         ) {
-            if let window { self.window = window }
-            guard presentedItem != item else {
-                // Same buttons, fresher actions; a change to the buttons themselves is ignored, so
-                // an answer never runs an action other than the one its button names.
-                if alert != nil, content.choices.map(\.title) == currentChoices.map(\.title) {
-                    currentChoices = content.choices
+            self.window = window
+            let next = Request(item: item, isCurrent: isCurrent, content: content, onEnd: onEnd)
+            if presentedItem == item {
+                guard let activeRequest else { return }
+                let previous = activeRequest.content.choices
+                guard
+                    previous.elementsEqual(
+                        content.choices,
+                        by: {
+                            $0.title == $1.title && $0.isDestructive == $1.isDestructive
+                        })
+                else {
+                    cancel(next)
+                    return
                 }
+                self.activeRequest = next
                 return
             }
-            request = Request(item: item, isCurrent: isCurrent, content: content, onEnd: onEnd)
+            guard !content.choices.isEmpty else {
+                cancel(next)
+                return
+            }
+            request = next
             presentIfPossible()
         }
 
-        func windowDidAppear(_ window: NSWindow) {
+        func windowDidChange(_ window: NSWindow?) {
             self.window = window
-            presentIfPossible()
+            if let activeRequest, window !== presentingWindow {
+                cancel(activeRequest)
+            } else {
+                presentIfPossible()
+            }
+        }
+
+        private func cancel(_ request: Request) {
+            presentedItem = request.item
+            dismiss()
+            // A representable update can invalidate the choice while SwiftUI is rebuilding its view.
+            // Clear the binding on the next turn, provided it still describes the same request.
+            DispatchQueue.main.async {
+                if request.isCurrent() { request.onEnd(request.item) }
+            }
         }
 
         private func presentIfPossible() {
@@ -141,13 +168,13 @@ private struct NoDefaultConfirmationHost<Item: Equatable>: NSViewRepresentable {
             cancel.keyEquivalent = "\u{1b}"
             presentingWindow = window
             self.alert = alert
-            currentChoices = content.choices
+            activeRequest = request
             alert.beginSheetModal(for: window) { [weak self] response in
-                guard let self, self.alert === alert else { return }
-                let choices = self.currentChoices
+                guard let self, self.alert === alert, let request = self.activeRequest else { return }
+                let choices = request.content.choices
                 self.alert = nil
                 self.presentingWindow = nil
-                self.currentChoices = []
+                self.activeRequest = nil
                 guard request.isCurrent() else { return }
                 let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
                 if choices.indices.contains(index) { choices[index].action() }
@@ -160,7 +187,7 @@ private struct NoDefaultConfirmationHost<Item: Equatable>: NSViewRepresentable {
             request = nil
             guard let alert else { return }
             self.alert = nil
-            currentChoices = []
+            activeRequest = nil
             let parent = presentingWindow
             presentingWindow = nil
             if let parent, parent.sheets.contains(alert.window) {
@@ -172,11 +199,11 @@ private struct NoDefaultConfirmationHost<Item: Equatable>: NSViewRepresentable {
 
 /// Reports the window it is placed in, which the alert sheet attaches to.
 final class NoDefaultConfirmationWindowView: NSView {
-    var onWindow: (@MainActor (NSWindow) -> Void)?
+    var onWindow: (@MainActor (NSWindow?) -> Void)?
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if let window { onWindow?(window) }
+        onWindow?(window)
     }
 }
 

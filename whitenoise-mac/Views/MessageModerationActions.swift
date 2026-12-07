@@ -9,9 +9,16 @@ struct MessageModerationActions {
 }
 
 /// The author a picked Block is waiting on confirmation for.
-struct MessageBlockTarget: Identifiable, Equatable {
+struct MessageBlockTarget: Identifiable, Hashable {
     let accountIdHex: String
-    var id: String { accountIdHex }
+    let reporterID: ObjectIdentifier
+
+    init(accountIdHex: String, reporter: ModerationReporter) {
+        self.accountIdHex = accountIdHex
+        reporterID = ObjectIdentifier(reporter)
+    }
+
+    var id: Self { self }
 }
 
 extension View {
@@ -52,7 +59,7 @@ extension View {
     ) -> some View {
         noDefaultConfirmation(item: target) { target in
             var choices: [NoDefaultConfirmationChoice] = []
-            if let reporter {
+            if let reporter, ObjectIdentifier(reporter) == target.reporterID {
                 if reporter.isAvailable {
                     choices.append(
                         .init(title: L10n.string("Block and Report")) {

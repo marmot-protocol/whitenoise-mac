@@ -611,8 +611,8 @@ struct MessageBubble: View {
                 )
             },
             block: {
-                guard let author = eligibility.authorAccountIdHex else { return }
-                blockTarget = MessageBlockTarget(accountIdHex: author)
+                guard let author = eligibility.authorAccountIdHex, let reporter = safetyModel.moderation else { return }
+                blockTarget = MessageBlockTarget(accountIdHex: author, reporter: reporter)
             }
         )
     }
