@@ -340,6 +340,7 @@
         private var mediaRecordsByGroupId: [String: [MediaRecordFfi]] = [:]
         private var mediaDownloadsByPlaintextSha256: [String: MediaDownloadResultFfi] = [:]
         private var chatListUpdates: [ChatListSubscriptionUpdateFfi] = []
+        let presentedChatListGate = AsyncFfiGate()
         var presentedChatListSnapshot: PresentedChatListSnapshotFfi?
         var presentedChatListUpdates: [PresentedChatListUpdateFfi] = []
         var chatListWindowInitialSnapshot: ChatListWindowSnapshotFfi?
@@ -3593,6 +3594,7 @@
 
         func presentedChatList(accountRef: String, includeArchived: Bool) async throws -> PresentedChatListSnapshotFfi {
             recordedStateLock.withLock { _chatListSubscriptionCount += 1 }
+            await presentedChatListGate.passIfArmed()
             if chatListSubscriptionDelayNanoseconds > 0 {
                 try await Task.sleep(nanoseconds: chatListSubscriptionDelayNanoseconds)
             }

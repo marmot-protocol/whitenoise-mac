@@ -2927,7 +2927,7 @@ struct GroupsTests: WorkspaceTestSupport {
     }
 
     nonisolated enum InviteReconciliationInspector: CaseIterable, Sendable {
-        case closed, openWithDraft, closesWhileReading
+        case closed, openWithDraft, closesWhileReading, closesDuringChatReload
     }
 
     @MainActor
@@ -2952,10 +2952,34 @@ struct GroupsTests: WorkspaceTestSupport {
 
         await model.load()
         let group = try #require(model.groups.first)
-        if inspector == .closesWhileReading { runtime.groupManagementStateGateEnabled = true }
-        defer { runtime.releaseGroupManagementStateGate() }
+        // Hold an inspector read with the old roster, then let it finish during the
+        // post-invite chat reload. The picker must still recognize the committed invitation.
+        let overlapsChatReload = inspector == .openWithDraft || inspector == .closesDuringChatReload
+        defer {
+            runtime.releaseGroupDetailsGate()
+            runtime.presentedChatListGate.release()
+            runtime.releaseGroupManagementStateGate()
+        }
+        var olderLoad: Task<Void, Never>?
+        if overlapsChatReload {
+            runtime.groupDetailsGateEnabled = true
+            olderLoad = Task { await state.loadGroupDetails(groupIdHex: group.id) }
+            try #require(await waitFor { runtime.didReachGroupDetailsGate })
+            runtime.presentedChatListGate.isEnabled = true
+        } else if inspector == .closesWhileReading {
+            runtime.groupManagementStateGateEnabled = true
+        }
+
         let invite = Task { await model.add(to: group, advisory: GroupChangeAdvisoryPrompter()) }
-        if inspector == .closesWhileReading {
+        if let olderLoad {
+            try #require(await waitFor { runtime.presentedChatListGate.didReach })
+            runtime.releaseGroupDetailsGate()
+            await olderLoad.value
+            #expect(state.groupProfileDraftName == "Edited name")
+            #expect(state.groupProfileDraftDescription == "Edited description")
+            if inspector == .closesDuringChatReload { state.closeGroupDetails() }
+            runtime.presentedChatListGate.release()
+        } else if inspector == .closesWhileReading {
             try #require(await waitFor { runtime.didReachGroupManagementStateGate })
             state.closeGroupDetails()
             runtime.releaseGroupManagementStateGate()

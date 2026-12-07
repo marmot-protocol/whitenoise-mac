@@ -136,6 +136,11 @@ extension AddToGroupSource {
             }
             // The invite can publish before the details read after it fails. Read the roster
             // afresh: if the person is on it, the invite went out.
+            // A details read may already hold the old roster. Retire its write before the
+            // chat-list reload yields, even if the inspector closes during that reload.
+            if workspace.selectedChat?.id == groupIdHex {
+                workspace.invalidateGroupDetailsLoad()
+            }
             workspace.invalidateGroupMembers(for: groupIdHex)
             await workspace.reloadChats(forceFreshSnapshot: true)
             guard workspace.activeAccountId == accountId else { return .notAdded(message: nil) }
