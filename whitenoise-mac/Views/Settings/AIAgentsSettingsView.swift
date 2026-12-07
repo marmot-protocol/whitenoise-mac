@@ -20,7 +20,7 @@ struct AIAgentsSettingsView: View {
             } footer: {
                 SettingsFooterText(
                     L10n.string(
-                        "Each prompt includes your npub, a public key, never your private key. The agent explains the connector and asks for your approval before installing it. Only use an agent you trust."
+                        "Each prompt includes your npub, a public key, never your private key. The prompt asks the agent to explain the connector and get your approval before installing it. Only use an agent you trust."
                     )
                 )
             }
