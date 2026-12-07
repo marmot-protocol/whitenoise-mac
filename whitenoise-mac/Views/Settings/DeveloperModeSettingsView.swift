@@ -106,10 +106,13 @@ struct DeveloperStorageFolderRow: View {
 /// off, and clearing what it wrote, stay on Privacy & Security; this group only looks.
 struct AuditLogFilesSection: View {
     let model: DiagnosticsSettingsViewModel
+    @State private var requestedModel: ObjectIdentifier?
     @State private var exportingPath: String?
     @State private var exportError: String?
 
     var body: some View {
+        let hasRequested = requestedModel == ObjectIdentifier(model)
+        let needsRetry = hasRequested && !model.hasLoadedAuditLogs && !model.isLoadingAuditLogs && model.error == nil
         SettingsSection(
             title: L10n.string("Audit Log Files"),
             footer: L10n.string("Turn audit logging on or off, and clear these files, in Privacy & Security.")
@@ -120,7 +123,10 @@ struct AuditLogFilesSection: View {
                 if model.hasLoadedAuditLogs {
                     Text(L10n.string("No audit logs"))
                         .foregroundStyle(WNColor.backgroundContentSecondary)
-                } else if model.isLoadingAuditLogs {
+                } else if needsRetry {
+                    Button(L10n.string("Retry Loading"), action: refresh)
+                        .wnSecondaryButtonStyle()
+                } else if model.isLoadingAuditLogs || (!hasRequested && model.error == nil) {
                     ProgressView()
                         .controlSize(.small)
                         .frame(maxWidth: .infinity)
@@ -157,18 +163,17 @@ struct AuditLogFilesSection: View {
         } footerActions: {
             // The list's actions trail under its note (M-33), as text: the busy label's glyph is
             // for its spinner, not for the button at rest.
-            Button {
-                exportError = nil
-                Task { await model.loadAuditLogs() }
-            } label: {
-                SettingsBusyLabel(
-                    title: L10n.string("Refresh"),
-                    systemImage: "arrow.clockwise",
-                    isBusy: model.isLoadingAuditLogs
-                )
+            if !needsRetry {
+                Button(action: refresh) {
+                    SettingsBusyLabel(
+                        title: L10n.string("Refresh"),
+                        systemImage: "arrow.clockwise",
+                        isBusy: model.isLoadingAuditLogs
+                    )
+                }
+                .labelStyle(.titleOnly)
+                .disabled(model.isLoadingAuditLogs)
             }
-            .labelStyle(.titleOnly)
-            .disabled(model.isLoadingAuditLogs)
 
             if DiagnosticLogExport.latestFile(in: model.auditLogFiles) != nil {
                 // A save panel follows, so the action keeps its ellipsis.
@@ -187,7 +192,13 @@ struct AuditLogFilesSection: View {
         }
         .task(id: ObjectIdentifier(model)) {
             await model.loadAuditLogs()
+            if !Task.isCancelled { requestedModel = ObjectIdentifier(model) }
         }
+    }
+
+    private func refresh() {
+        exportError = nil
+        Task { await model.loadAuditLogs() }
     }
 
     private func exportLog(path: String?) async {

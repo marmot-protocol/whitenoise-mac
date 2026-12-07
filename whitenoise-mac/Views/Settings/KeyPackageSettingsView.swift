@@ -26,7 +26,7 @@ struct KeyPackageSettingsView: View {
                     let awaitingFirstRead =
                         !model.hasLoadedInventory && model.error == nil
                         && requestedModel != ObjectIdentifier(model)
-                    if model.isLoading || awaitingFirstRead {
+                    if model.isLoading || awaitingFirstRead || (!model.hasLoadedInventory && model.isRefreshing) {
                         ProgressView()
                             .controlSize(.small)
                             .frame(maxWidth: .infinity)
@@ -37,7 +37,10 @@ struct KeyPackageSettingsView: View {
                             .foregroundStyle(WNColor.backgroundContentSecondary)
                     } else {
                         Button(L10n.string("Retry Loading")) {
-                            Task { await model.loadLocalInventory() }
+                            Task {
+                                guard !model.isRefreshing else { return }
+                                await model.loadLocalInventory()
+                            }
                         }
                         .wnSecondaryButtonStyle()
                     }
