@@ -413,6 +413,39 @@ struct TranscriptTableViewTests {
         #expect(harness.offset(of: "row-19") == before)
     }
 
+    @Test func aTemporaryInspectorHideFinishesBeforeAQueuedReopenCanNarrowTheTranscript() async throws {
+        let size = CGSize(width: 960, height: 640)
+        let host = HostedViewWindow(Color.clear, size: size)
+        defer { host.close() }
+        let transcript = NSViewController()
+        transcript.view = NSView()
+        let info = NSViewController()
+        info.view = NSView()
+        let split = NSSplitViewController()
+        split.splitView.isVertical = true
+        split.addSplitViewItem(NSSplitViewItem(viewController: transcript))
+        let inspector = NSSplitViewItem(inspectorWithViewController: info)
+        split.addSplitViewItem(inspector)
+        host.window.contentViewController = split
+        host.window.setContentSize(size)
+        split.splitView.setPosition(620, ofDividerAt: 0)
+        try #require(await host.settle { info.view.bounds.width > 200 && !inspector.isCollapsed })
+        let originalWidth = transcript.view.bounds.width
+
+        let presentation = ConversationInspectorPresentation()
+        presentation.update(from: true, to: true, in: host.window)
+        // Message selection temporarily hides the requested inspector. Escape can reopen it
+        // before the next main-queue turn, even if no conversation destination has changed.
+        presentation.update(from: true, to: false, in: host.window)
+        #expect(!presentation.isShown)
+        #expect(inspector.isCollapsed)
+        #expect(transcript.view.bounds.width > originalWidth + 200)
+        presentation.update(from: false, to: true, in: host.window)
+        #expect(!presentation.isShown)
+        #expect(await host.settle { presentation.isShown })
+        #expect(abs(transcript.view.bounds.width - split.splitView.bounds.width) <= 1)
+    }
+
     @Test func resizingAfterAnImmediateInspectorCloseKeepsTheTranscriptInsideTheViewport() async throws {
         let harness = TranscriptTableHarness(rows: TableTestRow.range(0..<8))
         let table = try #require(harness.tableView)
