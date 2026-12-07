@@ -32,7 +32,7 @@ struct SharedMediaLibraryView: View {
     @Binding var category: SharedMediaLibraryCategory
     /// Escape acts on the focused page when no viewer or other control owns the key.
     let onEscape: (() -> Void)?
-    let isViewerPresented: Bool
+    let viewerOrigin: SharedMediaViewerPresentation.Origin?
     let allowsEntryFocus: Bool
     @FocusState private var pageHasFocus: Bool
     let onOpenMedia: (SharedMediaViewerPresentation) -> Void
@@ -69,7 +69,8 @@ struct SharedMediaLibraryView: View {
                         ),
                         model: model,
                         onOpen: { item in
-                            SharedMediaViewerPresentation(items: visualItems, initial: item).map(onOpenMedia)
+                            SharedMediaViewerPresentation(items: visualItems, initial: item, origin: .library).map(
+                                onOpenMedia)
                         }
                     )
                 case .files:
@@ -106,10 +107,12 @@ struct SharedMediaLibraryView: View {
         .inspectorTopBar {
             SharedMediaLibraryHeader(category: $category, isLoading: model.isLoading && !model.items.isEmpty)
         }
-        .onChange(of: isViewerPresented, initial: true) { _, showingViewer in
-            // Opening this page or returning from its own viewer is an intentional focus change.
-            // Sidebar selection, searches and draft updates must leave the current responder alone.
-            if !showingViewer, allowsEntryFocus { pageHasFocus = true }
+        .onChange(of: viewerOrigin, initial: true) { previous, current in
+            // Entering this page or returning from its own viewer moves focus here. A viewer
+            // opened from the transcript returns focus to the control that opened it.
+            if current == nil, previous == nil || previous == .library, allowsEntryFocus {
+                pageHasFocus = true
+            }
         }
         .onExitCommand(perform: onEscape)
         .task(id: model.groupIdHex) {

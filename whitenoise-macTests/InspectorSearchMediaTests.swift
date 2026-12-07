@@ -476,6 +476,73 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
             })
     }
 
+    @Test func closingRenderedSharedMediaReturnsFocusToAMultilineEditor() async throws {
+        let viewer = SharedMediaViewerHost()
+        let host = HostedViewWindow(
+            SharedMediaFocusFixture(viewer: viewer, multiline: true), size: CGSize(width: 480, height: 320))
+        defer { host.close() }
+        host.click(at: CGPoint(x: 150, y: 48))
+        let editor = try #require(host.window.firstResponder as? NSTextView)
+        try #require(!editor.isFieldEditor)
+        let item = RetainedAttachmentItem(
+            entry: Self.sharedImageEntry(messageId: "one", fileName: "one.png", timelineAt: 1))
+        let presentation = try #require(SharedMediaViewerPresentation(items: [item], initial: item))
+        let model = AttachmentViewModel(
+            accountRef: "desktop", groupIdHex: "g1", runtime: FakeMarmotRuntime(accounts: []))
+
+        viewer.present(presentation, model: model, senders: [:])
+        _ = try #require(await host.steadyDrawing())
+        try #require(host.window.firstResponder !== editor)
+        viewer.dismiss()
+        #expect(await host.settle { host.window.firstResponder === editor })
+    }
+
+    @Test func theLibraryReclaimsFocusOnlyAfterClosingItsOwnViewer() async throws {
+        let viewer = SharedMediaViewerHost()
+        let entry = Self.sharedImageEntry(messageId: "one", fileName: "one.png", timelineAt: 1)
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.attachmentHistoryPageResult = .page(
+            page: AttachmentPageFfi(
+                entries: [entry], version: AttachmentHistoryVersion(noPointer: .init()), nextCursor: nil,
+                hasMore: false))
+        let model = AttachmentViewModel(accountRef: "desktop", groupIdHex: "g1", runtime: runtime)
+        var libraryReceivedEscape = false
+        let host = HostedViewWindow(
+            SharedMediaLibraryFocusFixture(
+                viewer: viewer, model: model, onLibraryEscape: { libraryReceivedEscape = true }),
+            size: CGSize(width: 600, height: 600))
+        defer { host.close() }
+        try #require(await host.settle { !model.items.isEmpty })
+        _ = await host.steadyDrawing()
+        host.click(at: CGPoint(x: 140, y: 20))
+        let editor = try #require(host.window.firstResponder as? NSTextView)
+        let field = try #require(editor.delegate as? NSTextField)
+        let item = try #require(model.items.first)
+        let target = try #require(item.target)
+        let transcript = try #require(SharedMediaViewerPresentation.loaded(target, in: model))
+
+        viewer.present(transcript, model: model, senders: [:])
+        try #require(await host.settle { !field.isEnabled && host.window.firstResponder !== editor })
+        viewer.dismiss()
+        _ = await host.steadyDrawing()
+        let restored = try #require(field.currentEditor())
+        #expect(host.window.firstResponder === restored)
+
+        // Open the first tile in the real grid, below the 40-point search row. On return
+        // Escape must reach the library page rather than the background search field.
+        host.click(at: CGPoint(x: host.window.frame.width * 0.18, y: 185))
+        try #require(await host.settle { viewer.content?.presentation.origin == .library && !field.isEnabled })
+        viewer.dismiss()
+        _ = await host.steadyDrawing()
+        let escape = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: host.window.windowNumber, context: nil, characters: "\u{1B}",
+                charactersIgnoringModifiers: "\u{1B}", isARepeat: false, keyCode: 53))
+        host.window.sendEvent(escape)
+        #expect(libraryReceivedEscape)
+    }
+
     @Test func resizingASparseSharedMediaMonthKeepsThePhotosInTheirGallerySlots() async throws {
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
         runtime.attachmentHistoryPageResult = .page(
@@ -490,7 +557,7 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         var opened: SharedMediaViewerPresentation?
         let host = HostedViewWindow(
             SharedMediaLibraryView(
-                model: model, category: .constant(.media), onEscape: nil, isViewerPresented: false,
+                model: model, category: .constant(.media), onEscape: nil, viewerOrigin: nil,
                 allowsEntryFocus: true,
                 onOpenMedia: { opened = $0 }),
             size: CGSize(width: 600, height: 600))
@@ -510,6 +577,7 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         let compact = try await open(atWidthFraction: 0.18)
         #expect(compact.items.map(\.messageIdHex) == ["newer", "older"])
         #expect(compact.initialIndex == 0)
+        #expect(compact.origin == .library)
         // In a three-column gallery this reaches the second photo. If two photos stretch to fill
         // the month, this click still falls on the first.
         #expect(try await open(atWidthFraction: 0.40).initialIndex == 1)
@@ -878,13 +946,40 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
 
 private struct SharedMediaFocusFixture: View {
     let viewer: SharedMediaViewerHost
+    var multiline = false
     @State private var query = "library search"
 
     var body: some View {
-        TextField("Search", text: $query)
-            .padding()
-            .disabled(viewer.content != nil)
-            .overlay { SharedMediaViewerLayer(host: viewer) }
-            .sharedMediaViewerWindowChrome(viewer)
+        Group {
+            if multiline {
+                TextEditor(text: $query)
+            } else {
+                TextField("Search", text: $query)
+            }
+        }
+        .padding()
+        .disabled(viewer.content != nil)
+        .overlay { SharedMediaViewerLayer(host: viewer) }
+        .sharedMediaViewerWindowChrome(viewer)
+    }
+}
+
+private struct SharedMediaLibraryFocusFixture: View {
+    let viewer: SharedMediaViewerHost
+    let model: AttachmentViewModel
+    let onLibraryEscape: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            TextField("Search", text: .constant("conversation"))
+                .frame(height: 40)
+            SharedMediaLibraryView(
+                model: model, category: .constant(.media), onEscape: onLibraryEscape,
+                viewerOrigin: viewer.content?.presentation.origin, allowsEntryFocus: true,
+                onOpenMedia: { viewer.present($0, model: model, senders: [:]) })
+        }
+        .disabled(viewer.content != nil)
+        .overlay { SharedMediaViewerLayer(host: viewer) }
+        .sharedMediaViewerWindowChrome(viewer)
     }
 }
