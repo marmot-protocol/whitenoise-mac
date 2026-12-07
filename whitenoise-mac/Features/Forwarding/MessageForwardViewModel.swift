@@ -103,14 +103,22 @@ final class MessageForwardViewModel: Identifiable {
         self.dependencies = dependencies
     }
 
-    /// Reading the current projection from the picker also observes delivery confirmations that
-    /// arrive while it has no eligible messages and all destinations are disabled.
-    var selectionNeedsRefreshWhileChoosing: Bool {
-        guard phase == .choosing else { return false }
-        guard let current = currentSelection() else { return !messages.isEmpty || !skippedMessages.isEmpty }
+    enum SelectionChange: Equatable {
+        case sourceUnavailable
+        case eligibility(displayed: [String], current: [String])
+    }
+
+    /// Track both sides of a pending change. The source can update again before the picker
+    /// draws the result of its previous refresh.
+    var selectionChangeWhileChoosing: SelectionChange? {
+        guard phase == .choosing else { return nil }
+        guard let current = currentSelection() else {
+            return messages.isEmpty && skippedMessages.isEmpty ? nil : .sourceUnavailable
+        }
         let now = Date.now
         let eligibleIDs = current.compactMap { $0.canForward(at: now) ? $0.id : nil }
-        return eligibleIDs != messages.map(\.id)
+        let displayedIDs = messages.map(\.id)
+        return eligibleIDs == displayedIDs ? nil : .eligibility(displayed: displayedIDs, current: eligibleIDs)
     }
 
     func refreshWhileChoosing() {
