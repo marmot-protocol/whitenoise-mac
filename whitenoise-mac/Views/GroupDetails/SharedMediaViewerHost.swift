@@ -33,12 +33,15 @@ final class SharedMediaViewerHost {
     }
 
     private(set) var content: Content?
+    @ObservationIgnored fileprivate weak var windowButtons: SharedMediaViewerWindowButtons.ButtonsView?
 
     func present(
         _ presentation: SharedMediaViewerPresentation,
         model: AttachmentViewModel,
         senders: [String: SharedMediaViewerSender]
     ) {
+        // Capture the editing control and selection before the shell disables the background.
+        if content == nil { windowButtons?.setConcealed(true) }
         content = Content(presentation: presentation, model: model, senders: senders)
     }
 
@@ -131,13 +134,14 @@ extension View {
         return
             self
             .toolbarVisibility(isConcealed ? .hidden : .automatic, for: .windowToolbar)
-            .background { SharedMediaViewerWindowButtons(isConcealed: isConcealed) }
+            .background { SharedMediaViewerWindowButtons(host: host, isConcealed: isConcealed) }
     }
 }
 
 /// The window's standard buttons, which SwiftUI has no modifier for: hidden through the hosting
 /// window while the viewer is up, and only the ones this hid are shown again.
 private struct SharedMediaViewerWindowButtons: NSViewRepresentable {
+    let host: SharedMediaViewerHost
     let isConcealed: Bool
 
     func makeNSView(context: Context) -> ButtonsView {
@@ -145,6 +149,7 @@ private struct SharedMediaViewerWindowButtons: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: ButtonsView, context: Context) {
+        host.windowButtons = nsView
         nsView.setConcealed(isConcealed)
     }
 
@@ -161,6 +166,7 @@ private struct SharedMediaViewerWindowButtons: NSViewRepresentable {
         /// hiding the toolbar moved it.
         private weak var focusedResponder: NSResponder?
         private var fieldSelection: NSRange?
+        private var restoreFocusTask: Task<Void, Never>?
 
         override var acceptsFirstResponder: Bool { wantsConcealed }
 
@@ -190,6 +196,7 @@ private struct SharedMediaViewerWindowButtons: NSViewRepresentable {
         }
 
         private func conceal(in window: NSWindow) {
+            restoreFocusTask?.cancel()
             concealedWindow = window
             let responder = window.firstResponder
             if let editor = responder as? NSTextView, editor.isFieldEditor,
@@ -214,19 +221,31 @@ private struct SharedMediaViewerWindowButtons: NSViewRepresentable {
             concealedWindow = nil
             for button in hiddenButtons { button.isHidden = false }
             hiddenButtons = []
-            if let responder = focusedResponder, window.firstResponder !== responder,
-                responder === window || (responder as? NSView)?.window === window
-            {
-                if window.makeFirstResponder(responder), let fieldSelection,
-                    let field = responder as? NSTextField, let editor = field.currentEditor() as? NSTextView,
-                    window.firstResponder === editor
-                {
-                    // Focusing an NSTextField selects its contents. Restore the original caret or
-                    // selection, bounded by the text the field holds now.
+            if window.firstResponder === self { window.makeFirstResponder(nil) }
+            // Enabling the fields is a separate SwiftUI update. Restore focus after that pass,
+            // provided the field still belongs to this window and nobody else has taken focus.
+            let selection = fieldSelection
+            restoreFocusTask = Task { @MainActor [weak self, weak window, weak responder = focusedResponder] in
+                guard !Task.isCancelled, let self, let window, self.window === window, !wantsConcealed,
+                    let responder, let view = responder as? NSView, view.window === window
+                else { return }
+                let field = responder as? NSTextField
+                let current = window.firstResponder
+                let editor = field?.currentEditor()
+                guard current == nil || current === window || current === responder || current === editor else {
+                    return
+                }
+                guard
+                    current === responder || (editor != nil && current === editor)
+                        || window.makeFirstResponder(responder)
+                else { return }
+                if let selection, let editor = field?.currentEditor() as? NSTextView, window.firstResponder === editor {
+                    // Focusing an NSTextField selects its contents. Restore the previous caret
+                    // or selection, bounded by the text the field holds now.
                     let count = (editor.string as NSString).length
-                    let location = min(fieldSelection.location, count)
+                    let location = min(selection.location, count)
                     editor.setSelectedRange(
-                        NSRange(location: location, length: min(fieldSelection.length, count - location)))
+                        NSRange(location: location, length: min(selection.length, count - location)))
                 }
             }
             focusedResponder = nil
@@ -236,7 +255,7 @@ private struct SharedMediaViewerWindowButtons: NSViewRepresentable {
 }
 
 #Preview("Window buttons") {
-    Color.clear.background { SharedMediaViewerWindowButtons(isConcealed: false) }
+    Color.clear.background { SharedMediaViewerWindowButtons(host: SharedMediaViewerHost(), isConcealed: false) }
 }
 
 #Preview("Closed") {

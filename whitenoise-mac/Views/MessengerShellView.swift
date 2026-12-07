@@ -162,14 +162,15 @@ struct MessengerShellView: View {
         }
         .focusedSceneValue(
             \.messengerCommands,
-            workspace.activeAccountId.map {
+            (mediaViewer.content == nil ? workspace.activeAccountId : nil).map {
                 MessengerCommandContext(
                     workspace: workspace,
                     accountID: $0,
                     selectedConversation: { session.accountScope?.selectedConversationModel },
                     onSearchAllMessages: openSidebarGlobalSearch,
                     isMessengerWindowTarget: {
-                        !settings.isPresented && MessengerCommandContext.acceptsCommandsInKeyWindow()
+                        mediaViewer.content == nil && !settings.isPresented
+                            && MessengerCommandContext.acceptsCommandsInKeyWindow()
                     }
                 )
             }
