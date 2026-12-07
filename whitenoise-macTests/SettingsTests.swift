@@ -495,7 +495,7 @@ struct SettingsTests: WorkspaceTestSupport {
         router.navigate(to: .deleteProfile)
         closeWindow()
         router.open(show: {})
-        #expect(router.title(in: Locale(identifier: "en")) == "Profile")
+        #expect(router.title(in: Locale(identifier: "en"), storageChatTitle: { _ in nil }) == "Profile")
         router.navigate(to: .profile)
         #expect(!router.canGoBack)
     }

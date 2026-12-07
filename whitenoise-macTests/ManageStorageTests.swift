@@ -455,6 +455,43 @@ struct ManageStorageViewModelTests {
         #expect(model.chat(for: "elsewhere", nicknames: .none) == nil)
     }
 
+    @Test func storageChatTitleFollowsTheCurrentNicknameAcrossHistory() async {
+        let peerID = String(repeating: "a", count: 64)
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let row = chatListRow(groupIdHex: "g1", title: "Alice", preview: "", sender: peerID, timelineAt: 1)
+        var direct = Self.presented(row, title: "Alice")
+        direct.presentation.peerId = peerID
+        direct.presentation.titleSource = .peerProfile
+        runtime.presentedChatListSnapshot = PresentedChatListSnapshotFfi(
+            rows: [direct],
+            presentationVersion: PresentationVersionFfi(accountStoreEpoch: Data(repeating: 1, count: 16), revision: 1)
+        )
+        runtime.chatStorageUsage = [ChatAttachmentUsageFfi(groupIdHex: "g1", bytes: 10, attachmentCount: 1)]
+        let model = Self.model(runtime)
+        await model.load()
+
+        let workspace = WorkspaceState.preview()
+        defer { withExtendedLifetime(workspace) {} }
+        let settings = SettingsWindowCoordinator(workspace: workspace)
+        var nicknames = ContactNicknames.none
+        func title() -> String {
+            settings.title(in: Locale(identifier: "en")) { model.chat(for: $0, nicknames: nicknames)?.title }
+        }
+        settings.open(at: .manageStorage, show: {})
+        settings.show(.storageChat(groupIdHex: "g1"))
+        #expect(title() == "Alice")
+
+        nicknames = ContactNicknames(
+            ownerAccountIdHex: String(repeating: "b", count: 64), byContactIdHex: [peerID: "Al"])
+        #expect(model.chat(for: "g1", nicknames: nicknames)?.title == "Al")
+        #expect(title() == "Al")
+        settings.goBack()
+        settings.goForward()
+        #expect(title() == "Al")
+        nicknames = .none
+        #expect(title() == "Alice")
+    }
+
     /// A listed chat the chat list does not carry yet is read once from MDK.
     @Test func chatsMissingFromTheChatListAreReadOnce() async {
         let runtime = FakeMarmotRuntime(accounts: [])
