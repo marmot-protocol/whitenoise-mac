@@ -3,6 +3,7 @@
 //  whitenoise-macTests
 //
 
+import MarmotKit
 import Testing
 
 @testable import whitenoise_mac
