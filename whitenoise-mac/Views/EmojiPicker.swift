@@ -46,7 +46,9 @@ nonisolated struct ChatEmojiCatalog: Sendable {
     }
 
     func recents(from emojiOrder: [String]) -> [ChatEmojiCatalogEntry] {
-        emojiOrder.compactMap { lookup[$0] }
+        // A selection from Quick Reactions can be a valid variant outside the bundled catalog.
+        let available = emojiOrder.filter { lookup[$0] != nil || EmojiPresentation.singleEmoji(in: $0) == $0 }
+        return quickReactions(from: available)
     }
 }
 

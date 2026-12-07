@@ -1653,16 +1653,19 @@ struct PureValueTests {
             emoji: "@Alex", range: NSRange(location: 0, length: 5), restoredMentions: [mention])
         var selections: [ComposerMentionSelection] = []
 
+        var consumedID: UUID?
+        let coordinator = ComposerMessageTextViewRepresentable.Coordinator(
+            text: .constant("hello"), measuredHeight: .constant(0),
+            mentionSelections: Binding(get: { selections }, set: { selections = $0 }),
+            mentionContextScope: nil, onPasteMedia: { _ in }, onSend: {},
+            onEmojiInsertionConsumed: { consumedID = $0 }
+        )
+        coordinator.scheduleEmojiInsertion(restore, into: textView)
         await withCheckedContinuation { continuation in
-            let coordinator = ComposerMessageTextViewRepresentable.Coordinator(
-                text: .constant("hello"), measuredHeight: .constant(0),
-                mentionSelections: Binding(get: { selections }, set: { selections = $0 }),
-                mentionContextScope: nil, onPasteMedia: { _ in }, onSend: {},
-                onEmojiInsertionConsumed: { _ in continuation.resume() }
-            )
-            coordinator.scheduleEmojiInsertion(restore, into: textView)
+            DispatchQueue.main.async { continuation.resume() }
         }
 
+        #expect(consumedID == restore.id)
         #expect(textView.string == "@Alex")
         #expect(selections == [mention])
     }
@@ -1832,12 +1835,13 @@ struct PureValueTests {
         #expect(ChatEmojiSearch.results(in: catalog, query: "face").map(\.emoji) == ["😂", "😀"])
     }
 
-    @Test func quickReactionsKeepConfiguredVariantsMissingFromTheCatalog() {
+    @Test func quickAndRecentEmojiKeepSelectedVariantsMissingFromTheCatalog() {
         let catalog = ChatEmojiCatalog(entries: [
             ChatEmojiCatalogEntry(emoji: "👍", name: "thumbs up", group: 1, keywords: [])
         ])
 
         #expect(catalog.quickReactions(from: ["👍🏽", "👍"]).map(\.emoji) == ["👍🏽", "👍"])
+        #expect(catalog.recents(from: ["👍🏽", "👍", "missing"]).map(\.emoji) == ["👍🏽", "👍"])
     }
 
     @Test func emojiCatalogPreservesEntriesPartitionsByGroupAndToleratesDuplicateEmojiKeys() {
