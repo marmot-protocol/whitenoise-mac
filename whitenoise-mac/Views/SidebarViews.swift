@@ -453,7 +453,9 @@ struct ChatListDrawerView: View {
             // replacing it ends selection mode rather than leaving it armed out of sight.
             if !shows {
                 selection?.end()
-                if workspace.isNewChatComposerVisible { collapseSearchField() }
+                // Uncovering a draft clears search. Opening New Chat normally keeps the query
+                // and its field for when the reader comes back.
+                if workspace.isNewChatComposerVisible, workspace.searchText.isEmpty { collapseSearchField() }
             }
         }
         // Hiding the chat list unmounts this drawer, so the `onChange` above never sees it go.
@@ -490,7 +492,7 @@ struct ChatListDrawerView: View {
 
     /// Whether the search field's row is under the toolbar: opened, or holding a query.
     private var showsSearchField: Bool {
-        isSearchExpanded || !workspace.searchText.isEmpty
+        isSearchExpanded || isSearchFocused || !workspace.searchText.isEmpty
     }
 
     /// The search field's row coming in and going, with the toolbar capsule's loupe.
