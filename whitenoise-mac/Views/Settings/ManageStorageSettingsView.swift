@@ -504,7 +504,7 @@ private struct ManageStorageAccountAttachmentsTable: View {
             TableColumn(L10n.string("Received")) { row in
                 ManageStorageReceivedCell(text: row.receivedText)
             }
-            .width(min: ManageStorageTableLayout.minimumReceivedWidth, ideal: ManageStorageTableLayout.idealReceivedWidth)
+            .width(min: ManageStorageTableLayout.minimumDateWidth, ideal: ManageStorageTableLayout.idealDateWidth)
 
             TableColumn(L10n.string("Storage Used")) { row in
                 ManageStorageAttachmentSizeCell(
@@ -543,7 +543,7 @@ private struct ManageStorageChatAttachmentsTable: View {
             TableColumn(L10n.string("Received")) { row in
                 ManageStorageReceivedCell(text: row.receivedText)
             }
-            .width(min: ManageStorageTableLayout.minimumReceivedWidth, ideal: ManageStorageTableLayout.idealReceivedWidth)
+            .width(min: ManageStorageTableLayout.minimumDateWidth, ideal: ManageStorageTableLayout.idealDateWidth)
 
             TableColumn(L10n.string("Storage Used")) { row in
                 ManageStorageAttachmentSizeCell(
@@ -568,8 +568,8 @@ private struct ManageStorageChatAttachmentsTable: View {
 
 /// Reserve room for localized abbreviated dates and allow the user to widen their column.
 private enum ManageStorageTableLayout {
-    static let minimumReceivedWidth: CGFloat = 104
-    static let idealReceivedWidth: CGFloat = 112
+    static let minimumDateWidth: CGFloat = 104
+    static let idealDateWidth: CGFloat = 112
     static let sizeWidth: CGFloat = 96
 }
 
