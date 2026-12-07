@@ -15,7 +15,7 @@ struct BlockedUsersSettingsView: View {
     /// Empty only after a read has said so: a load in flight or a failed first read is not "no one".
     private var isKnownEmpty: Bool {
         guard let model else { return false }
-        return model.isLoaded && model.users.isEmpty
+        return model.isLoaded && model.users.isEmpty && model.error == nil
     }
 
     var body: some View {
@@ -49,8 +49,8 @@ struct BlockedUsersSettingsView: View {
                 }
             }
 
-            // A failed change after the list loaded; a failed first read is shown in the list.
-            if let error = model?.error, model?.isLoaded == true || model?.users.isEmpty == false {
+            // Keep a populated list visible beside its error. An empty list shows its error above.
+            if let model, !model.users.isEmpty, let error = model.error {
                 SettingsSection {
                     SettingsErrorView(error: error)
                 }
