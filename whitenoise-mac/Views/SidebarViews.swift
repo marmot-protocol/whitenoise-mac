@@ -419,9 +419,7 @@ struct ChatListDrawerView: View {
                 if let globalSearch {
                     SidebarGlobalSearchViewModel.open(in: workspace, globalSearch: globalSearch)
                 } else {
-                    withAnimation(searchFieldAnimation) { isSearchExpanded = true }
-                    searchFieldFocusRequest = UUID()
-                    Task { isSearchFocused = true }
+                    openSearch()
                 }
             }
         )
@@ -432,9 +430,10 @@ struct ChatListDrawerView: View {
             // The request may have just brought the list in front of the composer; focus the field
             // once the search it belongs to is on screen, the field's row open. The request reaches
             // AppKit too, so a field already showing a query takes the caret back.
-            withAnimation(searchFieldAnimation) { isSearchExpanded = true }
-            searchFieldFocusRequest = UUID()
-            Task { isSearchFocused = true }
+            openSearch()
+        }
+        .onChange(of: workspace.activeAccountId) {
+            collapseSearchField()
         }
         .onChange(of: isSearchFocused) { _, focused in
             guard !focused else { return }
@@ -452,7 +451,10 @@ struct ChatListDrawerView: View {
         .onChange(of: showsSelectableList) { _, shows in
             // Selection belongs to the list on screen: settings or the composer
             // replacing it ends selection mode rather than leaving it armed out of sight.
-            if !shows { selection?.end() }
+            if !shows {
+                selection?.end()
+                if workspace.isNewChatComposerVisible { collapseSearchField() }
+            }
         }
         // Hiding the chat list unmounts this drawer, so the `onChange` above never sees it go.
         // Selection would stay armed with no Done button on screen, and the conversation toolbar
@@ -509,10 +511,14 @@ struct ChatListDrawerView: View {
     private func dismissSearch() {
         globalSearch?.dismiss()
         workspace.searchText = ""
+        collapseSearchField()
+        isChatListFocused = true
+    }
+
+    private func collapseSearchField() {
         withAnimation(searchFieldAnimation) { isSearchExpanded = false }
         isSearchFocused = false
         searchFieldFocusRequest = nil
-        isChatListFocused = true
     }
 
     /// Keeps the Messages section on the sidebar's query. An empty query puts message search away,
@@ -614,6 +620,7 @@ struct ChatListDrawerView: View {
                 return true
             }
             guard let results, let result = results.selectedResult() else { return false }
+            results.selectedResultID = nil
             onOpenGlobalSearchResult(result, results.resultsQuery)
             return true
         }
@@ -627,7 +634,7 @@ struct ChatListDrawerView: View {
     }
 
     private var showsSelectableList: Bool {
-        !workspace.isNewChatComposerVisible && workspace.isChatListVisible
+        workspace.isChatListVisible && (!workspace.isNewChatComposerVisible || globalSearch?.coversComposer == true)
     }
 
     private func openChatSelection(in visibleChats: [ChatItem]) -> Binding<String?> {

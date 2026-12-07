@@ -178,10 +178,12 @@ final class SidebarGlobalSearchViewModel {
     func openResult(
         _ result: GlobalMessageSearchResult,
         query: String,
+        onOpenFromCoveredComposer: @escaping @MainActor () -> Void = {},
         navigate: @escaping @MainActor (GlobalMessageSearchResult, String?) async -> GlobalMessageNavigationTarget?
     ) {
         openResultTask?.cancel()
         let originatingSessionID = searchSessionID
+        let openedOverComposer = coversComposer
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let searchQuery = trimmed.isEmpty ? nil : trimmed
         openResultTask = Task { [weak self] in
@@ -190,6 +192,12 @@ final class SidebarGlobalSearchViewModel {
                 return
             }
             self.openResultTask = nil
+            if target != nil, openedOverComposer, self.coversComposer {
+                // Selecting a different chat already closes the composer. A match in the current
+                // chat skips that selection step, but still leaves the covered draft on success.
+                onOpenFromCoveredComposer()
+                self.releaseComposerCover()
+            }
             // A failed open refreshes the results it came from, never a newer query's.
             if target == nil, self.query == query, !self.isSearching {
                 self.invalidate(clearQuery: false, restartIfActive: true)

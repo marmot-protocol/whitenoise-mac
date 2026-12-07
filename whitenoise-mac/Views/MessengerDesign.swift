@@ -495,8 +495,9 @@ struct MessagesSearchField<Accessory: View>: View {
     /// route on this.
     var onEditingChanged: ((Bool) -> Void)?
     @FocusState private var isFocused: Bool
-    /// Whether AppKit has reported this field as being edited at least once (see the bridge below).
-    @State private var hasAppKitEdited = false
+    @State private var isEditing = false
+    @State private var pendingFocusRequest: UUID?
+    private var observesFirstResponder: Bool { autofocus || onEditingChanged != nil || focusRequest != nil }
     @Environment(\.isEnabled) private var isEnabled
     /// The field had focus when a `.disabled` ancestor took it. AppKit resigns a disabled field's
     /// editor and SwiftUI never hands it back, so without this the user has to click back in after
@@ -543,20 +544,24 @@ struct MessagesSearchField<Accessory: View>: View {
                 // caret when New Chat opens; AppKit's first responder is set once the field is in
                 // the key window.
                 .background {
-                    if autofocus || onEditingChanged != nil {
+                    if observesFirstResponder {
                         SearchFieldFirstResponderBridge(
                             wantsInitialFocus: autofocus,
+                            focusRequest: pendingFocusRequest,
+                            onFocusRequestHandled: { request in
+                                if pendingFocusRequest == request { pendingFocusRequest = nil }
+                            },
                             onEditingChanged: { editing in
                                 if editing {
                                     isFocused = true
-                                    hasAppKitEdited = true
-                                } else if hasAppKitEdited {
+                                } else if isEditing {
                                     // AppKit moved first responder elsewhere (the composer, another
                                     // control): drop SwiftUI's focus too, so the halo can't stay lit
                                     // on a field nobody is typing in. Only after editing had begun,
                                     // so the bridge's first "not yet" report can't undo autofocus.
                                     isFocused = false
                                 }
+                                isEditing = editing
                                 onEditingChanged?(editing)
                             }
                         )
@@ -595,13 +600,15 @@ struct MessagesSearchField<Accessory: View>: View {
         }
         // A plain text field draws no focus ring; the shared monochrome focus line says where typing
         // goes, the same as the sidebar search field (M-22).
-        .capsuleFocusHalo(isFocused)
+        .capsuleFocusHalo(observesFirstResponder ? isEditing : isFocused)
         .task {
             if autofocus {
                 isFocused = true
             }
         }
-        .onChange(of: focusRequest) { _, _ in
+        .onChange(of: focusRequest) { _, request in
+            guard let request else { return }
+            pendingFocusRequest = request
             isFocused = true
         }
         .onChange(of: isFocused) { _, focused in

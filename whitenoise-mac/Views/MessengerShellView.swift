@@ -73,8 +73,12 @@ struct MessengerShellView: View {
                                 onOpenSettings: { settings.open() },
                                 onOpenDevicesSettings: { settings.open(at: .devices) },
                                 onOpenGlobalSearchResult: { result, query in
-                                    session.accountScope?.globalMessageSearch.openResult(result, query: query) {
-                                        result, searchQuery in
+                                    session.accountScope?.globalMessageSearch.openResult(
+                                        result, query: query,
+                                        onOpenFromCoveredComposer: {
+                                            if workspace.isNewChatComposerVisible { workspace.closeNewChatComposer() }
+                                        }
+                                    ) { result, searchQuery in
                                         await workspace.openGlobalMessageSearchResult(
                                             result, searchQuery: searchQuery)
                                     }
