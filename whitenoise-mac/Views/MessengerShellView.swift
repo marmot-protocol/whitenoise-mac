@@ -840,8 +840,11 @@ private struct ConversationView: View {
                     // own: a drag from the window's edge where its hidden divider sits, or the window
                     // growing again after a resize collapsed it. That opened Chat Info by accident,
                     // so the column is put back instead.
-                    guard !wantsInspector else { return }
-                    DispatchQueue.main.async { InspectorCollapse.collapseNow(in: NSApp.keyWindow) }
+                    guard !wantsInspector, let window = ConversationWindowIdentity.window else { return }
+                    DispatchQueue.main.async { [weak window] in
+                        guard !wantsInspector else { return }
+                        InspectorCollapse.collapseNow(in: window)
+                    }
                 } else if workspace.isGroupDetailsPresented || workspace.contactDetailsTarget != nil {
                     // At once, not sliding: the pane's content is gone on the first frame of a
                     // slide, which would only widen the chat over an empty strip (M-148).
