@@ -427,11 +427,15 @@ import Testing
         VStack(spacing: OnboardingLayout.signUpAvatarToPickerSpacing) {
             SignUpAvatarView(size: OnboardingLayout.signUpAvatarSize)
 
-            ProfileImageSourceMenu(
-                destination: .signUpDraft, isEnabled: true
-            ) {
-                Text(L10n.string("Add Photo"))
+            Button {
+            } label: {
+                HStack(spacing: 6) {
+                    Text(L10n.string("Add Photo"))
+                    Image(systemName: "chevron.down")
+                        .font(.caption2.weight(.semibold))
+                }
             }
+            .fixedSize()
             .onboardingActionTier(.secondary)
             .overlay {
                 if ringed {

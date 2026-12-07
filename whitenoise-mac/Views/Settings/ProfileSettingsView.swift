@@ -28,11 +28,8 @@ struct ProfileSettingsView: View {
                 ProfilePrivacyNote(showsContainer: false)
             }
 
-            // Save and Cancel end the group they act on (M-33), shown once there is an edit to
-            // keep or discard, or while the published profile is still loading.
-            SettingsSection(
-                showsFooterActions: workspace.hasUnsavedProfileEdits || workspace.isLoadingSettings
-            ) {
+            // Keep the same section while editing so a changing footer leaves the field editor in place.
+            Section {
                 TextField(
                     L10n.string("Name"),
                     text: $workspace.profileDraft.displayName,
@@ -44,8 +41,12 @@ struct ProfileSettingsView: View {
                 ProfileNostrAddressField()
 
                 ProfileAboutField()
-            } footerActions: {
-                ProfileEditingActions()
+            } footer: {
+                if workspace.hasUnsavedProfileEdits || workspace.isLoadingSettings {
+                    ProfileEditingActions()
+                        .wnSettingsRowButton()
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                }
             }
         }
         .sheet(isPresented: $workspace.isProfileImagePickerPresented) {
