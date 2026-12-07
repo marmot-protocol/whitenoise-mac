@@ -263,15 +263,12 @@ enum ChatInfoToolbarMetrics {
     /// title sits as far from it as System Settings' title from its back and forward buttons,
     /// measured at 12 pt on macOS 26 (M-175).
     static let pageTitleLeadingInset: CGFloat = 6
-    /// Chat info's fixed width: `MessagesLayout.chatInfoColumnWidth`, which lives on the chat info
-    /// branch this one does not build on. Converge on that one when both land.
-    static let chatInfoColumnWidth: CGFloat = 340
     /// What the ✕, the Find and More pill, the toolbar's inset at each edge and its item spacing
     /// take of the pane's width, measured on macOS 26.
     static let occupiedWidth: CGFloat = 136
     /// The clear room between the ✕ and the pill, so the ✕ sits as far in from the pane's leading
     /// edge as the pill from its trailing edge.
-    static let closeToPillGap: CGFloat = chatInfoColumnWidth - occupiedWidth
+    static let closeToPillGap: CGFloat = MessagesLayout.chatInfoColumnWidth - occupiedWidth
     /// The Find and More pill with the toolbar's spacing before it, measured on macOS 26.
     static let findMorePillWidth: CGFloat = 96
     /// Clear room kept between the header and whatever the toolbar sets after it.
