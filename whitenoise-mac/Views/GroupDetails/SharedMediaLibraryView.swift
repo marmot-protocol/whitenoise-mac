@@ -31,7 +31,8 @@ struct SharedMediaLibraryView: View {
     @Binding var category: SharedMediaLibraryCategory
     /// The focused page performs the current Escape action. The Back button always navigates.
     let onEscape: (() -> Void)?
-    @FocusState private var backHasFocus: Bool
+    let isViewerPresented: Bool
+    @FocusState private var pageHasFocus: Bool
     let onBack: () -> Void
     let onOpenMedia: (SharedMediaViewerPresentation) -> Void
     @Environment(\.locale) private var locale
@@ -92,18 +93,22 @@ struct SharedMediaLibraryView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // Focus belongs to the reading area. Back participates in the normal button traversal.
+        .focusable(interactions: .edit)
+        .focused($pageHasFocus)
         // The inspector's pushed-page bar, as a member's profile has: tiles and rows scroll on
         // beneath it and fade out under the soft edge.
         .inspectorTopBar {
             SharedMediaLibraryHeader(
                 category: $category,
                 isLoading: model.isLoading && !model.items.isEmpty,
-                onBack: onBack,
-                backFocus: $backHasFocus
+                onBack: onBack
             )
         }
-        .onChange(of: onEscape != nil, initial: true) { _, canHandleEscape in
-            backHasFocus = canHandleEscape
+        .onChange(of: isViewerPresented, initial: true) { _, showingViewer in
+            // Opening this page or returning from its own viewer is an intentional focus change.
+            // Sidebar selection, searches and draft updates must leave the current responder alone.
+            if !showingViewer, onEscape != nil { pageHasFocus = true }
         }
         .onExitCommand(perform: onEscape)
         .task(id: model.groupIdHex) {
@@ -125,7 +130,6 @@ private struct SharedMediaLibraryHeader: View {
     @Binding var category: SharedMediaLibraryCategory
     let isLoading: Bool
     let onBack: () -> Void
-    let backFocus: FocusState<Bool>.Binding
 
     var body: some View {
         VStack(spacing: 0) {
@@ -134,8 +138,7 @@ private struct SharedMediaLibraryHeader: View {
                 isLoading: isLoading,
                 backHelp: "Back",
                 onBack: onBack,
-                onEdit: nil,
-                backFocus: backFocus
+                onEdit: nil
             )
             SharedMediaCategoryPicker(category: $category)
                 .fixedSize()
@@ -256,10 +259,9 @@ private struct SharedMediaLoadMoreButton: View {
 }
 
 #Preview("Chrome") {
-    @Previewable @FocusState var backHasFocus: Bool
     @Previewable @State var category = SharedMediaLibraryCategory.media
     VStack(alignment: .leading, spacing: 0) {
-        SharedMediaLibraryHeader(category: $category, isLoading: false, onBack: {}, backFocus: $backHasFocus)
+        SharedMediaLibraryHeader(category: $category, isLoading: false, onBack: {})
         VStack(alignment: .leading, spacing: 8) {
             SharedMediaMonthHeader(title: "September 2026")
             LazyVGrid(columns: SharedMediaGridLayout.columns, spacing: SharedMediaGridLayout.gap) {

@@ -23,11 +23,9 @@ struct GroupDetailsTopBar: View {
     /// `nil` when the reader may not edit the group.
     let onEdit: (() -> Void)?
 
-    var backFocus: FocusState<Bool>.Binding?
-
     var body: some View {
         HStack(spacing: 10) {
-            let backButton = Button(action: onBack) {
+            Button(action: onBack) {
                 Label(L10n.string(backHelp, locale: locale), systemImage: backSymbol)
                     .labelStyle(.iconOnly)
                     .font(.body.weight(.medium))
@@ -38,12 +36,6 @@ struct GroupDetailsTopBar: View {
             .help(L10n.string(backHelp, locale: locale))
             .accessibilityLabel(L10n.string(backHelp, locale: locale))
             .accessibilityIdentifier("details.topbar.back")
-
-            if let backFocus {
-                backButton.focusable(interactions: .automatic).focused(backFocus)
-            } else {
-                backButton
-            }
 
             Spacer(minLength: 0)
 
