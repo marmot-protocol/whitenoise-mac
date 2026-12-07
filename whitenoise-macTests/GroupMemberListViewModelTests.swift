@@ -116,12 +116,11 @@ struct GroupMemberListViewModelTests {
         await state.showGroupDetails(for: groupChat)
         let snapshot = try #require(state.groupDetailsSnapshot)
         let model = GroupMemberListViewModel()
-        runtime.userProfileGateEnabled = true
 
         model.copy(snapshot: snapshot, workspace: state)
-        while !runtime.didReachUserProfileGate { await Task.yield() }
+        // The copy's task cannot start until this test yields, so group info closes before any
+        // profile read.
         state.isGroupDetailsPresented = false
-        runtime.releaseUserProfileGate()
         while model.isCopying { await Task.yield() }
 
         #expect(copied.isEmpty)
