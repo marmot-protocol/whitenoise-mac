@@ -60,8 +60,10 @@ import Testing
         NSApp.sendEvent(escape)
         #expect(
             await host.settle {
-                guard let currentSearch = Self.subview(NSTextField.self, in: panel.contentView) else { return false }
-                return currentSearch.stringValue.isEmpty
+                guard let currentSearch = Self.subview(NSTextField.self, in: panel.contentView),
+                    let editor = panel.firstResponder as? NSTextView, currentSearch.currentEditor() === editor
+                else { return false }
+                return currentSearch.stringValue.isEmpty && editor.string.isEmpty
             })
         #expect(state.isOpen)
         NSApp.sendEvent(escape)
