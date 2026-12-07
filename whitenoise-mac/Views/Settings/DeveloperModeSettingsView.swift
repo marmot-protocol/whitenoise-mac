@@ -120,7 +120,7 @@ struct AuditLogFilesSection: View {
                 if model.hasLoadedAuditLogs {
                     Text(L10n.string("No audit logs"))
                         .foregroundStyle(WNColor.backgroundContentSecondary)
-                } else if model.isLoadingAuditLogs || model.error == nil {
+                } else if model.isLoadingAuditLogs {
                     ProgressView()
                         .controlSize(.small)
                         .frame(maxWidth: .infinity)

@@ -281,7 +281,9 @@ final class DiagnosticsSettingsViewModel {
     }
 
     static func preview() -> DiagnosticsSettingsViewModel {
-        DiagnosticsSettingsViewModel(runtime: nil)
+        let model = DiagnosticsSettingsViewModel(runtime: nil)
+        model.hasLoadedAuditLogs = true
+        return model
     }
 
     private func configureProductAnalytics(for settings: UsageDiagnosticsSettingsFfi) {

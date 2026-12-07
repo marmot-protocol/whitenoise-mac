@@ -86,6 +86,8 @@ final class KeyPackageSettingsViewModel {
     }
 
     static func preview() -> KeyPackageSettingsViewModel {
-        KeyPackageSettingsViewModel(accountRef: "preview", runtime: nil)
+        let model = KeyPackageSettingsViewModel(accountRef: "preview", runtime: nil)
+        model.hasLoadedInventory = true
+        return model
     }
 }

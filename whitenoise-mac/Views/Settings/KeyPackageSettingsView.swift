@@ -11,6 +11,7 @@ import SwiftUI
 
 struct KeyPackageSettingsView: View {
     let model: KeyPackageSettingsViewModel
+    @State private var requestedModel: ObjectIdentifier?
 
     var body: some View {
         SettingsScaffold(
@@ -20,23 +21,26 @@ struct KeyPackageSettingsView: View {
             // One group per package, named by its state, so the state reads as the heading it is
             // and each package's rows are divided like any other settings group. Without packages
             // a single headerless group says why: the window title already names the list.
-            if model.inventory.isEmpty && (model.isLoading || (!model.hasLoadedInventory && model.error == nil)) {
+            if model.inventory.isEmpty {
                 SettingsSection {
-                    ProgressView()
-                        .controlSize(.small)
-                        .frame(maxWidth: .infinity)
-                }
-            } else if model.inventory.isEmpty, let error = model.error {
-                // A failed read says so in place of the list, rather than claiming there are
-                // no key packages beside the error.
-                SettingsSection {
-                    KeyPackageErrorText(message: error.message)
-                }
-            } else if model.inventory.isEmpty {
-                // One line, no art (M-33).
-                SettingsSection {
-                    Text(L10n.string("No key packages"))
-                        .foregroundStyle(WNColor.backgroundContentSecondary)
+                    let awaitingFirstRead =
+                        !model.hasLoadedInventory && model.error == nil
+                        && requestedModel != ObjectIdentifier(model)
+                    if model.isLoading || awaitingFirstRead {
+                        ProgressView()
+                            .controlSize(.small)
+                            .frame(maxWidth: .infinity)
+                    } else if let error = model.error {
+                        KeyPackageErrorText(message: error.message)
+                    } else if model.hasLoadedInventory {
+                        Text(L10n.string("No key packages"))
+                            .foregroundStyle(WNColor.backgroundContentSecondary)
+                    } else {
+                        Button(L10n.string("Retry Loading")) {
+                            Task { await model.loadLocalInventory() }
+                        }
+                        .wnSecondaryButtonStyle()
+                    }
                 }
             } else {
                 ForEach(model.inventory, id: \.stableDisplayID) { entry in
@@ -58,6 +62,7 @@ struct KeyPackageSettingsView: View {
         }
         .task(id: ObjectIdentifier(model)) {
             await model.loadLocalInventory()
+            if !Task.isCancelled { requestedModel = ObjectIdentifier(model) }
         }
     }
 }

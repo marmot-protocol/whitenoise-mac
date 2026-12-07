@@ -22,17 +22,6 @@ extension View {
     }
 }
 
-/// A sheet's footer action row: a large capsule, the shape and size every sheet footer uses
-/// (M-4, M-31).
-private struct QRCodeSheetFooterChrome: ViewModifier {
-    func body(content: Content) -> some View {
-        content
-            .buttonBorderShape(.capsule)
-            .wnButtonShape(.capsule)
-            .controlSize(.large)
-    }
-}
-
 /// How prominent the QR affordance is at a given call site.
 enum PublicIdentityQRCodeButtonStyle {
     /// A bare glyph sitting inside a row of other text — Settings' profile row, a key row.
