@@ -144,7 +144,10 @@ private struct ContactBlockConfirmation: ViewModifier {
                         Task {
                             guard let model else { return }
                             await model.setBlocked(intent, accountID: accountID)
-                            if let onFailure, !Task.isCancelled, model.isBlocked(accountID: accountID) != intent {
+                            let pending = BlockedUserMutationIntent(accountID: accountID.lowercased(), blocked: intent)
+                            if let onFailure, !Task.isCancelled,
+                                model.uncertainIntent == pending || model.isBlocked(accountID: accountID) != intent
+                            {
                                 onFailure(model.error ?? L10n.string("Please try again."))
                             }
                         }

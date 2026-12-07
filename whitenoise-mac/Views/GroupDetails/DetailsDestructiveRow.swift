@@ -57,7 +57,7 @@ struct DetailsDestructiveRow: View {
             ) {}
             DetailsDestructiveRow(
                 title: "Delete Local Group", systemImage: "trash",
-                caption: "Removes this group from this device only. Other members aren’t affected."
+                caption: DeleteLocalGroupRow.caption
             ) {}
         }
     }

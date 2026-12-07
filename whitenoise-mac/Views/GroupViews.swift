@@ -132,11 +132,9 @@ struct GroupMemberRow: View {
     private var blockItem: GroupMemberActionItems.Block? {
         guard !isLocalProfile, let blockedUsersModel else { return nil }
         return GroupMemberActionItems.Block(
-            isBlocked: isBlocked,
-            isEnabled: blockedUsersModel.canMutate(accountID: member.id)
-        ) { [isBlocked] in
-            pendingBlockIntent = !isBlocked
-        }
+            accountID: member.id, model: blockedUsersModel,
+            onConfirm: { pendingBlockIntent = $0 }, onFailure: { blockFailure = $0 }
+        )
     }
 
     /// The member as the direct-chat flow takes them: the same nickname-first label the profile
@@ -312,9 +310,41 @@ struct GroupMemberActionItems: View {
     }
 
     struct Block {
-        let isBlocked: Bool
+        let title: String
+        let symbol: String
+        let role: ButtonRole?
         let isEnabled: Bool
         let action: () -> Void
+
+        init(
+            accountID: String, model: BlockedUsersViewModel,
+            onConfirm: @escaping (Bool) -> Void, onFailure: @escaping (String) -> Void
+        ) {
+            isEnabled = model.canMutate(accountID: accountID)
+            let blocked = model.isBlocked(accountID: accountID)
+            if let pending = model.uncertainIntent, pending.accountID == accountID.lowercased(),
+                pending.blocked == blocked
+            {
+                // A projection can already show the desired state while its publication is uncertain.
+                // Only the user's Retry may send the same previously confirmed change again.
+                title = L10n.string("Retry")
+                symbol = "arrow.clockwise"
+                role = nil
+                action = {
+                    Task {
+                        guard model.uncertainIntent == pending else { return }
+                        await model.setBlocked(pending.blocked, accountID: pending.accountID)
+                        if model.uncertainIntent == pending, let error = model.error { onFailure(error) }
+                    }
+                }
+            } else {
+                // Until the projection changes, its normal confirmation still offers Block and Report.
+                title = blocked ? L10n.string("Unblock User…") : L10n.string("Block User…")
+                symbol = blocked ? "person.crop.circle.badge.checkmark" : "hand.raised"
+                role = blocked ? nil : .destructive
+                action = { onConfirm(!blocked) }
+            }
+        }
     }
 
     let member: GroupMemberItem
@@ -368,14 +398,8 @@ struct GroupMemberActionItems: View {
             }
 
             if let block {
-                // Unblocking is not destructive, as on the block row.
-                Button(
-                    block.isBlocked ? L10n.string("Unblock User…") : L10n.string("Block User…"),
-                    systemImage: block.isBlocked ? "person.crop.circle.badge.checkmark" : "hand.raised",
-                    role: block.isBlocked ? nil : .destructive,
-                    action: block.action
-                )
-                .disabled(!block.isEnabled)
+                Button(block.title, systemImage: block.symbol, role: block.role, action: block.action)
+                    .disabled(!block.isEnabled)
             }
 
             if member.canRemove {

@@ -16,6 +16,12 @@ final class SettingsWindowCoordinator {
     private(set) var lastError: String?
 
     var isPresented: Bool { accountID != nil }
+    func isPresented(in scope: AccountScope?) -> Bool {
+        guard let workspace, let scope else { return false }
+        return workspace.showsMessengerChrome && scope.account.id == workspace.activeAccount?.id
+            && scope.account.id == accountID
+    }
+
     var parentPage: SettingsPage { page == .overview ? .profile : page.drawerPage }
 
     private var interruptedPage: SettingsPage?

@@ -127,6 +127,48 @@ struct TranscriptTableViewTests {
         #expect(harness.height(of: id) == initialHeight + 120)
     }
 
+    @Test func aVisibleMessageRewrapsWhileKeepingItsLoadedPreview() throws {
+        var rows = TableTestRow.range(0..<80)
+        rows[22] = TableTestRow(
+            index: 22, lines: 1, message: String(repeating: "A conversation with a loaded preview. ", count: 8))
+        let harness = TranscriptTableHarness(rows: rows)
+        harness.request(.top(id: "row-22", inset: 0))
+        let id = rows[22].id
+        let wide = try #require(harness.height(of: id))
+        harness.model.liveOnlyGrowth = [id]
+        harness.settle(until: { harness.height(of: id) == wide + 50 })
+
+        harness.resize(width: 360)
+        let narrow = try #require(harness.height(of: id))
+        #expect(narrow > wide + 50)
+        harness.model.liveOnlyGrowth.remove(id)
+        harness.settle(until: { harness.height(of: id) == narrow - 50 })
+        #expect(harness.height(of: id) == narrow - 50)
+        harness.resize(width: 520)
+        #expect(harness.height(of: id) == wide)
+    }
+
+    @Test func aSecondResizeKeepsTheHeightWhenAPreviewReplacesItsPlaceholder() throws {
+        let harness = TranscriptTableHarness(rows: TableTestRow.range(0..<80))
+        harness.request(.top(id: "row-20", inset: 0))
+        let id = "row-22"
+        let initial = try #require(harness.height(of: id))
+
+        harness.model.liveOnlyGrowth = [id]
+        let expanded = initial + 50
+        harness.settle(until: { harness.height(of: id) == expanded })
+        harness.resize(width: 440)
+        #expect(harness.height(of: id) == expanded)
+
+        // Replace the cell's placeholder with equally tall content that the sizing host also sees.
+        harness.model.innerGrowth[id] = 50
+        harness.model.liveOnlyGrowth.remove(id)
+        harness.settle()
+        harness.resize(width: 400)
+
+        #expect(harness.height(of: id) == expanded)
+    }
+
     /// A row value change that does not resize the content (a delivery tick, a reaction count on
     /// another row's message, selection mode) must not swap a live cell's height for the sizing
     /// host's: the cell's natural height is unchanged, so it would never report the correction.
@@ -346,16 +388,17 @@ struct TableTestRow: Identifiable, Equatable {
     var isChrome = false
     /// Changes the row's value without changing what it draws.
     var revision = 0
+    var message: String?
     var id: String { isChrome ? "loading-older" : "row-\(index)" }
 
     static let loadingOlder = TableTestRow(index: -1, lines: 1, isChrome: true)
 
     func growing(by extraLines: Int) -> TableTestRow {
-        TableTestRow(index: index, lines: lines + extraLines, isChrome: isChrome, revision: revision)
+        TableTestRow(index: index, lines: lines + extraLines, isChrome: isChrome, revision: revision, message: message)
     }
 
     func touched() -> TableTestRow {
-        TableTestRow(index: index, lines: lines, isChrome: isChrome, revision: revision + 1)
+        TableTestRow(index: index, lines: lines, isChrome: isChrome, revision: revision + 1, message: message)
     }
 
     static func range(_ range: Range<Int>) -> [TableTestRow] {
@@ -421,7 +464,7 @@ struct HarnessRowContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(0..<row.lines, id: \.self) { line in
-                Text("Row \(row.index), line \(line)")
+                Text(row.message ?? "Row \(row.index), line \(line)")
             }
             Color.clear.frame(height: model.innerGrowth[row.id] ?? 0)
         }

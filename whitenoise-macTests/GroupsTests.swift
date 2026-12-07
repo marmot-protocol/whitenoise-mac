@@ -481,6 +481,63 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(!state.isGroupDetailsPresented)
     }
 
+    @MainActor
+    @Test func memberMenuRetriesTheConfirmedBlockWhenTheProjectionAlreadyShowsBlocked() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.blockedUsers = [BlockedUserFfi(publicKey: "peer", isPrivate: true, createdAtMs: 1)]
+        let model = BlockedUsersViewModel(accountRef: "account", runtime: runtime)
+        model.start()
+        defer { model.stop() }
+        await Self.waitUntil { model.isLoaded }
+        try #require(model.isBlocked(accountID: "PEER"))
+        runtime.blockUserError = MarmotKitError.BlockPublicationUncertain
+        await model.setBlocked(true, accountID: "PEER")
+        try #require(model.uncertainIntent?.blocked == true)
+
+        var confirmation: Bool?
+        func item(for accountID: String) -> GroupMemberActionItems.Block {
+            GroupMemberActionItems.Block(
+                accountID: accountID, model: model,
+                onConfirm: { confirmation = $0 }, onFailure: { Issue.record("Unexpected failure: \($0)") })
+        }
+        let retry = item(for: "PEER")
+        #expect(retry.isEnabled)
+        #expect(retry.title == L10n.string("Retry"))
+        #expect(!item(for: "another").isEnabled)
+        runtime.blockUserError = nil
+        retry.action()
+        await Self.waitUntil { model.uncertainIntent == nil }
+        #expect(model.uncertainIntent == nil)
+        #expect(confirmation == nil)
+        #expect(model.isBlocked(accountID: "peer"))
+        #expect(item(for: "another").isEnabled)
+        item(for: "PEER").action()
+        #expect(confirmation == false)
+        #expect(model.isBlocked(accountID: "peer"))
+    }
+
+    @MainActor
+    @Test func memberMenuKeepsBlockAndReportConfirmationAvailableWhenBlockHasNotAppeared() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let model = BlockedUsersViewModel(accountRef: "account", runtime: runtime)
+        model.start()
+        defer { model.stop() }
+        await Self.waitUntil { model.isLoaded }
+        runtime.blockUserError = MarmotKitError.BlockPublicationUncertain
+        await model.setBlocked(true, accountID: "peer")
+        try #require(model.uncertainIntent?.blocked == true)
+        try #require(!model.isBlocked(accountID: "peer"))
+
+        var confirmation: Bool?
+        let item = GroupMemberActionItems.Block(
+            accountID: "PEER", model: model, onConfirm: { confirmation = $0 },
+            onFailure: { _ in Issue.record("Opening the confirmation changed the block.") })
+        runtime.blockUserError = nil
+        item.action()
+        #expect(confirmation == true)
+        #expect(model.uncertainIntent?.blocked == true)
+    }
+
     /// A member's profile slides in over a direct chat's info and clears the profile's list when
     /// it closes. The chat info's own list must survive that round trip instead of falling back
     /// to "No groups in common".

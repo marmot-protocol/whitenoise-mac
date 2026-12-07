@@ -43,7 +43,7 @@ struct MessengerCommandContext {
     func toggleInspector(for chatID: String) {
         guard activeChat(matching: chatID) != nil, !workspace.isTimelineSelectionMode else { return }
         if isInspectorOpen {
-            workspace.closeGroupDetails()
+            InspectorCollapse.closeChatInfo(in: ConversationWindowIdentity.window, workspace: workspace)
         } else {
             Task {
                 guard let chat = activeChat(matching: chatID), !workspace.isTimelineSelectionMode else { return }
