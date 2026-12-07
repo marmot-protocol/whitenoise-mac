@@ -181,8 +181,6 @@ extension WorkspaceState {
         return reason
     }
 
-    /// Report a finished gesture, folding it into a toast that is still up.
-    ///
     /// The decrypted bytes for `attachment`, downloading them first if the timeline has not.
     ///
     /// `loadMediaAttachment` returns immediately when a tile's automatic download is already in

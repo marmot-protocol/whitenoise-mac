@@ -2240,8 +2240,10 @@ enum MessageVisualMediaTileTapAction: Equatable {
 enum MessageVisualMediaTileInteraction {
     static func tapAction(
         downloadState: MediaDownloadState,
-        attachmentKind: MessageMediaKind
+        attachmentKind: MessageMediaKind,
+        hasOverflowImage: Bool = false
     ) -> MessageVisualMediaTileTapAction {
+        if hasOverflowImage { return .openImageGallery }
         if case .failed = downloadState { return .retryDownload }
         return attachmentKind == .image ? .openImageGallery : .none
     }
@@ -2371,7 +2373,10 @@ struct MessageVisualMediaTile: View {
                     MessageVisualMediaTileInteraction.accessibilityLabel(
                         for: tapAction, isGIF: AttachmentGIF.isGIF(mediaType: attachment.mediaType)) ?? ""
                 )
-                .accessibilityValue(hiddenCount > 0 ? Text(verbatim: "+\(hiddenCount)") : Text(verbatim: ""))
+                .accessibilityValue(
+                    hiddenCount > 0 && tapAction == .openImageGallery
+                        ? Text(verbatim: "+\(hiddenCount)") : Text(verbatim: "")
+                )
             }
         }
         .accessibilityIdentifier("message.media.visualTile.\(attachment.id)")
@@ -2380,9 +2385,13 @@ struct MessageVisualMediaTile: View {
 
     private var tileBody: some View {
         ZStack {
-            content
+            if overflowImage != nil, case .failed = downloadState.state {
+                WNColor.backgroundTertiary
+            } else {
+                content
+            }
 
-            if hiddenCount > 0 && (attachment.kind == .image || overflowImage != nil) {
+            if hiddenCount > 0 && tapAction == .openImageGallery {
                 // Chrome over media: `overlayTertiary` is the palette's scrim, and content on it
                 // takes `fillContentQuaternary` — white in both appearances, because the scrim is
                 // dark in both. iOS's 22 pt medium count, which is the Mac's `.title`.
@@ -2391,8 +2400,7 @@ struct MessageVisualMediaTile: View {
                     .font(.title.weight(.medium))
                     .foregroundStyle(WNColor.fillContentQuaternary)
             } else if hiddenCount > 0 {
-                // With no hidden photo the video keeps its own controls. Keep the count away
-                // from Play and Full Screen and let clicks through to the player.
+                // Keep the count clear of the tile’s playback or retry control.
                 Text(verbatim: "+\(hiddenCount)")
                     .font(.subheadline.weight(.medium))
                     .foregroundStyle(WNColor.fillContentQuaternary)
@@ -2425,11 +2433,10 @@ struct MessageVisualMediaTile: View {
     }
 
     private var tapAction: MessageVisualMediaTileTapAction {
-        let own = MessageVisualMediaTileInteraction.tapAction(
+        MessageVisualMediaTileInteraction.tapAction(
             downloadState: downloadState.state,
-            attachmentKind: attachment.kind
+            attachmentKind: attachment.kind, hasOverflowImage: overflowImage != nil
         )
-        return own == .none && overflowImage != nil ? .openImageGallery : own
     }
 
     /// Full Screen on a video. Nil while MDK holds no slot for it (an own send still going out):
@@ -2447,10 +2454,13 @@ struct MessageVisualMediaTile: View {
         case .retryDownload:
             Task { await workspace.loadMediaAttachment(attachment, for: message) }
         case .openImageGallery:
-            if let gallery = MessageImageGalleryPresentation(
-                message: message,
-                initialAttachment: attachment.kind == .image ? attachment : (overflowImage ?? attachment)
-            ) {
+            let initial: MessageMediaAttachment
+            if let overflowImage, case .failed = downloadState.state {
+                initial = overflowImage
+            } else {
+                initial = attachment.kind == .image ? attachment : (overflowImage ?? attachment)
+            }
+            if let gallery = MessageImageGalleryPresentation(message: message, initialAttachment: initial) {
                 onOpenImageGallery(gallery)
             }
         case .none:

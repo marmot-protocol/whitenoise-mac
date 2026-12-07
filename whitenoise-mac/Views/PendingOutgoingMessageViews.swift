@@ -149,7 +149,7 @@ struct PendingOutgoingMessageBubble: View {
                 .background {
                     BubbleBackground(polarity: .sent, isHighlighted: isMenuTarget)
                 }
-            } else if !message.visualAttachments.isEmpty || !message.caption.isEmpty {
+            } else if !message.visualAttachments.isEmpty {
                 // The committed row's media shell (M-197): media, then the caption on the text
                 // column, 6 pt in from the sent bubble's edge.
                 VStack(alignment: .leading, spacing: MessageReplyMediaLayout.outerInset) {
@@ -171,6 +171,18 @@ struct PendingOutgoingMessageBubble: View {
                 .background {
                     BubbleBackground(polarity: .sent, isHighlighted: isMenuTarget)
                 }
+            } else if !message.caption.isEmpty {
+                // Audio sits above the caption on this surface. The plain text bubble hugs
+                // the caption instead of reserving space for an empty album.
+                Text(message.caption)
+                    .font(MessageTypography.body)
+                    .foregroundStyle(MessagesPalette.sentBubbleContent)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background { BubbleBackground(polarity: .sent, isHighlighted: isMenuTarget) }
+                    .frame(maxWidth: 540, alignment: .trailing)
             }
 
             // A failed send offers Retry beside its status, as the committed row does (M-196).
