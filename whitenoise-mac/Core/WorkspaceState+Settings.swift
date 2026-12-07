@@ -146,6 +146,7 @@ extension WorkspaceState {
         let accountIdHex = activeAccount.accountIdHex
         let accountRef = activeAccount.accountRef
         let fallbackName = activeAccount.displayName
+        let formFallbackName = activeAccount.nameForProfileForm
         let pictureURL = activeAccount.pictureURL
 
         // `FFIExecutor.run` is not cancellation-aware, so an A→B switch during any of the FFI awaits below
@@ -158,7 +159,7 @@ extension WorkspaceState {
                 try client.userProfile(accountIdHex: accountIdHex)
             }
             guard !Task.isCancelled, activeAccountId == accountId else { return }
-            profileDraft = ProfileDraft(profile: profile, fallbackName: fallbackName)
+            profileDraft = ProfileDraft(profile: profile, fallbackName: formFallbackName)
             publishedProfile = profileDraft
             let displayName = profileDraft.primaryDisplayName(fallback: fallbackName)
             updateActiveAccountProfile(displayName: displayName, pictureURL: profileDraft.picture)
@@ -166,7 +167,7 @@ extension WorkspaceState {
         } catch {
             guard !Task.isCancelled, activeAccountId == accountId else { return }
             setSettingsError(UserFacingError.message(for: error), accountId: accountId)
-            profileDraft = ProfileDraft(fallbackName: fallbackName)
+            profileDraft = ProfileDraft(fallbackName: formFallbackName)
             // A profile that could not be read is not a profile with unsaved edits in it. Without
             // this the page would open showing Cancel and Save over a form nobody has touched.
             publishedProfile = profileDraft
@@ -175,9 +176,11 @@ extension WorkspaceState {
                     client.displayName(accountIdHex: accountIdHex)
                 }) ?? nil
             guard !Task.isCancelled, activeAccountId == accountId else { return }
-            if let displayName = displayName?
-                .trimmingCharacters(in: .whitespacesAndNewlines),
-                !displayName.isEmpty
+            // MDK's directory name for an unnamed account is its label, the hex id: keep the
+            // account's resolved name (its shortened npub) rather than replace it with a raw key.
+            if let displayName = displayName?.nilIfBlank,
+                !AccountDisplayName.isAccountKey(
+                    displayName, accountIdHex: accountIdHex, npub: activeAccount.npub)
             {
                 updateActiveAccountProfile(displayName: displayName, pictureURL: pictureURL)
             }
@@ -381,7 +384,7 @@ extension WorkspaceState {
                 bootstrapRelays: relaySettings.networkBootstrapRelays
             )
             guard activeAccountId == accountId else { return }
-            profileDraft = ProfileDraft(profile: published, fallbackName: activeAccount.displayName)
+            profileDraft = ProfileDraft(profile: published, fallbackName: activeAccount.nameForProfileForm)
             let displayName = profileDraft.primaryDisplayName(fallback: activeAccount.displayName)
             updateActiveAccountProfile(displayName: displayName, pictureURL: profileDraft.picture, confirmed: true)
             // Only a publish that landed moves the baseline, which is what puts Cancel and Save
@@ -716,7 +719,7 @@ extension WorkspaceState {
     /// app, knows that these bytes are what lives at that URL.
     func primeUploadedProfileImage(url: String, data: Data) {
         guard let sanitized = RemoteImageURLPolicy.sanitizedURL(from: url) else { return }
-        RemoteImageLoader.shared.primeRemoteImage(url: sanitized, data: data)
+        ProfileImageLoader.shared.prime(url: sanitized, data: data)
     }
 
     func loadNotificationSettings() async {

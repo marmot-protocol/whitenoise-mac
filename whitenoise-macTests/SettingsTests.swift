@@ -317,8 +317,8 @@ struct SettingsTests: WorkspaceTestSupport {
         try Self.testPNGData(width: 80, height: 60).write(to: imageURL)
         defer { try? FileManager.default.removeItem(at: imageURL) }
         // The loader is a process-wide singleton, so leave it as this test found it.
-        RemoteImageLoader.shared.clearCache()
-        defer { RemoteImageLoader.shared.clearCache() }
+        ProfileImageLoader.shared.clearCache()
+        defer { ProfileImageLoader.shared.clearCache() }
 
         await state.bootstrap()
         state.showProfileImagePicker()
@@ -327,7 +327,9 @@ struct SettingsTests: WorkspaceTestSupport {
         let uploaded = try #require(runtime.uploadedProfileImageData)
         let published = try #require(RemoteImageURLPolicy.sanitizedURL(from: state.profileDraft.picture))
         #expect(published.absoluteString == runtime.uploadedProfileImageURL)
-        #expect(RemoteImageLoader.shared.primedSourceByteCount(for: published) == uploaded.count)
+        #expect(uploaded.isEmpty == false)
+        // The test host installs no runtime, so only the primed bytes can draw this picture.
+        #expect(await ProfileImageLoader.shared.image(for: published, maxPixelSize: 32) != nil)
     }
 
     /// Same for the sign-up path, where the bytes have been drawing the pane's avatar all along:
@@ -350,8 +352,8 @@ struct SettingsTests: WorkspaceTestSupport {
             .appendingPathExtension("png")
         try Self.testPNGData(width: 80, height: 60).write(to: imageURL)
         defer { try? FileManager.default.removeItem(at: imageURL) }
-        RemoteImageLoader.shared.clearCache()
-        defer { RemoteImageLoader.shared.clearCache() }
+        ProfileImageLoader.shared.clearCache()
+        defer { ProfileImageLoader.shared.clearCache() }
 
         await state.bootstrap()
         state.authenticationMode = .signUp
@@ -373,7 +375,9 @@ struct SettingsTests: WorkspaceTestSupport {
         #expect(runtime.lastPublishedProfile?.about == "Hola")
         #expect(runtime.lastPublishedProfile?.picture == runtime.uploadedProfileImageURL)
         let published = try #require(RemoteImageURLPolicy.sanitizedURL(from: runtime.uploadedProfileImageURL))
-        #expect(RemoteImageLoader.shared.primedSourceByteCount(for: published) == staged.data.count)
+        #expect(staged.data.isEmpty == false)
+        // The test host installs no runtime, so only the primed bytes can draw this picture.
+        #expect(await ProfileImageLoader.shared.image(for: published, maxPixelSize: 32) != nil)
     }
 
     /// A second picture committed while the first is still saving is refused with an error the

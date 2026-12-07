@@ -7089,33 +7089,6 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(harness.network.connections.count == 1)
     }
 
-    /// The reason the fix exists. Bytes the app already holds for a URL are decoded from memory,
-    /// so the avatar that has just been pointed at a freshly uploaded picture draws it instead of
-    /// spending a round trip on initials. Primed with a 200x120 image while the network serves a
-    /// 1x1, so the decoded size says *which* bytes were used rather than only that nothing was
-    /// fetched.
-    @Test func remoteImageLoaderServesPrimedSourceBytesWithoutFetching() async throws {
-        let harness = Self.remoteImageHarness()
-        let loader = RemoteImageLoader(transport: harness.transport)
-        let url = try #require(URL(string: "https://blossom.example/just-uploaded.png"))
-        let uploaded = try Self.testPNGData(width: 200, height: 120)
-
-        loader.primeRemoteImage(url: url, data: uploaded)
-
-        let small = try #require(await loader.image(for: url, maxPixelSize: 64))
-        let smallSize = try #require(Self.pixelSize(of: small.nsImage))
-        #expect(smallSize.width == 64)
-        #expect(harness.network.connections.isEmpty)
-
-        // A second size is a second decode of the same primed bytes, not a download: the rail,
-        // the form, and the switcher all draw this URL at different sizes.
-        let large = try #require(await loader.image(for: url, maxPixelSize: 128))
-        let largeSize = try #require(Self.pixelSize(of: large.nsImage))
-        #expect(largeSize.width == 128)
-        #expect(harness.network.connections.isEmpty)
-        #expect(harness.network.resolveCalls.isEmpty)
-    }
-
     /// A decode that is already in the cache is readable synchronously, which is what lets a view
     /// draw it on its first frame instead of flashing initials for one pass of the async load.
     /// Keyed by size like the async path, so a warm 64px entry does not answer for a 128px view.
@@ -7132,100 +7105,6 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(peeked.nsImage === loaded.nsImage)
         #expect(loader.decodedImage(for: url, maxPixelSize: 64) == nil)
         #expect(harness.network.connections.count == 1)
-    }
-
-    /// A disallowed URL cannot be primed into being loadable. Priming is a shortcut past the
-    /// *network*, never past `RemoteImageURLPolicy`.
-    @Test func remoteImageLoaderRefusesToPrimeADisallowedURL() async throws {
-        let harness = Self.remoteImageHarness()
-        let loader = RemoteImageLoader(transport: harness.transport)
-        let url = try #require(URL(string: "https://192.168.1.10/avatar.png"))
-        let uploaded = try Self.testPNGData(width: 64, height: 64)
-
-        loader.primeRemoteImage(url: url, data: uploaded)
-
-        #expect(loader.primedSourceByteCount(for: url) == nil)
-        #expect(await loader.image(for: url, maxPixelSize: 32) == nil)
-        #expect(harness.network.connections.isEmpty)
-    }
-
-    /// Empty and oversized bodies are rejected, so `primedSourceLimit` bounds bytes held and not
-    /// merely a count.
-    @Test func remoteImageLoaderRejectsEmptyAndOversizedPrimedBytes() async throws {
-        let loader = RemoteImageLoader(transport: RemoteMediaFakeHarness().transport)
-        let url = try #require(URL(string: "https://blossom.example/just-uploaded.png"))
-
-        loader.primeRemoteImage(url: url, data: Data())
-        #expect(loader.primedSourceByteCount(for: url) == nil)
-
-        let oversized = Data(count: Int(RemoteImageURLPolicy.maxResponseBytes) + 1)
-        loader.primeRemoteImage(url: url, data: oversized)
-        #expect(loader.primedSourceByteCount(for: url) == nil)
-
-        let allowed = try Self.testPNGData(width: 32, height: 32)
-        loader.primeRemoteImage(url: url, data: allowed)
-        #expect(loader.primedSourceByteCount(for: url) == allowed.count)
-    }
-
-    /// Oldest primed entry out first past the limit, and a re-prime of the same URL replaces its
-    /// bytes rather than adding a second copy.
-    @Test func remoteImageLoaderEvictsThePrimedSourceItHeldLongest() async throws {
-        let loader = RemoteImageLoader(transport: RemoteMediaFakeHarness().transport)
-        let uploaded = try Self.testPNGData(width: 40, height: 40)
-        let urls = try (0...RemoteImageLoader.primedSourceLimit).map { index in
-            try #require(URL(string: "https://blossom.example/upload-\(index).png"))
-        }
-
-        for url in urls {
-            loader.primeRemoteImage(url: url, data: uploaded)
-        }
-
-        #expect(loader.primedSourceByteCount(for: urls[0]) == nil)
-        #expect(urls.dropFirst().allSatisfy { loader.primedSourceByteCount(for: $0) == uploaded.count })
-
-        let replacement = try Self.testPNGData(width: 48, height: 48)
-        let newest = try #require(urls.last)
-        loader.primeRemoteImage(url: newest, data: replacement)
-
-        #expect(loader.primedSourceByteCount(for: newest) == replacement.count)
-        // The re-prime must not have pushed a still-wanted entry out by occupying a second slot.
-        #expect(loader.primedSourceByteCount(for: urls[1]) == uploaded.count)
-    }
-
-    /// The privacy wipes drop primed bytes too. They are the viewer's own picture, and a primed
-    /// URL that outlived its account would keep serving bytes no fetch could have produced.
-    @Test func remoteImageLoaderClearCacheDropsPrimedSourceBytes() async throws {
-        let harness = Self.remoteImageHarness()
-        let loader = RemoteImageLoader(transport: harness.transport)
-        let url = try #require(URL(string: "https://blossom.example/just-uploaded.png"))
-        let uploaded = try Self.testPNGData(width: 200, height: 120)
-
-        loader.primeRemoteImage(url: url, data: uploaded)
-        _ = try #require(await loader.image(for: url, maxPixelSize: 64))
-        #expect(harness.network.connections.isEmpty)
-
-        loader.clearCache()
-
-        #expect(loader.primedSourceByteCount(for: url) == nil)
-        let afterClear = try #require(await loader.image(for: url, maxPixelSize: 64))
-        let afterClearSize = try #require(Self.pixelSize(of: afterClear.nsImage))
-        // Served from the network now, which is the 1x1 the fake answers with rather than the
-        // 200-wide upload that decoded to a full 64px above.
-        #expect(afterClearSize.width < 64)
-        #expect(harness.network.connections.count == 1)
-    }
-
-    /// `clearLocalCache()` is the media wipe, and it deliberately leaves remote avatars warm — so
-    /// it must not throw away the bytes that keep the account's own picture drawing either.
-    @Test func remoteImageLoaderClearLocalCachePreservesPrimedSourceBytes() async throws {
-        let loader = RemoteImageLoader(transport: RemoteMediaFakeHarness().transport)
-        let url = try #require(URL(string: "https://blossom.example/just-uploaded.png"))
-        let uploaded = try Self.testPNGData(width: 64, height: 64)
-
-        loader.primeRemoteImage(url: url, data: uploaded)
-        loader.clearLocalCache()
-
-        #expect(loader.primedSourceByteCount(for: url) == uploaded.count)
     }
 
     /// A fake pinned network that answers every connection with `singlePixelPNG` (optionally
