@@ -247,11 +247,15 @@ import Vision
         let close = CGPoint(x: Self.size.width - 16 - 14, y: 12 + 14)
         let drawn = try #require(await host.steadyDrawing())
         host.click(at: close)
-        #expect(closeCount == 0)
+        #expect(await host.settle(timeout: .milliseconds(200)) { closeCount != 0 } == false)
 
-        let done = try #require(Self.center(ofLineContaining: "done", below: Self.size.height - 80, in: drawn))
+        let link = try #require(Self.center(ofLineContaining: "shared", below: 80, in: drawn))
+        host.click(at: link)
+        let disclosure = try #require(await host.settleDrawing { DrawnText.contains("Data retention", in: $0) })
+        let done = try #require(Self.center(ofLineContaining: "done", below: Self.size.height - 80, in: disclosure))
         host.click(at: done)
-        _ = try #require(await host.steadyDrawing())
+        // The choices return only once Done has failed, exposing its error and the header Close.
+        _ = try #require(await host.settleDrawing { DrawnText.contains("Share usage and telemetry", in: $0) })
         #expect(closeCount == 0)
         host.click(at: close)
         try #require(await host.settle { closeCount == 1 })
