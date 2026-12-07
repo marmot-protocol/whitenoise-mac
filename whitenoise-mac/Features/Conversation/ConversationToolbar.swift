@@ -66,18 +66,7 @@ struct ConversationToolbarModifier: ViewModifier {
     }
 
     private func toggleChatInfo() {
-        let workspace = messenger.workspace
-        guard let currentChat = messenger.activeChat(matching: chat.id) else { return }
-        if isDetailsPanePresented {
-            workspace.closeGroupDetails()
-        } else {
-            Task {
-                guard let refreshedChat = messenger.activeChat(matching: currentChat.id) else {
-                    return
-                }
-                await workspace.showGroupDetails(for: refreshedChat)
-            }
-        }
+        messenger.toggleInspector(for: chat.id)
     }
 
     func body(content: Content) -> some View {

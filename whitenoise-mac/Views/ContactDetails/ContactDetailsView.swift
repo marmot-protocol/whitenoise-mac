@@ -185,7 +185,10 @@ struct ContactDetailsView: View {
                 isLoading: workspace.isLoadingContactDetails,
                 backHelp: returnsToGroupInfo ? "Back" : "Close",
                 backSymbol: returnsToGroupInfo ? "chevron.backward" : "xmark",
-                onBack: { workspace.closeContactDetails() },
+                onBack: {
+                    if !returnsToGroupInfo { InspectorCollapse.collapseNow(in: ConversationWindowIdentity.window) }
+                    workspace.closeContactDetails()
+                },
                 onEdit: nil
             )
         }

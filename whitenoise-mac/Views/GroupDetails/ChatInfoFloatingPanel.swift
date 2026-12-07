@@ -22,6 +22,8 @@ final class ChatInfoFloatingPanel {
 
     var isOpen: Bool { panel != nil }
 
+    isolated deinit { close() }
+
     /// Opens `content` centred under `anchor`. Does nothing when the anchor isn't in a window.
     func open(below anchor: NSView?, locale: Locale, @ViewBuilder content: () -> some View) {
         close()
@@ -77,15 +79,19 @@ final class ChatInfoFloatingPanel {
         }
         observers.append(
             NotificationCenter.default.addObserver(
-                forName: NSWindow.didResignKeyNotification, object: parent, queue: .main
-            ) { [weak self] _ in
+                forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main
+            ) { [weak self] notification in
                 MainActor.assumeIsolated {
-                    // The panel taking key from its window is not a reason to close.
-                    guard let self, NSApp.keyWindow !== self.panel else { return }
+                    guard let self, let panel = self.panel, let window = notification.object as? NSWindow,
+                        window !== panel, window !== panel.parent,
+                        window.canBecomeMain || window.isSheet || window.styleMask.contains(.titled)
+                    else { return }
+                    // A menu tracking the unit or amount is transient and belongs to the editor.
                     self.close()
                 }
             })
         for (name, object) in [
+            (NSWindow.willBeginSheetNotification, parent as AnyObject),
             (NSWindow.willCloseNotification, parent as AnyObject),
             (NSApplication.didResignActiveNotification, NSApplication.shared as AnyObject),
         ] {
