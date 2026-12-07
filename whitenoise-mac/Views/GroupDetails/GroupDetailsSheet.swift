@@ -16,12 +16,14 @@ struct GroupDetailsSheet: View {
     @Environment(\.isBulkLeavingChats) private var isBulkLeavingChats
     @Environment(SessionState.self) private var session
     @State private var isAddMembersPresented = false
-    @State private var isProfileEditorPresented = false
+    /// The open Edit Group Info sheet's drafts and save; `nil` while it is closed.
+    @State private var infoEditModel: GroupInfoEditViewModel?
+    /// The shell's End Group and bulk-leave flags, mirrored for Edit Group Info's hooks so its Save
+    /// follows a run that starts or ends while the sheet is open.
+    @State private var commitEnvironment = GroupCommitEnvironment()
     /// A direct chat's groups in common. Kept apart from the contact profile's list, which a
     /// member's profile sliding in over this pane clears again when it closes.
     @State private var groupsInCommon = GroupsInCommonViewModel()
-    /// Hosted by the profile editor sheet, which is on top while its save runs.
-    @State private var profileAdvisory = GroupChangeAdvisoryPrompter()
     let chat: ChatItem
     let conversationModel: ConversationViewModel
     let attachmentModel: AttachmentViewModel
@@ -95,7 +97,9 @@ struct GroupDetailsSheet: View {
     /// A direct chat's peer for the identity header. Follow waits until the follow read covers
     /// this peer: it runs for the chat's resolved peer, so a roster-only peer would stay on
     /// "Checking…".
-    private func directPeerIdentity(in snapshot: GroupDetailsSnapshot) -> GroupDetailsIdentitySection.DirectPeerIdentity? {
+    private func directPeerIdentity(in snapshot: GroupDetailsSnapshot) -> GroupDetailsIdentitySection
+        .DirectPeerIdentity?
+    {
         guard let peerHex = directPeerAccountIdHex(in: snapshot) else { return nil }
         let followIsReadable =
             chat.directPeerAccountIdHex?.lowercased() == peerHex.lowercased()
@@ -109,27 +113,28 @@ struct GroupDetailsSheet: View {
         )
     }
 
-    private func presentProfileEditor(_ snapshot: GroupDetailsSnapshot) {
-        // Start from what the group carries now, not from an edit abandoned last time.
-        workspace.groupProfileDraftName = snapshot.customName ?? ""
-        workspace.groupProfileDraftDescription = snapshot.description
-        isProfileEditorPresented = true
-    }
-
-    private var hasProfileChanges: Bool {
-        guard let snapshot = workspace.groupDetailsSnapshot else { return false }
-        return workspace.groupProfileDraftName.trimmingCharacters(in: .whitespacesAndNewlines)
-            != (snapshot.customName ?? "")
-            || workspace.groupProfileDraftDescription.trimmingCharacters(in: .whitespacesAndNewlines)
-                != snapshot.description
-    }
-
-    /// Whether the name draft is one Save can publish: a named group can't be renamed to blank,
-    /// while an unnamed group keeps an empty name so its description alone can still be edited.
-    private var hasSavableProfileName: Bool {
-        guard let snapshot = workspace.groupDetailsSnapshot else { return false }
-        return !workspace.groupProfileDraftName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            || snapshot.customName == nil
+    /// Opens Edit Group Info on what the group carries now, never on an edit abandoned last time.
+    /// The sheet leaves this pane open: saving reads the group back here, where it was edited.
+    private func presentInfoEditor(_ snapshot: GroupDetailsSnapshot) {
+        guard let client = workspace.client, let account = workspace.activeAccount else { return }
+        let groupIdHex = snapshot.groupIdHex
+        infoEditModel = GroupInfoEditViewModel(
+            accountRef: account.accountRef,
+            groupIdHex: groupIdHex,
+            published: GroupInfoEditViewModel.Published(
+                name: snapshot.customName ?? "",
+                description: snapshot.description,
+                hasEncryptedImage: chat.groupImageHashHex != nil,
+                hasLegacyURLAvatar: chat.pictureURL != nil
+            ),
+            runtime: client,
+            hooks: .inspector(
+                workspace: workspace,
+                accountId: account.id,
+                groupIdHex: groupIdHex,
+                commitEnvironment: commitEnvironment
+            )
+        )
     }
 
     private var isGroupCommitInFlight: Bool {
@@ -139,12 +144,11 @@ struct GroupDetailsSheet: View {
 
     private func invalidateEditors() {
         isAddMembersPresented = false
-        isProfileEditorPresented = false
-        profileAdvisory.cancelPending()
+        infoEditModel?.cancel()
+        infoEditModel = nil
     }
 
     var body: some View {
-        @Bindable var workspace = workspace
         let snapshot = workspace.groupDetailsSnapshot
         let permissions = snapshot.map(permissions(for:))
 
@@ -156,7 +160,7 @@ struct GroupDetailsSheet: View {
                         chat: chat,
                         snapshot: snapshot,
                         permissions: permissions,
-                        onEditProfile: { presentProfileEditor(snapshot) },
+                        onEditProfile: { presentInfoEditor(snapshot) },
                         directPeer: directPeerIdentity(in: snapshot)
                     )
 
@@ -361,6 +365,12 @@ struct GroupDetailsSheet: View {
         .onChange(of: workspace.activeAccountId) { _, _ in
             invalidateEditors()
         }
+        .onChange(of: endingGroupIds, initial: true) { _, ids in
+            commitEnvironment.endingGroupIds = ids
+        }
+        .onChange(of: isBulkLeavingChats, initial: true) { _, leaving in
+            commitEnvironment.isBulkLeavingChats = leaving
+        }
         .task(id: "\(chat.id):\(canModerate)") {
             await safetyModel.load(canModerate: canModerate)
         }
@@ -373,20 +383,22 @@ struct GroupDetailsSheet: View {
             .environment(\.endingGroupIds, endingGroupIds)
             .environment(\.isBulkLeavingChats, isBulkLeavingChats)
         }
-        .sheet(isPresented: $isProfileEditorPresented) {
-            GroupProfileEditorSheet(
-                name: $workspace.groupProfileDraftName,
-                description: $workspace.groupProfileDraftDescription,
-                isSaving: workspace.isSavingGroupProfile,
-                canSave: hasProfileChanges && hasSavableProfileName && !isGroupCommitInFlight,
-                error: workspace.lastError,
-                onSave: {
-                    await workspace.saveGroupProfile(advisory: profileAdvisory)
-                    return workspace.lastError == nil
-                }
-            )
-            .groupChangeAdvisoryAlert(profileAdvisory)
-            .onDisappear { profileAdvisory.cancelPending() }
+        .sheet(item: $infoEditModel) { model in
+            GroupInfoEditSheet(
+                model: model,
+                avatarSeed: chat.avatarSeed,
+                searchClient: workspace.groupImageSearchClient,
+                imageSourceLoader: workspace.groupImageSourceLoader
+            ) { size in
+                ProfileImageAvatarView(
+                    seed: chat.avatarSeed,
+                    initials: chat.title,
+                    sanitizedPictureURL: chat.sanitizedPictureURL,
+                    localImagePayload: chat.groupImagePayload,
+                    size: size,
+                    isSelected: false
+                )
+            }
             // Sheets are hosted outside this view's hierarchy and inherit nothing from it, so
             // the app-language locale has to be handed over again.
             .environment(\.locale, workspace.preferredLocale)
@@ -421,5 +433,52 @@ extension View {
                 self
             }
         }
+    }
+}
+
+// MARK: - Edit Group Info hooks
+
+/// The two group-commit sources that reach group info through the environment, held where a
+/// sheet's hooks can read them live. A closure over the view's own properties would keep the values
+/// the sheet opened with, so an End Group run that started first would hold Save for good.
+@MainActor
+@Observable
+final class GroupCommitEnvironment {
+    var endingGroupIds: Set<String> = []
+    var isBulkLeavingChats = false
+}
+
+extension GroupInfoEditHooks {
+    /// The hooks group info installs: Edit Group Info joins the inspector's one-commit-at-a-time
+    /// rule through the workspace's profile-save flag, and reads a commit back into the chat list
+    /// and, while it is still showing this group, the inspector. Nothing here closes the inspector.
+    static func inspector(
+        workspace: WorkspaceState,
+        accountId: String,
+        groupIdHex: String,
+        commitEnvironment: GroupCommitEnvironment
+    ) -> GroupInfoEditHooks {
+        GroupInfoEditHooks(
+            isOtherGroupCommitInFlight: {
+                GroupCommitGuard.isInFlight(
+                    workspace: workspace,
+                    endingGroupIds: commitEnvironment.endingGroupIds,
+                    isBulkLeavingChats: commitEnvironment.isBulkLeavingChats)
+            },
+            savingDidChange: { saving in
+                workspace.isSavingGroupProfile = saving
+            },
+            groupDidChange: { imageChanged in
+                if imageChanged {
+                    workspace.groupImagePayloadCache = workspace.groupImagePayloadCache.filter {
+                        !$0.key.hasPrefix("\(accountId)|\(groupIdHex)|")
+                    }
+                }
+                guard workspace.activeAccountId == accountId else { return }
+                await workspace.reloadChats(forceFreshSnapshot: true)
+                guard workspace.isGroupDetailsPresented, workspace.selectedChat?.id == groupIdHex else { return }
+                await workspace.loadGroupDetails(groupIdHex: groupIdHex)
+            }
+        )
     }
 }

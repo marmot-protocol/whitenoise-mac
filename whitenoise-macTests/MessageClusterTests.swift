@@ -165,7 +165,7 @@ struct TranscriptClusterRowTests {
         var result: [String: MessageClusterPosition] = [:]
         for row in rows {
             switch row {
-            case .message(let item, _, _, _, _, let cluster): result[item.message.id] = cluster
+            case .message(let item, _, _, _, _, let cluster, _): result[item.message.id] = cluster
             case .pending(_, let cluster): result["pending"] = cluster
             default: break
             }

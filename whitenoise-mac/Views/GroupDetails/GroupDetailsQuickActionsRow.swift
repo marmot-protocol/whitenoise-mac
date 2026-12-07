@@ -102,6 +102,7 @@ struct GroupDetailsQuickActionsRow: View {
                         help: L10n.string("Edit Group Info", locale: locale),
                         action: onEditProfile
                     )
+                    .disabled(isGroupCommitInFlight)
                     .accessibilityIdentifier("details.topbar.edit")
                 }
             }
