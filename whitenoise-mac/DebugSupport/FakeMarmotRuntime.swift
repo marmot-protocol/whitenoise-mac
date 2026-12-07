@@ -343,7 +343,6 @@
         private var mediaRecordsByGroupId: [String: [MediaRecordFfi]] = [:]
         private var mediaDownloadsByPlaintextSha256: [String: MediaDownloadResultFfi] = [:]
         private var chatListUpdates: [ChatListSubscriptionUpdateFfi] = []
-        let presentedChatListGate = AsyncFfiGate()
         var presentedChatListSnapshot: PresentedChatListSnapshotFfi?
         var presentedChatListUpdates: [PresentedChatListUpdateFfi] = []
         var chatListWindowInitialSnapshot: ChatListWindowSnapshotFfi?
@@ -746,6 +745,8 @@
         }
         private var _lastTimelineSubscription: FakeTimelineMessagesSubscription?
         var chatListStreamEndsAfterUpdates = false
+        /// Pauses a snapshot read while a test runs another operation.
+        let presentedChatListGate = AsyncFfiGate()
         /// Simulates async relay/runtime latency before a chat-list subscription is ready.
         var chatListSubscriptionDelayNanoseconds: UInt64 = 0
         /// Ordered script of web-of-trust search updates every `searchUsers` subscription replays.
