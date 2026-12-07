@@ -2969,6 +2969,8 @@ struct GroupsTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func aPickerFromThePreviousAccountCannotInviteFromTheNewAccount() async throws {
+        let previousAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
+        defer { restoreDefault(previousAccount, forKey: WorkspaceState.activeAccountKey) }
         let account = desktopAccount()
         var other = account
         other.accountIdHex = String(repeating: "2", count: 64)
