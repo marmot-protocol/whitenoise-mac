@@ -2118,7 +2118,9 @@ private struct PendingInviteInviterAvatar: View {
 struct ProfileImageAvatarView: View {
     let seed: String
     let initials: String
-    /// Already passed through `RemoteImageURLPolicy` (https only).
+    /// Already passed through `RemoteImageURLPolicy` (https only). Drawn only when there is no
+    /// `localImagePayload`, and fetched through MDK's `downloadProfileImage`, never the app's
+    /// own socket.
     let sanitizedPictureURL: URL?
     let localImagePayload: DownloadedMediaPayload?
     let size: CGFloat
@@ -2151,7 +2153,9 @@ struct ProfileImageAvatarView: View {
                     AvatarView(seed: seed, initials: initials, size: size, isSelected: isSelected, drawsChrome: false)
                 }
             } else if let imageURL = sanitizedPictureURL {
-                DownsampledAsyncImage(url: imageURL, maxPixelSize: size * 2) { image in
+                // Fetched through MDK only (`ProfileImageLoader`); if it cannot serve the URL,
+                // the initials stay.
+                ProfilePictureImage(url: imageURL, maxPixelSize: size * 2) { image in
                     image
                         .resizable()
                         .scaledToFill()

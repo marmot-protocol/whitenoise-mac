@@ -392,7 +392,7 @@ struct ChatListDrawerView: View {
     }
 
     private var showsSelectableList: Bool {
-        !workspace.isNewChatComposerVisible && workspace.isChatListVisible
+        !workspace.isNewChatComposerVisible
     }
 
     private func openChatSelection(in visibleChats: [ChatItem]) -> Binding<String?> {
