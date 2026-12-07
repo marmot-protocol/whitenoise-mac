@@ -52,28 +52,30 @@ extension SharedMediaViewerPresentation {
     /// gives up, so a very long chat cannot turn one click into an unbounded walk.
     private static let maxPagesSearched = 20
 
-    /// The viewer for a photo or video clicked in a bubble: the chat's shared media, the same list
-    /// Chat Info pages through, opened at `target`. Reads the chat's attachment history when the
-    /// item is not loaded yet; `nil` when history has no such item (an own send still going out).
+    static func loaded(
+        _ target: AttachmentLocalTargetFfi,
+        in model: AttachmentViewModel
+    ) -> SharedMediaViewerPresentation? {
+        let items = model.items
+        guard let item = items.first(where: { $0.target == target }) else { return nil }
+        return SharedMediaViewerPresentation(items: items, initial: item)
+    }
+
+    /// Find a bubble video's Full Screen target in the chat's attachment history.
     static func opening(
         _ target: AttachmentLocalTargetFfi,
         in model: AttachmentViewModel
     ) async -> SharedMediaViewerPresentation? {
-        func found() -> SharedMediaViewerPresentation? {
-            let items = model.items
-            guard let item = items.first(where: { $0.target == target }) else { return nil }
-            return SharedMediaViewerPresentation(items: items, initial: item)
-        }
         // A read already under way (Chat Info just opened, or an earlier click's search) would
         // make `refreshHistory` and `loadMore` return at once, so each waits that read out first.
         await waitWhileLoading(model)
-        if let presentation = found() { return presentation }
+        if let presentation = loaded(target, in: model) { return presentation }
         guard !Task.isCancelled else { return nil }
         await model.refreshHistory()
         var pages = 0
         while !Task.isCancelled {
             await waitWhileLoading(model)
-            if let presentation = found() { return presentation }
+            if let presentation = loaded(target, in: model) { return presentation }
             guard model.hasMore, pages < maxPagesSearched else { return nil }
             await model.loadMore()
             pages += 1

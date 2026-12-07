@@ -1372,15 +1372,23 @@ private struct ConversationView: View {
         }
     }
 
-    /// A photo clicked in a bubble, or a bubble video's Full Screen button, opens the same
-    /// window-wide viewer as Chat Info's shared media, paging through the chat's photos and videos.
+    /// Photos open immediately, using library order when the clicked photo is already loaded.
+    /// Video Full Screen keeps its own history lookup.
     private func openBubbleMedia(_ gallery: MessageImageGalleryPresentation) {
         let attachment = gallery.imageAttachments[gallery.initialIndex]
-        guard attachment.localTarget(in: gallery.message) != nil else {
-            openTranscriptGallery(gallery)
+        if attachment.kind == .video {
+            if attachment.localTarget(in: gallery.message) != nil { pendingBubbleMedia = gallery }
             return
         }
-        pendingBubbleMedia = gallery
+
+        pendingBubbleMedia = nil
+        if let target = attachment.localTarget(in: gallery.message), mediaViewer != nil,
+            let presentation = SharedMediaViewerPresentation.loaded(target, in: attachmentModel)
+        {
+            openSharedMediaViewer(presentation, clickedIn: gallery.message)
+        } else {
+            openTranscriptGallery(gallery)
+        }
     }
 
     private func resolveBubbleMedia(_ gallery: MessageImageGalleryPresentation) async {
