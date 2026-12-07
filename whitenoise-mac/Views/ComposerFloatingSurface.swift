@@ -200,9 +200,6 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
     /// Scrolling anywhere in the conversation's window asks to close it too: a surface opened from
     /// a message, which the scroll carries away.
     var closesOnScroll = false
-    /// A hairline in the separator color around the glass, for a light surface opened over the
-    /// transcript, whose rim alone is too faint against the white page.
-    var drawsHairline = false
     /// The window's corner radius. A one-row surface (the quick reactions) passes half its height,
     /// for a true capsule; the window, its glass and its mask all take it.
     var cornerRadius: CGFloat = ComposerGlassPanel.cornerRadius
@@ -229,18 +226,19 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
             coordinator.cornerRadius = cornerRadius
             coordinator.show(
                 AnyView(
-                    content()
-                        .background(Color(nsColor: .windowBackgroundColor).opacity(pageOpacity), in: shape)
-                        .clipShape(shape)
-                        .overlay {
-                            if drawsHairline {
-                                shape.strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5)
-                            }
+                    Group {
+                        if messagePlacement == nil {
+                            content()
+                                .background(Color(nsColor: .windowBackgroundColor).opacity(pageOpacity), in: shape)
+                                .clipShape(shape)
+                        } else {
+                            content()
                         }
-                        .environment(\.isInComposerPanel, true)
-                        .environment(\.self, context.environment)
+                    }
+                    .environment(\.isInComposerPanel, true)
+                    .environment(\.self, context.environment)
                 ),
-                from: view
+                from: view, pageOpacity: pageOpacity
             )
         } else {
             coordinator.close()
@@ -286,9 +284,11 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
         private var monitor: Any?
         private var observers: [NSObjectProtocol] = []
 
-        func show(_ root: AnyView, from anchor: NSView) {
+        func show(_ root: AnyView, from anchor: NSView, pageOpacity: Double) {
             self.anchor = anchor
             if let hosting {
+                (hosting.enclosingScrollView as? MessagePanelScrollView)?.setChrome(
+                    radius: cornerRadius, pageOpacity: pageOpacity)
                 hosting.rootView = root
                 reposition()
                 return
@@ -300,8 +300,8 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
             // cannot fit their preferred size, keep every control reachable in a native scroll view.
             let contentView: NSView
             if messagePlacement != nil {
-                let scroll = NSScrollView(frame: hosting.frame)
-                scroll.drawsBackground = false
+                let scroll = MessagePanelScrollView(frame: hosting.frame)
+                scroll.setChrome(radius: cornerRadius, pageOpacity: pageOpacity)
                 scroll.hasHorizontalScroller = true
                 scroll.hasVerticalScroller = true
                 scroll.autohidesScrollers = true
@@ -679,12 +679,37 @@ extension View {
                 messagePlacement: placement,
                 pageOpacity: isDense ? 0.9 : 0,
                 closesOnScroll: true,
-                drawsHairline: true,
                 cornerRadius: cornerRadius,
                 opener: opener,
                 onOutsideClick: onClose,
                 content: content
             )
+        }
+    }
+}
+
+/// Keeps the message panel’s fill, rounded clip and thin outline on its viewport while a
+/// short or narrow transcript lets the document inside it scroll.
+private final class MessagePanelScrollView: NSScrollView {
+    func setChrome(radius: CGFloat, pageOpacity: Double) {
+        wantsLayer = true
+        layer?.masksToBounds = true
+        layer?.cornerCurve = .continuous
+        layer?.cornerRadius = radius
+        layer?.borderWidth = 0.5
+        updateBorderColor()
+        drawsBackground = pageOpacity > 0
+        backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(pageOpacity)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateBorderColor()
+    }
+
+    private func updateBorderColor() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.borderColor = NSColor.separatorColor.cgColor
         }
     }
 }
