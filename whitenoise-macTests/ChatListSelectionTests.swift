@@ -152,20 +152,30 @@ struct ChatListSelectionTests {
             return nil
         }
 
+        func menu(for id: String, withEnabledItem title: String) async throws -> NSMenu {
+            var result: NSMenu?
+            try #require(
+                await host.settle {
+                    guard let menu = rowMenu(id, in: host.window.contentView),
+                        menu.item(withTitle: title)?.isEnabled == true
+                    else { return false }
+                    result = menu
+                    return true
+                })
+            return try #require(result)
+        }
+
         // An unpicked row keeps its own menu. Select adds it without opening its chat.
         let select = L10n.string("Select", locale: english)
         for id in ids.prefix(2) {
-            try #require(await host.settle { rowMenu(id, in: host.window.contentView)?.item(withTitle: select) != nil })
-            let menu = try #require(rowMenu(id, in: host.window.contentView))
+            let menu = try await menu(for: id, withEnabledItem: select)
             menu.performActionForItem(at: menu.indexOfItem(withTitle: select))
         }
         #expect(model.selectedIds == ["first", "second"])
         #expect(workspace.selection == .chat("open"))
 
         let action = L10n.string(alreadyLeft ? "Delete…" : "Leave…", locale: english)
-        try #require(
-            await host.settle { rowMenu("first", in: host.window.contentView)?.item(withTitle: action) != nil })
-        let menu = try #require(rowMenu("first", in: host.window.contentView))
+        let menu = try await menu(for: "first", withEnabledItem: action)
         #expect(menu.item(withTitle: L10n.plural("%lld selected", Int64(2), locale: english)) != nil)
         #expect(menu.item(withTitle: L10n.string(alreadyLeft ? "Unarchive" : "Archive"))?.isEnabled == true)
         #expect(menu.item(withTitle: select) == nil)
