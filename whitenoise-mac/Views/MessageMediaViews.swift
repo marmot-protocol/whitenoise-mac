@@ -2208,6 +2208,8 @@ struct MessageImageGalleryPresentation: Identifiable, Equatable {
     /// The message's photos, or for a video's Full Screen button that video alone.
     let imageAttachments: [MessageMediaAttachment]
     let initialIndex: Int
+    /// Remains playing until the shell has a viewer ready for this exact video.
+    private(set) weak var inlineVideoPlayer: AVPlayer?
 
     init?(message: MessageItem, initialAttachment: MessageMediaAttachment) {
         let imageAttachments = message.contentMediaAttachments.filter { $0.kind == .image }
@@ -2220,7 +2222,8 @@ struct MessageImageGalleryPresentation: Identifiable, Equatable {
 
     /// A video's Full Screen button: the viewer opened on that video alone. The shell routes it
     /// like a photo, so the chat's shared media opens positioned on the video.
-    init(message: MessageItem, video: MessageMediaAttachment) {
+    init(message: MessageItem, video: MessageMediaAttachment, inlineVideoPlayer: AVPlayer? = nil) {
+        self.inlineVideoPlayer = inlineVideoPlayer
         self.id = "\(message.id)-video-\(video.id)"
         self.message = message
         self.imageAttachments = [video]
@@ -2420,12 +2423,12 @@ struct MessageVisualMediaTile: View {
 
     /// Full Screen on a video. Nil while MDK holds no slot for it (an own send still going out):
     /// the viewer pages through the chat's shared media and would not find it there.
-    private var openVideoViewer: (() -> Void)? {
+    private var openVideoViewer: ((AVPlayer?) -> Void)? {
         guard attachment.localTarget(in: message) != nil else { return nil }
         let message = message
         let attachment = attachment
         let open = onOpenImageGallery
-        return { open(MessageImageGalleryPresentation(message: message, video: attachment)) }
+        return { open(MessageImageGalleryPresentation(message: message, video: attachment, inlineVideoPlayer: $0)) }
     }
 
     private func performPrimaryAction() {
@@ -3328,7 +3331,7 @@ struct MessageVideoAttachmentPlayer: View {
     let isOutgoing: Bool
     let size: CGSize
     /// Opens the video in the full-window viewer. Nil draws no Full Screen button.
-    var onOpenViewer: (() -> Void)? = nil
+    var onOpenViewer: ((AVPlayer?) -> Void)? = nil
 
     @State private var player: AVPlayer?
     @State private var playbackURL: URL?
@@ -3379,8 +3382,7 @@ struct MessageVideoAttachmentPlayer: View {
         .overlay(alignment: .topTrailing) {
             if let onOpenViewer {
                 MessageVideoFullScreenButton {
-                    player?.pause()
-                    onOpenViewer()
+                    onOpenViewer(player)
                 }
                 .padding(8)
                 .opacity(isHovering ? 1 : 0)

@@ -1109,6 +1109,7 @@ private struct ConversationView: View {
                                                     let viewer = SharedMediaViewerPresentation(
                                                         items: items, initial: video)
                                                 {
+                                                    gallery.inlineVideoPlayer?.pause()
                                                     sharedMediaViewer = viewer
                                                 }
                                             } else {
