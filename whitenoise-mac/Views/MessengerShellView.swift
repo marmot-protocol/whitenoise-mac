@@ -835,7 +835,7 @@ private struct ConversationView: View {
             get: { wantsInspector && isInspectorShown },
             set: { presented in
                 if presented {
-                    // Chat Info opens only from its toolbar button and menu command, which open it
+                    // Chat Info opens only from its toolbar and menu actions, which open it
                     // directly. This setter is reached when AppKit shows the collapsed column on its
                     // own: a drag from the window's edge where its hidden divider sits, or the window
                     // growing again after a resize collapsed it. That opened Chat Info by accident,

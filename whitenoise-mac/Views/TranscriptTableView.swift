@@ -299,9 +299,8 @@ final class TranscriptTableHost<Row: Identifiable & Equatable, Cell: View> where
 ///
 /// `NSSplitViewController` implements `toggleSidebar(_:)` and `toggleInspector(_:)`. With the
 /// caret in the composer this controller is the first split controller on the responder chain,
-/// so View › Show Inspector (and the sidebar command) would reach this one-pane split and do
-/// nothing, instead of the conversation's own split around it that owns the chat list and chat
-/// info. Declining both selectors lets AppKit pass them on up the chain to that split.
+/// so native sidebar and inspector actions would reach this one-pane split and do nothing.
+/// Declining both selectors lets AppKit pass them up to the split that owns those columns.
 private final class TranscriptSplitViewController: NSSplitViewController {
     override func responds(to selector: Selector!) -> Bool {
         if selector == #selector(toggleSidebar(_:)) || selector == #selector(toggleInspector(_:)) {
