@@ -320,7 +320,7 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
             }
             self.hosting = hosting
             self.panel = panel
-            guard reposition() else {
+            guard positionPanel() else {
                 // The transcript can have no readable area during layout. Never order a new
                 // panel at its initial screen origin, and dismiss outside the view update.
                 DispatchQueue.main.async { [weak self, weak panel] in
@@ -448,8 +448,19 @@ struct ComposerGlassWindow<Content: View>: NSViewRepresentable {
         }
 
         /// Keeps the window where `placement` puts it against the anchor.
-        @discardableResult
-        func reposition() -> Bool {
+        func reposition() {
+            guard let panel, panel.parent != nil, !positionPanel(), closesOnScroll else { return }
+            // A resize may collapse the readable area of an already visible message panel.
+            // Recheck after layout before dismissing, allowing an attached confirmation to finish.
+            DispatchQueue.main.async { [weak self, weak panel] in
+                guard let self, let panel, self.panel === panel, panel.attachedSheet == nil,
+                    !self.positionPanel()
+                else { return }
+                self.onOutsideClick()
+            }
+        }
+
+        private func positionPanel() -> Bool {
             guard let panel, let hosting, let anchor, let parent = anchor.window else { return false }
             let size = hosting.fittingSize
             let anchorRect = anchor.convert(anchor.bounds, to: nil)

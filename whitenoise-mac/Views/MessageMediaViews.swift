@@ -3579,9 +3579,9 @@ struct MessageDebugMetadataView: View {
 struct MessageInlineActions: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.composerFocusRequester) private var composerFocusRequester
+    @State private var reactAnchor = ComposerControlAnchor()
     /// Owned by the bubble, so an open popover outlives this strip being rebuilt. See
     /// `MessageInlineActionPresentation`.
-    @State private var reactAnchor = ComposerControlAnchor()
     @Binding var presentation: MessageInlineActionPresentation
     let message: MessageItem
     /// Receives the picked emoji; the bubble decides whether it reacts, retracts or confirms.
