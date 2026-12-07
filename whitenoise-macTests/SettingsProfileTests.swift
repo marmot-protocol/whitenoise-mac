@@ -143,7 +143,7 @@ import Testing
 
     // MARK: - #1107 Profile grouped form behavior
 
-    @Test func profileSettingsFormRendersEditableFieldsAndTracksUnsavedChanges() async {
+    @Test func profileSettingsFormRendersEditableFieldsAndTracksUnsavedChanges() async throws {
         let account = AccountSummaryFfi(
             label: "Alice",
             accountIdHex: "1111111111111111111111111111111111111111111111111111111111111111",
@@ -170,6 +170,25 @@ import Testing
         }
         #expect(renderedFields)
         #expect(!workspace.hasUnsavedProfileEdits)
+
+        // The first keystroke reveals Save and Cancel. Reverting it hides them. The next
+        // keystroke must still reach Name without clicking the field again.
+        let name = workspace.profileDraft.displayName
+        let content = try #require(host.window.contentView)
+        let field = try #require(Self.textFields(in: content).first { $0.isEditable && $0.stringValue == name })
+        try #require(host.window.makeFirstResponder(field))
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        editor.insertText("x", replacementRange: NSRange(location: name.utf16.count, length: 0))
+        _ = await host.steadyDrawing()
+        try #require(workspace.profileDraft.displayName == name + "x")
+        let editing = try #require(host.window.firstResponder as? NSTextView)
+        editing.deleteBackward(nil)
+        _ = await host.steadyDrawing()
+        #expect(workspace.profileDraft.displayName == name)
+        #expect(!workspace.hasUnsavedProfileEdits)
+        let restored = try #require(host.window.firstResponder as? NSTextView)
+        #expect(restored.isFieldEditor && restored.string == name)
+        #expect(restored.selectedRange() == NSRange(location: name.utf16.count, length: 0))
 
         // Mutating the draft exposes unsaved edits, and invalid NIP-05 disables saving.
         workspace.profileDraft.nip05 = "not-a-valid-address"

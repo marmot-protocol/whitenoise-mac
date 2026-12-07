@@ -28,11 +28,8 @@ struct ProfileSettingsView: View {
                 ProfilePrivacyNote(showsContainer: false)
             }
 
-            // Save and Cancel end the group they act on (M-33), shown once there is an edit to
-            // keep or discard, or while the published profile is still loading.
-            SettingsSection(
-                showsFooterActions: workspace.hasUnsavedProfileEdits || workspace.isLoadingSettings
-            ) {
+            // Inserting or removing the action section below must leave the field editor in place.
+            Section {
                 TextField(
                     L10n.string("Name"),
                     text: $workspace.profileDraft.displayName,
@@ -44,8 +41,16 @@ struct ProfileSettingsView: View {
                 ProfileNostrAddressField()
 
                 ProfileAboutField()
-            } footerActions: {
-                ProfileEditingActions()
+            }
+
+            if workspace.hasUnsavedProfileEdits || workspace.isLoadingSettings {
+                // A footer-only section keeps the controls outside the card and leaves no
+                // reserved footer space when there is nothing to save.
+                SettingsSection {
+                    EmptyView()
+                } footerActions: {
+                    ProfileEditingActions()
+                }
             }
         }
         .sheet(isPresented: $workspace.isProfileImagePickerPresented) {
@@ -196,8 +201,6 @@ private struct VerifiedNostrAddressSealContent: View {
     }
 }
 
-/// Cancel and Save, shown once the draft differs from what is published. They sit in the fields'
-/// section footer, which trails them and makes Cancel neutral; Save names the primary tier.
 struct ProfileEditingActions: View {
     @Environment(WorkspaceState.self) private var workspace
 
