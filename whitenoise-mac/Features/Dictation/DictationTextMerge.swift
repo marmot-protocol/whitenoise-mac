@@ -44,18 +44,12 @@ nonisolated enum DictationTextMerge {
         // A low opening mark in this paragraph keeps its high closing mark next to the words.
         if character == "“" || character == "‘" {
             let lowOpening: Character = character == "“" ? "„" : "‚"
-            let highClosing: Character = character == "“" ? "”" : "’"
-            let previousMark = prefix.indices.last { index in
-                let mark = prefix[index]
-                if mark == "’", prefix[..<index].last?.isLetter == true,
-                    prefix[prefix.index(after: index)...].first?.isLetter == true
-                {
-                    // The mark inside geht’s is an apostrophe, not the end of ‚Wie geht’s‘.
-                    return false
-                }
-                return mark == lowOpening || mark == character || mark == highClosing || mark.isNewline
+            // The right single mark (’) can be part of a word or a possessive, even before
+            // whitespace. Only the matching high single mark (‘) ends this low–high pair.
+            let previousMark = prefix.last { mark in
+                mark == lowOpening || mark == character || mark.isNewline || (character == "“" && mark == "”")
             }
-            return previousMark.map { prefix[$0] } != lowOpening
+            return previousMark != lowOpening
         }
         return switch character.unicodeScalars.first?.properties.generalCategory {
         case .openPunctuation, .initialPunctuation: true
