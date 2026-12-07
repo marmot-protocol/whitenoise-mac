@@ -103,6 +103,21 @@ final class MessageForwardViewModel: Identifiable {
         self.dependencies = dependencies
     }
 
+    /// Reading the current projection from the picker also observes delivery confirmations that
+    /// arrive while it has no eligible messages and all destinations are disabled.
+    var selectionNeedsRefreshWhileChoosing: Bool {
+        guard phase == .choosing else { return false }
+        guard let current = currentSelection() else { return !messages.isEmpty || !skippedMessages.isEmpty }
+        let now = Date.now
+        let eligibleIDs = current.compactMap { $0.canForward(at: now) ? $0.id : nil }
+        return eligibleIDs != messages.map(\.id)
+    }
+
+    func refreshWhileChoosing() {
+        guard phase == .choosing else { return }
+        _ = refreshForwardableSelection()
+    }
+
     var isBusy: Bool {
         switch phase {
         case .choosing, .confirmingUnavailableFiles: false
@@ -135,7 +150,7 @@ final class MessageForwardViewModel: Identifiable {
     /// Fetches what the messages carry, then forwards to `chat` straight away when every file is
     /// available, or stops to ask when some are not.
     func forward(to chat: ChatItem) {
-        guard phase == .choosing, chat.canUseComposer, !messages.isEmpty else { return }
+        guard phase == .choosing, chat.canUseComposer else { return }
         guard refreshForwardableSelection() else { return }
         phase = .preparing(chatId: chat.id)
         task = Task { [weak self] in

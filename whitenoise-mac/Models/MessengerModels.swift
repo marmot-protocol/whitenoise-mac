@@ -3308,9 +3308,7 @@ nonisolated struct MessageItem: Identifiable, Hashable {
         metadataLabel(at: now, indicator: deliveryIndicator(at: now), locale: locale)
     }
 
-    /// Variant for the bubble, which resolves the marker on its own schedule: the timestamp is
-    /// only re-derived on calendar-day changes, while the delivery marker flips on a much shorter
-    /// timer, so the two cannot share one reference date.
+    /// The bubble supplies its scheduled delivery marker. The timestamp shows the send time.
     nonisolated func metadataLabel(
         at now: Date,
         indicator: MessageDeliveryIndicator,
