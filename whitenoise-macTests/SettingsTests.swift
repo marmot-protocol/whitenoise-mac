@@ -472,32 +472,52 @@ struct SettingsTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func settingsReopensAtLastPageWithFreshHistoryButNeverAtDeleteProfile() {
-        // The coordinator holds its workspace weakly; keep it alive through the last assertion.
-        let workspace = WorkspaceState.preview()
-        defer { withExtendedLifetime(workspace) {} }
+    @Test func settingsReopensAtLastPageWithFreshHistoryButNeverAtDeleteProfile() async throws {
+        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
+        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        await workspace.bootstrap()
+        let session = SessionState()
+        await session.activate(account: workspace.activeAccount, runtime: runtime, connectivityAvailable: true)
+        try #require(session.accountScope != nil)
         let router = SettingsWindowCoordinator(workspace: workspace)
-        let window = ShellTestWindow()
-        let closeWindow = { router.didClose(Notification(name: NSWindow.willCloseNotification, object: window)) }
-        router.open(show: {})
-        router.register(window)
-        router.navigate(to: .relays)
-        router.navigate(to: .appearance)
+        func showSettingsWindow() -> HostedViewWindow {
+            HostedViewWindow(
+                SettingsWindowView(coordinator: router, workspace: workspace, session: session),
+                size: MessagesLayout.settingsWindowSize)
+        }
 
-        closeWindow()
-        #expect(!router.isPresented)
-        router.open(show: {})
-        #expect(router.page == .appearance)
-        #expect(!router.canGoBack)
-        #expect(!router.canGoForward)
+        // AppKit registers the window synchronously. Restore the previous identity before
+        // yielding the main actor so another window's queued focus request keeps its own target.
+        do {
+            let originalWindow = SettingsWindowIdentity.window
+            defer { SettingsWindowIdentity.window = originalWindow }
 
-        router.register(window)
-        router.navigate(to: .deleteProfile)
-        closeWindow()
-        router.open(show: {})
-        #expect(router.title(in: Locale(identifier: "en"), storageChatTitle: { _ in nil }) == "Profile")
-        router.navigate(to: .profile)
-        #expect(!router.canGoBack)
+            // A restored window adopts its account without the menu sending an open action.
+            let first = showSettingsWindow()
+            #expect(router.isPresented)
+            router.navigate(to: .relays)
+            router.navigate(to: .appearance)
+            #expect(router.canGoBack)
+            first.close()
+            #expect(!router.isPresented)
+
+            router.open(show: {})
+            let reopened = showSettingsWindow()
+            #expect(reopened.window.toolbarStyle == .unified)
+            #expect(router.page == .appearance)
+            #expect(!router.canGoBack)
+            #expect(!router.canGoForward)
+            router.navigate(to: .deleteProfile)
+            reopened.close()
+            #expect(!router.isPresented)
+
+            router.open(show: {})
+            #expect(router.page == .profile)
+            #expect(!router.canGoBack)
+        }
+        await session.deactivate()
     }
 
     @MainActor
