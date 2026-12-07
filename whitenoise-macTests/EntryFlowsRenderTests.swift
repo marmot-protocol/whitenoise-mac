@@ -183,7 +183,7 @@ import Testing
         #expect(workspace.newChatName == "Field Notes")
         #expect(workspace.newChatRecipients == [member])
 
-        // Re-entering Set Up Group and clicking Cancel (trailing footer at the rows' 16pt inset:
+        // Re-entering Set Up Group and clicking Cancel (trailing footer at the sidebar row inset:
         // Cancel sits just before the ~60pt Create button and its 8pt gap) closes the composer and
         // discards the draft.
         workspace.composeShowNameGroup()

@@ -19,8 +19,8 @@ import SwiftUI
 ///
 /// **The shape is read, not named.** `\.wnButtonShape` at `.large` — the same lookup
 /// `OnboardingKeyField` does, and for the same reason: the field has to match the button that
-/// submits it, so both ask the same source rather than each naming a radius. A pane that asked for
-/// pills gets a pill field; the app's default `.rounded` gets a 12pt box.
+/// submits it, so both ask the same source rather than each naming a radius. The default capsule and an
+/// explicit `.rounded` field use the same metrics as their corresponding buttons.
 ///
 /// The multi-line variant is where the shape stops being literal. A capsule around a three-line box
 /// is a lozenge, so `lineLimit` > 1 keeps the *radius* the capsule would have at

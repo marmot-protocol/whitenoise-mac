@@ -537,20 +537,18 @@ struct MessagesSearchField: View {
                 // caret when New Chat opens; AppKit's first responder is set once the field is in
                 // the key window.
                 .background {
-                    if autofocus || onEditingChanged != nil {
-                        SearchFieldFirstResponderBridge(wantsInitialFocus: autofocus) { editing in
-                            if editing {
-                                isFocused = true
-                                hasAppKitEdited = true
-                            } else if hasAppKitEdited {
-                                // AppKit moved first responder elsewhere (the composer, another
-                                // control): drop SwiftUI's focus too, so the halo can't stay lit on
-                                // a field nobody is typing in. Only after editing had begun, so the
-                                // bridge's first "not yet" report can't undo autofocus.
-                                isFocused = false
-                            }
-                            onEditingChanged?(editing)
+                    SearchFieldFirstResponderBridge(wantsInitialFocus: autofocus) { editing in
+                        if editing {
+                            isFocused = true
+                            hasAppKitEdited = true
+                        } else if hasAppKitEdited {
+                            // AppKit moved first responder elsewhere (the composer, another
+                            // control): drop SwiftUI's focus too, so the halo can't stay lit on
+                            // a field nobody is typing in. Only after editing had begun, so the
+                            // bridge's first "not yet" report can't undo autofocus.
+                            isFocused = false
                         }
+                        onEditingChanged?(editing)
                     }
                 }
 
@@ -762,20 +760,28 @@ private struct SearchFieldFirstResponderBridge: NSViewRepresentable {
         }
 
         private static func nearestTextField(to view: NSView) -> NSTextField? {
+            guard let window = view.window, !view.bounds.isEmpty else { return nil }
+            let center = view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
             var ancestor = view.superview
-            var depth = 0
-            while let current = ancestor, depth < 6 {
-                if let field = firstEditableTextField(in: current) { return field }
+            for _ in 0..<6 {
+                guard let current = ancestor else { break }
+                if let field = editableField(at: center, in: current, window: window) { return field }
                 ancestor = current.superview
-                depth += 1
             }
             return nil
         }
 
-        private static func firstEditableTextField(in view: NSView) -> NSTextField? {
-            if let field = view as? NSTextField, field.isEditable { return field }
+        /// The bridge is the search field's background. Only its own field contains the bridge's
+        /// center, even when the nearest hosting view also holds the other pane's search.
+        private static func editableField(at center: CGPoint, in view: NSView, window: NSWindow) -> NSTextField? {
+            guard !view.isHidden, view.window === window else { return nil }
+            if let field = view as? NSTextField, field.isEditable,
+                field.bounds.contains(field.convert(center, from: nil))
+            {
+                return field
+            }
             for child in view.subviews {
-                if let field = firstEditableTextField(in: child) { return field }
+                if let field = editableField(at: center, in: child, window: window) { return field }
             }
             return nil
         }
