@@ -407,43 +407,25 @@ import Testing
         #expect(L10n.string("Add Photo") != L10n.string("Change Photo"))
     }
 
-    /// And it is the pane's own secondary tier — the raised one `Sign In` wears — rather than a
-    /// bordered style of its own.
-    ///
-    /// `ProfileImageSourceMenu` names no `buttonStyle`, so what this pill
-    /// wears is whatever the pane hands down; the probe checks what actually arrived. A ring is
-    /// what any other push style would bring with it (`.bordered`, and the ringed secondary this
-    /// app used to ship), so the ring is what is looked for, with a ringed copy of the same
-    /// control standing in as the positive control: without it a probe that merely finds no
-    /// outline would pass just as happily against a pill that drew nothing, or against a row the
-    /// probe was reading in the wrong place.
-    ///
-    /// This is the regression that cannot be seen by looking at the pane on its own — a ringed
-    /// pill under the avatar looks perfectly deliberate until it is put next to the `Sign In`
-    /// button one pane back.
+    /// Compare the actual picker with the onboarding secondary button on the same OS.
+    /// Native glass can leave the label as the first dark pixel in an ImageRenderer scanline.
     @Test func thePhotoPillWearsThePanesSecondaryTier() throws {
-        let hero = try Self.pickerEdgeColumns(of: OnboardingSignUpAvatar())
-        let ringed = try Self.pickerEdgeColumns(of: Self.ringedPickerStandIn)
+        let actual = try Self.pickerScanline(of: OnboardingSignUpAvatar())
+        let secondary = try Self.pickerScanline(of: Self.referencePicker(ringed: false))
+        let ringed = try Self.pickerScanline(of: Self.referencePicker(ringed: true))
+        try #require(actual.count == secondary.count && actual.count == ringed.count)
 
-        // `borderSecondary` is `neutral500`, ~0.45, against the tier's resting ground at ~0.96 and
-        // up. The same 0.75 the tier test uses.
-        #expect(
-            ringed.contains(where: { $0 < 0.75 }),
-            "the ringed stand-in drew no outline — this probe can no longer see a ring at all")
-        #expect(
-            !hero.contains(where: { $0 < 0.75 }),
-            "the sign-up hero's photo control is ringed, so it is not the pane's secondary tier")
+        // Only sample positions where adding a ring visibly changed the reference button.
+        let edge = secondary.indices.filter { abs(secondary[$0] - ringed[$0]) > 0.1 }
+        try #require(!edge.isEmpty, "the reference outline must be visible on this renderer")
+        for x in edge {
+            #expect(
+                abs(actual[x] - secondary[x]) < abs(actual[x] - ringed[x]),
+                "the photo picker's edge at column \(x) should match the secondary tier")
+        }
     }
 
-    /// The hero's picker with a ring laid over it and nothing else changed.
-    ///
-    /// A deliberate copy of `OnboardingSignUpAvatar`'s stack rather than the view itself, because
-    /// the view hands its own tier over from the inside and an outer `.buttonStyle` cannot reach
-    /// past that — which is the property being relied on. Geometry has to match the real one point
-    /// for point, since the probe finds the control by walking a row of the render, which is why
-    /// the ring is an overlay on the same tier rather than a second style with a padding table of
-    /// its own.
-    private static var ringedPickerStandIn: some View {
+    private static func referencePicker(ringed: Bool) -> some View {
         VStack(spacing: OnboardingLayout.signUpAvatarToPickerSpacing) {
             SignUpAvatarView(size: OnboardingLayout.signUpAvatarSize)
 
@@ -453,9 +435,11 @@ import Testing
                 Text(L10n.string("Add Photo"))
             }
             .onboardingActionTier(.secondary)
-            // `.capsule` because `pickerEdgeColumns` sets that on the container, the way the pane
-            // does; the shape decides where the edge the probe reads is.
-            .overlay { ringOverlay(.capsule, for: OnboardingLayout.signUpPhotoPillControlSize) }
+            .overlay {
+                if ringed {
+                    ringOverlay(.capsule, for: OnboardingLayout.signUpPhotoPillControlSize)
+                }
+            }
             .controlSize(OnboardingLayout.signUpPhotoPillControlSize)
         }
         .frame(maxWidth: .infinity)
@@ -510,45 +494,23 @@ import Testing
         return (ground, mark)
     }
 
-    /// Luminances of the six columns at the left edge of the control under the sign-up avatar.
-    ///
-    /// The edge is *found* rather than computed: the control hugs its own label, so where it starts
-    /// depends on which of the two words is in it and on the language the suite is running in. The
-    /// probe walks in from the pane's margin along the control's centre row and stops at the first
-    /// pixel that is not the pane, then reads 3pt inward from there — far enough to be inside the
-    /// ground whichever tier is drawing it, and nowhere near the label's own ink, which starts a
-    /// further 16pt in at `.large`.
-    ///
-    /// The pane's colour is read off the render rather than resolved from the token, so a shift
-    /// `ImageRenderer` applies to the background applies to the comparison too.
-    private static func pickerEdgeColumns<Hero: View>(of hero: Hero) throws -> [CGFloat] {
+    /// Aligned samples across the middle of the photo control, including both capsule edges.
+    private static func pickerScanline(of hero: some View) throws -> [CGFloat] {
         let rep = try rasterize(appearance: .aqua) {
             hero
                 .environment(signUpWorkspace())
                 .frame(width: OnboardingLayout.contentWidth)
                 .padding(.horizontal, 20)
-                // What the pane it stands on sets, since the shape decides where the edge is.
                 .wnButtonShape(.capsule)
                 .background(WNColor.backgroundPrimary)
         }
-
-        // The control is the lowest thing in the hero and draws about 33pt tall at `.large`, so
-        // 16pt up from the bottom edge is its vertical centre — the one row where a capsule's edge
-        // is a straight column of pixels rather than an antialiased curve.
-        let row = rep.pixelsHigh - Int(16 * renderScale)
-        let paneLuminance = try #require(rep.colorAt(x: 0, y: row)?.usingColorSpace(.sRGB))
-            .brightnessComponent
-
-        for x in 0..<(rep.pixelsWide - 6) {
-            let pixel = try #require(rep.colorAt(x: x, y: row)?.usingColorSpace(.sRGB))
-            guard abs(pixel.brightnessComponent - paneLuminance) > 0.02 else { continue }
-            return try (x..<(x + 6)).map {
-                try #require(rep.colorAt(x: $0, y: row)?.usingColorSpace(.sRGB)).brightnessComponent
-            }
+        let pickerTop = Int(
+            (OnboardingLayout.signUpAvatarSize + OnboardingLayout.signUpAvatarToPickerSpacing) * renderScale)
+        try #require(pickerTop < rep.pixelsHigh)
+        let row = (pickerTop + rep.pixelsHigh) / 2
+        return try (0..<rep.pixelsWide).map { x in
+            try #require(rep.colorAt(x: x, y: row)?.usingColorSpace(.sRGB)).brightnessComponent
         }
-
-        Issue.record("the picker control drew no edge on the row the probe reads")
-        return []
     }
 
     /// Rasterize `SignUpAvatarView` for `workspace` and assert its ground is `expected`.
