@@ -218,6 +218,7 @@ private struct PollMessageCardContent: View {
             PollFooterStatus(
                 poll: poll,
                 isOpen: isOpen,
+                canVote: onVote != nil && pendingSelection == nil,
                 showsPendingProgress: isOpen && pendingSelection != nil,
                 polarity: polarity
             )
@@ -238,12 +239,13 @@ private struct PollMessageCardContent: View {
 private struct PollFooterStatus: View {
     let poll: MessagePoll
     let isOpen: Bool
+    let canVote: Bool
     let showsPendingProgress: Bool
     let polarity: MessageBubblePolarity
 
     var body: some View {
         // The vote in flight shows at the line's end, so the text keeps its width and wrapping.
-        Text(PollFooter.text(poll: poll, isOpen: isOpen))
+        Text(PollFooter.text(poll: poll, isOpen: isOpen, canVote: canVote))
             .help(PollFooter.deadlineHelp(poll: poll, isOpen: isOpen) ?? "")
             .frame(maxWidth: .infinity, alignment: .leading)
             .overlay(alignment: .trailing) {
@@ -258,8 +260,8 @@ private struct PollFooterStatus: View {
 }
 
 /// The poll's send time with its delivery mark, dated in the hover help like a bubble's time: the
-/// shared footer under the card, in a bubble footer's order, type and transcript ink. Its expiry is
-/// in Message Info, as a bubble's is.
+/// shared footer under the card, in a bubble footer's order, type and transcript ink. A disappearing poll’s
+/// expiry stays available in Message Info.
 private struct PollFooterTime: View {
     let timeLabel: String
     let timeHelp: String?
@@ -481,18 +483,23 @@ nonisolated enum PollFooter {
         L10n.plural("%lld votes", count)
     }
 
-    static func text(poll: MessagePoll, isOpen: Bool, locale: Locale = AppLanguage.currentLocale) -> String {
+    static func text(
+        poll: MessagePoll, isOpen: Bool, canVote: Bool, locale: Locale = AppLanguage.currentLocale
+    ) -> String {
         let votes = votes(poll.participants)
         if !isOpen {
             return "\(votes) · \(L10n.string("Poll closed", locale: locale))"
         }
-        let instruction =
-            poll.isMultipleChoice
-            ? L10n.string("Select one or more", locale: locale) : L10n.string("Select one", locale: locale)
-        guard let endsAt = poll.endsAt else { return "\(votes) · \(instruction)" }
-        let date = Date(timeIntervalSince1970: TimeInterval(endsAt))
-        let deadline = DisplayText.shortDeadline(for: date, locale: locale)
-        return "\(votes) · \(instruction) · \(String(format: L10n.string("Ends %@", locale: locale), deadline))"
+        var parts = [votes]
+        if canVote && poll.localSelection.isEmpty {
+            parts.append(L10n.string(poll.isMultipleChoice ? "Select one or more" : "Select one", locale: locale))
+        }
+        if let endsAt = poll.endsAt {
+            let date = Date(timeIntervalSince1970: TimeInterval(endsAt))
+            let deadline = DisplayText.shortDeadline(for: date, locale: locale)
+            parts.append(String(format: L10n.string("Ends %@", locale: locale), deadline))
+        }
+        return parts.joined(separator: " · ")
     }
 
     /// The deadline's full date and time, for hover help on the footer's short one. Nil when the

@@ -48,13 +48,13 @@ import Testing
     }
 
     @Test func anOpenPollWithADeadlineSaysWhenItEnds() {
-        let footer = PollFooter.text(poll: Self.poll, isOpen: true)
+        let footer = PollFooter.text(poll: Self.poll, isOpen: true, canVote: true)
         #expect(footer.hasPrefix(L10n.plural("%lld votes", Int64(3))))
-        #expect(footer.contains(L10n.string("Select one")))
+        #expect(!footer.contains(L10n.string("Select one")))  // This account has already voted.
         let deadline = DisplayText.shortDeadline(
             for: Date(timeIntervalSince1970: 4_000_000_000), locale: AppLanguage.currentLocale)
         #expect(footer.hasSuffix(String(format: L10n.string("Ends %@"), deadline)))
-        #expect(PollFooter.text(poll: Self.poll, isOpen: false).contains(L10n.string("Poll closed")))
+        #expect(PollFooter.text(poll: Self.poll, isOpen: false, canVote: false).contains(L10n.string("Poll closed")))
     }
 
     // MARK: - Helpers

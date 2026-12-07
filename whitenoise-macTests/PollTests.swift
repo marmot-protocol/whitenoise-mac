@@ -192,15 +192,16 @@ struct PollTests {
     }
 
     @Test func footerSaysPollClosedOnceClosed() {
-        let closed = PollFooter.text(poll: Self.poll(participants: 2, isOpen: false), isOpen: false)
+        let closed = PollFooter.text(poll: Self.poll(participants: 2, isOpen: false), isOpen: false, canVote: false)
         #expect(closed == "\(L10n.plural("%lld votes", Int64(2))) · \(L10n.string("Poll closed"))")
     }
 
     @Test func openFooterSaysHowToVote() {
         // iOS's footer: the count, then how to vote, then the deadline when there is one.
         let votes = L10n.plural("%lld votes", Int64(2))
+        #expect(PollFooter.text(poll: Self.poll(participants: 2), isOpen: true, canVote: false) == votes)
         #expect(
-            PollFooter.text(poll: Self.poll(participants: 2), isOpen: true)
+            PollFooter.text(poll: Self.poll(participants: 2), isOpen: true, canVote: true)
                 == "\(votes) · \(L10n.string("Select one"))")
     }
 

@@ -30,7 +30,7 @@ import Testing
         #expect(media.shellWidth == MessageVisualMediaGrid.width)
         // A voice note alone still sits in the shell, as wide as an album.
         let voiceOnly = MessageBubbleMedia([attachment("voice", "audio/mp4", "voice.m4a")])
-        #expect(voiceOnly.shellWidth == MessageVisualMediaGrid.width)
+        #expect(voiceOnly.shellWidth == 260 - 2 * MessageReplyMediaLayout.outerInset)
         #expect(MessageBubbleMedia([]).shellWidth == nil)
     }
 
