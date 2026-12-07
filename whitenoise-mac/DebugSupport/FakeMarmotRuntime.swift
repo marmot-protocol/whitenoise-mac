@@ -121,6 +121,7 @@
         private(set) var explicitAttachmentRequestTargets: [AttachmentLocalTargetFfi] = []
         var attachmentControlResult = true
         var attachmentBytesByReference: [String: Data] = [:]
+        var attachmentAssetReadHook: (@Sendable (String) async -> Void)?
         var avatarAssets: [AvatarAssetFfi] = []
         var avatarBytes: [AvatarBytesFfi] = []
         private(set) var requestedAvatarTargetBatches: [[String]] = []
@@ -1938,6 +1939,7 @@
         func readAttachmentAsset(accountRef: String, reference: String, offset: UInt64, limit: UInt32) async throws
             -> AttachmentLocalBytesFfi
         {
+            await attachmentAssetReadHook?(reference)
             guard let bytes = attachmentBytesByReference[reference], offset <= UInt64(bytes.count) else {
                 return AttachmentLocalBytesFfi(available: false, bytes: Data())
             }
