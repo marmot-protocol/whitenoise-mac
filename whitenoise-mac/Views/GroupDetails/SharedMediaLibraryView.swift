@@ -95,10 +95,13 @@ struct SharedMediaLibraryView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        // Focus belongs to the reading area. Back participates in the normal button traversal.
-        .focusable(interactions: .edit)
-        .focused($pageHasFocus)
-        .focusEffectDisabled(pageHasFocus)
+        // Only the neutral entry target has no ring. Tiles and file controls keep their native focus.
+        .background {
+            Color.clear
+                .focusable(interactions: .edit)
+                .focused($pageHasFocus)
+                .focusEffectDisabled()
+        }
         // The picker rests at the top of the page: tiles and rows scroll on beneath it and fade
         // out under the soft edge.
         .inspectorTopBar {
