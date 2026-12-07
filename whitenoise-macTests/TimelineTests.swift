@@ -9821,32 +9821,58 @@ struct TimelineTests: WorkspaceTestSupport {
         let chat = try #require(state.selectedChat)
         await state.refreshConversationMetadata(for: chat)
 
+        let locale = Locale(identifier: "en")
+        let host = HostedViewWindow(
+            Color.clear.messageDeletionConfirmation().environment(state).environment(\.locale, locale),
+            size: CGSize(width: 520, height: 360))
+        defer { host.close() }
+
+        func button(named title: String, in view: NSView) -> NSButton? {
+            if let button = view as? NSButton, button.title == title { return button }
+            for child in view.subviews {
+                if let match = button(named: title, in: child) { return match }
+            }
+            return nil
+        }
+
+        let everyone = L10n.string("Delete for Everyone", locale: locale)
+        let local = L10n.string("Delete for Me", locale: locale)
         #expect(state.canDeleteMessage(message))
         let delete = try #require(MessageRowAction.all(for: message, workspace: state).first { $0.kind == .delete })
         delete.run()
         let adminAnswer = try #require(state.messagePendingDeletion)
-        #expect(state.messageDeletionCapability(adminAnswer).canDeleteForEveryone)
+        try #require(await host.settle { host.window.attachedSheet != nil })
+        let adminAlert = try #require(host.window.attachedSheet?.contentView)
+        #expect(button(named: everyone, in: adminAlert)?.hasDestructiveAction == true)
+        #expect(button(named: local, in: adminAlert)?.hasDestructiveAction == false)
 
         runtime.installGroupDetails(
             groupDetailsFixture(selfAccountIdHex: account.accountIdHex, selfIsAdmin: false)
         )
         await state.refreshConversationMetadata(for: chat)
+        try #require(await host.settle { host.window.attachedSheet == nil && state.messagePendingDeletion == nil })
+        // An answer delivered concurrently with the role change must also be harmless.
         await adminAnswer.confirmDeletionForEveryone(in: state)
         #expect(runtime.deletedMessage == nil)
 
         // A menu that was already open now offers only the local hide in its confirmation.
         delete.run()
-        let memberAnswer = try #require(state.messagePendingDeletion)
-        #expect(state.messageDeletionCapability(memberAnswer).canDeleteForMe)
-        #expect(!state.messageDeletionCapability(memberAnswer).canDeleteForEveryone)
+        try #require(await host.settle { host.window.attachedSheet != nil })
+        let memberAlert = try #require(host.window.attachedSheet?.contentView)
+        #expect(button(named: local, in: memberAlert) != nil)
+        #expect(button(named: everyone, in: memberAlert) == nil)
 
         runtime.installGroupDetails(
             groupDetailsFixture(selfAccountIdHex: account.accountIdHex, selfIsAdmin: true)
         )
         await state.refreshConversationMetadata(for: chat)
+        try #require(await host.settle { host.window.attachedSheet == nil && state.messagePendingDeletion == nil })
         delete.run()
-        let currentAnswer = try #require(state.messagePendingDeletion)
-        await currentAnswer.confirmDeletionForEveryone(in: state)
+        try #require(await host.settle { host.window.attachedSheet != nil })
+        let currentAlert = try #require(host.window.attachedSheet?.contentView)
+        let confirm = try #require(button(named: everyone, in: currentAlert))
+        confirm.performClick(nil)
+        try #require(await host.settle { host.window.attachedSheet == nil && runtime.deletedMessage != nil })
         #expect(
             runtime.deletedMessage
                 == DeletedMessage(
