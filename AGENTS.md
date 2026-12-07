@@ -158,6 +158,10 @@ UI performance tests live in `whitenoise-macUITests/`, are isolated in the
 (`Core/UIFixtureWorkspace.swift`) runs the app's real bootstrap, account scope and
 conversation window over `FakeMarmotRuntime`, so it opens on the heavy chat's transcript. The
 transcript is an `NSTableView`: find it as `app.tables["conversation.transcript"]`.
+The same plan (it takes the whole UI-test target) also runs the one functional UI test,
+`ReadMoreUITests`, which opens the fixture's newest message with Read more; it finds controls
+by accessibility identifier (`message.readMore`) and launches with `-AppleLanguages (en)`, so the
+dev app's persisted language does not break it.
 
 ## Test isolation on disk
 

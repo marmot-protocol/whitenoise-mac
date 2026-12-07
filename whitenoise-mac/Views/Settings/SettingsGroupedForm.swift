@@ -32,6 +32,7 @@ import SwiftUI
 /// - untitled, with a `description`: the description is drawn as the footer;
 /// - titled, with both: the description goes above the card, the footer stays under it.
 ///
+/// A control-specific explanation stays beneath its control, even in a titled group.
 /// A selectable footer (`isFooterSelectable`) is a value to copy — a path under the button that
 /// opens it — not an explanation, so it stays under the card even in a titled group.
 ///
@@ -69,6 +70,7 @@ struct SettingsSection<Content: View, FooterActions: View>: View {
         description: String? = nil,
         footer: String? = nil,
         isFooterSelectable: Bool = false,
+        keepsFooterBelowControls: Bool = false,
         showsFooterActions: Bool = true,
         @ViewBuilder content: () -> Content,
         @ViewBuilder footerActions: () -> FooterActions
@@ -78,7 +80,7 @@ struct SettingsSection<Content: View, FooterActions: View>: View {
             // Untitled, the explanation belongs under the card.
             self.description = nil
             self.footer = footer ?? description
-        } else if description == nil, !isFooterSelectable {
+        } else if description == nil, !isFooterSelectable, !keepsFooterBelowControls {
             // Titled, the explanation belongs under the title, above the card.
             self.description = footer
             self.footer = nil
@@ -152,6 +154,7 @@ extension SettingsSection where FooterActions == EmptyView {
         description: String? = nil,
         footer: String? = nil,
         isFooterSelectable: Bool = false,
+        keepsFooterBelowControls: Bool = false,
         @ViewBuilder content: () -> Content
     ) {
         self.init(
@@ -159,6 +162,7 @@ extension SettingsSection where FooterActions == EmptyView {
             description: description,
             footer: footer,
             isFooterSelectable: isFooterSelectable,
+            keepsFooterBelowControls: keepsFooterBelowControls,
             showsFooterActions: false,
             content: content,
             footerActions: { EmptyView() }
