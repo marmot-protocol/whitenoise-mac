@@ -162,12 +162,12 @@ struct PrivateKeyExportTests {
 
 @Suite
 struct ProfileKeysSourceContractTests {
-    /// Only a source contract can guard absent chrome: no behavior test can observe a page header
-    /// that is never built, or a group that is no longer there.
     @Test func theProfileKeysPageCarriesNoSubtitleAccountRowOrRemovalGroup() throws {
+        // Settings titles this window from the selected page. The form can include a purpose
+        // paragraph without changing that title or bringing back the old account controls.
+        #expect(SettingsPage.identityKeys.title(in: Locale(identifier: "en")) == "Profile Keys")
         let page = SourceContract.strippingCommentLines(try SourceContract.source(of: .profileKeysSettings))
 
-        #expect(page.contains("SettingsScaffold(title: L10n.string(\"Profile Keys\"))"))
         // A subtitle is passed as an argument, so its absence is the absence of the argument.
         #expect(!page.contains("subtitle:"))
         #expect(!page.contains("Identity & Keys"))
