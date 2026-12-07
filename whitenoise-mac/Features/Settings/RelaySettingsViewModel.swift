@@ -69,8 +69,7 @@ final class RelaySettingsViewModel {
         }
     }
 
-    /// True once the relay lists naming the new relay are published, so the sheet that asked can
-    /// close; on false any failure is in `error`.
+    /// The sheet closes only after the relay lists naming the new relay have been published.
     @discardableResult
     func addRelay(_ url: String, roles: Set<RelayRole>) async -> Bool {
         guard isActive else { return false }

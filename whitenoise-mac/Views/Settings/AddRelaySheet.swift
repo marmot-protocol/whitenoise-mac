@@ -12,9 +12,8 @@
 //  stays open while the relay lists are published, so a failure is shown here with the URL still
 //  in place, and closes once publication succeeds.
 //
-//  The one difference is the rule the helper states. The prototype accepts `wss://` only; this app
-//  also accepts cleartext `ws://` on a loopback host so a local development relay is usable, and
-//  says so — `RelayURLValidator` is the authority, and the helper is its sentence.
+//  The field suggests a secure URL. The validator also accepts cleartext `ws://` on a
+//  loopback host and the validation message explains that exception.
 //
 
 import SwiftUI
@@ -24,7 +23,7 @@ struct AddRelaySheet: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var relayURL = ""
-    /// True from the press of Add until publication finishes.
+    /// Remains true through dismissal after a successful publication.
     @State private var isAdding = false
     /// The last attempt's failure, kept until the next attempt.
     @State private var addError: String?
@@ -68,7 +67,7 @@ struct AddRelaySheet: View {
             AddRelaySheetForm(
                 relayURL: $relayURL,
                 validationError: validationError,
-                addError: addError,
+                addError: attemptedKey == RelayURLValidator.identity(normalizedURL) ? addError : nil,
                 isAdding: isAdding,
                 onSubmit: add
             )
@@ -111,10 +110,10 @@ struct AddRelaySheet: View {
         isAdding = true
         Task {
             let added = await model.addRelay(relay, roles: roles)
-            isAdding = false
             if added {
                 dismiss()
             } else {
+                isAdding = false
                 addError =
                     model.error?.message
                     ?? String(format: L10n.string("Couldn’t add %@. Try again in a moment."), relay)
