@@ -742,6 +742,7 @@
         private var _lastTimelineSubscription: FakeTimelineMessagesSubscription?
         var chatListStreamEndsAfterUpdates = false
         /// Simulates async relay/runtime latency before a chat-list subscription is ready.
+        let presentedChatListGate = AsyncFfiGate()
         var chatListSubscriptionDelayNanoseconds: UInt64 = 0
         /// Ordered script of web-of-trust search updates every `searchUsers` subscription replays.
         var userSearchUpdates: [UserSearchUpdateFfi] = []
@@ -3649,6 +3650,7 @@
 
         func presentedChatList(accountRef: String, includeArchived: Bool) async throws -> PresentedChatListSnapshotFfi {
             recordedStateLock.withLock { _chatListSubscriptionCount += 1 }
+            await presentedChatListGate.passIfArmed()
             if chatListSubscriptionDelayNanoseconds > 0 {
                 try await Task.sleep(nanoseconds: chatListSubscriptionDelayNanoseconds)
             }

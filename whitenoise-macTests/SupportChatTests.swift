@@ -169,6 +169,38 @@ struct SupportChatTests {
         }
     }
 
+    @Test func aLateSupportStartLeavesAnOngoingSidebarReloadToSelectItsInitialChat() async throws {
+        let (state, runtime, _) = try await Self.workspace()
+        runtime.installGroups([messageGroup()])
+        let source = SupportChatSource.workspace(state)
+        let model = SupportChatViewModel(pubkey: Self.supportKey, runtime: runtime)
+        await model.resolveContact()
+
+        runtime.createGroupGateEnabled = true
+        let start = Task { await model.start(from: source) }
+        defer { runtime.releaseCreateGroupGate() }
+        try #require(await waitFor { runtime.didReachCreateGroupGate })
+        model.leave()
+
+        let reads = runtime.chatListSubscriptionCount
+        runtime.presentedChatListGate.isEnabled = true
+        let reload = Task { await state.reloadChats(forceFreshSnapshot: true) }
+        defer { runtime.presentedChatListGate.release() }
+        try #require(await waitFor { runtime.presentedChatListGate.didReach })
+        // Only park this particular reload. A second read must be able to finish and fail the assertions.
+        runtime.presentedChatListGate.isEnabled = false
+
+        runtime.releaseCreateGroupGate()
+        await start.value
+        #expect(model.supportChatId(from: source) == "created-group")
+        #expect(state.selection == nil)
+        #expect(runtime.chatListSubscriptionCount == reads + 1)
+
+        runtime.presentedChatListGate.release()
+        await reload.value
+        #expect(state.selection != nil)
+    }
+
     /// Start Chat is the consent to create it, through the app's ordinary direct-chat start. The
     /// new chat's row names no peer yet, and the page must still treat it as the support chat.
     @Test func startChatCreatesTheSupportChatThroughTheDirectChatStart() async throws {
