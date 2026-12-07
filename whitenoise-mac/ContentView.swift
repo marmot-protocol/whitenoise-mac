@@ -31,7 +31,7 @@ struct ContentView: View {
     /// Add Profile from a signed-in workspace: the onboarding card in a sheet over the chats, which
     /// stay as they were underneath (M-13, M-108).
     private var showsAddProfileSheet: Bool {
-        addProfile.isPresented(in: workspace, onboarding: session.accountScope?.onboarding)
+        addProfile.isPresented(in: workspace)
     }
 
     private var isCardWindow: Bool {
@@ -65,7 +65,7 @@ struct ContentView: View {
             .modifier(DeviceUnlinkAlertHost(isEnabled: !showsAddProfileSheet))
             // Driven by the onboarding state alone: Cancel and finishing both end it there.
             .sheet(isPresented: .constant(showsAddProfileSheet)) {
-                AddProfileSheet()
+                AddProfileSheet(addProfile: addProfile, onboarding: currentAccountScope?.onboarding)
                     .environment(\.locale, workspace.preferredLocale)
             }
             .accountWipeReportAlert(session, isEnabled: !showsAddProfileSheet)
@@ -268,11 +268,14 @@ private struct MainWindowRegistration: NSViewRepresentable {
     Color.clear.background { MainWindowRegistration() }
 }
 
-/// Add Profile over a signed-in workspace (M-13, M-108): the same onboarding card as a first
-/// launch's, the same size, in a sheet with the system's own backdrop.
+/// Add Profile keeps sign-in and the new profile’s setup in one onboarding card over the chats (M-108).
 private struct AddProfileSheet: View {
+    @Environment(WorkspaceState.self) private var workspace
+    let addProfile: AddProfileSheetModel
+    let onboarding: OnboardingCoordinator?
+
     var body: some View {
-        OnboardingView(model: nil)
+        OnboardingView(model: addProfile.showsNewProfileSetup(in: workspace) ? onboarding : nil, addProfile: addProfile)
             .environment(\.onboardingPresentation, .sheet)
             .modifier(DeviceUnlinkAlertHost(isEnabled: true))
             .modifier(AccountWipeReportAlertHost())
@@ -282,7 +285,7 @@ private struct AddProfileSheet: View {
 }
 
 #Preview("Add Profile sheet") {
-    AddProfileSheet()
+    AddProfileSheet(addProfile: AddProfileSheetModel(), onboarding: nil)
         .environment(WorkspaceState.preview())
         .environment(SessionState())
 }

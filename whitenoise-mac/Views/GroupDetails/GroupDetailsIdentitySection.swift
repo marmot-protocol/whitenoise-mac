@@ -21,6 +21,7 @@ struct GroupDetailsIdentitySection: View {
     let chat: ChatItem
     let snapshot: GroupDetailsSnapshot
     let permissions: GroupDetailsPermissions
+    /// Opens Edit Group Info: the picture, name and description together.
     let onEditProfile: () -> Void
     var onSearchInChat: (() -> Void)? = nil
 
@@ -38,7 +39,9 @@ struct GroupDetailsIdentitySection: View {
                     subtitle: subtitle,
                     description: snapshot.description,
                     onEditProfile: permissions.canEditProfile ? onEditProfile : nil,
-                    onEditImage: permissions.canEditProfile ? { presentGroupImagePicker() } : nil
+                    // The picture is edited with the name and description, in the sheet over this
+                    // pane. The toolbar's image picker closes group info; this must not.
+                    onEditImage: permissions.canEditProfile ? onEditProfile : nil
                 ) {
                     ProfileImageAvatarView(
                         seed: chat.avatarSeed,
@@ -54,7 +57,8 @@ struct GroupDetailsIdentitySection: View {
                 GroupDetailsQuickActionsRow(
                     chat: chat,
                     onEditProfile: permissions.canEditProfile ? onEditProfile : nil,
-                    onSearchInChat: onSearchInChat
+                    onSearchInChat: onSearchInChat,
+                    isEditDisabled: isGroupCommitInFlight
                 )
             }
             .frame(maxWidth: .infinity)
@@ -68,9 +72,5 @@ struct GroupDetailsIdentitySection: View {
         chat.isDirect
             ? L10n.string("Direct message")
             : L10n.plural("Group · %lld members", Int64(snapshot.members.count))
-    }
-
-    private func presentGroupImagePicker() {
-        workspace.showGroupImagePicker(for: chat)
     }
 }

@@ -23,6 +23,7 @@ struct OnboardingView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.onboardingPresentation) private var presentation
     let model: OnboardingCoordinator?
+    var addProfile: AddProfileSheetModel?
 
     var body: some View {
         // One card, wherever it stands (M-108): the Add Profile sheet over the signed-in app; in the
@@ -43,15 +44,22 @@ struct OnboardingView: View {
     }
 
     private var panes: some View {
-        Group {
-            if let model, Self.showsAccountSetup(model) {
+        let expectsSetup = addProfile?.showsNewProfileSetup(in: workspace) == true
+        return Group {
+            if let model,
+                Self.showsAccountSetup(model)
+                    || (expectsSetup && (model.recoveryRequired || (!model.hasReadCheckpoint && model.error != nil)))
+            {
                 AccountSetupView(model: model)
+            } else if expectsSetup && model?.hasReadCheckpoint != true {
+                // The new account owns the sheet while its existing checkpoint loads.
+                ProgressView()
             } else {
                 switch workspace.authenticationMode {
                 case .landing:
                     OnboardingWelcomeView()
                 case .login:
-                    OnboardingSignInView()
+                    OnboardingSignInView(addProfile: addProfile)
                 case .signUp:
                     OnboardingSignUpView()
                 }
