@@ -437,7 +437,7 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         var opened: SharedMediaViewerPresentation?
         let host = HostedViewWindow(
             SharedMediaLibraryView(
-                model: model, category: .constant(.media), onEscape: nil, onBack: {},
+                model: model, category: .constant(.media), onEscape: nil, isViewerPresented: false, onBack: {},
                 onOpenMedia: { opened = $0 }),
             size: CGSize(width: 600, height: 600))
         defer { host.close() }

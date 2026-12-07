@@ -1190,6 +1190,7 @@ private struct ConversationView: View {
                     model: attachmentModel,
                     category: $sharedMediaCategory,
                     onEscape: libraryEscapeAction,
+                    isViewerPresented: sharedMediaViewer != nil,
                     onBack: { isSharedMediaLibraryPresented = false },
                     onOpenMedia: { sharedMediaViewer = $0 }
                 )
@@ -1765,6 +1766,7 @@ private struct ConversationView: View {
             return { workspace.cancelEditingMessage() }
         }
         if workspace.replyDraftContext != nil {
+            guard !workspace.isSending else { return nil }
             return { workspace.cancelReply() }
         }
         if workspace.isRecordingVoiceMessage {
