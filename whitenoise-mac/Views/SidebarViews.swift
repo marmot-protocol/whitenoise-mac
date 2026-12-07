@@ -26,6 +26,15 @@ struct UnreadCountBadge: View {
     }
 }
 
+/// Only the list that actually displays the chosen chats offers the window's Escape fallback.
+struct VisibleSidebarSelectionKey: PreferenceKey {
+    static let defaultValue = false
+
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
+}
+
 struct ChatListDrawerView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.locale) private var locale
@@ -189,6 +198,7 @@ struct ChatListDrawerView: View {
                     }
                 }
                 .listStyle(.sidebar)
+                .preference(key: VisibleSidebarSelectionKey.self, value: selection?.isActive == true)
                 .chatRowMenuShortcut {
                     if case .chat(let id) = workspace.selection { rowMenus.show(for: id) }
                 }

@@ -14,6 +14,7 @@ struct MessengerShellView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var sidebarComposerEditor = SidebarSelectionComposerEditor()
+    @State private var showsSidebarSelection = false
 
     let settings: SettingsWindowCoordinator
     let addProfile: AddProfileSheetModel
@@ -124,6 +125,7 @@ struct MessengerShellView: View {
             BackgroundStatusBanner()
         }
         .environment(\.hasWindowTopNoticeBand, true)
+        .onPreferenceChange(VisibleSidebarSelectionKey.self) { showsSidebarSelection = $0 }
         .environment(\.sidebarSelectionEscape, batchEscape)
         .onExitCommand(perform: batchEscape.map { action in { action.perform() } })
         .animation(reduceMotion ? .none : .smooth(duration: 0.2), value: workspace.isOffline)
@@ -180,11 +182,7 @@ struct MessengerShellView: View {
     private var sidebarSelectionEscape: SidebarSelectionEscape? {
         guard let scope = session.accountScope else { return nil }
         let selection = scope.chatListSelection
-        guard workspace.showsMessengerChrome, workspace.isChatListVisible, !workspace.isNewChatComposerVisible,
-            !isCoveredByAddProfile,
-            SidebarSearchModeSelectionPolicy.showsBulkSelectionControls(
-                isSelectionActive: selection.isActive, isGlobalMessageSearchActive: scope.globalMessageSearch.isActive)
-        else { return nil }
+        guard showsSidebarSelection, selection.isActive, !isCoveredByAddProfile else { return nil }
 
         return SidebarSelectionEscape(editor: sidebarComposerEditor) {
             guard session.accountScope === scope, selection.isActive else { return false }
