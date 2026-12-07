@@ -106,24 +106,25 @@ struct ConversationToolbarModifier: ViewModifier {
             .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
             .toolbar {
                 ToolbarItem(placement: .navigation) {
-                    let header = ConversationToolbarHeaderLabel(
-                        chat: chat,
-                        subtitle: toolbarSubtitle,
-                        disappearingSeconds: toolbarDisappearingSeconds
-                    )
-                    Group {
-                        if workspace.isTimelineSelectionMode {
-                            header.allowsHitTesting(false)
-                        } else {
-                            Button(action: toggleChatInfo) { header }
-                                .buttonStyle(ConversationHeaderButtonStyle())
-                                .pointerStyle(.link)
-                                .help(infoTitle)
-                                .accessibilityLabel(chat.title)
-                                .accessibilityHint(infoTitle)
-                                .accessibilityIdentifier("conversation.info.open")
-                        }
+                    Button(action: toggleChatInfo) {
+                        // The header opens Chat Info and, clicked again, closes it (M-147).
+                        ConversationToolbarHeaderLabel(
+                            chat: chat,
+                            subtitle: toolbarSubtitle,
+                            disappearingSeconds: toolbarDisappearingSeconds
+                        )
                     }
+                    // No pressed dimming: a click opens or closes Chat Info, and the header stays still.
+                    .buttonStyle(ConversationHeaderButtonStyle())
+                    // While selecting, the header only names the chat: no link pointer, tooltip or
+                    // hint promising the Chat Info it won't open.
+                    .disabled(workspace.isTimelineSelectionMode)
+                    .allowsHitTesting(!workspace.isTimelineSelectionMode)
+                    .pointerStyle(workspace.isTimelineSelectionMode ? .default : .link)
+                    .help(workspace.isTimelineSelectionMode ? "" : infoTitle)
+                    .accessibilityLabel(chat.title)
+                    .accessibilityHint(workspace.isTimelineSelectionMode ? "" : infoTitle)
+                    .accessibilityIdentifier("conversation.info.open")
                     .modifier(ToolbarHuggingWidth(maxWidth: headerMaxWidth))
                 }
                 .sharedBackgroundVisibilityIfAvailable(.hidden)
