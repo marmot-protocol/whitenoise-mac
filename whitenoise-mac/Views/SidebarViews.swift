@@ -923,13 +923,7 @@ private struct ChatListRows: View {
             )
             // While a batch is being picked the reached row gets no fill (the fills mean
             // "picked"), so a thin outline shows which chat Return will toggle (M-43, M-47).
-            .overlay {
-                if isBatchSelectionActive, chat.id == searchHighlightedChatId {
-                    RoundedRectangle(cornerRadius: MessagesLayout.chatRowSelectionCornerRadius, style: .continuous)
-                        .strokeBorder(.secondary, lineWidth: Self.keyboardTargetOutlineWidth)
-                        .allowsHitTesting(false)
-                }
-            }
+            .sidebarSearchKeyboardTarget(isBatchSelectionActive && chat.id == searchHighlightedChatId)
             .tag(chat.id)
             // The row draws its own spacing and selection, edge to edge, with no separators.
             .listRowInsets(EdgeInsets())
@@ -938,14 +932,22 @@ private struct ChatListRows: View {
         }
     }
 
-    /// The keyboard target's outline while picking: the same weight as New Group's picker outline.
-    private static let keyboardTargetOutlineWidth: CGFloat = 1.25
+}
+
+private extension View {
+    func sidebarSearchKeyboardTarget(_ isTarget: Bool) -> some View {
+        overlay {
+            if isTarget {
+                RoundedRectangle(cornerRadius: MessagesLayout.chatRowSelectionCornerRadius, style: .continuous)
+                    .strokeBorder(.secondary, lineWidth: 1.25)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
 }
 
 #Preview("Chat list search selection") {
     @Previewable @State var scenario = 0
-    @Previewable @State var workspace = WorkspaceState.preview()
-    @Previewable @State var batch = ChatListSelectionViewModel(accountRef: "preview", runtime: nil)
     let chats = Array(ChatItem.samples.prefix(2))
     VStack {
         Picker(selection: $scenario) {
@@ -958,20 +960,15 @@ private struct ChatListRows: View {
         .pickerStyle(.segmented)
         .labelsHidden()
 
-        List {
-            ChatListRows(
-                chats: chats, archivedIds: [], rowSelection: scenario == 2 ? batch : nil,
-                batchSelection: scenario == 2 ? batch : nil, menus: ChatRowMenus(),
-                searchHighlightedChatId: scenario == 2 ? chats.last?.id : nil,
-                reachedMessageResult: scenario == 1, onRowAppear: { _ in }
-            )
+        List(chats) { chat in
+            ChatRowContent(chat: chat)
+                .chatRowSelectionChrome(scenario != 1 && chat.id == chats.first?.id ? .selected : .unselected)
+                .sidebarSearchKeyboardTarget(scenario == 2 && chat.id == chats.last?.id)
+                .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden)
         }
         .listStyle(.sidebar)
     }
-    .onAppear {
-        if let first = chats.first { batch.begin(with: first.id) }
-    }
-    .environment(workspace)
     .frame(width: 300, height: 220)
 }
 
