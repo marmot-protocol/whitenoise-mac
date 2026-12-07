@@ -246,7 +246,7 @@ struct SettingsTests: WorkspaceTestSupport {
         state.showProfileImagePicker()
         let search = WebImageSearchViewModel(client: state.groupImageSearchClient)
         search.query = "portrait"
-        await search.search()
+        await search.search()?.value
         #expect(search.results == [result])
 
         try await state.setProfileImage(

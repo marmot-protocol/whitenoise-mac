@@ -46,7 +46,8 @@ final class WebImageSearchViewModel {
     ///
     /// What separates "nothing found" from "nothing searched for yet": an empty grid under a
     /// non-empty field is also what shows while the first query is still being typed.
-    private(set) var answeredQuery: String?
+    var answeredQuery: String? { phase == .loaded ? submittedQuery : nil }
+    private var submittedQuery: String?
     private(set) var hasMorePages = false
     private(set) var isLoadingMorePages = false
     /// Why the last attempt at the next page failed. The results already shown stay.
@@ -88,29 +89,31 @@ final class WebImageSearchViewModel {
     func clearResults() {
         cancel()
         results = []
-        answeredQuery = nil
+        submittedQuery = nil
         hasMorePages = false
         pagingError = nil
         phase = .idle
     }
 
-    /// Runs the query in the field from its first page, replacing whatever was shown.
-    ///
-    /// Returns once this search has settled or been superseded. An empty field clears the results
-    /// and goes back to asking for a search.
-    func search() async {
+    /// Capture the field at submission, before a later keystroke can change it.
+    @discardableResult
+    func search() -> Task<Void, Never>? {
+        startSearch(trimmedQuery)
+    }
+
+    private func startSearch(_ query: String) -> Task<Void, Never>? {
         clearResults()
-        let query = trimmedQuery
-        guard !query.isEmpty else { return }
+        guard !query.isEmpty else { return nil }
+        submittedQuery = query
         phase = .searching
 
         let client = client
         let task = Task { [weak self] in
+            guard !Task.isCancelled else { return }
             do {
                 let page = try await client.searchImages(query: query, page: 1)
                 guard !Task.isCancelled, let self else { return }
                 self.results = Self.unique(page.results)
-                self.answeredQuery = query
                 self.hasMorePages = page.hasMorePages
                 self.nextPage = page.page + 1
                 self.phase = .loaded
@@ -120,7 +123,7 @@ final class WebImageSearchViewModel {
             }
         }
         searchTask = task
-        await task.value
+        return task
     }
 
     /// Appends the next page of the answered query. Does nothing while a page is already on its
@@ -153,8 +156,8 @@ final class WebImageSearchViewModel {
 
     /// Repeats whatever failed: the first page, or the next one.
     func retry() async {
-        if case .failed = phase {
-            await search()
+        if case .failed = phase, let submittedQuery {
+            await startSearch(submittedQuery)?.value
         } else if pagingError != nil {
             await loadNextPage()
         }

@@ -153,7 +153,7 @@ struct WebImageSearchHeader<Avatar: View>: View {
     }
 }
 
-/// A web search starts when the person presses Return or clicks the magnifying glass.
+/// A web search starts when the person presses Return in the field.
 private struct WebImageSearchField: View {
     @Bindable var model: WebImageSearchViewModel
     var focus: FocusState<WebImageSearchFocus?>.Binding
@@ -161,15 +161,9 @@ private struct WebImageSearchField: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Button(action: search) {
-                Label(L10n.string("Search"), systemImage: "magnifyingglass")
-                    .labelStyle(.iconOnly)
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(WNColor.backgroundContentSecondary)
-            .focusable(false)
-            .disabled(!model.canSearch)
-            .help(L10n.string("Search"))
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(WNColor.backgroundContentSecondary)
+                .accessibilityHidden(true)
 
             TextField(L10n.string("Search images"), text: $model.query)
                 .textFieldStyle(.plain)
@@ -196,7 +190,7 @@ private struct WebImageSearchField: View {
 
     private func search() {
         guard model.canSearch else { return }
-        Task { await model.search() }
+        model.search()
     }
 }
 
@@ -540,6 +534,6 @@ private struct PreviewImageSearchClient: GroupImageSearchClient {
     )
     .task {
         model.query = "marmot"
-        await model.search()
+        await model.search()?.value
     }
 }

@@ -69,12 +69,12 @@ struct GroupsTests: WorkspaceTestSupport {
 
         state.showGroupImagePicker(for: groupChat)
         let search = WebImageSearchViewModel(client: state.groupImageSearchClient)
-        await search.search()
+        await search.search()?.value
         let emptyImageSearchQueries = await imageSearchClient.queries
         #expect(emptyImageSearchQueries.isEmpty)
 
         search.query = "aurora"
-        await search.search()
+        await search.search()?.value
         guard let result = search.results.first else {
             Issue.record("Expected an image result")
             return
