@@ -1967,16 +1967,14 @@ private struct ConversationView: View {
                                     && !workspace.isPreparingVoiceRecording,
                                 showsDictation: DictationSupport.isSupportedOS && DictationPreference.shared.isEnabled,
                                 isDictationEnabled: !workspace.isSending && !workspace.isRecordingVoiceMessage
-                                    && !workspace.isPreparingVoiceRecording && model.dictation.state != .finishing
-                                    && dictationInsertion?.isFinishing != true,
+                                    && !workspace.isPreparingVoiceRecording && !isFinishingDictation,
                                 isDictating: model.dictation.isActive,
                                 // `canRecordVoiceMessage` is exactly "nothing to send and not editing",
                                 // the complement of the content `canSend` needs, so Send and Voice
                                 // trade places (M-180). An edit shows Save only once it changed.
                                 showsSend: !workspace.canRecordVoiceMessage || workspace.isSending,
                                 isEditing: workspace.editingMessageContext != nil,
-                                canSend: workspace.canSend && dictationInsertion?.isFinishing != true
-                                    && editHasChanges(),
+                                canSend: workspace.canSend && !isFinishingDictation && editHasChanges(),
                                 emojiAnchor: emojiButtonAnchor,
                                 onEmoji: {
                                     if isComposerEmojiPickerPresented {
@@ -2378,12 +2376,16 @@ private struct ConversationView: View {
             .trimmingCharacters(in: .whitespacesAndNewlines) != originalText
     }
 
+    /// Stop is complete only after the recognizer returns its final words and the editor applies
+    /// them. An Escape restoration also waits for the editor.
+    private var isFinishingDictation: Bool {
+        model.dictation.state == .finishing || dictationInsertion?.isFinishing == true
+    }
+
     /// Sends the composer: a draft using custom emoji goes out with their images, anything else
     /// through the ordinary send.
     private func sendComposer() {
-        // AppKit applies the final words (or the Escape restore) on the next main-queue turn.
-        // Until then even a rapid second Return must leave the draft in the editor.
-        guard dictationInsertion?.isFinishing != true, editHasChanges() else { return }
+        guard !isFinishingDictation, editHasChanges() else { return }
         cancelDictation(restoringDraft: false)
         withAnimation(.snappy(duration: 0.22)) { isComposerExpanded = false }
         Task {
