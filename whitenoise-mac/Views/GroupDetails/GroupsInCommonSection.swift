@@ -96,6 +96,7 @@ struct GroupsInCommonSection: View {
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
+                .help(L10n.string("You can add people only to groups where you’re an admin."))
             }
         }
     }

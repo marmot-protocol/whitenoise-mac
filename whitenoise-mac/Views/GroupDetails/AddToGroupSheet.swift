@@ -34,7 +34,7 @@ struct AddToGroupSheet: View {
                 isDisabled: isGroupCommitInFlight,
                 onPick: { group in
                     inviteTask = Task {
-                        if await model.add(to: group, advisory: advisory) {
+                        if await model.add(to: group, advisory: advisory), !Task.isCancelled {
                             onAdded()
                             dismiss()
                         }
@@ -112,8 +112,6 @@ private struct AddToGroupContent: View {
         } else if model.groups.isEmpty {
             ContentUnavailableView {
                 Label(L10n.string("No groups to add them to"), systemImage: "person.2.slash")
-            } description: {
-                Text(L10n.string("You can add people only to groups where you’re an admin."))
             }
         } else {
             Form {

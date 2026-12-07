@@ -2922,6 +2922,67 @@ struct GroupsTests: WorkspaceTestSupport {
                     ListFormatter.localizedString(byJoining: ["Bob", "Carol"])))
     }
     @MainActor
+    @Test func addToGroupRecognizesAnInviteThatCommittedBeforeTheDetailsReadFailed() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
+        let person = Self.carolDraftRecipient()
+        runtime.installNormalizedMemberRef(query: person.npub, accountIdHex: person.accountIdHex, npub: person.npub)
+        runtime.inviteMembersFailureAfterCommit = MarmotKitError.StorageBusy(details: "busy")
+        let state = try await openInstalledGroupDetails(runtime: runtime)
+        let model = AddToGroupViewModel(person: person, source: .workspace(state))
+
+        await model.load()
+        let group = try #require(model.groups.first)
+        #expect(await model.add(to: group, advisory: GroupChangeAdvisoryPrompter()))
+        #expect(model.inviteError == nil)
+
+        // The refreshed roster keeps the new member out of the picker for this group.
+        await model.load()
+        #expect(model.groups.isEmpty)
+        #expect(!model.hadFailures)
+        #expect(runtime.inviteMembersDetailedCallCount == 1)
+    }
+
+    @MainActor
+    @Test func addToGroupShowsTheRefusalAndKeepsTheGroupWhenNobodyWasInvited() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
+        let person = Self.carolDraftRecipient()
+        runtime.missingKeyPackageAccountIdHexByMemberRef[person.inviteRef] = person.accountIdHex
+        let state = try await openInstalledGroupDetails(runtime: runtime)
+        let model = AddToGroupViewModel(person: person, source: .workspace(state))
+
+        await model.load()
+        let group = try #require(model.groups.first)
+        #expect(!(await model.add(to: group, advisory: GroupChangeAdvisoryPrompter())))
+        #expect(model.inviteError?.isEmpty == false)
+        await model.load()
+        #expect(model.groups.map(\.id) == [group.id])
+        #expect(runtime.invitedMemberRefs.isEmpty)
+    }
+
+    @MainActor
+    @Test func aPickerFromThePreviousAccountCannotInviteFromTheNewAccount() async throws {
+        let account = desktopAccount()
+        var other = account
+        other.accountIdHex = String(repeating: "2", count: 64)
+        other.label = "Second Account"
+        let runtime = FakeMarmotRuntime(accounts: [account, other])
+        runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
+        let state = try await openInstalledGroupDetails(runtime: runtime)
+        let model = AddToGroupViewModel(person: Self.carolDraftRecipient(), source: .workspace(state))
+        await model.load()
+        let offered = try #require(model.groups.first)
+        let nextAccount = try #require(state.accounts.first { $0.id != state.activeAccountId })
+
+        state.selectAccount(nextAccount)
+        #expect(!(await model.add(to: offered, advisory: GroupChangeAdvisoryPrompter())))
+        #expect(runtime.inviteMembersDetailedCallCount == 0)
+    }
+
+    @MainActor
     @Test func aPartialInviteWhoseResultReadFailsStillCountsAsSent() async throws {
         // The commit went out to Carol, then the post-commit read threw and took MDK's outcomes
         // with it. Carol is in the group, so the sheet must close (a retry would hit "already a

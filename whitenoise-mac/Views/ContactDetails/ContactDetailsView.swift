@@ -211,11 +211,14 @@ struct ContactDetailsView: View {
                 isGroupCommitInFlight: isGroupCommitInFlight,
                 // The profile's groups in common were read for the open chat, which they leave out.
                 onAdded: {
-                    let contactIdHex = contact.accountIdHex
-                    let openChatId = workspace.selectedChat?.id
+                    let contactIdHex = model.person.accountIdHex
+                    let accountId = workspace.activeAccountId
                     Task {
+                        guard workspace.activeAccountId == accountId,
+                            workspace.contactDetailsTarget?.accountIdHex == contactIdHex
+                        else { return }
                         await workspace.loadCommonGroups(
-                            forContactIdHex: contactIdHex, excludingGroupIdHex: openChatId)
+                            forContactIdHex: contactIdHex, excludingGroupIdHex: workspace.selectedChat?.id)
                     }
                 }
             )

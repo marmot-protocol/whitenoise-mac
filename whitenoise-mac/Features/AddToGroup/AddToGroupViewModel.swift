@@ -59,19 +59,23 @@ struct AddToGroupSource {
 
 extension AddToGroupSource {
     static func workspace(_ workspace: WorkspaceState) -> Self {
-        Self(
+        let presentingAccountId = workspace.activeAccountId
+        return Self(
             conversations: { [weak workspace] in
-                guard let workspace, let accountId = workspace.activeAccountId else { return [] }
+                guard let workspace, let accountId = presentingAccountId, workspace.activeAccountId == accountId
+                else { return [] }
                 return (workspace.chatsByAccount[accountId] ?? [])
                     + (workspace.archivedChatsByAccount[accountId] ?? [])
             },
             members: { [weak workspace] groupIdHex in
-                guard let workspace, let client = workspace.client, let account = workspace.activeAccount
+                guard let workspace, let client = workspace.client, let account = workspace.activeAccount,
+                    account.id == presentingAccountId
                 else { return nil }
                 return await workspace.cachedGroupMembers(groupIdHex: groupIdHex, account: account, client: client)
             },
             invite: { [weak workspace] person, groupIdHex, advisory in
-                guard let workspace else { return .notAdded(message: nil) }
+                guard let workspace, let presentingAccountId, workspace.activeAccountId == presentingAccountId
+                else { return .notAdded(message: nil) }
                 return await invite(person, to: groupIdHex, advisory: advisory, in: workspace)
             }
         )
@@ -123,7 +127,7 @@ extension AddToGroupSource {
                 for: groupIdHex
             )
             await workspace.reloadChats(forceFreshSnapshot: true)
-            return .added
+            return workspace.activeAccountId == accountId ? .added : .notAdded(message: nil)
         } catch {
             guard workspace.activeAccountId == accountId else { return .notAdded(message: nil) }
             if error is GroupChangeAdvisoryDeclined || GroupChangeAdvisory(error: error) != nil {
@@ -136,6 +140,7 @@ extension AddToGroupSource {
             await workspace.reloadChats(forceFreshSnapshot: true)
             guard workspace.activeAccountId == accountId else { return .notAdded(message: nil) }
             let roster = await workspace.cachedGroupMembers(groupIdHex: groupIdHex, account: account, client: client)
+            guard workspace.activeAccountId == accountId else { return .notAdded(message: nil) }
             let personIdHex = person.accountIdHex.lowercased()
             if roster?.contains(where: { $0.memberIdHex.lowercased() == personIdHex }) == true {
                 return .added
