@@ -19,6 +19,7 @@ struct ContactIdentitySection: View {
     /// Nil draws no Message circle.
     let onMessage: (() -> Void)?
     let isMessageEnabled: Bool
+    var isLoading = false
 
     var body: some View {
         ChatInfoIdentityHeader(
@@ -34,6 +35,14 @@ struct ContactIdentitySection: View {
                 size: MessagesLayout.groupDetailsAvatarSize,
                 isSelected: false
             )
+            .overlay(alignment: .bottomTrailing) {
+                if isLoading {
+                    ProgressView()
+                        .controlSize(.small)
+                        .padding(3)
+                        .background(.regularMaterial, in: Circle())
+                }
+            }
         } actions: {
             ChatInfoQuickActionsLayout {
                 if let onMessage {
