@@ -41,6 +41,53 @@ import Testing
         }
     }
 
+    @Test func aMessageMenuDismissesTheAttachmentPanelOnlyInItsOwnWindow() async throws {
+        guard #available(macOS 26, *) else { return }
+        let state = AttachmentMenuState()
+        let host = HostedViewWindow(AttachmentMenuFixture(state: state), size: CGSize(width: 240, height: 180))
+        defer { host.close() }
+        state.options = [.files]
+        try #require(
+            await host.settle {
+                Self.subview(ComposerSurfaceEventMonitor.MonitorView.self, in: host.window.contentView) != nil
+            })
+
+        NotificationCenter.default.post(name: .messageContextMenuWillOpen, object: NSWindow())
+        #expect(state.options == [.files])
+        NotificationCenter.default.post(name: .messageContextMenuWillOpen, object: host.window)
+        #expect(await host.settle { state.options == nil })
+        #expect(state.actions.isEmpty)
+    }
+
+    @Test func aMessageMenuDismissesTheGlassPickerOnlyAfterItsConfirmationEnds() async throws {
+        let state = EmojiPanelState()
+        let host = HostedViewWindow(
+            EmojiPanelFixture(state: state) { Text(verbatim: "Picker").frame(width: 120, height: 60) },
+            size: CGSize(width: 700, height: 600))
+        defer { host.close() }
+        state.isOpen = true
+        try #require(await host.settle { host.window.childWindows?.isEmpty == false })
+        let panel = try #require(host.window.childWindows?.first)
+
+        NotificationCenter.default.post(name: .messageContextMenuWillOpen, object: NSWindow())
+        #expect(state.isOpen)
+        let sheet = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 160, height: 90), styleMask: [.titled],
+            backing: .buffered, defer: false)
+        panel.beginSheet(sheet)
+        defer { if panel.attachedSheet === sheet { panel.endSheet(sheet) } }
+        try #require(await host.settle { panel.attachedSheet === sheet })
+        NotificationCenter.default.post(name: .messageContextMenuWillOpen, object: host.window)
+        #expect(state.isOpen)
+        #expect(panel.attachedSheet === sheet)
+
+        panel.endSheet(sheet)
+        try #require(await host.settle { panel.attachedSheet == nil })
+        #expect(state.isOpen)
+        NotificationCenter.default.post(name: .messageContextMenuWillOpen, object: host.window)
+        #expect(await host.settle { !state.isOpen && host.window.childWindows?.isEmpty != false })
+    }
+
     @Test func floatingEmojiPickerClearsSearchBeforeDismissingWithoutAnInsertion() async throws {
         let state = EmojiPanelState()
         let size = CGSize(width: 700, height: 600)
