@@ -1453,6 +1453,8 @@ struct MessageImageGalleryPresentation: Identifiable, Equatable {
     let message: MessageItem
     let imageAttachments: [MessageMediaAttachment]
     let initialIndex: Int
+    /// Remains playing until the shell has a viewer ready for this exact video.
+    private(set) weak var inlineVideoPlayer: AVPlayer?
 
     init?(message: MessageItem, initialAttachment: MessageMediaAttachment) {
         let imageAttachments = message.contentMediaAttachments.filter { $0.kind == .image }

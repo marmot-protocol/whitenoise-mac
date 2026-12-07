@@ -101,9 +101,7 @@ private struct ConversationSelectionActions: View {
         HStack(spacing: 8) {
             TimelineView(.explicit(([Date.distantPast] + deliveryDeadlines).sorted())) { context in
                 let now = max(context.date, Date.now)
-                let canForward = messages.contains { message in
-                    message.canForward && !(message.isOutgoing && message.deliveryIndicator(at: now) == .failed)
-                }
+                let canForward = messages.contains { $0.canForward(at: now) }
                 Button {
                     guard messenger.activeChat(matching: chat.id) != nil else { return }
                     workspace.startForwarding(workspace.selectedTimelineMessagesForAction)
