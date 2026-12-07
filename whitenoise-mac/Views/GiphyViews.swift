@@ -277,12 +277,14 @@ struct RemoteGiphyMediaView: View {
             // never changes height when the GIF decodes, filled and clipped to its 12 pt corners.
             ZStack {
                 Color.black
-                GiphyPlaybackContent(state: state, url: media.url, isAnimating: isVisible, cache: cache) {
+                GiphyPlaybackContent(
+                    state: state, url: media.url, isAnimating: isVisible, cache: cache,
+                    aspectRatio: displayGeometry.aspectRatio
+                ) {
                     loadingPreference.recordLoadRequest(for: media.url)
                     if state == .failed { state = .idle }
                     retryRequests &+= 1
                 }
-                .aspectRatio(displayGeometry.aspectRatio, contentMode: .fill)
                 .frame(width: Self.size.width, height: Self.size.height)
                 if case .playing = state {
                     MessageGIFBadge()
@@ -291,6 +293,7 @@ struct RemoteGiphyMediaView: View {
             }
             .frame(width: Self.size.width, height: Self.size.height)
             .clipShape(.rect(cornerRadius: MessageReplyMediaLayout.innerCornerRadius, style: .continuous))
+            .contentShape(.rect(cornerRadius: MessageReplyMediaLayout.innerCornerRadius, style: .continuous))
 
             Text(verbatim: media.creditLabel)
                 .wnFont(.medium10)
@@ -362,13 +365,14 @@ private struct GiphyPlaybackContent: View {
     let url: URL
     let isAnimating: Bool
     let cache: GiphyPlaybackCache
+    let aspectRatio: CGFloat
     let onLoad: () -> Void
 
     var body: some View {
         switch state {
         case .playing(let prepared):
             GiphyAnimatedImage(data: prepared.data, url: url, isAnimating: isAnimating, cache: cache)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .aspectRatio(aspectRatio, contentMode: .fill)
         case .loading:
             ProgressView()
                 .controlSize(.small)

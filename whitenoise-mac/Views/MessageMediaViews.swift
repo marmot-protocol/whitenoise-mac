@@ -2382,7 +2382,7 @@ struct MessageVisualMediaTile: View {
         ZStack {
             content
 
-            if hiddenCount > 0 {
+            if hiddenCount > 0 && (attachment.kind == .image || overflowImage != nil) {
                 // Chrome over media: `overlayTertiary` is the palette's scrim, and content on it
                 // takes `fillContentQuaternary` — white in both appearances, because the scrim is
                 // dark in both. iOS's 22 pt medium count, which is the Mac's `.title`.
@@ -2390,6 +2390,17 @@ struct MessageVisualMediaTile: View {
                 Text(verbatim: "+\(hiddenCount)")
                     .font(.title.weight(.medium))
                     .foregroundStyle(WNColor.fillContentQuaternary)
+            } else if hiddenCount > 0 {
+                // With no hidden photo the video keeps its own controls. Keep the count away
+                // from Play and Full Screen and let clicks through to the player.
+                Text(verbatim: "+\(hiddenCount)")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(WNColor.fillContentQuaternary)
+                    .padding(.horizontal, 5)
+                    .background(WNColor.overlayTertiary, in: .capsule)
+                    .padding(4)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .allowsHitTesting(false)
             } else if showsGIFBadge {
                 MessageGIFBadge()
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
@@ -2477,37 +2488,35 @@ struct MessageVisualMediaTile: View {
                     placeholder(systemImage: "photo", isLoading: false)
                 }
             case .video:
-                MessageVideoAttachmentPlayer(
-                    download: download,
-                    attachment: attachment,
-                    isOutgoing: isOutgoing,
-                    size: size,
-                    onOpenViewer: openVideoViewer
-                )
+                if overflowImage != nil {
+                    MessageVideoPoster(download: download, attachment: attachment, size: size)
+                        .id(download.payload.id)
+                } else {
+                    MessageVideoAttachmentPlayer(
+                        download: download,
+                        attachment: attachment,
+                        isOutgoing: isOutgoing,
+                        size: size,
+                        onOpenViewer: openVideoViewer
+                    )
+                }
             case .audio, .file:
                 placeholder(systemImage: attachment.kind.systemImageName, isLoading: false)
             }
         }
     }
 
-    /// iOS's tile placeholder: a small spinner while loading, else the kind's glyph, or for a
-    /// failed download the retry glyph over a "Retry" caption.
-    private func placeholder(systemImage: String, isLoading: Bool, label: String? = nil) -> some View {
+    /// A spinner while loading and the media glyph when no preview is available.
+    private func placeholder(systemImage: String, isLoading: Bool) -> some View {
         ZStack {
             WNColor.backgroundTertiary
             if isLoading {
                 ProgressView()
                     .controlSize(.small)
             } else {
-                VStack(spacing: 5) {
-                    Image(systemName: systemImage)
-                        .font(.title2)
-                    if let label {
-                        Text(label)
-                            .font(.subheadline.weight(.semibold))
-                    }
-                }
-                .foregroundStyle(WNColor.messageReceivedSecondaryContent)
+                Image(systemName: systemImage)
+                    .font(.title2)
+                    .foregroundStyle(WNColor.messageReceivedSecondaryContent)
             }
         }
     }
@@ -3324,8 +3333,61 @@ struct MessageAudioAttachmentPlayer: View {
     }
 }
 
-struct MessageVideoAttachmentPlayer: View {
+/// A passive first frame for both playable tiles and gallery overflow tiles.
+private struct MessageVideoPoster: View {
     @Environment(\.displayScale) private var displayScale
+    let download: MessageMediaDownload
+    let attachment: MessageMediaAttachment
+    let size: CGSize
+
+    @State private var frame: NSImage?
+    @State private var isVisible = false
+
+    var body: some View {
+        Group {
+            if let frame {
+                Image(nsImage: frame)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: size.width, height: size.height)
+                    .clipped()
+            } else {
+                WNColor.overlayTertiary
+            }
+        }
+        .onTranscriptVisibilityChange { isVisible = $0 }
+        .task(id: isVisible) { await loadPoster() }
+    }
+
+    /// Reads the first frame from a scratch copy of the video made for it alone, deleted as soon
+    /// as the frame is read (or the read is cancelled), so the poster leaves no plaintext behind.
+    private func loadPoster() async {
+        guard isVisible, frame == nil else { return }
+        guard let url = await MessageMediaPlaybackFileStore.fileURL(attachment: attachment, download: download)
+        else { return }
+        defer { MessageMediaPlaybackFileStore.remove(at: url) }
+        guard !Task.isCancelled else { return }
+        let maxPixelSize = max(size.width, size.height) * max(1, displayScale) * mediaThumbnailOversample
+        let frame = await RetainedVideoPoster.firstFrame(of: url, maxPixelSize: maxPixelSize)
+        guard !Task.isCancelled else { return }
+        self.frame = frame
+    }
+}
+
+#Preview("Video poster before a frame is available") {
+    let attachment = MessageMediaAttachment(
+        id: "preview",
+        reference: MediaAttachmentReferenceFfi(
+            locators: [], ciphertextSha256: "", plaintextSha256: "", nonceHex: "", fileName: "clip.mp4",
+            mediaType: "video/mp4", version: .v2, sourceEpoch: 0, dim: nil, thumbhash: nil))
+    MessageVideoPoster(
+        download: MessageMediaDownload(data: Data(), fileName: "clip.mp4", mediaType: "video/mp4", sizeBytes: 0),
+        attachment: attachment, size: CGSize(width: 180, height: 112)
+    )
+    .frame(width: 180, height: 112)
+}
+
+struct MessageVideoAttachmentPlayer: View {
     let download: MessageMediaDownload
     let attachment: MessageMediaAttachment
     let isOutgoing: Bool
@@ -3340,20 +3402,10 @@ struct MessageVideoAttachmentPlayer: View {
     @State private var playbackPreparationID: UUID?
     @State private var playbackTask: Task<Void, Never>?
     @State private var endOfPlaybackObserver: NSObjectProtocol?
-    /// The video's first frame, drawn under the play disc until playback starts.
-    @State private var poster: NSImage?
-    @State private var isVisible = false
     @State private var isHovering = false
 
     private var isPreparingPlayback: Bool {
         playbackPreparationID != nil
-    }
-
-    /// What the poster is read for: nil while the tile is off screen, so an eager transcript does
-    /// not decrypt every video it has loaded to a scratch file just to draw a frame nobody sees.
-    private var posterRequest: String? {
-        guard isVisible, poster == nil else { return nil }
-        return "\(attachment.id)|\(download.payload.id)"
     }
 
     var body: some View {
@@ -3396,12 +3448,8 @@ struct MessageVideoAttachmentPlayer: View {
         // does not trigger onDisappear. Tear down here as well to release the player and delete
         // its decrypted playback scratch file as soon as the tile is no longer visible.
         .onTranscriptVisibilityChange(threshold: 0.01) { isVisible in
-            self.isVisible = isVisible
             guard !isVisible else { return }
             tearDownPlayback()
-        }
-        .task(id: posterRequest) {
-            await loadPoster()
         }
         .onDisappear {
             tearDownPlayback()
@@ -3424,15 +3472,8 @@ struct MessageVideoAttachmentPlayer: View {
     // way the palette can know), and `fillContentQuaternary` for everything drawn on it.
     private var playbackPlaceholder: some View {
         ZStack {
-            if let poster {
-                Image(nsImage: poster)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: size.width, height: size.height)
-                    .clipped()
-            } else {
-                WNColor.overlayTertiary
-            }
+            MessageVideoPoster(download: download, attachment: attachment, size: size)
+                .id(download.payload.id)
             VideoPlaybackDisc(systemName: didFail ? "arrow.clockwise" : "play.fill")
 
             if isLoading {
@@ -3445,20 +3486,6 @@ struct MessageVideoAttachmentPlayer: View {
         }
         .frame(width: size.width, height: size.height)
         .contentShape(Rectangle())
-    }
-
-    /// Reads the first frame from a scratch copy of the video made for it alone, deleted as soon
-    /// as the frame is read (or the read is cancelled), so the poster leaves no plaintext behind.
-    private func loadPoster() async {
-        guard posterRequest != nil else { return }
-        guard let url = await MessageMediaPlaybackFileStore.fileURL(attachment: attachment, download: download)
-        else { return }
-        defer { MessageMediaPlaybackFileStore.remove(at: url) }
-        guard !Task.isCancelled else { return }
-        let maxPixelSize = max(size.width, size.height) * max(1, displayScale) * mediaThumbnailOversample
-        let frame = await RetainedVideoPoster.firstFrame(of: url, maxPixelSize: maxPixelSize)
-        guard !Task.isCancelled else { return }
-        poster = frame
     }
 
     private func activatePlayback() {
@@ -3478,7 +3505,6 @@ struct MessageVideoAttachmentPlayer: View {
 
     private func resetForAttachmentChange() {
         didFail = false
-        poster = nil
         tearDownPlayback()
     }
 
@@ -4109,7 +4135,10 @@ struct MessageInlineDownloadButton: View {
         .disabled(inFlight || outcome == true)
         .help(label)
         // Only the feedback timer: the save itself runs to the end even when the strip goes.
-        .onDisappear { feedbackTask?.cancel() }
+        .onDisappear {
+            feedbackTask?.cancel()
+            outcome = nil
+        }
     }
 
     private var symbolName: String {

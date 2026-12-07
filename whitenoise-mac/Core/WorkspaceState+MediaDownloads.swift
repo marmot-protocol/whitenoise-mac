@@ -2,7 +2,7 @@ import Foundation
 import MarmotKit
 import OSLog
 
-/// The toast counts failures but cannot say *why* one failed, and the two causes need different
+/// A failed download can have two causes that need different
 /// fixes — a fetch that never resolved (core/relay) versus a write the sandbox refused. Both are
 /// logged so a report of "it says it couldn't download" is diagnosable from Console. Which of the
 /// two it was is public; the error text itself is private, since neither the core nor Foundation
