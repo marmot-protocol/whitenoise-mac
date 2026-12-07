@@ -14,8 +14,28 @@ import SwiftUI
 /// it are decoded at the same resolution.
 private let pendingMediaThumbnailOversample: CGFloat = 1.5
 
+extension EnvironmentValues {
+    @Entry fileprivate var pendingSendIsMenuTarget = false
+}
+
+/// A failed send uses the same row-owned menu highlight as a committed message.
+struct PendingSendMenuTarget: ViewModifier {
+    let rowID: String
+    @State private var isMenuTarget = false
+    @Environment(\.conversationHoverSelectionCoordinator) private var menus
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.pendingSendIsMenuTarget, isMenuTarget)
+            .onAppear { menus.register(messageID: rowID, isSelectable: .constant(false), isMenuTarget: $isMenuTarget) }
+            .onDisappear { menus.unregister(messageID: rowID) }
+    }
+}
+
 struct PendingOutgoingMessageBubble: View {
     @Environment(WorkspaceState.self) private var workspace
+    @Environment(\.transcriptCellVisibility) private var cellVisibility
+    @Environment(\.pendingSendIsMenuTarget) private var isMenuTarget
     @State private var isHovering = false
     let message: PendingOutgoingMediaMessage
     let timestampReferenceDate: Date
@@ -26,24 +46,24 @@ struct PendingOutgoingMessageBubble: View {
 
     var body: some View {
         content
-        .overlay(alignment: .leading) { retryControl }
-        .contextMenu {
-            if message.state == .failed, !workspace.isTimelineSelectionMode {
-                MessageOverflowMenu(actions: MessageRowAction.all(for: message, workspace: workspace))
+            .overlay(alignment: .leading) { retryControl }
+            .contextMenu {
+                if message.state == .failed, !workspace.isTimelineSelectionMode {
+                    MessageOverflowMenu(actions: MessageRowAction.all(for: message, workspace: workspace))
+                }
             }
-        }
-        .animation(.smooth(duration: 0.12), value: showsOverflowControl)
-        .frame(maxWidth: maxContentWidth, alignment: .trailing)
-        .frame(maxWidth: .infinity, alignment: .trailing)
-        .padding(.leading, bubbleGutter)
-        // The committed row's trailing edge, so nothing moves sideways when the send lands.
-        .padding(.trailing, MessageSelectionMark.contentClearance(isSelecting: workspace.isTimelineSelectionMode))
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(accessibilityLabel)
-        // The whole row is the hover target, matching `MessageBubble`: the ⋯ appears when the
-        // pointer is anywhere on the message, not only over the media itself.
-        .contentShape(.rect)
-        .onHover { isHovering = $0 }
+            .animation(.smooth(duration: 0.12), value: showsOverflowControl)
+            .frame(maxWidth: maxContentWidth, alignment: .trailing)
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.leading, bubbleGutter)
+            // The committed row's trailing edge, so nothing moves sideways when the send lands.
+            .padding(.trailing, MessageSelectionMark.contentClearance(isSelecting: workspace.isTimelineSelectionMode))
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel(accessibilityLabel)
+            // The whole row is the hover target, matching `MessageBubble`: the ⋯ appears when the
+            // pointer is anywhere on the message, not only over the media itself.
+            .contentShape(.rect)
+            .onHover { isHovering = $0 }
     }
 
     /// Retry on hover for a send that never reached the core, as a committed failed row has it;
@@ -61,6 +81,7 @@ struct PendingOutgoingMessageBubble: View {
     /// story in the core, so an open menu would offer two actions that do nothing.
     private var showsOverflowControl: Bool {
         message.state == .failed && isHovering && !workspace.isTimelineSelectionMode
+            && cellVisibility?.isObscured != true && !isMenuTarget
     }
 
     private var accessibilityLabel: String {
@@ -81,6 +102,13 @@ struct PendingOutgoingMessageBubble: View {
             // looks. A large spinner floated over that single short row on top of it would be the
             // same send announced twice, and the dim would fade the inline one along with the row.
             attachments
+                .background {
+                    if isMenuTarget {
+                        RoundedRectangle(cornerRadius: MessageBubbleShape.cornerRadius, style: .continuous)
+                            .fill(WNColor.fillSecondaryHover)
+                            .padding(-4)
+                    }
+                }
                 .opacity(dimsForSend ? 0.55 : 1)
                 .overlay(alignment: .center) {
                     if dimsForSend {
@@ -95,13 +123,12 @@ struct PendingOutgoingMessageBubble: View {
                     .opacity(dimsForSend ? 0.55 : 1)
             }
 
-            // Under the message on its outer side, as the committed row draws it (M-196). It says
-            // what happened; Retry is on the hover strip and first in the right-click menu.
+            // A failed send offers Retry beside its status, as the committed row does (M-196).
             metadata
                 .opacity(dimsForSend ? 0.55 : 1)
-            .font(MessageTypography.footer)
-            .padding(.trailing, MessageRowContentStack.sideInset)
-            .padding(.top, MessageRowContentStack.footerGap - 6)
+                .font(MessageTypography.footer)
+                .padding(.trailing, MessageRowContentStack.sideInset)
+                .padding(.top, MessageRowContentStack.footerGap - 6)
         }
     }
 
@@ -137,7 +164,9 @@ struct PendingOutgoingMessageBubble: View {
             createdAt: message.createdAt,
             isFailed: message.state == .failed,
             timestampReferenceDate: timestampReferenceDate,
-            timestampLocale: timestampLocale
+            timestampLocale: timestampLocale,
+            onRetry: workspace.isTimelineSelectionMode
+                ? nil : { workspace.retryPendingOutgoingMediaMessage(message.id) }
         )
     }
 }
@@ -153,15 +182,15 @@ private struct PendingOutgoingMessageCaption: View {
             .foregroundStyle(MessagesPalette.sentBubbleContent)
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background {
-            // The bubble's own shape, not a copy of it: the invariant this surface exists for is
-            // that a pending row and the committed message that replaces it are the same shape.
-            MessageBubbleShape()
-                .fill(MessagesPalette.sentBubble)
-        }
-        .frame(maxWidth: 540, alignment: .trailing)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background {
+                // The bubble's own shape, not a copy of it: the invariant this surface exists for is
+                // that a pending row and the committed message that replaces it are the same shape.
+                MessageBubbleShape()
+                    .fill(MessagesPalette.sentBubble)
+            }
+            .frame(maxWidth: 540, alignment: .trailing)
     }
 }
 
@@ -173,6 +202,7 @@ private struct PendingOutgoingMessageMetadata: View {
     let isFailed: Bool
     let timestampReferenceDate: Date
     let timestampLocale: Locale
+    let onRetry: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 3) {
@@ -182,6 +212,7 @@ private struct PendingOutgoingMessageMetadata: View {
             if isFailed {
                 Text(L10n.string("Not delivered"))
                     .foregroundStyle(WNColor.backgroundContentDestructiveSecondary)
+                if let onRetry { MessageSendFailureActions(onRetry: onRetry) }
             } else {
                 // Time only, as on the committed row that replaces it: the day header above names
                 // the day, and the full date shows on hover.
@@ -401,6 +432,8 @@ private struct PendingOutgoingMediaAttachmentRow: View {
 /// user's own sentence, and the footer marker already says it is on its way.
 struct PendingOutgoingTextBubble: View {
     @Environment(WorkspaceState.self) private var workspace
+    @Environment(\.transcriptCellVisibility) private var cellVisibility
+    @Environment(\.pendingSendIsMenuTarget) private var isMenuTarget
     @State private var isHovering = false
     let message: PendingOutgoingTextMessage
     let timestampReferenceDate: Date
@@ -413,13 +446,14 @@ struct PendingOutgoingTextBubble: View {
         VStack(alignment: .trailing, spacing: MessageRowContentStack.footerGap) {
             bubble
 
-            // Below the bubble, on its outer side, as on every committed row (M-196): the marker,
-            // then "Not delivered" or the time. Retry is on the hover strip and in the menu.
+            // The marker, failure status and Retry share the same line as on a committed row.
             PendingOutgoingMessageMetadata(
                 createdAt: message.createdAt,
                 isFailed: message.state == .failed,
                 timestampReferenceDate: timestampReferenceDate,
-                timestampLocale: timestampLocale
+                timestampLocale: timestampLocale,
+                onRetry: workspace.isTimelineSelectionMode
+                    ? nil : { workspace.retryPendingOutgoingTextMessage(message.id) }
             )
             .padding(.trailing, MessageRowContentStack.sideInset)
         }
@@ -452,18 +486,17 @@ struct PendingOutgoingTextBubble: View {
             .foregroundStyle(MessagesPalette.sentBubbleContent)
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 8)
-        .background {
-            // The bubble's own shape, not a copy of it: a pending row and the committed message
-            // that replaces it have to be the same shape.
-            MessageBubbleShape()
-                .fill(MessagesPalette.sentBubble)
-        }
-        // On the painted bubble, not the row: a short text's footer is wider than its bubble, and
-        // Retry belongs 8 pt off the bubble's open side, as a committed row's hover strip is.
-        .overlay(alignment: .leading) { retryControl }
-        .frame(maxWidth: 540, alignment: .trailing)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background {
+                // The bubble's own shape, not a copy of it: a pending row and the committed message
+                // that replaces it have to be the same shape.
+                BubbleBackground(polarity: .sent, isHighlighted: isMenuTarget)
+            }
+            // On the painted bubble, not the row: a short text's footer is wider than its bubble, and
+            // Retry belongs 8 pt off the bubble's open side, as a committed row's hover strip is.
+            .overlay(alignment: .leading) { retryControl }
+            .frame(maxWidth: 540, alignment: .trailing)
     }
 
     private var retryControl: some View {
@@ -479,6 +512,7 @@ struct PendingOutgoingTextBubble: View {
     /// retry and no cancellation story in the core.
     private var showsOverflowControl: Bool {
         message.state == .failed && isHovering && !workspace.isTimelineSelectionMode
+            && cellVisibility?.isObscured != true && !isMenuTarget
     }
 
     private var accessibilityLabel: String {
@@ -542,6 +576,7 @@ private struct PendingOutgoingRetryControl: View {
             } action: { width in
                 overflowWidth = width
             }
+            .transcriptFloatingControlClearance()
             .offset(x: -(overflowWidth + Self.overflowBubbleGap))
             .opacity(overflowWidth > 0 ? 1 : 0)
             .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .trailing)))

@@ -133,11 +133,9 @@ private struct NoDefaultConfirmationHost<Item: Equatable>: NSViewRepresentable {
             self.alert = alert
             currentChoices = content.choices
             alert.beginSheetModal(for: window) { [weak self] response in
-                var choices = content.choices
-                if let self, self.alert === alert {
-                    choices = self.currentChoices
-                    self.alert = nil
-                }
+                guard let self, self.alert === alert else { return }
+                let choices = self.currentChoices
+                self.alert = nil
                 let index = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
                 if choices.indices.contains(index) { choices[index].action() }
                 request.onEnd(request.item)

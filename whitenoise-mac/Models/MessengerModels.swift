@@ -581,6 +581,11 @@ extension ChatItem {
         // Re-checked rather than trusted: a caller can pass a remembered peer for any row, and on a
         // group (or a row MDK already names) one remembered person would mislabel it.
         let departedPeer = Self.presentsNoPeerForUnnamedConversation(presented) ? departedPeer : nil
+        // A named conversation is a group whatever its member count (see `init(row:…)`), so a
+        // nickname for the one other member must not replace the name the group was given. MDK
+        // still hands such a row the peer's id, which is how the nickname reached it.
+        let isNamedConversation = PeerDisplayText.sanitize(presented.row.groupName) != nil
+        let nickname = isNamedConversation ? nil : nickname
         let selectedTitle: String
         switch presented.presentation.title {
         case .literal(let text):
@@ -604,8 +609,7 @@ extension ChatItem {
         // header and chat info draw the group's placeholder. Drop the peer's picture here too, URL
         // and retained bytes alike, so the chat list draws the same avatar as the open chat.
         let showsNamedRowsPeerPicture =
-            PeerDisplayText.sanitize(presented.row.groupName) != nil
-            && presented.presentation.avatarSource == .peerProfile
+            isNamedConversation && presented.presentation.avatarSource == .peerProfile
         let pictureURL: String?
         switch presented.presentation.avatar {
         case .remoteImage(let url, _):
@@ -1523,7 +1527,8 @@ nonisolated enum PendingOutgoingMediaMessageState: Hashable, Sendable {
 nonisolated struct PendingOutgoingMediaMessage: Identifiable, Hashable, Sendable {
     let id: UUID
     /// Stable idempotency and reconciliation identity for the draft submission.
-    let clientToken: String
+    /// Retries reuse this value unless MDK terminally refused the token with `.refusedNewMembers`.
+    var clientToken: String
     let attachments: [PendingMediaAttachment]
     let caption: String
     /// The message this answers, carried so a retry re-sends it as the same reply. Sent as the
@@ -1531,6 +1536,9 @@ nonisolated struct PendingOutgoingMediaMessage: Identifiable, Hashable, Sendable
     let replyContext: MessageReplyContext?
     let createdAt: Date
     var state: PendingOutgoingMediaMessageState
+    /// Set only when MDK explicitly reports `.refusedNewMembers` (final for the current token), so
+    /// Retry starts a fresh submission instead of resending a permanently refused token.
+    var needsFreshClientTokenOnRetry: Bool
 
     init(
         id: UUID = UUID(),
@@ -1539,7 +1547,8 @@ nonisolated struct PendingOutgoingMediaMessage: Identifiable, Hashable, Sendable
         caption: String,
         replyContext: MessageReplyContext? = nil,
         createdAt: Date = Date(),
-        state: PendingOutgoingMediaMessageState = .uploading
+        state: PendingOutgoingMediaMessageState = .uploading,
+        needsFreshClientTokenOnRetry: Bool = false
     ) {
         self.id = id
         self.clientToken = clientToken ?? id.uuidString.lowercased()
@@ -1548,6 +1557,22 @@ nonisolated struct PendingOutgoingMediaMessage: Identifiable, Hashable, Sendable
         self.replyContext = replyContext
         self.createdAt = createdAt
         self.state = state
+        self.needsFreshClientTokenOnRetry = needsFreshClientTokenOnRetry
+    }
+
+    /// Transitions this failed submission back to `.uploading`, minting a fresh client token only
+    /// when MDK terminally refused the previous token with `.refusedNewMembers`.
+    mutating func prepareRetry() {
+        if needsFreshClientTokenOnRetry {
+            clientToken = UUID().uuidString.lowercased()
+            needsFreshClientTokenOnRetry = false
+        }
+        state = .uploading
+    }
+
+    mutating func markFailed(needsFreshClientTokenOnRetry: Bool) {
+        state = .failed
+        self.needsFreshClientTokenOnRetry = needsFreshClientTokenOnRetry
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {
@@ -1558,6 +1583,7 @@ nonisolated struct PendingOutgoingMediaMessage: Identifiable, Hashable, Sendable
             && lhs.replyContext == rhs.replyContext
             && lhs.createdAt == rhs.createdAt
             && lhs.state == rhs.state
+            && lhs.needsFreshClientTokenOnRetry == rhs.needsFreshClientTokenOnRetry
     }
 
     func hash(into hasher: inout Hasher) {
@@ -1568,6 +1594,7 @@ nonisolated struct PendingOutgoingMediaMessage: Identifiable, Hashable, Sendable
         hasher.combine(replyContext)
         hasher.combine(createdAt)
         hasher.combine(state)
+        hasher.combine(needsFreshClientTokenOnRetry)
     }
 
     /// Attachments that render as grid tiles, matching `MessageItem.visualMediaAttachments` so a
@@ -1629,8 +1656,9 @@ nonisolated enum PendingOutgoingTextMessageState: Hashable, Sendable {
 nonisolated struct PendingOutgoingTextMessage: Identifiable, Hashable, Sendable {
     let id: UUID
     /// Stable idempotency and reconciliation identity owned by the durable-send contract.
-    /// Retries reuse this exact value; only a projected row carrying it retires the placeholder.
-    let clientToken: String
+    /// Retries reuse this exact value unless MDK terminally refused the token with
+    /// `.refusedNewMembers`; only a projected row carrying it retires the placeholder.
+    var clientToken: String
     /// Exactly the bytes handed to the core: mentions already canonicalized, ends already trimmed.
     let text: String
     /// Carried so a retry re-sends the message as the reply it was, rather than as a loose message
@@ -1638,6 +1666,9 @@ nonisolated struct PendingOutgoingTextMessage: Identifiable, Hashable, Sendable 
     let replyContext: MessageReplyContext?
     let createdAt: Date
     var state: PendingOutgoingTextMessageState
+    /// Set only when MDK explicitly reports `.refusedNewMembers` (final for the current token), so
+    /// Retry starts a fresh submission instead of resending a permanently refused token.
+    var needsFreshClientTokenOnRetry: Bool
 
     init(
         id: UUID = UUID(),
@@ -1645,7 +1676,8 @@ nonisolated struct PendingOutgoingTextMessage: Identifiable, Hashable, Sendable 
         text: String,
         replyContext: MessageReplyContext? = nil,
         createdAt: Date = Date(),
-        state: PendingOutgoingTextMessageState = .queued
+        state: PendingOutgoingTextMessageState = .queued,
+        needsFreshClientTokenOnRetry: Bool = false
     ) {
         self.id = id
         self.clientToken = clientToken ?? id.uuidString.lowercased()
@@ -1653,6 +1685,22 @@ nonisolated struct PendingOutgoingTextMessage: Identifiable, Hashable, Sendable 
         self.replyContext = replyContext
         self.createdAt = createdAt
         self.state = state
+        self.needsFreshClientTokenOnRetry = needsFreshClientTokenOnRetry
+    }
+
+    /// Transitions this failed submission back to `.publishing`, minting a fresh client token only
+    /// when MDK terminally refused the previous token with `.refusedNewMembers`.
+    mutating func prepareRetry() {
+        if needsFreshClientTokenOnRetry {
+            clientToken = UUID().uuidString.lowercased()
+            needsFreshClientTokenOnRetry = false
+        }
+        state = .publishing
+    }
+
+    mutating func markFailed(needsFreshClientTokenOnRetry: Bool) {
+        state = .failed
+        self.needsFreshClientTokenOnRetry = needsFreshClientTokenOnRetry
     }
 }
 
@@ -4580,13 +4628,11 @@ nonisolated enum DisplayText {
     /// the day's ordinal in the era: the era starts on the zone's historical local mean time,
     /// minutes off today's offset in many zones, which puts 23:50 and 00:10 on one "day".
     private static func civilDayNumber(of instant: Date, in calendar: Calendar) -> Int? {
-        let day = calendar.dateComponents([.era, .year, .month, .day], from: instant)
+        var day = calendar.dateComponents([.era, .year, .month, .day, .isLeapMonth], from: instant)
+        day.hour = 12
         var fixed = Calendar(identifier: calendar.identifier)
         fixed.timeZone = .gmt
-        guard
-            let noon = fixed.date(
-                from: DateComponents(era: day.era, year: day.year, month: day.month, day: day.day, hour: 12))
-        else { return nil }
+        guard let noon = fixed.date(from: day) else { return nil }
         return Int((noon.timeIntervalSinceReferenceDate / 86_400).rounded(.down))
     }
 

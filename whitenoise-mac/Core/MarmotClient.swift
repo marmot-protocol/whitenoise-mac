@@ -328,6 +328,8 @@ nonisolated protocol MarmotRuntime: Sendable {
     /// - `disappearingMessageSecs`: nonzero makes the retention component a founding capability
     ///   requirement, so a member whose app lacks it is left out and reported as
     ///   `incompatibleKeyPackage` in `memberOutcomes` rather than joining without the timer.
+    /// - `initialAdmins`: founding member references granted admin rights in the initial Welcome
+    ///   alongside the creator.
     /// Same roster semantics as `createGroup`.
     func createGroupWithOptions(
         accountRef: String,
