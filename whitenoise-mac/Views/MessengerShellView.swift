@@ -847,22 +847,6 @@ private struct ConversationView: View {
             && (workspace.isGroupDetailsPresented || workspace.contactDetailsTarget != nil)
     }
 
-    /// The page pushed inside Chat Info, which the toolbar's ✕ steps back from as a chevron
-    /// (M-161). A profile over chat info comes first: it is on top of everything, Shared Media
-    /// included. A profile opened while Chat Info was closed is the root, so the ✕ stays.
-    private var pushedChatInfoPage: ChatInfoPushedPage? {
-        guard workspace.isGroupDetailsPresented else { return nil }
-        if workspace.contactDetailsTarget != nil {
-            return ChatInfoPushedPage(title: nil) { workspace.closeContactDetails() }
-        }
-        if isSharedMediaLibraryPresented {
-            return ChatInfoPushedPage(title: L10n.string("Shared Media", locale: locale)) {
-                isSharedMediaLibraryPresented = false
-            }
-        }
-        return nil
-    }
-
     /// Owned by `MessengerShellView` so it survives Settings replacing this view.
     @Binding var isDeletingMessageSelection: Bool
     /// The selection the open Delete confirmation describes: asked for by the selection bar,
@@ -1305,7 +1289,8 @@ private struct ConversationView: View {
             isGroupDetailsPresented: workspace.isGroupDetailsPresented,
             isDetailsPanePresented: workspace.isGroupDetailsPresented || workspace.contactDetailsTarget != nil,
             showsChatInfoClose: inspectorPresented.wrappedValue && isChatInfoSettledOpen,
-            pushedChatInfoPage: pushedChatInfoPage,
+            pushedChatInfoPage: ChatInfoPushedPage.current(
+                in: workspace, sharedMedia: $isSharedMediaLibraryPresented, locale: locale),
             blockedUsersModel: blockedUsersModel,
             isGroupImagePickerPresented: $workspace.isGroupImagePickerPresented,
             onSearch: openSearch,
@@ -2335,7 +2320,6 @@ private struct GroupDetailsPane: View {
                     onEscape: libraryEscapeAction,
                     isViewerPresented: isViewerPresented,
                     allowsEntryFocus: allowsEntryFocus,
-                    onBack: { isSharedMediaLibraryPresented = false },
                     onOpenMedia: onOpenSharedMediaViewer
                 )
                 .disabled(isViewerPresented)

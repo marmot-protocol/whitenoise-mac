@@ -20,6 +20,7 @@ struct ContactIdentitySection: View {
     let onMessage: (() -> Void)?
     let isMessageEnabled: Bool
     var isLoading = false
+    var showsBlockedNotice = false
 
     var body: some View {
         ChatInfoIdentityHeader(
@@ -44,11 +45,15 @@ struct ContactIdentitySection: View {
                 }
             }
         } actions: {
-            ChatInfoQuickActionsLayout {
-                if let onMessage {
-                    ChatInfoMessageButton(isEnabled: isMessageEnabled, onMessage: onMessage)
+            if showsBlockedNotice {
+                BlockedContactNotice()
+            } else {
+                ChatInfoQuickActionsLayout {
+                    if let onMessage {
+                        ChatInfoMessageButton(isEnabled: isMessageEnabled, onMessage: onMessage)
+                    }
+                    ChatInfoFollowButton(accountIdHex: contact.accountIdHex)
                 }
-                ChatInfoFollowButton(accountIdHex: contact.accountIdHex)
             }
         }
     }
@@ -96,7 +101,8 @@ struct ContactIdentitySection: View {
                 pictureURL: nil
             ),
             onMessage: nil,
-            isMessageEnabled: true
+            isMessageEnabled: true,
+            showsBlockedNotice: true
         )
     }
     .formStyle(.grouped)

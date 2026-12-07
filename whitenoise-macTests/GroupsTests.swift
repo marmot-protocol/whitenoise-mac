@@ -559,25 +559,29 @@ struct GroupsTests: WorkspaceTestSupport {
 
         let alice = try #require(state.groupDetailsSnapshot?.members.first { $0.id == aliceIdHex })
         await state.showContactDetails(for: alice)
-        let contact = try #require(state.contactDetailsTarget)
-        let profile = HostedViewWindow(
-            ContactDetailsView(
-                contact: contact,
-                blockedUsersModel: BlockedUsersViewModel(accountRef: account.accountIdHex, runtime: runtime),
-                returnsToGroupInfo: state.isGroupDetailsPresented
-            )
-            .environment(state)
-            .environment(SessionState()),
-            size: CGSize(width: 360, height: 640)
-        )
-        defer { profile.close() }
-
-        profile.clickHeaderBack()
-        #expect(await profile.settle { state.contactDetailsTarget == nil })
+        var showingMedia = true
+        let media = Binding(get: { showingMedia }, set: { showingMedia = $0 })
+        let locale = Locale(identifier: "en")
+        func currentPage() -> ChatInfoPushedPage? {
+            ChatInfoPushedPage.current(in: state, sharedMedia: media, locale: locale)
+        }
+        let profile = try #require(currentPage())
+        profile.onBack()
+        #expect(state.contactDetailsTarget == nil)
+        #expect(showingMedia)
+        let library = try #require(currentPage())
+        library.onBack()
+        #expect(!showingMedia)
+        #expect(currentPage() == nil)
         #expect(state.isGroupDetailsPresented)
         #expect(state.commonGroupsForContact.isEmpty)
         #expect(model.groups.map(\.id) == ["group"])
         #expect(!model.isLoading)
+
+        state.closeGroupDetails()
+        await state.showContactDetails(for: alice)
+        #expect(state.contactDetailsTarget != nil)
+        #expect(currentPage() == nil)
     }
 
     /// The roster on screen names a direct chat's other member even when the row has not
