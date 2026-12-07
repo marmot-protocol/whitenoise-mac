@@ -61,6 +61,12 @@ extension EnvironmentValues {
 @MainActor
 final class SidebarSelectionComposerEditor {
     weak var view: ComposerPasteInterceptingTextView?
+    weak var composerSurface: NSView?
+
+    var isVisible: Bool {
+        guard let composerSurface, let window = composerSurface.window else { return false }
+        return window === NSApp.keyWindow && !composerSurface.isHiddenOrHasHiddenAncestor
+    }
 }
 
 struct SidebarSelectionEscape {
@@ -73,12 +79,12 @@ struct SidebarSelectionEscape {
             return
         }
         if let textView = window.firstResponder as? NSTextView, textView.hasMarkedText() {
-            if let event = NSApp.currentEvent, event.type == .keyDown {
+            if let event = NSApp.currentEvent, event.type == .keyDown, event.keyCode == 53 {
                 textView.interpretKeyEvents([event])
             }
             return
         }
-        if let view = editor.view, view.window === window, !view.isHiddenOrHasHiddenAncestor {
+        if editor.isVisible, let view = editor.view, view.window === window, !view.isHiddenOrHasHiddenAncestor {
             if view.delegate?.textView?(view, doCommandBy: #selector(NSResponder.cancelOperation(_:))) == true {
                 return
             }
@@ -89,6 +95,18 @@ struct SidebarSelectionEscape {
 
 extension EnvironmentValues {
     @Entry var sidebarSelectionEscape: SidebarSelectionEscape?
+}
+
+/// Keep track of the rendered composer even while a recording or dictation bar replaces its
+/// text field. An unmounted composer leaves its per-chat draft alone.
+struct SidebarSelectionComposerSurface: NSViewRepresentable {
+    @Environment(\.sidebarSelectionEscape) private var escape
+
+    func makeNSView(context: Context) -> NSView { NSView() }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        escape?.editor.composerSurface = view
+    }
 }
 
 /// An open "@query" left of the caret, published by the text view so the shell can show the
@@ -102,9 +120,9 @@ struct ComposerMentionContext: Equatable {
 /// the highlighted candidate, and the arrows move the highlight.
 nonisolated enum ComposerMentionCommand: Equatable {
     case accept
-    case dismiss
     case moveUp
     case moveDown
+    case dismiss
 
     /// Where the highlight lands after this key among `count` rows. The arrows stop at either
     /// end rather than wrapping.

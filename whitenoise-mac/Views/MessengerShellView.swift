@@ -186,20 +186,28 @@ struct MessengerShellView: View {
 
         return SidebarSelectionEscape(editor: sidebarComposerEditor) {
             guard session.accountScope === scope, selection.isActive else { return false }
-            if let dictation = scope.selectedConversationModel?.dictation, dictation.isActive {
-                // The separate dictation panel has no text editor and uses this same Cancel action.
-                dictation.cancel()
-            } else if workspace.editingMessageContext != nil {
-                guard !workspace.isSending else { return false }
-                workspace.cancelEditingMessage()
-            } else if workspace.replyDraftContext != nil {
-                workspace.cancelReply()
-            } else if workspace.isRecordingVoiceMessage {
-                Task { await workspace.finishVoiceRecording() }
-            } else {
-                guard !selection.isBusy else { return false }
-                selection.end()
+            if sidebarComposerEditor.isVisible, !workspace.isTimelineSelectionMode {
+                if let dictation = scope.selectedConversationModel?.dictation, dictation.isActive {
+                    // The separate dictation panel has no text editor and uses this same Cancel action.
+                    dictation.cancel()
+                    return true
+                }
+                if workspace.editingMessageContext != nil {
+                    guard !workspace.isSending else { return false }
+                    workspace.cancelEditingMessage()
+                    return true
+                }
+                if workspace.replyDraftContext != nil {
+                    workspace.cancelReply()
+                    return true
+                }
+                if workspace.isRecordingVoiceMessage {
+                    Task { await workspace.finishVoiceRecording() }
+                    return true
+                }
             }
+            guard !selection.isBusy else { return false }
+            selection.end()
             return true
         }
     }
@@ -1162,6 +1170,10 @@ private struct ConversationView: View {
                                         )
                                     }
                                     composerControls
+                                        .background {
+                                            SidebarSelectionComposerSurface().frame(width: 0, height: 0)
+                                                .allowsHitTesting(false)
+                                        }
                                 }
                             }
                             .padding(.horizontal, 16)

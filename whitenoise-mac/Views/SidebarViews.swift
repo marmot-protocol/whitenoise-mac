@@ -199,6 +199,15 @@ struct ChatListDrawerView: View {
                 }
                 .listStyle(.sidebar)
                 .preference(key: VisibleSidebarSelectionKey.self, value: selection?.isActive == true)
+                // Edit > Select All acts on the full selection scope when this list has focus.
+                // The text fields in the sidebar and composer keep their native text command.
+                .onCommand(
+                    #selector(NSText.selectAll(_:)),
+                    perform: selection.flatMap { model in
+                        guard model.isActive, model.canToggleAll, !model.isBusy else { return nil }
+                        return { model.selectAll() }
+                    }
+                )
                 .chatRowMenuShortcut {
                     if case .chat(let id) = workspace.selection { rowMenus.show(for: id) }
                 }
@@ -282,8 +291,6 @@ struct ChatListDrawerView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .ignoresSafeArea(.container, edges: .bottom)
                 }
-                // One foot over the list, which scrolls on under it and fades out above it: the
-                // profile switcher, or while selecting the batch bar in its place.
                 // At the foot of the sidebar, opening upward over the list, which scrolls on under
                 // it and fades out above it. A multi-selection is acted on from a selected row's
                 // context menu, so the foot never changes (M-47).
@@ -652,8 +659,7 @@ private struct ChatListRows: View {
     }
 }
 
-/// The selection fill on a chat in a multi-selection. Observes the selected set itself, so
-/// toggling one chat redraws that row's fill, not the whole list.
+/// The selection fill on a chat in a multi-selection.
 private struct ChatListPickedRowFill: View {
     let model: ChatListSelectionViewModel
     let groupIdHex: String
@@ -668,8 +674,7 @@ private struct ChatSidebarRow: View {
     let chat: ChatItem
     let isArchived: Bool
     let searchResult: GlobalMessageSearchResult?
-    /// `nil` where selection is unavailable (global message search). The row reads only `isActive`;
-    /// its fill observes the selected set on its own.
+    /// `nil` where selection is unavailable (global message search).
     let selection: ChatListSelectionViewModel?
     let archivedIds: Set<String>
     let resolveChat: (String) -> ChatItem?
@@ -704,7 +709,10 @@ private struct ChatSidebarRow: View {
         // Not `.plain`, which dims the row's content while the mouse is down.
         .buttonStyle(ChatRowButtonStyle())
         .accessibilityIdentifier(isArchived ? "chat.archived.row.\(chat.id)" : "chat.row.\(chat.id)")
-        .chatRowContextMenu(for: chat.id, menus: menus, accountID: workspace.activeAccountId) {
+        .chatRowContextMenu(
+            for: chat.id, menus: menus, accountID: workspace.activeAccountId,
+            enabled: selection?.isBusy != true
+        ) {
             // A selected row's menu acts on the whole selection, as in Finder; any other row's on
             // that one chat.
             if isSelecting, let selection, selection.isSelected(chat.id) {
@@ -721,6 +729,7 @@ private struct ChatSidebarRow: View {
     /// Finder and Mail conventions (M-47).
     private func click() {
         if let selection {
+            guard !selection.isBusy else { return }
             switch ChatListRowClickPolicy.action(
                 modifiers: NSEvent.modifierFlags,
                 isBatchSelectionActive: selection.isActive,
@@ -731,7 +740,6 @@ private struct ChatSidebarRow: View {
                 return
             case .toggleSelection:
                 selection.toggle(chat.id)
-                if selection.selectedIds.isEmpty { selection.end() }
                 return
             case .beginSelection:
                 // The open chat joins only when it is in the list being looked at: a chat a filter
