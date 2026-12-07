@@ -3478,6 +3478,7 @@ nonisolated struct MessageItem: Identifiable, Hashable {
             hasReports: hasReports,
             invalidationStatus: invalidationStatus,
             isEdited: true,
+            editCount: editCount,
             isOutgoing: isOutgoing,
             reactions: reactions,
             reactionTotalCount: reactionTotalCount,
@@ -3802,6 +3803,7 @@ extension MessageItem {
             && lhs.isDeleted == rhs.isDeleted
             && lhs.invalidationStatus == rhs.invalidationStatus
             && lhs.isEdited == rhs.isEdited
+            && lhs.editCount == rhs.editCount
             && lhs.isOutgoing == rhs.isOutgoing
             && lhs.reactions == rhs.reactions
             && lhs.replyContext == rhs.replyContext
