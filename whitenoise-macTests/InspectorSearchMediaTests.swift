@@ -423,6 +423,33 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         #expect(workspace.pendingMessageNavigation == target)
     }
 
+    @Test func closingSharedMediaRestoresTheEditedFieldAndItsSelection() async throws {
+        let viewer = SharedMediaViewerHost()
+        let host = HostedViewWindow(SharedMediaFocusFixture(viewer: viewer), size: CGSize(width: 320, height: 90))
+        defer { host.close() }
+        host.click(at: CGPoint(x: 160, y: 45))
+        try #require(await host.settle { (host.window.firstResponder as? NSTextView)?.isFieldEditor == true })
+        let editor = try #require(host.window.firstResponder as? NSTextView)
+        let field = try #require(editor.delegate as? NSTextField)
+        let selection = NSRange(location: 2, length: 3)
+        editor.setSelectedRange(selection)
+        let item = RetainedAttachmentItem(
+            entry: Self.sharedImageEntry(messageId: "one", fileName: "one.png", timelineAt: 1))
+        let presentation = try #require(SharedMediaViewerPresentation(items: [item], initial: item))
+        let model = AttachmentViewModel(
+            accountRef: "desktop", groupIdHex: "g1", runtime: FakeMarmotRuntime(accounts: []))
+
+        viewer.present(presentation, model: model, senders: [:])
+        try #require(await host.settle { !field.isEnabled && host.window.firstResponder !== editor })
+        viewer.dismiss()
+        #expect(
+            await host.settle {
+                guard let restored = field.currentEditor() as? NSTextView, host.window.firstResponder === restored
+                else { return false }
+                return restored.selectedRange() == selection
+            })
+    }
+
     @Test func resizingASparseSharedMediaMonthKeepsThePhotosInTheirGallerySlots() async throws {
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
         runtime.attachmentHistoryPageResult = .page(
@@ -740,5 +767,17 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         return 0.2126 * linearize(srgb.redComponent)
             + 0.7152 * linearize(srgb.greenComponent)
             + 0.0722 * linearize(srgb.blueComponent)
+    }
+}
+
+private struct SharedMediaFocusFixture: View {
+    let viewer: SharedMediaViewerHost
+    @State private var query = "library search"
+
+    var body: some View {
+        TextField("Search", text: $query)
+            .padding()
+            .disabled(viewer.content != nil)
+            .sharedMediaViewerWindowChrome(viewer)
     }
 }

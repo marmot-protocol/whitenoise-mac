@@ -361,13 +361,18 @@ private struct SharedMediaViewerPage: View {
                         .onReceive(
                             NotificationCenter.default.publisher(
                                 for: AVPlayerItem.didPlayToEndTimeNotification,
-                                object: player.currentItem)
-                        ) { _ in
+                                object: player.currentItem
+                            ).receive(on: DispatchQueue.main)
+                        ) { notification in
+                            guard self.player === player, let item = notification.object as? AVPlayerItem,
+                                player.currentItem === item
+                            else { return }
                             player.seek(to: .zero)
                         }
                 }
             case .failed:
                 SharedMediaViewerUnavailable {
+                    phase = .loading
                     retryID += 1
                 }
             }
