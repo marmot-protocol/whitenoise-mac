@@ -74,7 +74,7 @@ import Testing
         let sheet = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 160, height: 90), styleMask: [.titled],
             backing: .buffered, defer: false)
-        panel.beginSheet(sheet)
+        panel.beginSheet(sheet, completionHandler: nil)
         defer { if panel.attachedSheet === sheet { panel.endSheet(sheet) } }
         try #require(await host.settle { panel.attachedSheet === sheet })
         NotificationCenter.default.post(name: .messageContextMenuWillOpen, object: host.window)
