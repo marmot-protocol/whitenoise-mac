@@ -28,7 +28,7 @@ struct ProfileSettingsView: View {
                 ProfilePrivacyNote(showsContainer: false)
             }
 
-            // Keep the same section while editing so a changing footer leaves the field editor in place.
+            // Inserting or removing the action section below must leave the field editor in place.
             Section {
                 TextField(
                     L10n.string("Name"),
@@ -201,8 +201,8 @@ private struct VerifiedNostrAddressSealContent: View {
     }
 }
 
-/// Cancel and Save, shown once the draft differs from what is published. They sit in the fields'
-/// section footer, which trails them and makes Cancel neutral; Save names the primary tier.
+/// Profile actions appear below the form while settings load or the draft has edits.
+/// The footer trails the controls. Cancel is neutral and Save uses the primary tier.
 struct ProfileEditingActions: View {
     @Environment(WorkspaceState.self) private var workspace
 
