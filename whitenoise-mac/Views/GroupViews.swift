@@ -57,9 +57,10 @@ struct GroupDiagnosticsValueRow: View {
     }
 }
 
-/// One person in Chat Info's roster. Clicking another member's row opens their commands — the
-/// same menu a right-click gives — so every action on them is one click away without a profile
-/// page in between. Your own row is only a label: there is nothing to do to yourself here.
+/// One person in Chat Info's roster. Clicking another member's row pushes their profile page, the
+/// same page a transcript avatar or an invitation's inviter opens (M-158); the trailing ⋯ and a
+/// right-click keep their commands in one menu. Your own row is only a label: there is nothing to
+/// do to yourself here.
 struct GroupMemberRow: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.endingGroupIds) private var endingGroupIds
@@ -156,24 +157,29 @@ struct GroupMemberRow: View {
     var body: some View {
         let items = actionItems
         Group {
-            if member.isSelf || !items.hasItems {
+            if member.isSelf {
                 // Nothing to open: a plain label, with no pointer or hover affordance.
-                GroupMemberRowLabel(member: member, avatar: avatar, isMutating: isMutating, showsMoreGlyph: false)
+                GroupMemberRowLabel(member: member, avatar: avatar, isMutating: isMutating)
             } else {
-                Menu {
-                    items
-                } label: {
-                    GroupMemberRowLabel(member: member, avatar: avatar, isMutating: isMutating, showsMoreGlyph: true)
+                HStack(spacing: 4) {
+                    Button {
+                        Task { await workspace.showContactDetails(for: member) }
+                    } label: {
+                        GroupMemberRowLabel(member: member, avatar: avatar, isMutating: isMutating)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(member.displayName)
+                    .accessibilityHint(L10n.string("View Profile"))
+                    .accessibilityIdentifier("group.member.row")
+
+                    if items.hasItems, !isMutating {
+                        GroupMemberMoreMenu(items: items)
+                    }
                 }
-                .menuStyle(.button)
-                .buttonStyle(.plain)
-                .menuIndicator(.hidden)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .help(L10n.string("More"))
-                .accessibilityLabel(member.displayName)
-                .accessibilityHint(L10n.string("More"))
                 // The same commands on a right-click anywhere on the row (M-30).
-                .contextMenu { items }
+                .contextMenu {
+                    if items.hasItems { items }
+                }
             }
         }
         .confirmationDialog(
@@ -203,13 +209,12 @@ struct GroupMemberRow: View {
     }
 }
 
-/// A roster row's face: the avatar, the name with its badges, the key or account under it, and —
-/// on a row that opens a menu — the ⋯ that says so.
+/// A roster row's face: the avatar, the name with its badges, the key or account under it, and a
+/// spinner while a change to this member runs.
 private struct GroupMemberRowLabel: View {
     let member: GroupMemberItem
     let avatar: GroupMemberAvatar
     let isMutating: Bool
-    let showsMoreGlyph: Bool
 
     var body: some View {
         HStack(spacing: 10) {
@@ -252,14 +257,32 @@ private struct GroupMemberRowLabel: View {
             if isMutating {
                 ProgressView()
                     .controlSize(.small)
-            } else if showsMoreGlyph {
-                Image(systemName: "ellipsis")
-                    .foregroundStyle(.secondary)
-                    .frame(width: 28, height: 28)
-                    .accessibilityHidden(true)
             }
         }
         .contentShape(Rectangle())
+    }
+}
+
+/// The trailing ⋯ of another member's row: their commands as a menu, with no indicator (S06).
+private struct GroupMemberMoreMenu: View {
+    let items: GroupMemberActionItems
+
+    var body: some View {
+        Menu {
+            items
+        } label: {
+            Image(systemName: "ellipsis")
+                .foregroundStyle(.secondary)
+                .frame(width: 28, height: 28)
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help(L10n.string("More"))
+        .accessibilityLabel(L10n.string("More"))
+        .accessibilityIdentifier("group.member.more")
     }
 }
 
