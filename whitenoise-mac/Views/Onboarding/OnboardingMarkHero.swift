@@ -49,14 +49,3 @@ struct OnboardingMarkHero: View {
     .frame(width: 500)
     .padding()
 }
-
-#Preview("Sign In") {
-    OnboardingMarkHero(
-        markWidth: OnboardingLayout.smallMarkWidth,
-        title: L10n.string("Sign In"),
-        titleFont: OnboardingLayout.paneHeadingFont,
-        subtitle: L10n.string("Use the private key of a profile you already have.")
-    )
-    .frame(width: 500)
-    .padding()
-}

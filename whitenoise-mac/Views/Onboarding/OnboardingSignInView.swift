@@ -7,13 +7,8 @@
 
 import SwiftUI
 
-/// The sign-in pane.
-///
-/// `wn-ios-prototype` pushes this onto a `NavigationStack` — a titled screen with a `Private Key`
-/// section, the key field, a line of hint-or-error under it, and the CTA pinned to the bottom
-/// edge. Everything but the push survives the port: this is the same column in the same order,
-/// inside `OnboardingScaffold`, under a small mark and a `Sign In` heading, with Back in the
-/// window toolbar where the nav bar's would have been.
+/// Sign In keeps the Welcome mark and name above the private-key field. The card header holds
+/// Back and the pane title. A hint or error sits under the field, above the Sign In button.
 ///
 /// Like the prototype, the field takes a private key only — `LoginIdentityDraft` decides that,
 /// and an `npub1…` is refused there rather than handed to the core. The QR scanner the prototype
