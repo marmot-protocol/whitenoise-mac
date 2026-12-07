@@ -45,8 +45,17 @@ nonisolated enum DictationTextMerge {
         if character == "“" || character == "‘" {
             let lowOpening: Character = character == "“" ? "„" : "‚"
             let highClosing: Character = character == "“" ? "”" : "’"
-            let previousMark = prefix.last { $0 == lowOpening || $0 == character || $0 == highClosing || $0.isNewline }
-            return previousMark != lowOpening
+            let previousMark = prefix.indices.last { index in
+                let mark = prefix[index]
+                if mark == "’", prefix[..<index].last?.isLetter == true,
+                    prefix[prefix.index(after: index)...].first?.isLetter == true
+                {
+                    // The mark inside geht’s is an apostrophe, not the end of ‚Wie geht’s‘.
+                    return false
+                }
+                return mark == lowOpening || mark == character || mark == highClosing || mark.isNewline
+            }
+            return previousMark.map { prefix[$0] } != lowOpening
         }
         return switch character.unicodeScalars.first?.properties.generalCategory {
         case .openPunctuation, .initialPunctuation: true
