@@ -423,6 +423,85 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         #expect(workspace.pendingMessageNavigation == target)
     }
 
+    @Test func returningFromMemberProfileKeepsScrollPositionAndLoadsTheCurrentPhoto() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        let contact = NewChatRecipient(
+            sourceQuery: "alice", memberRef: "alice", accountIdHex: "alice", npub: "",
+            displayName: "Alice", pictureURL: nil)
+        let model = AttachmentViewModel(accountRef: "Desktop Account", groupIdHex: "group", runtime: runtime)
+        let entry = Self.sharedImageEntry(messageId: "photo", fileName: "photo.png", timelineAt: 100)
+        runtime.attachmentHistoryPageResult = .page(
+            page: AttachmentPageFfi(
+                entries: [entry], version: AttachmentHistoryVersion(noPointer: .init()),
+                nextCursor: nil, hasMore: false))
+        let photo = try Self.testPNGData(width: 8, height: 8)
+        let original = UUID().uuidString
+        let replacement = UUID().uuidString
+        runtime.attachmentBytesByReference = [original: photo, replacement: photo]
+        runtime.attachmentLocalAssetResults = [.init(reference: original, byteCount: UInt64(photo.count))]
+        await model.refreshHistory()
+        defer { model.stopTransferObservation() }
+        let item = try #require(model.items.first)
+        let target = try #require(item.target)
+        var reads: [String] = []
+        runtime.attachmentAssetReadHook = { @MainActor reference in
+            #expect(workspace.contactDetailsTarget == nil, "A covered photo should wait until Back to load its bytes")
+            reads.append(reference)
+        }
+        defer { runtime.attachmentAssetReadHook = nil }
+
+        let blocked = BlockedUsersViewModel(accountRef: "Desktop Account", runtime: runtime)
+        var pushedProfile: String?
+        var projectedAsset: String?
+        let host = HostedViewWindow(
+            ChatInfoNavigationStack(contact: { workspace.contactDetailsTarget }, showsChatInfo: true) {
+                ScrollView {
+                    VStack {
+                        RetainedMediaTile(item: item, model: model, sideLength: 80) { _ in }
+                        Color.clear.frame(height: 1200)
+                    }
+                }
+                .onChange(of: model.localAssetsByTarget[target]?.reference, initial: true) { _, reference in
+                    projectedAsset = reference
+                }
+            } contactDetails: { member, isPushed in
+                ContactDetailsView(contact: member, blockedUsersModel: blocked, returnsToGroupInfo: isPushed)
+                    .onAppear { if isPushed { pushedProfile = member.accountIdHex } }
+            }
+            .environment(workspace)
+            .environment(SessionState()),
+            size: CGSize(width: 320, height: 360))
+        defer { host.close() }
+        try #require(await host.settle { reads.contains(original) })
+
+        func scrollView(in view: NSView) -> NSScrollView? {
+            if let scroll = view as? NSScrollView { return scroll }
+            for child in view.subviews {
+                if let scroll = scrollView(in: child) { return scroll }
+            }
+            return nil
+        }
+        let content = try #require(host.window.contentView)
+        let scroll = try #require(scrollView(in: content))
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 200))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try #require(await host.settle { scroll.documentVisibleRect.minY > 100 })
+        let beforePush = scroll.documentVisibleRect.minY
+
+        workspace.contactDetailsTarget = contact
+        try #require(await host.settle { pushedProfile == contact.accountIdHex })
+        runtime.attachmentLocalAssetResults = [.init(reference: replacement, byteCount: UInt64(photo.count))]
+        await model.refreshLocalAssets()
+        try #require(await host.settle { projectedAsset == replacement })
+        #expect(!reads.contains(replacement))
+
+        workspace.closeContactDetails()
+        try #require(await host.settle { reads.contains(replacement) })
+        let restoredScroll = try #require(scrollView(in: content))
+        #expect(restoredScroll.documentVisibleRect.minY == beforePush)
+    }
+
     @Test func attachmentViewModelReopeningInspectorDoesNotEraseInFlightLoadMorePages() async throws {
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
         let entry1 = Self.sharedImageEntry(messageId: "m1", fileName: "one.png", timelineAt: 200)
