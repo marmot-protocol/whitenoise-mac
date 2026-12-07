@@ -189,7 +189,7 @@ private struct StorageLimitsSection: View {
                 )
                 .disabled(isSavingElsewhere)
 
-                if isSavingElsewhere {
+                if isSavingElsewhere || (isApplying && shown == stored) {
                     StorageBusyLabel(title: L10n.string("Saving..."), isBusy: true)
                         .foregroundStyle(WNColor.backgroundContentSecondary)
                 }

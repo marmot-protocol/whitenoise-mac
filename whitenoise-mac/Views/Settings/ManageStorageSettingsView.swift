@@ -93,8 +93,6 @@ struct ManageStorageOverviewView: View {
                     title: L10n.string("Largest Attachments"),
                     action: openLargestAttachments
                 )
-                // Nothing to list with no attachments, like the removal row beside it.
-                .disabled(model.usage?.attachmentCount == 0)
                 ManageStorageRemoveOlderRow(
                     pendingRemoval: $pendingRemoval,
                     inProgress: model.operation == .removeOlder(.account),
