@@ -410,7 +410,7 @@ import Testing
     /// And it is the pane's own secondary tier — the raised one `Sign In` wears — rather than a
     /// bordered style of its own.
     ///
-    /// `ProfileImageSourceMenu.Appearance.menu` names no `buttonStyle`, so what this pill
+    /// `ProfileImageSourceMenu` names no `buttonStyle`, so what this pill
     /// wears is whatever the pane hands down; the probe checks what actually arrived. A ring is
     /// what any other push style would bring with it (`.bordered`, and the ringed secondary this
     /// app used to ship), so the ring is what is looked for, with a ringed copy of the same
@@ -448,7 +448,7 @@ import Testing
             SignUpAvatarView(size: OnboardingLayout.signUpAvatarSize)
 
             ProfileImageSourceMenu(
-                destination: .signUpDraft, appearance: .menu, isEnabled: true
+                destination: .signUpDraft, isEnabled: true
             ) {
                 Text(L10n.string("Add Photo"))
             }
