@@ -112,7 +112,8 @@ struct SupportChatTests {
         #expect(state.selection == .chat("project"))
     }
 
-    @Test func aNewPreferredSupportChatDoesNotPullBackAnExplicitSelection() async throws {
+    @Test(arguments: [false, true])
+    func activityInAnotherSupportChatPreservesTheSelection(navigatesAway: Bool) async throws {
         let (state, runtime, accountId) = try await Self.workspace()
         let project = Self.groupChat("project")
         let first = Self.directChat("first-support", updatedAt: Date(timeIntervalSince1970: 100))
@@ -124,12 +125,13 @@ struct SupportChatTests {
         await model.resolveContact()
         model.didShow(first.id)
 
-        state.selectChat(project)
+        if navigatesAway { state.selectChat(project) }
         let second = Self.directChat("second-support", updatedAt: Date(timeIntervalSince1970: 200))
         state.upsertChat(second, forAccountId: accountId)
         let preferred = try #require(model.supportChatId(from: source))
-        #expect(preferred == "second-support")
+        #expect(preferred == (navigatesAway ? second.id : first.id))
         #expect(!model.shouldOpenAutomatically)
+        guard navigatesAway else { return }
         model.open(preferred, from: source)
         #expect(state.selection == .chat(preferred))
     }

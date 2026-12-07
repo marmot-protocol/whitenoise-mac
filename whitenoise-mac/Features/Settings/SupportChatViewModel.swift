@@ -113,26 +113,28 @@ final class SupportChatViewModel {
         }
     }
 
-    /// The support chat: the direct chat with the support account the person is still in, newest
-    /// first and archived included (the rule New chat and "Message" use, so they agree on which
-    /// chat it is), or the one Start Chat just opened while the chat list has yet to name its peer.
+    /// Keep the displayed Support conversation while it is selected and still eligible. Otherwise
+    /// offer the newest direct chat, including archived chats, as New Chat and “Message” do.
     func supportChatId(from source: SupportChatSource) -> String? {
         guard let contact else { return nil }
         let conversations = source.conversations()
-        if let existing = DirectChatChoices.existing(
+        var chatIds = DirectChatChoices.existing(
             withPeer: contact.accountIdHex,
             active: conversations.active,
             archived: conversations.archived
-        ).first {
-            return existing.id
-        }
+        ).map(\.id)
         // The returned direct chat can appear before its row has a peer or a conversation kind.
-        guard let startedChatId,
+        if let startedChatId,
             let row = conversations.active.first(where: { $0.id == startedChatId })
                 ?? conversations.archived.first(where: { $0.id == startedChatId }),
             !row.isAuthoritativeGroup, row.selfMembership == .member, row.directPeerAccountIdHex == nil
-        else { return nil }
-        return row.id
+        {
+            chatIds.append(startedChatId)
+        }
+        if let openedChatId, source.selectedChatId() == openedChatId, chatIds.contains(openedChatId) {
+            return openedChatId
+        }
+        return chatIds.first
     }
 
     /// A chat that was already selected when Support appeared counts as shown for this visit.
