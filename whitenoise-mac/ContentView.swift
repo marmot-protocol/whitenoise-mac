@@ -35,7 +35,8 @@ struct ContentView: View {
     /// the window need 1,280 pt: opening Chat Info in a narrower window then slid everything off the
     /// leading edge and snapped it back once the pane was in.
     private var minimumContentWidth: CGFloat {
-        guard !settings.isPresented(in: session.accountScope), !workspace.isTimelineSelectionMode,
+        guard workspace.showsMessengerChrome, !settings.isPresented(in: session.accountScope),
+            !workspace.isTimelineSelectionMode,
             workspace.isGroupDetailsPresented || workspace.contactDetailsTarget != nil,
             let chat = workspace.selectedChat, let scope = session.accountScope,
             scope.account.id == workspace.activeAccountId, scope.selectedConversationModel?.groupIdHex == chat.id

@@ -321,7 +321,10 @@ struct GroupMemberActionItems: View {
             onConfirm: @escaping (Bool) -> Void, onFailure: @escaping (String) -> Void
         ) {
             isEnabled = model.canMutate(accountID: accountID)
-            if let pending = model.uncertainIntent, pending.accountID == accountID.lowercased() {
+            let blocked = model.isBlocked(accountID: accountID)
+            if let pending = model.uncertainIntent, pending.accountID == accountID.lowercased(),
+                pending.blocked == blocked
+            {
                 // A projection can already show the desired state while its publication is uncertain.
                 // Only the user's Retry may send the same previously confirmed change again.
                 title = L10n.string("Retry")
@@ -335,7 +338,7 @@ struct GroupMemberActionItems: View {
                     }
                 }
             } else {
-                let blocked = model.isBlocked(accountID: accountID)
+                // Until the projection changes, its normal confirmation still offers Block and Report.
                 title = blocked ? L10n.string("Unblock User…") : L10n.string("Block User…")
                 symbol = blocked ? "person.crop.circle.badge.checkmark" : "hand.raised"
                 role = blocked ? nil : .destructive
