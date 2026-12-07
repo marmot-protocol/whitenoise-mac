@@ -751,7 +751,7 @@ extension WorkspaceState {
                 // `picture` URLs. The decoded-image cache is process-lifetime and global rather than
                 // account-partitioned, so evict it after every successful background-account removal.
                 // Active-account removal clears it through `resetActiveAccountUIState()`. See #177.
-                RemoteImageLoader.shared.clearCache()
+                RemoteImageCaches.clearAll()
             }
             // The GIF cache remembers media URLs from the removed account's chats; clear it on
             // either branch (kept out of `resetActiveAccountUIState()`, which is not to grow).
@@ -868,7 +868,7 @@ extension WorkspaceState {
         groupImagePayloadCache.removeAll()
         // Active-account teardown must evict decoded peer/group avatars held in the
         // process-lifetime image cache; profile metadata alone is not enough. See #177/#288.
-        RemoteImageLoader.shared.clearCache()
+        RemoteImageCaches.clearAll()
         timelinePagingByChat.removeAll()
         clearConversationMetadata()
         // Read markers are keyed by groupIdHex; leaving them behind both retains a
@@ -1208,7 +1208,7 @@ extension WorkspaceState {
         // "Delete All Local Data" must also evict decoded peer/group avatars held in the
         // process-lifetime decoded-image cache; those images derive from attacker-controlled
         // peer `picture` URLs and would otherwise survive the wipe in memory. See #177.
-        RemoteImageLoader.shared.clearCache()
+        RemoteImageCaches.clearAll()
         GiphyPlaybackCache.shared.removeAll()
         RemoteGIFLoadingPreference.shared.reset()
         StickerLoadingPreference.shared.reset()
@@ -1226,7 +1226,6 @@ extension WorkspaceState {
         invalidateNotificationSettingsOperations()
         selection = nil
         invalidateSidebarMessageSearch(clearQuery: true)
-        isChatListVisible = true
         clearAllComposerDrafts()
         clearAllHiddenMessages()
         clearAllPinnedChats()
@@ -1282,12 +1281,19 @@ extension WorkspaceState {
         resolved: ResolvedAccountFFI?
     ) -> AccountItem {
         let base = AccountItem(summary: summary)
+        // Never the account's raw key: an unnamed account's label (and the directory name MDK
+        // falls back to it) is its hex id, which shows as a shortened npub instead.
         let displayName =
-            firstNonBlank([
-                resolved?.profileDisplayName,
-                resolved?.profileName,
-                resolved?.directoryDisplayName,
-            ]) ?? base.displayName
+            AccountDisplayName.resolve(
+                candidates: [
+                    resolved?.profileDisplayName,
+                    resolved?.profileName,
+                    resolved?.directoryDisplayName,
+                    summary.label,
+                ],
+                accountIdHex: summary.accountIdHex,
+                npub: resolved?.npub
+            )
 
         return AccountItem(
             id: base.id,
