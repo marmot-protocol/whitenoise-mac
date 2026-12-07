@@ -44,7 +44,12 @@ import Testing
     @Test func floatingEmojiPickerClearsSearchBeforeDismissingWithoutAnInsertion() async throws {
         let state = EmojiPanelState()
         let size = CGSize(width: 700, height: 600)
-        let host = HostedViewWindow(EmojiPanelFixture(state: state), size: size)
+        let host = HostedViewWindow(
+            EmojiPanelFixture(state: state) {
+                ChatEmojiPicker(quickReactions: ["🐾"], onEditQuickReactions: {}, onDismiss: { state.isOpen = false }) {
+                    state.insertions.append($0)
+                }
+            }, size: size)
         defer { host.close() }
 
         state.isOpen = true
@@ -70,6 +75,51 @@ import Testing
         #expect(await host.settle { !state.isOpen })
         #expect(host.window.childWindows?.isEmpty != false)
         #expect(state.insertions.isEmpty)
+    }
+
+    @Test func clearingEmojiSetSearchKeepsTheActiveAddressFieldAndItsText() async throws {
+        let library = EmojiSetLibrary(accountRef: "account", runtime: nil)
+        let state = EmojiPanelState()
+        let host = HostedViewWindow(
+            EmojiPanelFixture(state: state) {
+                EmojiSetBrowser(library: library, onBack: { state.isOpen = false })
+                    .frame(width: 440, height: 500)
+            },
+            size: CGSize(width: 700, height: 600)
+        )
+        defer { host.close() }
+        state.isOpen = true
+        #expect(await host.settle { host.window.childWindows?.isEmpty == false })
+        let panel = try #require(host.window.childWindows?.first)
+        let search = try #require(
+            Self.subview(NSTextField.self, in: panel.contentView) {
+                $0.placeholderString == L10n.string("Search emoji sets or paste an npub")
+            })
+        let address = try #require(
+            Self.subview(NSTextField.self, in: panel.contentView) {
+                $0.placeholderString == L10n.string("Emoji set address")
+            })
+        #expect(panel.makeFirstResponder(search))
+        let searchEditor = try #require(search.currentEditor() as? NSTextView)
+        searchEditor.insertText("party", replacementRange: searchEditor.selectedRange())
+        #expect(panel.makeFirstResponder(address))
+        #expect(search.stringValue == "party")
+        let addressEditor = try #require(address.currentEditor() as? NSTextView)
+        addressEditor.insertText("my unfinished address", replacementRange: addressEditor.selectedRange())
+
+        let escape = try Self.key(53, "\u{1B}", in: panel)
+        NSApp.sendEvent(escape)
+        #expect(
+            await host.settle {
+                Self.subview(NSTextField.self, in: panel.contentView) {
+                    $0.placeholderString == L10n.string("Search emoji sets or paste an npub")
+                }?.stringValue == ""
+            })
+        #expect(state.isOpen)
+        #expect(panel.firstResponder === addressEditor)
+        #expect(addressEditor.string == "my unfinished address")
+        NSApp.sendEvent(escape)
+        #expect(await host.settle { !state.isOpen })
     }
 
     @Test func stagedRecordingIgnoresReturnAndOnlySendsOnItsOwnButton() async throws {
@@ -131,10 +181,12 @@ import Testing
                 context: nil, characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code))
     }
 
-    private static func subview<T: NSView>(_ type: T.Type, in root: NSView?) -> T? {
+    private static func subview<T: NSView>(
+        _ type: T.Type, in root: NSView?, matching predicate: @escaping (T) -> Bool = { _ in true }
+    ) -> T? {
         guard let root else { return nil }
-        if let match = root as? T { return match }
-        return root.subviews.lazy.compactMap { subview(type, in: $0) }.first
+        if let match = root as? T, predicate(match) { return match }
+        return root.subviews.lazy.compactMap { subview(type, in: $0, matching: predicate) }.first
     }
 }
 
@@ -178,16 +230,15 @@ private struct AttachmentMenuFixture: View {
     var insertions: [String] = []
 }
 
-private struct EmojiPanelFixture: View {
+private struct EmojiPanelFixture<Content: View>: View {
     let state: EmojiPanelState
+    @ViewBuilder let content: () -> Content
 
     var body: some View {
         VStack {
             Spacer()
             ComposerGlassWindow(isPresented: state.isOpen, pageOpacity: 0.9, onOutsideClick: { state.isOpen = false }) {
-                ChatEmojiPicker(quickReactions: ["🐾"], onEditQuickReactions: {}, onDismiss: { state.isOpen = false }) {
-                    state.insertions.append($0)
-                }
+                content()
             }
             .frame(width: 330, height: 350)
         }
