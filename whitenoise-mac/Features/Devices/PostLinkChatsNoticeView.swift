@@ -34,11 +34,12 @@ struct PostLinkChatsNoticeBannerContent: View {
     var body: some View {
         // As the other sidebar notices: the action inside the box it acts on, the dismissal the ×
         // in its corner.
-        WNCallout(
+        WNSidebarCallout(
             title: DeviceLinkPresentation.postLinkNoticeTitle(for: progress, locale: locale),
             message: DeviceLinkPresentation.postLinkNoticeMessage(for: progress, locale: locale),
             intent: .primary,
             systemImage: "laptopcomputer.and.iphone",
+            showsProgress: (progress?.remaining ?? 0) > 0,
             action: WNCalloutAction(
                 title: L10n.string("Open Devices", locale: locale),
                 accessibilityIdentifier: "sidebar.postLinkNotice.devices",
