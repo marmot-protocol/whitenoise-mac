@@ -64,7 +64,8 @@ struct ConversationToolbarModifier: ViewModifier {
     /// column's trailing end.
     private var headerMaxWidth: CGFloat? {
         guard paneWidth > 0 else { return nil }
-        let reserved = showsChatInfoClose
+        let reserved =
+            showsChatInfoClose
             ? ChatInfoToolbarMetrics.headerTrailingRoom
             : ChatInfoToolbarMetrics.headerTrailingRoom + ChatInfoToolbarMetrics.findMorePillWidth
         return max(0, paneWidth - reserved)
@@ -711,7 +712,8 @@ private struct HuggingWidthLayout: Layout {
         guard let subview = subviews.first else { return .zero }
         let ideal = subview.sizeThatFits(.unspecified)
         let width = min(ideal.width, maxWidth ?? .infinity)
-        return CGSize(width: width, height: subview.sizeThatFits(ProposedViewSize(width: width, height: proposal.height)).height)
+        return CGSize(
+            width: width, height: subview.sizeThatFits(ProposedViewSize(width: width, height: proposal.height)).height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
