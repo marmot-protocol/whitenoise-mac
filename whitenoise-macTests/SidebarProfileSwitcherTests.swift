@@ -46,21 +46,31 @@ import Testing
         }
     }
 
-    enum Row: Int {
-        case otherProfile = 1
+    enum Row {
+        case otherProfile
         case addProfile
         case settings
     }
 
-    // The resting bar and the glass panel share one surface. The sidebar uses the published
-    // height to keep chats clear of the panel. Use it to click the four rows in this fixture.
+    // Use the panel height observed by the sidebar. Profile rows have the same avatar and
+    // vertical padding as the resting bar. The two footer buttons divide the remaining space
+    // below the padded divider. Aim for the center of each hit area, clear of its neighbors.
     private static func click(_ row: Row, in switcher: Switcher, host: HostedViewWindow) throws {
         let bounds = try #require(host.window.contentView?.bounds)
-        let bottomPadding = SidebarProfileSwitcherView.footBottomPadding
-        let height = switcher.panelHeight - bottomPadding
-        let top = bounds.height - switcher.panelHeight
-        let rowCount = switcher.accounts.count + 2
-        host.click(at: CGPoint(x: bounds.midX, y: top + height * (CGFloat(row.rawValue) + 0.5) / CGFloat(rowCount)))
+        let inset = MessagesLayout.sidebarProfileSwitcherPanelInset
+        let top = bounds.height - switcher.panelHeight + inset
+        let bottom = bounds.height - SidebarProfileSwitcherView.footBottomPadding - inset
+        let profileHeight = MessagesLayout.sidebarFootBarHeight
+        let dividerHeight: CGFloat = 8 + 1 / host.window.backingScaleFactor
+        let footerTop = top + CGFloat(switcher.accounts.count) * profileHeight + dividerHeight
+        let footerRowHeight = (bottom - footerTop) / 2
+        let centerY: CGFloat
+        switch row {
+        case .otherProfile: centerY = top + 1.5 * profileHeight
+        case .addProfile: centerY = footerTop + footerRowHeight / 2
+        case .settings: centerY = bottom - footerRowHeight / 2
+        }
+        host.click(at: CGPoint(x: bounds.midX, y: centerY))
     }
 
     @Test(arguments: [Row.otherProfile, .addProfile])
