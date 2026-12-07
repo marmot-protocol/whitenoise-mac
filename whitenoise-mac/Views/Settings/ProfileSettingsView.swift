@@ -41,11 +41,15 @@ struct ProfileSettingsView: View {
                 ProfileNostrAddressField()
 
                 ProfileAboutField()
-            } footer: {
-                if workspace.hasUnsavedProfileEdits || workspace.isLoadingSettings {
+            }
+
+            if workspace.hasUnsavedProfileEdits || workspace.isLoadingSettings {
+                // A footer-only section keeps the controls outside the card and leaves no
+                // reserved footer space when there is nothing to save.
+                SettingsSection {
+                    EmptyView()
+                } footerActions: {
                     ProfileEditingActions()
-                        .wnSettingsRowButton()
-                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
         }
