@@ -2085,11 +2085,11 @@ private struct ConversationView: View {
             model.dictation.cancel()
             return
         }
-        let words =
-            DictationTextMerge.insertion(of: text, into: insertion.base, replacing: insertion.range)
-            ?? (insertion.base as NSString).substring(with: insertion.range)
-        let write = makeInsertion(
+        let dictated = DictationTextMerge.insertion(of: text, into: insertion.base, replacing: insertion.range)
+        let words = dictated ?? (insertion.base as NSString).substring(with: insertion.range)
+        var write = makeInsertion(
             emoji: words, range: NSRange(location: insertion.range.location, length: insertion.writtenLength))
+        if dictated == nil { write.restoredMentions = insertion.originalMentions }
         insertion.pendingID = write.id
         insertion.pendingLength = (words as NSString).length
         dictationInsertion = insertion
