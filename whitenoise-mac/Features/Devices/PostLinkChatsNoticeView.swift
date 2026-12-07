@@ -59,7 +59,6 @@ struct PostLinkChatsNoticeBannerContent: View {
 #Preview("Post-link notice (generic)") {
     PostLinkChatsNoticeBannerContent(onDismiss: {}, onOpenDevicesSettings: {})
         .padding(.horizontal, 10)
-        .environment(\.wnCalloutPlacement, .sidebarRow)
         .frame(width: 300)
 }
 
@@ -70,7 +69,6 @@ struct PostLinkChatsNoticeBannerContent: View {
         onOpenDevicesSettings: {}
     )
     .padding(.horizontal, 10)
-    .environment(\.wnCalloutPlacement, .sidebarRow)
     .frame(width: 300)
 }
 
@@ -81,6 +79,5 @@ struct PostLinkChatsNoticeBannerContent: View {
         onOpenDevicesSettings: {}
     )
     .padding(.horizontal, 10)
-    .environment(\.wnCalloutPlacement, .sidebarRow)
     .frame(width: 300)
 }
