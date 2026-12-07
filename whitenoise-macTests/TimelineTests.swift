@@ -7691,9 +7691,10 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(unpublished.canRetryDelivery(at: .now))
         let unpublishedKinds = MessageRowAction.all(for: unpublished, workspace: state).map(\.kind)
         #expect(unpublishedKinds.first == .retry)
-        // Everything a delivered row offers, and nothing withheld: the only difference between the
-        // two lists is the retry a failure earns.
-        #expect(unpublishedKinds.filter { $0 != .retry } == liveKinds)
+        // A publish failure earns Retry and cannot be forwarded. A convergence warning below
+        // belongs to a message other members may have received, so it keeps Forward.
+        #expect(liveKinds.contains(.forward))
+        #expect(unpublishedKinds.filter { $0 != .retry } == liveKinds.filter { $0 != .forward })
 
         #expect(invalidated.supportsChatActions)
         #expect(!invalidated.canRetryDelivery(at: .now))

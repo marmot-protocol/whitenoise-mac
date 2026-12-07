@@ -3588,6 +3588,11 @@ nonisolated struct MessageItem: Identifiable, Hashable {
         return deliveryIndicator(at: now) == .failed
     }
 
+    /// A failed outgoing send cannot be forwarded, including after its delivery deadline.
+    func isUndeliveredSend(at now: Date) -> Bool {
+        isOutgoing && deliveryIndicator(at: now) == .failed
+    }
+
     /// The core's own verdict that this send never left the device — the one invalidation that is
     /// a real send failure rather than convergence retiring a message some members may still have.
     nonisolated var isLocalPublishFailure: Bool {
@@ -3666,8 +3671,10 @@ nonisolated struct MessageItem: Identifiable, Hashable {
     /// Text, a captioned attachment and an attachment-only message all forward: the text goes out
     /// as text and every attachment through the destination's attachment send. Custom emoji drawn
     /// inline are not content attachments, so they never make an otherwise empty message forwardable.
-    var canForward: Bool {
-        isActionableChatBubble && (hasCopyableBody || !contentMediaAttachments.isEmpty)
+    var canForward: Bool { canForward(at: .now) }
+
+    func canForward(at now: Date) -> Bool {
+        isActionableChatBubble && (hasCopyableBody || !contentMediaAttachments.isEmpty) && !isUndeliveredSend(at: now)
     }
 
     var canEdit: Bool {
