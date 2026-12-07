@@ -82,8 +82,20 @@ import Testing
                 with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
                 windowNumber: host.window.windowNumber, context: nil, characters: "\r",
                 charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+        // Return activates the sheet's default Invite action. A second press while the first
+        // request is pending must not submit the staged recipient again.
+        runtime.groupMutationGateEnabled = true
+        defer { runtime.releaseGroupMutationGate() }
         try #require(host.window.performKeyEquivalent(with: submit))
-        try #require(await host.settle { !runtime.inviteMemberRefAttempts.isEmpty })
+        try #require(await host.settle { runtime.didReachGroupMutationGate && state.isInvitingGroupMember })
+        _ = host.window.performKeyEquivalent(with: submit)
+        runtime.releaseGroupMutationGate()
+        try #require(
+            await host.settle {
+                !state.isInvitingGroupMember
+                    && state.groupDetailsSnapshot?.members.contains { $0.id == candidate } == true
+            })
+        #expect(runtime.inviteMembersDetailedCallCount == 1)
         #expect(runtime.inviteMemberRefAttempts == [[candidate]])
     }
 }
