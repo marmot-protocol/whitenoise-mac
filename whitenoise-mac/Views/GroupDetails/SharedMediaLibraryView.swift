@@ -32,6 +32,7 @@ struct SharedMediaLibraryView: View {
     @Binding var category: SharedMediaLibraryCategory
     /// The focused page performs the current Escape action. The Back button always navigates.
     let onEscape: (() -> Void)?
+    let isViewerPresented: Bool
     @FocusState private var pageHasFocus: Bool
     let onBack: () -> Void
     let onOpenMedia: (SharedMediaViewerPresentation) -> Void
@@ -93,14 +94,18 @@ struct SharedMediaLibraryView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        // Focus belongs to the reading area. Back participates in the normal button traversal.
+        .focusable(interactions: .edit)
+        .focused($pageHasFocus)
         // The picker rests at the top of the page: tiles and rows scroll on beneath it and fade
         // out under the soft edge.
         .inspectorTopBar {
             SharedMediaLibraryHeader(category: $category, isLoading: model.isLoading && !model.items.isEmpty)
-                .focused($pageHasFocus)
         }
-        .onChange(of: onEscape != nil, initial: true) { _, canHandleEscape in
-            pageHasFocus = canHandleEscape
+        .onChange(of: isViewerPresented, initial: true) { _, showingViewer in
+            // Opening this page or returning from its own viewer is an intentional focus change.
+            // Sidebar selection, searches and draft updates must leave the current responder alone.
+            if !showingViewer, onEscape != nil { pageHasFocus = true }
         }
         .onExitCommand(perform: onEscape)
         .task(id: model.groupIdHex) {
