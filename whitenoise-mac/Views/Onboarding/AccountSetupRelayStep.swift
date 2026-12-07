@@ -129,7 +129,9 @@ private struct AccountSetupRelayOverview: View {
             }
 
             if let list = plan.addressList(defaultRelays: defaultRelays, searchRelays: MarmotClient.seedRelays) {
-                AccountSetupRelayAddressList(headerKey: list.headerKey, entries: list.entries)
+                AccountSetupRelayAddressList(
+                    headerKey: list.headerKey, entries: list.entries, isProposal: plan.proposal != nil
+                )
             }
 
             AccountSetupNoActionLines(step: step, snapshot: model.settledSnapshot)
@@ -385,23 +387,28 @@ private struct AccountSetupRelaySearchPane: View {
     }
 }
 
-/// A heading over the addresses a relay step shows. An address's uses are named under it only when
-/// the addresses differ; when every address has the same ones (read and write, almost always),
-/// nothing is said, since the heading already says what the list is for.
+/// A proposal shows every relay’s role before publication. Shared roles appear once in the
+/// proposal heading; mixed roles appear beside their addresses.
 struct AccountSetupRelayAddressList: View {
     @Environment(\.locale) private var locale
     let headerKey: String
     let entries: [AccountSetupRelayPlan.Entry]
+    let isProposal: Bool
 
     var body: some View {
         let sharedRoleKey = AccountSetupRelayPlan.sharedRoleKey(entries)
         VStack(alignment: .leading, spacing: 6) {
-            Text(L10n.string(headerKey, locale: locale))
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-                .accessibilityAddTraits(.isHeader)
-                // Over the addresses, as the onboarding field labels start over the typed text.
-                .padding(.leading, 12)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(L10n.string(headerKey, locale: locale))
+                    .font(.subheadline.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+                if isProposal, let sharedRoleKey {
+                    Text(L10n.string(sharedRoleKey, locale: locale))
+                        .font(.caption)
+                }
+            }
+            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+            .padding(.leading, 12)
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                     // Inset at the leading edge only, as the checklist's are, under the addresses.

@@ -485,8 +485,7 @@ struct AccountSetupDeviceStep: View {
                     AccountSetupStepButton(
                         titleKey: AccountSetupGuide.deviceActionKey(notice?.discovery),
                         model: model,
-                        active: $active,
-                        isDefault: true
+                        active: $active
                     ) { await model.acknowledgeSingleDevice() }
                 } else if step.actions.contains(.retry) {
                     AccountSetupStepButton(titleKey: "Try Again", model: model, active: $active, isDefault: true) {

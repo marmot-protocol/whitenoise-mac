@@ -246,7 +246,7 @@ struct AccountSetupRelayPlan: Equatable {
     }
 
     /// The use every listed address shares, as a catalog key, or nil when they differ or have
-    /// none. The list then says it once in its heading instead of under every address.
+    /// none. A proposal can then show the shared role without repeating it for every address.
     static func sharedRoleKey(_ entries: [Entry]) -> String? {
         guard let first = entries.first?.roleKey,
             entries.allSatisfy({ $0.roleKey == first })
