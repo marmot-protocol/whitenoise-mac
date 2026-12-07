@@ -6,12 +6,10 @@
 //  matches, a `GroupIds` window draws them, and Select All and bulk actions read the same query.
 //
 
-import AppKit
 import Foundation
 import MarmotKit
 import SwiftUI
 import Testing
-import Vision
 
 @testable import whitenoise_mac
 
@@ -57,18 +55,18 @@ struct ChatListSearchTests {
         #expect(await host.settle { messages.error != nil && chatSearch.phase == .ready })
         let failure = try #require(await host.settleDrawing { DrawnText.contains("Try Again", in: $0) })
         #expect(DrawnText.contains("Chat Design", in: failure))
-        host.click(at: try #require(sidebarTextPoint("Try Again", in: failure)))
+        host.click(at: try #require(DrawnText.center(of: "Again", in: failure)))
 
         #expect(await host.settle { messages.results == [hit] })
         let matches = try #require(await host.settleDrawing { DrawnText.contains("the sketch", in: $0) })
         #expect(DrawnText.contains("Chat Design", in: matches))
         #expect(DrawnText.contains("Plans", in: matches))
-        #expect(DrawnText.contains("You", in: matches))
+        #expect(DrawnText.contains("By: You", in: matches))
         #expect(attempts == ["review", "review"])
         workspace.searchText = "updated"
         #expect(await host.settle { attempts.last == "updated" && messages.isSearching })
         let previousMatches = try #require(await host.settleDrawing { DrawnText.contains("the sketch", in: $0) })
-        host.click(at: try #require(sidebarTextPoint("the sketch", in: previousMatches)))
+        host.click(at: try #require(DrawnText.center(of: "sketch", in: previousMatches)))
         #expect(await host.settle { opened != nil })
         #expect(opened?.0 == hit)
         #expect(opened?.1 == "review")
@@ -756,20 +754,4 @@ private func searchRuntime(groupIds: [String], isDirect: Bool = false) -> FakeMa
         runtime.installGroupDetailsRecord(GroupDetailsFfi(group: group, members: []))
     }
     return runtime
-}
-
-/// Locate the control in the offscreen drawing so the click goes through the ordinary list row.
-private func sidebarTextPoint(_ phrase: String, in drawing: NSBitmapImageRep) -> CGPoint? {
-    guard let image = drawing.cgImage else { return nil }
-    let request = VNRecognizeTextRequest()
-    request.usesLanguageCorrection = false
-    try? VNImageRequestHandler(cgImage: image).perform([request])
-    guard
-        let match = request.results?.first(where: {
-            $0.topCandidates(1).first?.string.localizedCaseInsensitiveContains(phrase) == true
-        })
-    else { return nil }
-    return CGPoint(
-        x: match.boundingBox.midX * CGFloat(image.width) / HostedViewWindow.scale,
-        y: (1 - match.boundingBox.midY) * CGFloat(image.height) / HostedViewWindow.scale)
 }

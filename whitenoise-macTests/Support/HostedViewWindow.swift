@@ -260,19 +260,41 @@ enum DrawnText {
     /// spaces. Vision's own result order is not reading order, so a phrase that wraps could
     /// otherwise come back with another line spliced into it.
     static func recognized(in rep: NSBitmapImageRep, level: VNRequestTextRecognitionLevel = .accurate) -> String {
-        guard let image = rep.cgImage else { return "" }
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = level
-        request.usesLanguageCorrection = false
-        try? VNImageRequestHandler(cgImage: image).perform([request])
         // Vision's boxes are normalized with the origin at the bottom left; a row is the band of
         // height one hundredth of the image its line's middle falls in.
-        let lines = (request.results ?? []).sorted { lhs, rhs in
+        let lines = observations(in: rep, level: level).sorted { lhs, rhs in
             let lhsRow = Int((1 - lhs.boundingBox.midY) * 100)
             let rhsRow = Int((1 - rhs.boundingBox.midY) * 100)
             return lhsRow != rhsRow ? lhsRow < rhsRow : lhs.boundingBox.minX < rhs.boundingBox.minX
         }
         return lines.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
+    }
+
+    /// The center of a recognized line containing the word, in the window's top-left coordinate space.
+    static func center(of word: String, in rep: NSBitmapImageRep) -> CGPoint? {
+        let target = normalized(word)
+        for level in [VNRequestTextRecognitionLevel.accurate, .fast] {
+            let hit = observations(in: rep, level: level).first { line in
+                line.topCandidates(1).first.map { normalized($0.string).contains(target) } == true
+            }
+            if let box = hit?.boundingBox {
+                return CGPoint(
+                    x: box.midX * CGFloat(rep.pixelsWide) / HostedViewWindow.scale,
+                    y: (1 - box.midY) * CGFloat(rep.pixelsHigh) / HostedViewWindow.scale)
+            }
+        }
+        return nil
+    }
+
+    private static func observations(in rep: NSBitmapImageRep, level: VNRequestTextRecognitionLevel)
+        -> [VNRecognizedTextObservation]
+    {
+        guard let image = rep.cgImage else { return [] }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = level
+        request.usesLanguageCorrection = false
+        try? VNImageRequestHandler(cgImage: image).perform([request])
+        return request.results ?? []
     }
 
     /// Vertical strokes that recognition swaps in 10-point type: CI's runner read "reviewed by
