@@ -580,6 +580,10 @@ final class WorkspaceState {
     var isExportingGroupTranscript = false
     var groupTranscriptExportTask: Task<Void, Never>?
     var groupTranscriptExportStatus: String?
+    /// True while the developer-section member list CSV is being built; further clicks are ignored.
+    var isCopyingGroupMemberList = false
+    /// "Copied" after a member list copy lands, cleared when group info opens, closes or copies again.
+    var groupMemberListCopyStatus: String?
     var mutatingGroupMemberId: String?
     var storageRootPath = MarmotClient.defaultStorageRootPath()
     var timelinePagingByChat: [String: TimelinePagingState] = [:]

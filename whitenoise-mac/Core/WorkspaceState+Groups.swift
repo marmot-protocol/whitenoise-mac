@@ -104,6 +104,7 @@ extension WorkspaceState {
         }
         groupInviteMemberQuery = ""
         groupTranscriptExportStatus = nil
+        groupMemberListCopyStatus = nil
         isGroupDetailsPresented = true
         // The chat info's groups in common belong to its own `GroupsInCommonViewModel`; the
         // workspace's list is the contact profile's, which slides in over this pane.
@@ -133,6 +134,7 @@ extension WorkspaceState {
         isArchivingGroup = false
         isExportingGroupTranscript = false
         groupTranscriptExportStatus = nil
+        groupMemberListCopyStatus = nil
     }
 
     func showContactDetails(
@@ -425,6 +427,44 @@ extension WorkspaceState {
             else { return }
             lastError = UserFacingError.message(for: error)
         }
+    }
+
+    /// Copies the open group's member list to the pasteboard as CSV (`GroupMemberListCSV`).
+    ///
+    /// The profiles come from the stored kind 0 (`userProfile`), not from `GroupMemberItem`'s
+    /// nickname-aware labels, and the text is built off the main actor. A click while a copy is
+    /// running is ignored, and the pasteboard is left alone if the window moved to another account
+    /// or group, or closed group info, while the text was being built.
+    func copySelectedGroupMemberList() async {
+        guard !isCopyingGroupMemberList,
+            let client,
+            let activeAccount,
+            let snapshot = groupDetailsSnapshot
+        else { return }
+
+        isCopyingGroupMemberList = true
+        groupMemberListCopyStatus = nil
+        defer { isCopyingGroupMemberList = false }
+
+        let accountId = activeAccount.id
+        let groupIdHex = snapshot.groupIdHex
+        let members = snapshot.members.map {
+            GroupMemberListMember(id: $0.id, npub: $0.npub, isAdmin: $0.isAdmin)
+        }
+
+        let csv = try? await FFIExecutor.run {
+            GroupMemberListCSV.csv(
+                members: members,
+                loadProfile: { try? client.userProfile(accountIdHex: $0) }
+            )
+        }
+        guard let csv,
+            activeAccountId == accountId,
+            isGroupDetailsPresented,
+            groupDetailsSnapshot?.groupIdHex == groupIdHex
+        else { return }
+        copyText(csv)
+        groupMemberListCopyStatus = L10n.string("Copied")
     }
 
     func reloadSelectedGroupDetails() async {

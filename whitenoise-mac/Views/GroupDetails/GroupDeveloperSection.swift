@@ -2,7 +2,7 @@
 //  GroupDeveloperSection.swift
 //  whitenoise-mac
 //
-//  Group info's developer-mode section: transcript export and the raw group state.
+//  Group info's developer-mode section: transcript export, member list copy and the raw group state.
 //
 
 import SwiftUI
@@ -36,6 +36,24 @@ struct GroupDeveloperSection: View {
                         workspace.cancelGroupTranscriptExport()
                     }
                 } else if let status = workspace.groupTranscriptExportStatus {
+                    Label(status, systemImage: "checkmark.circle")
+                        .font(.callout)
+                        .foregroundStyle(WNColor.intentionSuccessContent)
+                }
+            }
+
+            HStack(spacing: 10) {
+                Button {
+                    Task { await workspace.copySelectedGroupMemberList() }
+                } label: {
+                    Label(L10n.string("Copy Member List"), systemImage: "doc.on.doc")
+                }
+                .disabled(workspace.isCopyingGroupMemberList)
+
+                if workspace.isCopyingGroupMemberList {
+                    ProgressView()
+                        .controlSize(.small)
+                } else if let status = workspace.groupMemberListCopyStatus {
                     Label(status, systemImage: "checkmark.circle")
                         .font(.callout)
                         .foregroundStyle(WNColor.intentionSuccessContent)
