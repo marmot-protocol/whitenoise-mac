@@ -3561,7 +3561,7 @@ struct MediaTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func downloadMediaAttachmentsWritesEveryAttachmentAndReportsTheCount() async throws {
+    @Test func downloadMediaAttachmentsWritesEveryAttachmentAndReportsSuccess() async throws {
         let folder = try uniqueTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: folder) }
         let destination = FakeMediaDownloadDestination(storedURL: folder)
@@ -3575,13 +3575,10 @@ struct MediaTests: WorkspaceTestSupport {
             destination: destination
         )
 
-        await fixture.state.downloadMediaAttachments(
+        let saved = await fixture.state.downloadMediaAttachments(
             fixture.message.mediaAttachments, for: fixture.message)
 
-        let feedback = try #require(fixture.state.mediaDownloadFeedback)
-        #expect(feedback.savedCount == 2)
-        #expect(feedback.failedCount == 0)
-        #expect(!feedback.hasFailures)
+        #expect(saved == true)
         #expect(try Data(contentsOf: folder.appending(path: "photo.jpg")) == firstData)
         #expect(try Data(contentsOf: folder.appending(path: "notes.pdf")) == secondData)
         // An existing grant is used as-is: no panel, and nothing re-stored.
@@ -3589,8 +3586,6 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(destination.storeCallCount == 0)
         // The gesture releases its per-message lock, so the button re-enables.
         #expect(!fixture.state.isDownloadingMediaAttachments(for: fixture.message))
-        fixture.state.dismissMediaDownloadFeedback()
-        #expect(fixture.state.mediaDownloadFeedback == nil)
     }
 
     @MainActor
@@ -3636,12 +3631,11 @@ struct MediaTests: WorkspaceTestSupport {
             destination: destination
         )
 
-        await fixture.state.downloadMediaAttachments(
+        let saved = await fixture.state.downloadMediaAttachments(
             fixture.message.mediaAttachments, for: fixture.message)
 
         #expect(destination.pickCallCount == 1)
-        let feedback = try #require(fixture.state.mediaDownloadFeedback)
-        #expect(feedback.savedCount == 1)
+        #expect(saved == true)
     }
 
     @MainActor
@@ -3653,13 +3647,13 @@ struct MediaTests: WorkspaceTestSupport {
             destination: destination
         )
 
-        await fixture.state.downloadMediaAttachments(
+        let saved = await fixture.state.downloadMediaAttachments(
             fixture.message.mediaAttachments, for: fixture.message)
 
         #expect(destination.pickCallCount == 1)
         #expect(destination.storeCallCount == 0)
         // A cancelled panel is not a failure: no toast at all, not a "couldn't download" one.
-        #expect(fixture.state.mediaDownloadFeedback == nil)
+        #expect(saved == nil)
         #expect(!fixture.state.isDownloadingMediaAttachments(for: fixture.message))
     }
 
@@ -3682,7 +3676,7 @@ struct MediaTests: WorkspaceTestSupport {
             destination: destination
         )
 
-        await fixture.state.downloadMediaAttachments(
+        let saved = await fixture.state.downloadMediaAttachments(
             fixture.message.mediaAttachments, for: fixture.message)
 
         #expect(destination.suggestedFileNames == ["photo.jpg"])
@@ -3692,10 +3686,7 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(try Data(contentsOf: chosen) == payload)
         #expect(try folderContents(of: remembered).isEmpty)
         #expect(destination.storeCallCount == 0)
-        let feedback = try #require(fixture.state.mediaDownloadFeedback)
-        #expect(feedback.savedCount == 1)
-        #expect(feedback.savedFileURLs == [chosen])
-        fixture.state.dismissMediaDownloadFeedback()
+        #expect(saved == true)
     }
 
     @MainActor
@@ -3720,7 +3711,6 @@ struct MediaTests: WorkspaceTestSupport {
         await fixture.state.downloadMediaAttachments([attachment], for: fixture.message)
 
         #expect(destination.suggestedFileNames == ["notes.pdf"])
-        fixture.state.dismissMediaDownloadFeedback()
     }
 
     @MainActor
@@ -3744,11 +3734,10 @@ struct MediaTests: WorkspaceTestSupport {
 
         #expect(try Data(contentsOf: chosen) == payload)
         #expect(try folderContents(of: folder) == ["photo.jpg"])
-        fixture.state.dismissMediaDownloadFeedback()
     }
 
     @MainActor
-    @Test func cancellingTheSavePanelWritesNothingAndShowsNoToast() async throws {
+    @Test func cancellingTheSavePanelWritesNothingAndReturnsNoResult() async throws {
         let destination = FakeMediaDownloadDestination(alwaysAsks: true)
         destination.pickedFileURL = nil
         let fixture = await mediaDownloadFixture(
@@ -3756,11 +3745,11 @@ struct MediaTests: WorkspaceTestSupport {
             destination: destination
         )
 
-        await fixture.state.downloadMediaAttachments(
+        let saved = await fixture.state.downloadMediaAttachments(
             fixture.message.mediaAttachments, for: fixture.message)
 
         #expect(destination.suggestedFileNames == ["photo.jpg"])
-        #expect(fixture.state.mediaDownloadFeedback == nil)
+        #expect(saved == nil)
         #expect(!fixture.state.isDownloadingMediaAttachments(for: fixture.message))
     }
 
@@ -3782,7 +3771,7 @@ struct MediaTests: WorkspaceTestSupport {
             destination: destination
         )
 
-        await fixture.state.downloadMediaAttachments(
+        let saved = await fixture.state.downloadMediaAttachments(
             fixture.message.mediaAttachments, for: fixture.message)
 
         #expect(destination.pickCallCount == 1)
@@ -3791,15 +3780,12 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(destination.suggestedFileNames.isEmpty)
         #expect(destination.storeCallCount == 0)
         #expect(try folderContents(of: folder).sorted() == ["notes.pdf", "photo.jpg"])
-        let feedback = try #require(fixture.state.mediaDownloadFeedback)
-        #expect(
-            feedback.savedFileURLs.map(\.lastPathComponent).sorted() == ["notes.pdf", "photo.jpg"])
+        #expect(saved == true)
 
         await fixture.state.downloadMediaAttachments(
             fixture.message.mediaAttachments, for: fixture.message)
 
         #expect(destination.pickCallCount == 2)
-        fixture.state.dismissMediaDownloadFeedback()
     }
 
     @MainActor
@@ -3900,13 +3886,10 @@ struct MediaTests: WorkspaceTestSupport {
             destination: destination
         )
 
-        await fixture.state.downloadMediaAttachments(
+        let saved = await fixture.state.downloadMediaAttachments(
             fixture.message.mediaAttachments, for: fixture.message)
 
-        let feedback = try #require(fixture.state.mediaDownloadFeedback)
-        #expect(feedback.savedCount == 1)
-        #expect(feedback.failedCount == 1)
-        #expect(feedback.hasFailures)
+        #expect(saved == false)
         #expect(try Data(contentsOf: folder.appending(path: "photo.jpg")) == available)
         #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "gone.jpg").path))
     }
@@ -3924,12 +3907,10 @@ struct MediaTests: WorkspaceTestSupport {
             destination: destination
         )
 
-        await fixture.state.downloadMediaAttachments(
+        let saved = await fixture.state.downloadMediaAttachments(
             fixture.message.mediaAttachments, for: fixture.message)
 
-        let feedback = try #require(fixture.state.mediaDownloadFeedback)
-        #expect(feedback.savedCount == 0)
-        #expect(feedback.failedCount == 1)
+        #expect(saved == false)
     }
 
     @MainActor
@@ -3979,38 +3960,6 @@ struct MediaTests: WorkspaceTestSupport {
         await #expect(throws: (any Error).self) {
             try await MediaDownloadWriter.shared.write(Data([0x01]), fileName: "photo.jpg", into: blocked)
         }
-    }
-
-    @MainActor
-    @Test func downloadFeedbackAddsUpGesturesThatFinishWhileTheToastIsStillUp() async throws {
-        // The per-message lock does not stop two messages downloading at once, so a second gesture
-        // can finish while the first one's toast is still on screen. Replacing the count there
-        // would report one file when two were saved.
-        let destination = FakeMediaDownloadDestination()
-        let fixture = await mediaDownloadFixture(attachments: [], destination: destination)
-
-        let first = URL(filePath: "/tmp/first.jpg")
-        let second = URL(filePath: "/tmp/second.jpg")
-        let third = URL(filePath: "/tmp/third.jpg")
-        fixture.state.presentMediaDownloadFeedback(savedFileURLs: [first], failedCount: 0)
-        fixture.state.presentMediaDownloadFeedback(savedFileURLs: [second, third], failedCount: 1)
-
-        let feedback = try #require(fixture.state.mediaDownloadFeedback)
-        #expect(feedback.savedCount == 3)
-        #expect(feedback.failedCount == 1)
-        #expect(feedback.hasFailures)
-        // Show in Finder reveals every file the toast is counting, not just the latest gesture's.
-        #expect(feedback.savedFileURLs == [first, second, third])
-
-        // Once the toast is gone the next gesture starts a tally of its own, rather than inheriting
-        // counts for files the user has already been told about.
-        fixture.state.dismissMediaDownloadFeedback()
-        fixture.state.presentMediaDownloadFeedback(savedFileURLs: [first], failedCount: 0)
-
-        let afterDismissal = try #require(fixture.state.mediaDownloadFeedback)
-        #expect(afterDismissal.savedFileURLs == [first])
-        #expect(afterDismissal.failedCount == 0)
-        fixture.state.dismissMediaDownloadFeedback()
     }
 
     @MainActor
@@ -4121,14 +4070,12 @@ struct MediaTests: WorkspaceTestSupport {
 
         // Shortened only now, so the load already in flight keeps the default ceiling and stays
         // `.loading` — the state the download path has to wait out.
-        await MediaAttachmentDownloadConcurrency.$ffiDownloadTimeoutNanoseconds.withValue(20_000_000) {
+        let saved = await MediaAttachmentDownloadConcurrency.$ffiDownloadTimeoutNanoseconds.withValue(20_000_000) {
             await fixture.state.downloadMediaAttachments(
                 fixture.message.mediaAttachments, for: fixture.message)
         }
 
-        let feedback = try #require(fixture.state.mediaDownloadFeedback)
-        #expect(feedback.savedCount == 0)
-        #expect(feedback.failedCount == 1)
+        #expect(saved == false)
         #expect(!fixture.state.isDownloadingMediaAttachments(for: fixture.message))
     }
 
@@ -4139,11 +4086,11 @@ struct MediaTests: WorkspaceTestSupport {
         let destination = FakeMediaDownloadDestination(storedURL: folder)
         let fixture = await mediaDownloadFixture(attachments: [], destination: destination)
 
-        await fixture.state.downloadMediaAttachments([], for: fixture.message)
+        let saved = await fixture.state.downloadMediaAttachments([], for: fixture.message)
 
         // No attachments means no gesture at all — an empty toast would be noise, and the folder
         // panel must not open either.
-        #expect(fixture.state.mediaDownloadFeedback == nil)
+        #expect(saved == nil)
         #expect(destination.pickCallCount == 0)
         #expect(!fixture.message.canDownloadMediaAttachments)
     }

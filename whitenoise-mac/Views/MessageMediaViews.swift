@@ -3058,6 +3058,7 @@ struct MessageAudioAttachmentPlaceholder: View {
     let isOutgoing: Bool
     let accessibilityLabel: String
     var bars: [ComposerAudioWaveformBar] = ComposerAudioWaveformPresentation.fallbackPlaybackBars
+    var showsProgress = true
     var durationLabel: String = MediaDurationLabel.placeholder
     /// `nil` while the payload is still in flight; set once it has failed and can be retried.
     var retryAction: (() -> Void)?
@@ -3080,10 +3081,13 @@ struct MessageAudioAttachmentPlaceholder: View {
                     .buttonStyle(.plain)
                     .pointerStyle(.link)
                     .help(retryHelp)
-                } else {
+                } else if showsProgress {
                     ProgressView()
                         .controlSize(.small)
                         .tint(AttachmentRowPalette.content(isOutgoing: isOutgoing))
+                        .audioRowControlChrome(isOutgoing: isOutgoing)
+                } else {
+                    Image(systemName: "waveform")
                         .audioRowControlChrome(isOutgoing: isOutgoing)
                 }
             },

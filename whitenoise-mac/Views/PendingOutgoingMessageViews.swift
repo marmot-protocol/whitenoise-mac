@@ -101,10 +101,12 @@ struct PendingOutgoingMessageBubble: View {
             // button lands in (`inlineLoadingAudioAttachment`), which is where a listener already
             // looks. A large spinner floated over that single short row on top of it would be the
             // same send announced twice, and the dim would fade the inline one along with the row.
-            if let audio = message.inlineLoadingAudioAttachment {
+            ForEach(message.nonvisualAttachments.filter { $0.kind == .audio }) { audio in
                 PendingOutgoingAudioRow(
                     attachment: audio,
                     isFailed: message.state == .failed,
+                    showsProgress: audio.id == message.attachments.first?.id && message.visualAttachments.isEmpty
+                        && files.isEmpty,
                     onRetry: { workspace.retryPendingOutgoingMediaMessage(message.id) }
                 )
                 .background {
@@ -114,13 +116,15 @@ struct PendingOutgoingMessageBubble: View {
                             .padding(-4)
                     }
                 }
-            } else if isFilesOnly {
+            }
+
+            if isFilesOnly {
                 // Files alone, as the committed row: the shell hugs the widest file name or the
                 // caption, between the card's minimum and the album's width.
                 MessageBubbleColumn(
                     spacing: MessageReplyMediaLayout.outerInset, maxWidth: MessageVisualMediaGrid.width
                 ) {
-                    ForEach(message.nonvisualAttachments) { attachment in
+                    ForEach(files) { attachment in
                         PendingOutgoingMediaAttachmentRow(attachment: attachment)
                             // The committed card's width rule, so the bubble keeps its width when the send lands.
                             .frame(
@@ -145,7 +149,7 @@ struct PendingOutgoingMessageBubble: View {
                 .background {
                     BubbleBackground(polarity: .sent, isHighlighted: isMenuTarget)
                 }
-            } else {
+            } else if !message.visualAttachments.isEmpty || !message.caption.isEmpty {
                 // The committed row's media shell (M-197): media, then the caption on the text
                 // column, 6 pt in from the sent bubble's edge.
                 VStack(alignment: .leading, spacing: MessageReplyMediaLayout.outerInset) {
@@ -179,7 +183,7 @@ struct PendingOutgoingMessageBubble: View {
     }
 
     private var dimsForSend: Bool {
-        message.state.isInFlight && message.inlineLoadingAudioAttachment == nil
+        message.state.isInFlight && (!message.visualAttachments.isEmpty || !files.isEmpty)
     }
 
     /// The visual body of the bubble: the grid, then any audio/document rows. Never empty — a
@@ -197,7 +201,7 @@ struct PendingOutgoingMessageBubble: View {
                     .clipShape(.rect(cornerRadius: MessageReplyMediaLayout.innerCornerRadius, style: .continuous))
             }
 
-            ForEach(message.nonvisualAttachments) { attachment in
+            ForEach(files) { attachment in
                 PendingOutgoingMediaAttachmentRow(attachment: attachment)
             }
         }
@@ -212,10 +216,13 @@ struct PendingOutgoingMessageBubble: View {
         message.visualAttachments.filter { !($0.kind == .image && AttachmentGIF.isGIF(mediaType: $0.mediaType)) }
     }
 
+    private var files: [PendingMediaAttachment] {
+        message.nonvisualAttachments.filter { $0.kind == .file }
+    }
+
     /// Files and nothing visual, as the committed row's `MessageBubbleMedia.isFilesOnly`.
     private var isFilesOnly: Bool {
-        message.visualAttachments.isEmpty && !message.nonvisualAttachments.isEmpty
-            && message.nonvisualAttachments.allSatisfy { $0.kind == .file }
+        message.visualAttachments.isEmpty && !files.isEmpty
     }
 
     /// The shell's content width, as the committed row's `MessageBubbleMedia.shellWidth`.
@@ -398,6 +405,7 @@ private struct PendingOutgoingMediaTile: View {
 private struct PendingOutgoingAudioRow: View {
     let attachment: PendingMediaAttachment
     let isFailed: Bool
+    let showsProgress: Bool
     let onRetry: () -> Void
 
     var body: some View {
@@ -405,6 +413,7 @@ private struct PendingOutgoingAudioRow: View {
             isOutgoing: true,
             accessibilityLabel: isFailed ? L10n.string("Not delivered") : L10n.string("Sending"),
             bars: bars,
+            showsProgress: showsProgress,
             durationLabel: attachment.durationSeconds.map(MediaDurationLabel.string(for:))
                 ?? MediaDurationLabel.placeholder,
             retryAction: isFailed ? onRetry : nil,
@@ -421,11 +430,7 @@ private struct PendingOutgoingAudioRow: View {
     }
 }
 
-/// Document attachments, and audio travelling alongside them, which never enter the grid. Kept
-/// intentionally plain: the message is still going out, so there is nothing to play or reveal yet.
-///
-/// A recording never reaches here — it takes the composer over on its own, so it is always the
-/// message's only attachment and always renders as `PendingOutgoingAudioRow`.
+/// A file waiting to be published uses the same card as its delivered document.
 private struct PendingOutgoingMediaAttachmentRow: View {
     let attachment: PendingMediaAttachment
 
