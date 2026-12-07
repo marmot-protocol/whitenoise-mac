@@ -55,7 +55,7 @@ struct OnboardingSignUpView: View {
         @Bindable var workspace = workspace
 
         OnboardingScaffold(
-            exit: .back(cancel),
+            exit: .back(allowsShortcut: Self.canDismissWithEscape(workspace), cancel),
             maximumHeroToContentSpacing: OnboardingLayout.signUpHeroToContentSpacing
         ) {
             OnboardingSignUpAvatar()

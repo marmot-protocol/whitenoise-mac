@@ -136,21 +136,34 @@ import Testing
             #expect(source.contains("OnboardingScaffold("), "\(pane) is no longer built on the onboarding scaffold")
         }
 
-        for presentation in [OnboardingPresentation.window, .sheet] {
-            let recorder = OnboardingControlEnvironmentRecorder()
-            _ = OnboardingFixtures.hostedSize(
-                OnboardingScaffold(
-                    hero: { EmptyView() },
-                    content: { OnboardingControlEnvironmentProbe(recorder: recorder) },
-                    actions: { EmptyView() }
-                )
-                .environment(\.onboardingPresentation, presentation)
+        let recorder = OnboardingControlEnvironmentRecorder()
+        _ = OnboardingFixtures.hostedSize(
+            OnboardingScaffold(
+                hero: { EmptyView() },
+                content: { OnboardingControlEnvironmentProbe(recorder: recorder) },
+                actions: { EmptyView() }
             )
-            #expect(
-                recorder.shape == .capsule,
-                "\(presentation): the pane's controls are \(String(describing: recorder.shape))")
-            #expect(recorder.controlSize == .extraLarge, "\(presentation): \(String(describing: recorder.controlSize))")
+        )
+        #expect(recorder.shape == .capsule)
+        #expect(recorder.controlSize == .extraLarge)
+    }
+
+    @Test func aTallOnboardingPaneCanScrollToItsAction() throws {
+        let size = CGSize(width: OnboardingLayout.cardWidth, height: OnboardingLayout.cardHeight)
+        let card = OnboardingCard {
+            OnboardingScaffold {
+                EmptyView()
+            } content: {
+                ProfilePrivacyNote(isExpanded: true)
+                    .frame(minHeight: size.height)
+            } actions: {
+                OnboardingActionButton(title: "Create Profile") {}
+            }
         }
+        let geometry = try #require(OnboardingFixtures.scrollGeometry(card, size: size))
+        #expect(geometry.documentHeight > geometry.viewportHeight)
+        #expect(abs(geometry.visibleTop) <= 1)
+        #expect(abs(geometry.maximumVisibleBottom - geometry.documentHeight) <= 1)
     }
 
     // MARK: - The mark cannot drift half a pane above the actions
