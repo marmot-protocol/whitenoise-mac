@@ -3960,9 +3960,23 @@ struct GroupsTests: WorkspaceTestSupport {
 
         await state.prepareChatLeave(for: chat)
         let handoff = try #require(state.chatPendingAdminHandoff)
+        let host = HostedViewWindow(
+            ChatAdminHandoffSheet(target: handoff).environment(state).environment(SessionState()),
+            size: CGSize(width: 420, height: 350))
+        defer { host.close() }
         let successor = try #require(handoff.candidates.first)
+        let drawn = try #require(await host.steadyDrawing())
+        #expect(DrawnText.contains(successor.displayName, in: drawn))
+        #expect(DrawnText.contains(L10n.string("Make Admin & Leave"), in: drawn))
+        #expect(runtime.promotedAdminRef == nil)
 
-        await state.confirmChatAdminHandoff(handoff, successor: successor)
+        let enter = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: host.window.windowNumber, context: nil, characters: "\r",
+                charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+        #expect(host.window.performKeyEquivalent(with: enter))
+        try #require(await host.settle { runtime.leftGroupIdHex == chat.id && !state.hasInFlightGroupCommit })
 
         #expect(runtime.promotedAdminRef == "npub1alyce")
         #expect(runtime.groupMutationOrder == ["promote", "selfDemote", "leave"])

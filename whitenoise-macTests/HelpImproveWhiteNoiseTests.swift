@@ -206,7 +206,7 @@ import Vision
     }
 
     /// Done is strict: the decline was not recorded, so the sheet stays up with the error.
-    @Test func doneAfterAFailedDeclineLeavesTheSheetUp() async throws {
+    @Test func doneAfterAFailedDeclineStaysOpenAndCanRetry() async throws {
         let runtime = FakeMarmotRuntime(accounts: [])
         runtime.setUsageDiagnosticsConsentError = MarmotKitError.Io(details: "disk")
         let model = DiagnosticsSettingsViewModel(runtime: runtime)
@@ -224,6 +224,37 @@ import Vision
         // Give a wrongly-scheduled close the chance to land before asserting it did not.
         _ = await host.settle(timeout: .milliseconds(200)) { false }
         #expect(closeCount == 0)
+        #expect(runtime.usageSettings.decision == .acceptanceRequired)
+
+        runtime.setUsageDiagnosticsConsentError = nil
+        host.click(at: done)
+        try #require(await host.settle { closeCount == 1 })
+        #expect(runtime.usageSettings.decision == .declined)
+    }
+
+    @Test func onlyAFailedDoneOffersHeaderCloseAndPreservesThePendingReceipt() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.setUsageDiagnosticsConsentError = MarmotKitError.Io(details: "disk")
+        let model = DiagnosticsSettingsViewModel(runtime: runtime)
+        var closeCount = 0
+        let host = HostedViewWindow(
+            HelpImproveWhiteNoiseSheet(model: model, onClose: { closeCount += 1 }), size: Self.size)
+        defer { host.close() }
+
+        try #require(await host.settle { model.settings != nil && !model.isLoading })
+        await model.setEnabled(true)
+        try #require(model.error != nil)
+        let close = CGPoint(x: Self.size.width - 16 - 14, y: 12 + 14)
+        let drawn = try #require(await host.steadyDrawing())
+        host.click(at: close)
+        #expect(closeCount == 0)
+
+        let done = try #require(Self.center(ofLineContaining: "done", below: Self.size.height - 80, in: drawn))
+        host.click(at: done)
+        _ = try #require(await host.steadyDrawing())
+        #expect(closeCount == 0)
+        host.click(at: close)
+        try #require(await host.settle { closeCount == 1 })
         #expect(runtime.usageSettings.decision == .acceptanceRequired)
     }
 
