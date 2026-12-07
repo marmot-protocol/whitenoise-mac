@@ -2733,7 +2733,8 @@
         }
 
         /// The window MDK opens on a group with no messages yet.
-        private static func emptyConversationWindow(title: String, groupIdHex: String) -> ConversationWindowSnapshotFfi {
+        private static func emptyConversationWindow(title: String, groupIdHex: String) -> ConversationWindowSnapshotFfi
+        {
             ConversationWindowSnapshotFfi(
                 revision: ConversationWindowRevisionFfi(generation: "fake-\(groupIdHex)", sequence: 1),
                 header: ConversationHeaderFfi(

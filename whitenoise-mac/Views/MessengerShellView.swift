@@ -14,11 +14,6 @@ struct MessengerShellView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let settings: SettingsWindowCoordinator
-    /// True while a confirmed bulk message delete runs. Owned here, above the Settings/chat branch,
-    /// because opening Settings replaces the conversation and its toolbar, and the flag must outlive
-    /// them so Delete stays disabled until the batch finishes.
-    @State private var isDeletingMessageSelection = false
-
     private var sidebarVisibility: Binding<NavigationSplitViewVisibility> {
         Binding(
             get: { workspace.isChatListVisible ? .all : .detailOnly },
@@ -45,6 +40,7 @@ struct MessengerShellView: View {
     }
 
     var body: some View {
+        @Bindable var session = session
         Group {
             if workspace.showsMessengerChrome {
                 NavigationSplitView(columnVisibility: sidebarVisibility) {
@@ -110,8 +106,10 @@ struct MessengerShellView: View {
                             .id(scope.account.id)
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                         } else {
-                            DetailPaneView(settings: settings, isDeletingMessageSelection: $isDeletingMessageSelection)
-                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            DetailPaneView(
+                                settings: settings, isDeletingMessageSelection: $session.isDeletingMessageSelection
+                            )
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     }
                     .safeAreaInset(edge: .top, spacing: 0) {
@@ -122,7 +120,7 @@ struct MessengerShellView: View {
                     }
                 }
             } else {
-                DetailPaneView(settings: settings, isDeletingMessageSelection: $isDeletingMessageSelection)
+                DetailPaneView(settings: settings, isDeletingMessageSelection: $session.isDeletingMessageSelection)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .safeAreaInset(edge: .top, spacing: 0) {
                         if workspace.isOffline {

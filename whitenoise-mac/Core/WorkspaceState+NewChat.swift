@@ -684,11 +684,13 @@ extension WorkspaceState {
     ///
     /// `expectedAccountId`, when given, is the account the request was made under: if another
     /// account is active by the time this runs, nothing is created.
+    /// Returns the existing or newly opened chat ID so a caller can identify its own result.
+    @discardableResult
     func startDirectChat(
         with recipient: NewChatRecipient,
         reusingExisting: Bool = true,
         expectedAccountId: String? = nil
-    ) async {
+    ) async -> String? {
         if reusingExisting, let existing = existingDirectChat(peerAccountIdHex: recipient.accountIdHex) {
             // An archived chat comes back into the chat list first, as the chooser's open path
             // does, or the user lands in a chat the sidebar is not showing.
@@ -697,14 +699,14 @@ extension WorkspaceState {
                 // account's chat id under the next one.
                 let accountId = activeAccountId
                 guard await setChatArchived(existing.chat, archived: false), activeAccountId == accountId else {
-                    return
+                    return nil
                 }
             }
             selectChat(existing.chat)
-            return
+            return existing.id
         }
-        guard let client, let activeAccount, !isCreatingChat else { return }
-        if let expectedAccountId, activeAccount.id != expectedAccountId { return }
+        guard let client, let activeAccount, !isCreatingChat else { return nil }
+        if let expectedAccountId, activeAccount.id != expectedAccountId { return nil }
         lastError = nil
         startChatInvitePrompt = nil
         isCreatingChat = true
@@ -742,7 +744,7 @@ extension WorkspaceState {
                         initialAdmins: [memberRef]
                     )
                 )
-                guard activeAccountId == accountId else { return }
+                guard activeAccountId == accountId else { return nil }
                 // MDK creates nothing when the one member it was asked for is unavailable, and
                 // reports why in the outcomes rather than throwing.
                 guard let created = result.groupIdHex else {
@@ -751,16 +753,16 @@ extension WorkspaceState {
                         recipients: [recipient],
                         surface: .directChat
                     )
-                    return
+                    return nil
                 }
                 groupIdHex = created
             }
             await reloadChats(forceFreshSnapshot: true)
-            guard activeAccountId == accountId else { return }
+            guard activeAccountId == accountId else { return nil }
             // `startDirectConversation` may answer with an archived chat the lookup above did not
             // match to this peer. It comes back into the chat list first, as that path does.
             if let archived = archivedChatItem(accountId: accountId, chatId: groupIdHex) {
-                guard await setChatArchived(archived, archived: false), activeAccountId == accountId else { return }
+                guard await setChatArchived(archived, archived: false), activeAccountId == accountId else { return nil }
             }
             insertCreatedChatIfNeeded(
                 groupIdHex: groupIdHex,
@@ -773,9 +775,11 @@ extension WorkspaceState {
             closeNewChatComposer()
             beginTimelineInitialLoadIfNeeded(groupIdHex: groupIdHex)
             await loadMessages(groupIdHex: groupIdHex)
+            return groupIdHex
         } catch {
-            guard activeAccountId == accountId else { return }
+            guard activeAccountId == accountId else { return nil }
             applyChatCreationFailure(error, recipients: [recipient], surface: .directChat)
+            return nil
         }
     }
 

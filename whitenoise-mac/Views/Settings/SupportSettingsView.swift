@@ -156,7 +156,7 @@ private extension SupportChatSource {
             conversations: { (chats, []) },
             selectedChatId: { selectedChatId },
             selectChat: { _ in false },
-            startDirectChat: { _, _ in }
+            startDirectChat: { _, _ in nil }
         )
     }
 }

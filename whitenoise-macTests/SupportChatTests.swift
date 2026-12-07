@@ -55,7 +55,7 @@ struct SupportChatTests {
 
     /// Opening the page must not create the support chat or send anything: iOS creates it only on
     /// Start Chat. An archived support chat is opened where it is, not unarchived.
-    @Test func openingSupportNeverCreatesOrChangesAChat() async throws {
+    @Test func openingSupportSelectsAnArchivedChatWithoutCreatingOrUnarchivingIt() async throws {
         let (state, runtime, accountId) = try await Self.workspace()
         let source = SupportChatSource.workspace(state)
         let model = SupportChatViewModel(pubkey: Self.supportKey, runtime: runtime)
@@ -129,6 +129,34 @@ struct SupportChatTests {
         #expect(conversation.error == nil)
         #expect(conversation.snapshot?.messages.isEmpty == true)
         conversation.stop()
+
+        let account = try #require(state.activeAccount)
+        _ = state.removeChatFromList(chatId: "created-group", forAccountId: account.id)
+        #expect(model.supportChatId(from: source) == nil)
+    }
+
+    @Test(arguments: [false, true])
+    func aSelectionChangeDuringAFailedStartNeverMakesThatConversationSupport(leavesSupport: Bool) async throws {
+        let (state, runtime, accountId) = try await Self.workspace()
+        let project = Self.groupChat("project")
+        state.upsertChat(project, forAccountId: accountId)
+        let workspace = SupportChatSource.workspace(state)
+        let model = SupportChatViewModel(pubkey: Self.supportKey, runtime: runtime)
+        await model.resolveContact()
+        let source = SupportChatSource(
+            activeAccountId: workspace.activeAccountId, conversations: workspace.conversations,
+            selectedChatId: workspace.selectedChatId, selectChat: workspace.selectChat,
+            startDirectChat: { _, _ in
+                if leavesSupport { model.leave(from: workspace) }
+                state.selectChat(project)
+                return nil
+            })
+
+        await model.start(from: source)
+
+        #expect(state.selection == .chat(project.id))
+        #expect(model.supportChatId(from: source) == nil)
+        #expect(model.showsFailure == !leavesSupport)
     }
 
     /// A build without a support account shows the links alone instead of a chat that cannot start.
