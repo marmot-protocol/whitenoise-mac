@@ -161,6 +161,8 @@ private struct SharedMediaViewerWindowButtons: NSViewRepresentable {
         /// hiding the toolbar moved it.
         private weak var focusedResponder: NSResponder?
 
+        override var acceptsFirstResponder: Bool { wantsConcealed }
+
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
         override func viewDidMoveToWindow() {
@@ -189,6 +191,7 @@ private struct SharedMediaViewerWindowButtons: NSViewRepresentable {
         private func conceal(in window: NSWindow) {
             concealedWindow = window
             focusedResponder = window.firstResponder
+            window.makeFirstResponder(self)
             for type in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
                 guard let button = window.standardWindowButton(type), !button.isHidden else { continue }
                 button.isHidden = true
