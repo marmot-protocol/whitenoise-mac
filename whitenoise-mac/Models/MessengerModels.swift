@@ -175,7 +175,7 @@ nonisolated struct ChatItem: Identifiable, Hashable {
     /// image, or — for any chat built from a prepared row — MDK's retained copy of the avatar it
     /// selected, which for a direct chat is the peer's picture. The payload id is the content hash
     /// or asset reference, so decoded-image caching invalidates when the image is replaced.
-    let groupImagePayload: DownloadedMediaPayload?
+    private(set) var groupImagePayload: DownloadedMediaPayload?
     let groupImageHashHex: String?
     let unreadCount: Int
     /// Includes ordinary unread messages and the user's durable manual-unread reminder.
@@ -381,6 +381,14 @@ nonisolated struct ChatItem: Identifiable, Hashable {
     /// fields by hand reads as exhaustive but silently drops any field added to `ChatItem`
     /// later, and every one of them (unread counts, mute and membership state, the preview's
     /// attachment glyph) is row state a profile refresh has no business inventing.
+    /// This chat drawing `payload` as its avatar — the open conversation header's retained MDK
+    /// asset, for a chat whose row carried none. Copy-mutated so every other field survives.
+    nonisolated func replacingGroupImagePayload(_ payload: DownloadedMediaPayload) -> ChatItem {
+        var copy = self
+        copy.groupImagePayload = payload
+        return copy
+    }
+
     nonisolated func replacingPeerPresentation(
         displayName: String,
         publishedDisplayName: String?,
