@@ -387,8 +387,16 @@ private struct ComposerAttachmentPanelRow: View {
 @MainActor
 final class ComposerControlAnchor {
     weak var view: NSView?
+    private let primaryClicksOnly: Bool
 
-    func contains(_ event: NSEvent) -> Bool {
+    init(primaryClicksOnly: Bool = false) {
+        self.primaryClicksOnly = primaryClicksOnly
+    }
+
+    func handles(_ event: NSEvent) -> Bool {
+        // Message buttons have a separate contextual menu. The composer's controls retain
+        // their native handling of mouse events over the opener.
+        if primaryClicksOnly, event.type != .leftMouseDown || event.modifierFlags.contains(.control) { return false }
         guard let view, let window = view.window, event.window === window else { return false }
         return view.bounds.contains(view.convert(event.locationInWindow, from: nil))
     }

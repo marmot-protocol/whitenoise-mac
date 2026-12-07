@@ -695,7 +695,7 @@ struct MessageBubble: View {
     /// Whether the message collapses behind Read more, decided once per message value rather than
     /// on every hover pass (`MessageBodyCollapseMemo`).
     @State private var bodyCollapse = MessageBodyCollapseMemo()
-    @State private var reactionChipAnchor = ComposerControlAnchor()
+    @State private var reactionChipAnchor = ComposerControlAnchor(primaryClicksOnly: true)
     @State private var isReactionViewerPresented = false
     @State private var reactionViewerEmoji: String?
     /// Clock the delivery marker is resolved against, advanced once this row's send has been
@@ -3593,7 +3593,7 @@ struct MessageDebugMetadataView: View {
 struct MessageInlineActions: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.composerFocusRequester) private var composerFocusRequester
-    @State private var reactAnchor = ComposerControlAnchor()
+    @State private var reactAnchor = ComposerControlAnchor(primaryClicksOnly: true)
     /// Owned by the bubble, so an open popover outlives this strip being rebuilt. See
     /// `MessageInlineActionPresentation`.
     @Binding var presentation: MessageInlineActionPresentation
