@@ -150,9 +150,9 @@ struct ForwardingTests {
             )
         )
         let sentAt = Date.now
-        func outgoing(failed: Bool) -> MessageItem {
+        func outgoing(failed: Bool, confirmed: Bool = false) -> MessageItem {
             MessageItem(
-                id: "outgoing", senderName: "Me", body: "Caption", sentAt: sentAt,
+                id: "outgoing", recipientConfirmed: confirmed, senderName: "Me", body: "Caption", sentAt: sentAt,
                 invalidationStatus: failed ? MessageItem.localPublishFailedStatus : nil,
                 isOutgoing: true, mediaAttachments: [attachment]
             )
@@ -185,6 +185,7 @@ struct ForwardingTests {
         if whileConfirming {
             let files = try #require(model.unavailableFiles)
             #expect(files.canForwardRemainder)
+            try #require(await host.steadyDrawing() != nil)
             selected.message = outgoing(failed: true)
             model.forwardAvailableFiles()
             await model.waitUntilIdle()
@@ -193,10 +194,12 @@ struct ForwardingTests {
         #expect(model.phase == .choosing)
         #expect(model.skippedMessages.map(\.id) == ["outgoing"])
         #expect(model.messages.isEmpty)
+        try #require(await host.steadyDrawing() != nil)
 
         // A later confirmation updates the open picker. It still takes another destination
         // choice before the first forward is sent.
-        selected.message = outgoing(failed: false)
+        selected.message = outgoing(failed: false, confirmed: true)
+        #expect(selected.message.deliveryIndicator(at: .now) == .delivered)
         try #require(await host.settle { model.messages.map(\.id) == ["outgoing"] && model.skippedMessages.isEmpty })
         #expect(sends == 0 && model.phase == .choosing)
         model.forward(to: target)
