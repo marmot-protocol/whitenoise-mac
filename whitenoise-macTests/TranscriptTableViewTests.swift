@@ -111,6 +111,22 @@ struct TranscriptTableViewTests {
         #expect(harness.height(of: "row-22") == live)
     }
 
+    @Test func resizingAfterAPreviewLoadsKeepsItsHeight() throws {
+        let harness = TranscriptTableHarness(rows: TableTestRow.range(0..<80))
+        harness.request(.top(id: "row-20", inset: 0))
+        let id = "row-22"
+        let initialHeight = try #require(harness.height(of: id))
+
+        // Like a preview store, this content is visible to both the live cell and the sizing host.
+        harness.model.innerGrowth[id] = 120
+        harness.settle(until: { harness.height(of: id) == initialHeight + 120 })
+        #expect(harness.height(of: id) == initialHeight + 120)
+
+        harness.resize(width: 440)
+
+        #expect(harness.height(of: id) == initialHeight + 120)
+    }
+
     /// A row value change that does not resize the content (a delivery tick, a reaction count on
     /// another row's message, selection mode) must not swap a live cell's height for the sizing
     /// host's: the cell's natural height is unchanged, so it would never report the correction.

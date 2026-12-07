@@ -719,9 +719,9 @@ where Row.ID == String {
             }
             return
         }
-        heights[id] = CachedHeight(
-            row: cached.row, width: width, height: height,
-            hostHeight: cached.hostHeight, hostWidth: cached.hostWidth)
+        // A preview can grow in both the cell and the sizing host without changing the row value.
+        // On the next resize, measure both widths with that content before applying the difference.
+        heights[id] = CachedHeight(row: cached.row, width: width, height: height)
         // Next run-loop turn: outside the geometry callback that reported it, so the table does not
         // re-tile in the middle of SwiftUI's update. Every cell that reports in this turn is
         // re-heighted in that one pass, so a resize settles in one step rather than one row at a
