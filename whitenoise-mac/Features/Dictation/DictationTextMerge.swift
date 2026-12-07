@@ -24,15 +24,25 @@ nonisolated enum DictationTextMerge {
         let before = text.substring(to: range.location).last
         let after = text.substring(from: NSMaxRange(range)).first
         var result = dictated
-        if let before, !before.isWhitespace, needsSeparator(after: before, before: dictated) {
+        if let before, !before.isWhitespace, !isOpeningPunctuation(before),
+            needsSeparator(after: before, before: dictated)
+        {
             result = " " + result
         }
-        if let after, !after.isWhitespace, !after.isPunctuation, let last = dictated.last,
+        if let after, !after.isWhitespace, !after.isPunctuation || isOpeningPunctuation(after),
+            let last = dictated.last,
             needsSeparator(after: last, before: String(after))
         {
             result += " "
         }
         return result
+    }
+
+    private static func isOpeningPunctuation(_ character: Character) -> Bool {
+        switch character.unicodeScalars.first?.properties.generalCategory {
+        case .openPunctuation, .initialPunctuation: true
+        default: false
+        }
     }
 
     /// Scripts written without spaces (Chinese, Japanese) join directly.

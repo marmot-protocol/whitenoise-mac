@@ -829,11 +829,6 @@ private struct ConversationView: View {
     /// caret move and nothing redraws from it.
     @State private var composerCaret = ComposerCaretTracker()
     @State private var composerTextScroll = ComposerTextScroll()
-    /// The text each open edit loaded into the field, by draft, captured as the edit starts. Save
-    /// and Return compare against it, so an untouched edit stays unchanged even after its message
-    /// leaves the loaded window (the context's own quote shows names where the text has mention
-    /// tokens).
-    @State private var editBaselines: [WorkspaceState.ComposerDraftKey: EditBaseline] = [:]
     let chat: ChatItem
     let model: ConversationViewModel
     let chatListModel: ChatListViewModel
@@ -1513,27 +1508,12 @@ private struct ConversationView: View {
         // as the user moves to the sidebar, the way chat-list selection ends when the list goes.
         .onChange(of: workspace.isNewChatComposerVisible) { _, isVisible in
             if isVisible {
+                dismissAttachmentMenu()
                 isComposerEmojiPickerPresented = false
                 workspace.cancelMessageSelection()
             }
         }
-        .onChange(
-            of: EditBaseline.Key(
-                draftKey: workspace.selectedComposerDraftKey,
-                messageId: workspace.editingMessageContext?.targetMessageId
-            )
-        ) { old, new in
-            // Only an edit starting in the draft on screen: coming back to a chat whose edit is
-            // already open (and maybe typed in) keeps the baseline it started with.
-            guard old.draftKey == new.draftKey, let draftKey = new.draftKey else { return }
-            if let messageId = new.messageId {
-                if old.messageId != messageId {
-                    editBaselines[draftKey] = EditBaseline(messageId: messageId, text: workspace.draftText)
-                }
-            } else {
-                editBaselines[draftKey] = nil
-            }
-        }
+
     }
 
     private var composerOwnsEscape: Bool {
@@ -1932,6 +1912,9 @@ private struct ConversationView: View {
                 // Words spoken for one draft never land in another: starting or ending an edit
                 // swaps the draft, and a notice replacing the composer (a block, a removal,
                 // selection mode) takes the field away with the dictation still running.
+                .onChange(of: showsTextField) { _, visible in
+                    if !visible { cancelDictation(restoringDraft: false) }
+                }
                 .onChange(of: workspace.editingMessageContext?.targetMessageId) { _, _ in
                     cancelDictation(restoringDraft: false)
                 }
@@ -1987,7 +1970,13 @@ private struct ConversationView: View {
                 return
             }
             await workspace.finishVoiceRecording()
-            guard workspace.selectedComposerDraftKey == draftKey,
+            guard let liveChat = workspace.selectedChat,
+                ConversationFooterLayout.showsComposer(
+                    for: liveChat,
+                    isBlockedDirectPeer: liveChat.directPeerAccountIdHex.map {
+                        blockedUsersModel.isBlocked(accountID: $0)
+                    } ?? false),
+                workspace.selectedComposerDraftKey == draftKey,
                 workspace.stagedVoiceMessage?.fileName == recordingURL.lastPathComponent,
                 workspace.replyDraftContext?.targetMessageId == replyID,
                 workspace.pendingMediaAttachments.count == 1,
@@ -2227,18 +2216,11 @@ private struct ConversationView: View {
         )
     }
 
-    /// Whether an open edit would change its message; true when nothing is being edited. Compared
-    /// against the text the edit loaded into the field (its stable mention tokens included), as
-    /// captured when it started, whitespace trimmed as the send trims it. An edit this view did not
-    /// see start falls back to the loaded message, then to the quote the edit kept.
+    /// Compare the outgoing edit with the exact text the composer loaded at edit start, even if
+    /// that message has left the window or the user has visited a different chat.
     private func editHasChanges() -> Bool {
         guard let edit = workspace.editingMessageContext else { return true }
-        let baseline = workspace.selectedComposerDraftKey.flatMap { editBaselines[$0] }
-        let original =
-            baseline.flatMap { $0.messageId == edit.targetMessageId ? $0.text : nil }
-            ?? workspace.selectedMessages.last { $0.id == edit.targetMessageId }?.wireBody
-            ?? edit.originalBody
-        let originalText = original.trimmingCharacters(in: .whitespacesAndNewlines)
+        let originalText = edit.originalWireBody.trimmingCharacters(in: .whitespacesAndNewlines)
         let text = workspace.draftText
         let selections = workspace.composerMentionSelections
         if selections.isEmpty, text.trimmingCharacters(in: .whitespacesAndNewlines) == originalText { return false }
@@ -2439,17 +2421,6 @@ private struct ConversationView: View {
             )
         }
     }
-}
-
-/// The text an edit loaded into the composer, for telling whether it has been changed.
-private struct EditBaseline {
-    struct Key: Equatable {
-        let draftKey: WorkspaceState.ComposerDraftKey?
-        let messageId: String?
-    }
-
-    let messageId: String
-    let text: String
 }
 
 /// What the conversation footer shows and where, shared with the views that float beside it.

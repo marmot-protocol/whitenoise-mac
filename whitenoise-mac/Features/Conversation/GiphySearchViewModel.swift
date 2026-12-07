@@ -104,7 +104,7 @@ final class GiphySearchViewModel {
             } catch {
                 if Task.isCancelled || error is CancellationError {
                     // A later appearance owns the preview now; let it start over.
-                    previews[result.id] = nil
+                    if previews[result.id] == .loading { previews[result.id] = nil }
                 } else {
                     // Transient: a smaller rendition is no likelier to download.
                     previews[result.id] = .failed

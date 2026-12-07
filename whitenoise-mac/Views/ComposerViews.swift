@@ -2519,7 +2519,7 @@ private enum ComposerContextCardMetrics {
             context: MessageEditContext(
                 targetMessageId: "msg-2",
                 senderName: "You",
-                originalBody: "Typo in the earlier note",
+                originalWireBody: "Typo in the earlier note",
                 preservedDraft: "",
                 preservedMentionSelections: [],
                 preservedReplyContext: nil,
@@ -2556,7 +2556,7 @@ private enum ComposerContextCardMetrics {
                 editing: MessageEditContext(
                     targetMessageId: "msg-2",
                     senderName: "You",
-                    originalBody: "Typo in the earlier note",
+                    originalWireBody: "Typo in the earlier note",
                     preservedDraft: "",
                     preservedMentionSelections: [],
                     preservedReplyContext: nil,

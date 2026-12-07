@@ -46,6 +46,19 @@ struct DictationValueTests {
             DictationTextMerge.insertion(of: "there", into: "Hi", replacing: NSRange(location: 5, length: 0)) == nil)
     }
 
+    @Test func dictatedWordsRespectOpeningAndClosingPunctuationAtTheCaret() {
+        for (draft, caret, dictated, expected) in [
+            ("Meet ()", 6, "Alice", "Meet (Alice)"),
+            ("Meet (near the gate)", 5, "outside", "Meet outside (near the gate)"),
+            ("Meet “”", 6, "Alice", "Meet “Alice”"),
+            ("Meet “later”", 5, "again", "Meet again “later”"),
+        ] {
+            let range = NSRange(location: caret, length: 0)
+            let inserted = DictationTextMerge.insertion(of: dictated, into: draft, replacing: range)
+            #expect(inserted.map { (draft as NSString).replacingCharacters(in: range, with: $0) } == expected)
+        }
+    }
+
     @Test func preferredLanguagesComeBeforeKeyboardsAndRepeatsAreDropped() {
         let candidates = DictationLocalePolicy.candidateIdentifiers(
             preferredLanguages: ["es-CL", "en-US"],

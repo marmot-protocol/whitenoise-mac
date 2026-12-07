@@ -6206,17 +6206,25 @@ struct TimelineTests: WorkspaceTestSupport {
         )
         state.startReply(to: preservedReplyTarget)
         state.draftText = "Preserved draft"
+        let originalWireText = "Hi nostr:npub1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq0l5v8"
         state.startEditingMessage(
             MessageItem(
                 id: "message-to-edit",
                 senderName: "You",
-                body: "Original text",
+                body: "Hi @Alex",
+                wireBody: originalWireText,
                 sentAt: Date(timeIntervalSince1970: 1_700_000_000),
                 isOutgoing: true
             ))
 
         #expect(state.editingMessageContext?.targetMessageId == "message-to-edit")
-        #expect(state.draftText == "Original text")
+        #expect(state.draftText == originalWireText)
+        let originalChat = state.selection
+        state.selection = nil
+        #expect(state.editingMessageContext == nil)
+        state.selection = originalChat
+        #expect(state.editingMessageContext?.originalWireBody == originalWireText)
+        #expect(state.draftText == originalWireText)
         #expect(state.replyDraftContext == nil)
 
         state.startEditingMessage(
@@ -6229,7 +6237,7 @@ struct TimelineTests: WorkspaceTestSupport {
             ))
 
         #expect(state.editingMessageContext?.targetMessageId == "message-to-edit")
-        #expect(state.draftText == "Original text")
+        #expect(state.draftText == originalWireText)
 
         state.draftText = "Updated text"
         await state.sendDraft()
