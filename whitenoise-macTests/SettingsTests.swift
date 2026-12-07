@@ -3662,8 +3662,16 @@ struct SettingsTests: WorkspaceTestSupport {
         #expect(!completed)
         #expect(model.settings.nip65.contains(relay))
         #expect(!model.settings.inbox.contains(relay))
-        #expect(sheetError == .unavailable(UserFacingError.message(for: failure)))
+        #expect(sheetError == .unavailable(L10n.string("Relay update failed")))
         #expect(model.error == nil)
+
+        // A different relay can fail before the original partial publication is retried.
+        runtime.relayPublishErrors = [.profile: MarmotKitError.StorageFull]
+        let otherAdded = await model.addRelay("wss://second.example", roles: [.profile, .inbox]) {
+            sheetError = $0
+        }
+        #expect(!otherAdded)
+        #expect(sheetError == .unavailable(UserFacingError.message(for: MarmotKitError.StorageFull)))
 
         // Inbox is available again. Profile already succeeded and cannot be reached this time.
         runtime.relayPublishErrors = [.profile: failure]
