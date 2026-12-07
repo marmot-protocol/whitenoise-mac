@@ -1962,6 +1962,7 @@ private struct ConversationView: View {
             return { workspace.cancelEditingMessage() }
         }
         if workspace.replyDraftContext != nil {
+            guard !workspace.isSending else { return nil }
             return { workspace.cancelReply() }
         }
         if workspace.isRecordingVoiceMessage {
@@ -2323,6 +2324,7 @@ private struct GroupDetailsPane: View {
                     model: attachmentModel,
                     category: $sharedMediaCategory,
                     onEscape: libraryEscapeAction,
+                    isViewerPresented: isViewerPresented,
                     onBack: { isSharedMediaLibraryPresented = false },
                     onOpenMedia: onOpenSharedMediaViewer
                 )
