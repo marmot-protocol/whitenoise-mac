@@ -1754,11 +1754,14 @@ struct PureValueTests {
         settingsWindow.key = true
         SettingsWindowIdentity.window = settingsWindow
         defer { SettingsWindowIdentity.window = nil }
+        let settingsCaret = NSRange(location: 1, length: 0)
+        textView.setSelectedRange(settingsCaret)
         requester.request()
         coordinator.scheduleFocus(requester.requestID, in: textView)
         await drainMainQueue()
         #expect(window.firstResponder !== textView)
         #expect(requester.requestID == nil)
+        #expect(textView.selectedRange() == settingsCaret)
         settingsWindow.key = false
 
         // Crop is presented from the profile-picture sheet. A completed chat action cannot
@@ -1768,11 +1771,14 @@ struct PureValueTests {
         settingsWindow.testSheet = picker
         picker.testSheet = crop
         crop.key = true
+        let cropCaret = NSRange(location: 3, length: 0)
+        textView.setSelectedRange(cropCaret)
         requester.request()
         coordinator.scheduleFocus(requester.requestID, in: textView)
         await drainMainQueue()
         #expect(window.firstResponder !== textView)
         #expect(requester.requestID == nil)
+        #expect(textView.selectedRange() == cropCaret)
         crop.key = false
 
         // A fresh request (Reply clicked again) focuses again.
