@@ -160,11 +160,6 @@ struct MessengerShellView: View {
                 )
             }
         )
-        .onChange(of: settings.isPresented) { _, presented in
-            if presented {
-                workspace.isChatListVisible = true
-            }
-        }
         .onChange(of: workspace.showsMessengerChrome) { _, shows in
             if !shows { session.accountScope?.globalMessageSearch.dismiss() }
         }

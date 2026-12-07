@@ -1224,7 +1224,6 @@ extension WorkspaceState {
         invalidateNotificationSettingsOperations()
         selection = nil
         invalidateSidebarMessageSearch(clearQuery: true)
-        isChatListVisible = true
         clearAllComposerDrafts()
         clearAllHiddenMessages()
         clearAllPinnedChats()

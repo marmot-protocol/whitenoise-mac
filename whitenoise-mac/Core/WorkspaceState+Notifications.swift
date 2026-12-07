@@ -176,7 +176,6 @@ extension WorkspaceState {
             leaveActiveConversation()
         }
         selection = .chat(groupIdHex)
-        isChatListVisible = true
         if !switchedAccounts {
             closeNewChatComposer()
             pruneMessageCache(keeping: groupIdHex)
