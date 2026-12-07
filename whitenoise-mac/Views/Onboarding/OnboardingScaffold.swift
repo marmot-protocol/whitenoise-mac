@@ -171,19 +171,13 @@ extension EnvironmentValues {
 /// they swap.
 private struct OnboardingCardScroll<Content: View>: View {
     @ViewBuilder let content: () -> Content
-    @State private var viewportHeight: CGFloat = 0
-
     var body: some View {
         ScrollView {
             content()
-                .frame(maxWidth: .infinity, minHeight: viewportHeight)
+                .frame(maxWidth: .infinity)
         }
+        .defaultScrollAnchor(.center, for: .alignment)
         .scrollBounceBehavior(.basedOnSize)
-        .onGeometryChange(for: CGFloat.self) {
-            $0.size.height
-        } action: {
-            viewportHeight = $0
-        }
     }
 }
 

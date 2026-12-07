@@ -161,7 +161,7 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
     }
 
     static func dismantleNSView(_ view: WindowView, coordinator: ()) {
-        view.restore()
+        view.detach()
     }
 
     final class WindowView: NSView {
@@ -169,7 +169,7 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
             didSet { if cardSize != oldValue { fitWindow() } }
         }
         private var saved: Saved?
-        private var resizeObserver: NSObjectProtocol?
+        private weak var observedWindow: NSWindow?
 
         private struct Saved {
             weak var window: NSWindow?
@@ -182,7 +182,23 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            guard let window, saved == nil else { return }
+            guard observedWindow !== window else { return }
+            detach()
+            guard let window else { return }
+            observedWindow = window
+            let center = NotificationCenter.default
+            center.addObserver(
+                self, selector: #selector(refitIfResized(_:)), name: NSWindow.didResizeNotification, object: window)
+            center.addObserver(
+                self, selector: #selector(restore(_:)), name: NSWindow.willEnterFullScreenNotification, object: window)
+            center.addObserver(
+                self, selector: #selector(applyWindowStyle(_:)), name: NSWindow.didExitFullScreenNotification,
+                object: window)
+            applyWindowStyle()
+        }
+
+        @objc private func applyWindowStyle(_ notification: Notification? = nil) {
+            guard let window, saved == nil, !window.styleMask.contains(.fullScreen) else { return }
             saved = Saved(
                 window: window,
                 frame: window.frame,
@@ -198,17 +214,9 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
             window.isMovableByWindowBackground = true
             setTrafficLightsHidden(true, in: window)
             fitWindow()
-            // Anything that resizes the window while it is the card (state restoration, a launch
-            // argument, a late layout pass) is undone, so the window cannot end up a large blank
-            // window with the card drawn in its middle.
-            resizeObserver = NotificationCenter.default.addObserver(
-                forName: NSWindow.didResizeNotification, object: window, queue: .main
-            ) { [weak self] _ in
-                MainActor.assumeIsolated { self?.refitIfResized() }
-            }
         }
 
-        private func refitIfResized() {
+        @objc private func refitIfResized(_ notification: Notification? = nil) {
             guard saved != nil, let window, cardSize.width > 0, window.frame.size != cardSize else { return }
             fitWindow()
         }
@@ -217,25 +225,37 @@ private struct OnboardingCardWindowAccessor: NSViewRepresentable {
         /// card's own size: with a full-size content view the card runs under the hidden title bar,
         /// so no title bar height is added.
         private func fitWindow() {
-            guard let window, cardSize.width > 0, cardSize.height > 0 else { return }
+            guard saved != nil, let window, !window.styleMask.contains(.fullScreen),
+                cardSize.width > 0, cardSize.height > 0
+            else { return }
             let old = window.frame
             let origin = NSPoint(x: old.midX - cardSize.width / 2, y: old.midY - cardSize.height / 2)
             window.setFrame(NSRect(origin: origin, size: cardSize), display: true, animate: false)
             window.invalidateShadow()
         }
 
-        func restore() {
+        func detach() {
+            if let observedWindow {
+                NotificationCenter.default.removeObserver(self, name: nil, object: observedWindow)
+            }
+            observedWindow = nil
+            restore()
+        }
+
+        @objc private func restore(_ notification: Notification? = nil) {
             guard let saved, let window = saved.window else { return }
             self.saved = nil
-            if let resizeObserver { NotificationCenter.default.removeObserver(resizeObserver) }
-            resizeObserver = nil
-            window.styleMask = saved.styleMask
+            // Restore only the two flags the card owns. AppKit owns Full Screen and its transitions.
+            let ownedStyle: NSWindow.StyleMask = [.fullSizeContentView, .resizable]
+            window.styleMask = window.styleMask.subtracting(ownedStyle).union(saved.styleMask.intersection(ownedStyle))
             window.titlebarAppearsTransparent = saved.titlebarAppearsTransparent
             window.titleVisibility = saved.titleVisibility
             window.isMovableByWindowBackground = saved.isMovableByWindowBackground
             setTrafficLightsHidden(false, in: window)
             // The messenger opens at the size and place the window had before the card.
-            window.setFrame(saved.frame, display: true, animate: false)
+            if !window.styleMask.contains(.fullScreen) {
+                window.setFrame(saved.frame, display: true, animate: false)
+            }
             window.invalidateShadow()
         }
 
