@@ -201,7 +201,8 @@ extension WorkspaceState {
     /// the "Name: message" line of every chat they last spoke in, and splitting them would walk the
     /// chat list twice and bump its generation twice. The title match is on
     /// `directPeerAccountIdHex`, which is nil for a group, so it never catches one; the preview
-    /// match is on the last sender, which can be any row.
+    /// match is on the last sender, or on the actor or subject of a group-system line ("Alice
+    /// made Bob an admin"), which can be any row.
     private func relabelChatRows(forAccountId accountId: String, contactAccountIdHex: String, nickname: String?) {
         // Returns nil when nothing moved, so an unrelated contact's nickname never churns the
         // chat-list generation (and with it the memoized sidebar filter).
@@ -268,8 +269,9 @@ extension WorkspaceState {
     /// Every materialized window is relabeled, not just the selected chat's, for the reason
     /// `relabelTimelineSenders` does the same: a background window would otherwise keep the stale
     /// label until it is next projected. A chat-list preview's mention tokens are baked the same
-    /// way and re-resolve on the row's next update — its attribution prefix, the part of that line
-    /// a rename is visibly about, is patched immediately by `relabelChatRows` — and every other
+    /// way and re-resolve on the row's next update — its attribution prefix, or the names in a
+    /// group-system line, the part of that line a rename is visibly about, is patched immediately
+    /// by `relabelChatRows` — and every other
     /// group's `mentionNamesCache` entry is stamped with the nickname set, so it rebuilds against
     /// the new label whenever it is next read.
     private func relabelTimelineMentions(ofContactAccountIdHex contact: String) {
