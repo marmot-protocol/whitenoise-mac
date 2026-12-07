@@ -34,11 +34,13 @@ struct MessageForwardSheet: View {
                                     LabeledContent {
                                         Text(message.sentAt, style: .time)
                                     } label: {
-                                        Text(
-                                            message.isDeleted
-                                                ? L10n.string("Message deleted") : message.replyPreviewText
-                                        )
-                                        .lineLimit(1)
+                                        if let current = message.current {
+                                            Text(
+                                                current.isDeleted
+                                                    ? L10n.string("Message deleted") : current.replyPreviewText
+                                            )
+                                            .lineLimit(1)
+                                        }
                                         Text(message.senderName)
                                     }
                                 }
