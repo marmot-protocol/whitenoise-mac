@@ -96,7 +96,9 @@ final class SidebarGlobalSearchViewModel {
     /// Puts the covering search away so the composer and its draft are back in view (New Chat,
     /// ⌘N or a profile link while `⇧⌘F` covers the composer). The draft itself is never touched.
     static func uncoverComposer(in workspace: WorkspaceState, globalSearch: SidebarGlobalSearchViewModel?) {
-        guard let globalSearch, globalSearch.coversComposer else { return }
+        // Opening a result closes the composer and clears its draft fields. Those changes can
+        // arrive before the sidebar observes the close; keep the search beside the opened chat.
+        guard workspace.isNewChatComposerVisible, let globalSearch, globalSearch.coversComposer else { return }
         workspace.searchText = ""
         globalSearch.dismiss()
     }

@@ -144,6 +144,27 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         #expect(workspace.groupDraftRetentionSecs == 86_400)
     }
 
+    @Test func closingACoveredDraftKeepsSidebarSearchAtItsQuery() throws {
+        let workspace = WorkspaceState.preview()
+        let chat = try #require(workspace.activeChats.first)
+        workspace.showNewChat()
+        workspace.newChatQuery = "Alex"
+        workspace.searchText = "release"
+        let search = SidebarGlobalSearchViewModel(debounce: .zero)
+        SidebarGlobalSearchViewModel.open(in: workspace, globalSearch: search)
+
+        workspace.selectChat(chat)
+        #expect(!workspace.isNewChatComposerVisible)
+        #expect(workspace.newChatQuery.isEmpty)
+        // The cleared draft can notify the sidebar before it observes the composer closing.
+        SidebarGlobalSearchViewModel.uncoverComposer(in: workspace, globalSearch: search)
+        search.releaseComposerCover()
+
+        #expect(search.isActive)
+        #expect(search.query == "release")
+        #expect(workspace.searchText == "release")
+    }
+
     // MARK: - #1043: Search highlight contrast, ⌘E selection extraction, sidebar global search
 
     @Test func searchMatchHighlightIsLegibleOnBothBubblePolaritiesInLightAndDark() throws {
