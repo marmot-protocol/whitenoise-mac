@@ -376,6 +376,7 @@ struct RetainedMediaTile: View {
     ) async -> NSImage? {
         guard let url = await playbackFileURL(payload: payload, reference: reference) else { return nil }
         defer { MessageMediaPlaybackFileStore.remove(at: url) }
+        guard !Task.isCancelled else { return nil }
         return await RetainedVideoPoster.firstFrame(of: url, maxPixelSize: maxPixelSize)
     }
 

@@ -11,21 +11,26 @@
 import AppKit
 import SwiftUI
 
-/// The inspector binding and the transcript must see the same transition. Hide the native item
-/// first, including when message selection temporarily hides a still-requested profile. A quick
-/// return to it can then begin only from the fully expanded transcript.
+/// The binding and transcript share the shown state. A temporary hide finishes laying out the
+/// native split before a quick return can narrow the transcript again.
 @MainActor
 @Observable
 final class ConversationInspectorPresentation {
     private(set) var isShown = false
     @ObservationIgnored private var reveal: DispatchWorkItem?
 
+    /// AppKit can report the last collapse while a fresh reveal is waiting for its turn.
+    func dismissVisibleInspector(in window: NSWindow?, workspace: WorkspaceState) {
+        guard isShown else { return }
+        InspectorCollapse.closeChatInfo(in: window, workspace: workspace)
+    }
+
     func update(from wasWanted: Bool, to wants: Bool, in window: NSWindow?) {
         reveal?.cancel()
         reveal = nil
         guard wants else {
-            if wasWanted { InspectorCollapse.collapseNow(in: window) }
             isShown = false
+            if wasWanted { InspectorCollapse.collapseNow(in: window) }
             return
         }
         guard !wasWanted else {
