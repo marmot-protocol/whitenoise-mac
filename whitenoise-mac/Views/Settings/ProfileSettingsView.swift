@@ -201,8 +201,6 @@ private struct VerifiedNostrAddressSealContent: View {
     }
 }
 
-/// Profile actions appear below the form while settings load or the draft has edits.
-/// The footer trails the controls. Cancel is neutral and Save uses the primary tier.
 struct ProfileEditingActions: View {
     @Environment(WorkspaceState.self) private var workspace
 
