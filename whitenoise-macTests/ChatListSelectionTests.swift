@@ -28,15 +28,6 @@ struct ChatListSelectionTests {
         #expect(!ChatListSelection.bulkMuteMutes(mutedFlags: [true, true]))
     }
 
-    @Test func toggleAllSelectsEveryVisibleChatThenClears() {
-        let visible: Set<String> = ["a", "b", "c"]
-        let all = ChatListSelection.togglingAll(["a"], visibleIds: visible)
-        #expect(all == visible)
-        #expect(ChatListSelection.allSelected(all, visibleIds: visible))
-        #expect(ChatListSelection.togglingAll(all, visibleIds: visible).isEmpty)
-        #expect(!ChatListSelection.allSelected([], visibleIds: []))
-    }
-
     @Test func reconcileDropsChatsThatLeftTheVisibleList() {
         #expect(ChatListSelection.reconcile(["a", "b"], visibleIds: ["b", "c"]) == ["b"])
     }
@@ -140,48 +131,8 @@ struct ChatListSelectionTests {
         // The range runs from the last clicked row ("a"), as in Finder.
         model.extend(to: "c")
         #expect(model.selectedIds == ["a", "b", "c"])
-        #expect(model.allSelected)
-
-        model.toggleAll()
-        #expect(model.selectedIds.isEmpty)
-        model.toggleAll()
-        #expect(model.allSelected)
-
         model.end()
         #expect(!model.isActive)
-    }
-
-    @MainActor
-    @Test func selectAllRowReportsItsStateAndSelectsOrClearsOutright() {
-        let model = ChatListSelectionViewModel(accountRef: "account", runtime: nil)
-        model.updateVisibleChats(["a", "b", "c"])
-
-        model.begin(with: "a")
-        #expect(model.selectAllState == .partial)
-
-        model.selectAll()
-        #expect(model.selectedIds == ["a", "b", "c"])
-        #expect(model.selectAllState == .all)
-
-        // Deselect All clears the selection but keeps selection mode, so the next click picks.
-        model.deselectAll()
-        #expect(model.selectedIds.isEmpty)
-        #expect(model.isActive)
-        #expect(model.selectAllState == .empty)
-
-        // The checkbox goes from empty or partial to all, and from all back to empty.
-        model.toggleAll()
-        #expect(model.selectAllState == .all)
-        model.toggle("b")
-        model.toggleAll()
-        #expect(model.selectAllState == .all)
-        model.toggleAll()
-        #expect(model.selectAllState == .empty)
-
-        // Outside selection mode neither does anything.
-        model.end()
-        model.selectAll()
-        #expect(model.selectedIds.isEmpty)
     }
 
     @MainActor
@@ -484,9 +435,8 @@ struct ChatListSelectionTests {
         await model.viewIdsTask?.value
 
         #expect(model.viewIds == ["a", "b", "c", "d"])
-        model.toggleAll()
+        model.selectAll()
         #expect(model.selectedIds == ["a", "b", "c", "d"])
-        #expect(model.allSelected)
         #expect(model.orderedSelection == ["a", "b", "c", "d"])
 
         // Paging the window does not shed chats that scrolled out of it.
@@ -503,7 +453,7 @@ struct ChatListSelectionTests {
         model.updateVisibleChats(["a"], query: ChatListSearchQuery.unfiltered(.chats), isWindowed: true)
 
         model.begin(with: "a")
-        model.toggleAll()
+        model.selectAll()
         #expect(model.selectedIds == ["a"])
 
         await model.viewIdsTask?.value
@@ -635,7 +585,7 @@ struct ChatListSelectionTests {
         await selection.viewIdsTask?.value
 
         #expect(selection.selectedIds == Set(drawn))
-        #expect(selection.allSelected)
+        #expect(selection.selectableIds == drawn)
     }
 
     @MainActor
@@ -788,7 +738,7 @@ extension ChatListSelectionTests {
         let chats = ["a", "b", "c"].map { selectionChat($0, selfMembership: .left) }
         model.updateVisibleChats(chats.map(\.id), query: ChatListSearchQuery.unfiltered(.left))
         model.begin(with: "a")
-        model.toggleAll()
+        model.selectAll()
         #expect(model.requestDelete(chats))
         let confirmation = try #require(model.pendingDelete)
 

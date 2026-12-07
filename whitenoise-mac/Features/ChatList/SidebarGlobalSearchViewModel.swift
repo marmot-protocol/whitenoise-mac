@@ -1,19 +1,6 @@
 import Foundation
 import Observation
 
-/// Coordinates sidebar search mode visibility against chat-list bulk selection without mutating or
-/// clearing `ChatListSelectionViewModel` when viewing individual global message matches (#1043).
-nonisolated enum SidebarSearchModeSelectionPolicy {
-    /// A multi-selection (the selected rows' fills and their context menu) is shown only in the chat
-    /// list — never over individual global-message search results.
-    static func showsBulkSelectionControls(
-        isSelectionActive: Bool,
-        isGlobalMessageSearchActive: Bool
-    ) -> Bool {
-        isSelectionActive && !isGlobalMessageSearchActive
-    }
-}
-
 /// Sidebar-hosted global individual-message search (`⇧⌘F` / sidebar search button, #1043).
 ///
 /// Owned by `AccountScope` so switching or signing out of an account tears down search tasks and

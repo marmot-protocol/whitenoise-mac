@@ -713,13 +713,9 @@ private struct ChatSidebarRow: View {
             for: chat.id, menus: menus, accountID: workspace.activeAccountId,
             enabled: selection?.isBusy != true
         ) {
-            // A selected row's menu acts on the whole selection, as in Finder; any other row's on
-            // that one chat.
-            if isSelecting, let selection, selection.isSelected(chat.id) {
-                ChatListSelectionMenuItems(model: selection, chat: resolveChat, archivedIds: archivedIds)
-            } else {
-                ChatSidebarRowMenuItems(chat: chat, isArchived: isArchived)
-            }
+            ChatSidebarRowMenuItems(
+                chat: chat, isArchived: isArchived, selection: selection, archivedIds: archivedIds,
+                resolveChat: resolveChat)
         }
     }
 
@@ -782,56 +778,75 @@ private struct ChatSidebarRowMenuItems: View {
     @Environment(\.locale) private var locale
     let chat: ChatItem
     let isArchived: Bool
+    let selection: ChatListSelectionViewModel?
+    let archivedIds: Set<String>
+    let resolveChat: (String) -> ChatItem?
 
     private var actions: ChatMenuActions { ChatMenuActions(workspace: workspace, chat: chat) }
 
     var body: some View {
-        Group {
-            Button {
-                Task {
-                    await workspace.setChatManuallyUnread(
-                        chat,
-                        manuallyUnread: !chat.manuallyMarkedUnread
-                    )
+        if let selection, selection.isActive, selection.isSelected(chat.id) {
+            ChatListSelectionMenuItems(model: selection, chat: resolveChat, archivedIds: archivedIds)
+        } else {
+            Group {
+                if let selection {
+                    Button(L10n.string("Select", locale: locale)) {
+                        guard !selection.isBusy else { return }
+                        if selection.isActive {
+                            if !selection.isSelected(chat.id) { selection.toggle(chat.id) }
+                        } else {
+                            selection.begin(with: chat.id)
+                        }
+                    }
+                    Divider()
                 }
-            } label: {
-                ChatRowMenuLabel(action: chat.manuallyMarkedUnread ? .clearUnread : .markUnread)
-            }
-            .disabled(workspace.isMutatingChatPreferences(chat))
 
-            ChatMuteMenu(actions: actions, locale: locale, showsRowIcon: true, isCurrent: { true })
-
-            Divider()
-
-            if isArchived {
                 Button {
-                    Task { await actions.setArchived(false) }
+                    Task {
+                        await workspace.setChatManuallyUnread(
+                            chat,
+                            manuallyUnread: !chat.manuallyMarkedUnread
+                        )
+                    }
                 } label: {
-                    ChatRowMenuLabel(action: .unarchive)
-                }
-                .disabled(!actions.canArchive)
-            } else {
-                let isPinned = workspace.isChatPinned(chat)
-                Button {
-                    Task { await workspace.setChatPinned(chat, pinned: !isPinned) }
-                } label: {
-                    ChatRowMenuLabel(action: isPinned ? .unpin : .pin)
+                    ChatRowMenuLabel(action: chat.manuallyMarkedUnread ? .clearUnread : .markUnread)
                 }
                 .disabled(workspace.isMutatingChatPreferences(chat))
 
+                ChatMuteMenu(actions: actions, locale: locale, showsRowIcon: true, isCurrent: { true })
+
                 Divider()
 
-                Button {
-                    Task { await actions.setArchived(true) }
-                } label: {
-                    ChatRowMenuLabel(action: .archive)
-                }
-                .disabled(!actions.canArchive)
-            }
+                if isArchived {
+                    Button {
+                        Task { await actions.setArchived(false) }
+                    } label: {
+                        ChatRowMenuLabel(action: .unarchive)
+                    }
+                    .disabled(!actions.canArchive)
+                } else {
+                    let isPinned = workspace.isChatPinned(chat)
+                    Button {
+                        Task { await workspace.setChatPinned(chat, pinned: !isPinned) }
+                    } label: {
+                        ChatRowMenuLabel(action: isPinned ? .unpin : .pin)
+                    }
+                    .disabled(workspace.isMutatingChatPreferences(chat))
 
-            destructiveItems
+                    Divider()
+
+                    Button {
+                        Task { await actions.setArchived(true) }
+                    } label: {
+                        ChatRowMenuLabel(action: .archive)
+                    }
+                    .disabled(!actions.canArchive)
+                }
+
+                destructiveItems
+            }
+            .menuLabelIcons()
         }
-        .menuLabelIcons()
     }
 
     /// Leave / Delete, from the same policy the group-details inspector uses. A row knows only its

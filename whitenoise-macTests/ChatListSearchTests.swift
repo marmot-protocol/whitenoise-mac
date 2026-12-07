@@ -305,7 +305,7 @@ struct ChatListSearchTests {
         selection.updateVisibleChats(search.rows.map(\.row.groupIdHex), query: query, isWindowed: true)
         selection.begin(with: "g0")
         await selection.viewIdsTask?.value
-        selection.toggleAll()
+        selection.selectAll()
         #expect(selection.orderedSelection.count == 600)
     }
 
@@ -452,7 +452,7 @@ struct ChatListSearchTests {
 
         selection.begin(with: "a")
         await selection.viewIdsTask?.value
-        selection.toggleAll()
+        selection.selectAll()
 
         #expect(runtime.chatListQueryIdsCalls == [query])
         #expect(runtime.chatListIdsCallCount == 0)

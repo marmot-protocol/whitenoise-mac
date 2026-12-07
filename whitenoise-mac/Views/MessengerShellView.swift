@@ -187,11 +187,6 @@ struct MessengerShellView: View {
         return SidebarSelectionEscape(editor: sidebarComposerEditor) {
             guard session.accountScope === scope, selection.isActive else { return false }
             if sidebarComposerEditor.isVisible, !workspace.isTimelineSelectionMode {
-                if let dictation = scope.selectedConversationModel?.dictation, dictation.isActive {
-                    // The separate dictation panel has no text editor and uses this same Cancel action.
-                    dictation.cancel()
-                    return true
-                }
                 if workspace.editingMessageContext != nil {
                     guard !workspace.isSending else { return false }
                     workspace.cancelEditingMessage()

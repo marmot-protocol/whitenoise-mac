@@ -240,35 +240,6 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
         #expect(search.canGoToNewerMatch)
     }
 
-    @Test func sidebarSearchModeHidesBulkControlsWithoutClearingChatSelection() {
-        let selection = ChatListSelectionViewModel(accountRef: "Desktop Account", runtime: nil)
-        selection.begin(with: "chat-1")
-        selection.toggle("chat-2")
-
-        #expect(selection.isActive)
-        #expect(selection.selectedIds == ["chat-1", "chat-2"])
-
-        // Normal browsing mode shows bulk controls.
-        #expect(
-            SidebarSearchModeSelectionPolicy.showsBulkSelectionControls(
-                isSelectionActive: selection.isActive,
-                isGlobalMessageSearchActive: false
-            )
-        )
-
-        // Global message search active hides bulk controls...
-        #expect(
-            !SidebarSearchModeSelectionPolicy.showsBulkSelectionControls(
-                isSelectionActive: selection.isActive,
-                isGlobalMessageSearchActive: true
-            )
-        )
-
-        // ...without clearing the user's bulk selection state.
-        #expect(selection.isActive)
-        #expect(selection.selectedIds == ["chat-1", "chat-2"])
-    }
-
     @Test func sidebarGlobalSearchViewModelSearchesJumpsAndHandsOffQuery() async {
         let hit = GlobalMessageSearchResult(
             messageId: "m42",

@@ -9,8 +9,7 @@ import Observation
 /// Owned by `AccountScope`, so switching accounts drops the selection and cancels a batch that is
 /// still running instead of letting it finish against the next account's list.
 ///
-/// Rows read only `isActive`; the per-row checkmark reads `isSelected(_:)` from its own small view,
-/// so toggling one chat re-renders checkmarks, not the list.
+/// The row fill and context menu read the selected set in their own views.
 ///
 /// The selection is tracked against an MDK query, not the rows on screen: the view the drawer
 /// shows, plus the search filter while one is typed. When the rows are a bounded window (the
@@ -197,37 +196,14 @@ final class ChatListSelectionViewModel {
         !isWindowed || viewIds != nil
     }
 
-    var allSelected: Bool {
-        guard let selectableIds else { return false }
-        return ChatListSelection.allSelected(selectedIds, visibleIds: Set(selectableIds))
-    }
-
     /// The selection in list order, so a batch walks the chats top to bottom.
     var orderedSelection: [String] {
         ChatListSelection.ordered(selectedIds, by: selectableIds ?? visibleOrder)
     }
 
-    func toggleAll() {
-        guard isActive, !isBusy, let selectableIds else { return }
-        selectedIds = ChatListSelection.togglingAll(selectedIds, visibleIds: Set(selectableIds))
-    }
-
-    /// The Select All row's checkbox: whether none, some or every selectable chat is selected.
-    var selectAllState: ChatListSelectAllState {
-        if allSelected { return .all }
-        return selectedIds.isEmpty ? .empty : .partial
-    }
-
     func selectAll() {
         guard isActive, !isBusy, let selectableIds, !selectableIds.isEmpty else { return }
         selectedIds = Set(selectableIds)
-    }
-
-    /// Clears the selection but stays in selection mode, so the next click picks a chat instead of
-    /// opening it.
-    func deselectAll() {
-        guard isActive, !isBusy else { return }
-        selectedIds = []
     }
 
     /// The list changed under the selection — a new filter, a search, a chat that moved away.
