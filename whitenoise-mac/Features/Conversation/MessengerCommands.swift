@@ -91,7 +91,7 @@ enum ConversationFindCommandPolicy {
         messenger: MessengerCommandContext?,
         conversation: ConversationSearchCommand?
     ) -> String? {
-        guard canUseConversation(messenger: messenger, conversation: conversation), let conversation else {
+        guard canOpenFind(messenger: messenger, conversation: conversation), let conversation else {
             return nil
         }
         return conversation.selectedTextForFind()
@@ -117,9 +117,7 @@ enum ConversationFindCommandPolicy {
         messenger: MessengerCommandContext?,
         conversation: ConversationSearchCommand?
     ) {
-        guard canUseConversation(messenger: messenger, conversation: conversation),
-            let conversation,
-            let query = conversation.selectedTextForFind()
+        guard let conversation, let query = selectedQueryForFind(messenger: messenger, conversation: conversation)
         else { return }
         conversation.useSelectionForFind(query)
     }
@@ -142,9 +140,6 @@ struct MessengerCommands: Commands {
     let endingGroupIDs: Set<String>
 
     private var canUseMessenger: Bool { messenger?.isAvailable == true }
-    private var canUseConversation: Bool {
-        ConversationFindCommandPolicy.canUseConversation(messenger: messenger, conversation: conversation)
-    }
     private var canOpenFind: Bool {
         ConversationFindCommandPolicy.canOpenFind(messenger: messenger, conversation: conversation)
     }

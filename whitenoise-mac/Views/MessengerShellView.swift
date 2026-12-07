@@ -909,7 +909,7 @@ private struct ConversationView: View {
             searchHighlight: searchHighlight,
             context: rowContext,
             expandedBodies: model.expandedBodies,
-            footerHeight: workspace.isTimelineSelectionMode ? 28 : max(28, floatingComposerHeight + 10)
+            footerHeight: max(28, floatingComposerHeight + 10)
         )
         let threadRows = openThreadId.map { id in
             TranscriptRow.threadRows(
@@ -918,7 +918,7 @@ private struct ConversationView: View {
                 searchHighlight: searchHighlight,
                 context: rowContext,
                 expandedBodies: model.expandedBodies,
-                footerHeight: workspace.isTimelineSelectionMode ? 28 : max(28, floatingComposerHeight + 10)
+                footerHeight: max(28, floatingComposerHeight + 10)
             )
         }
 
@@ -1077,7 +1077,7 @@ private struct ConversationView: View {
                     }
                     workspace.completePendingMessageNavigation(target)
                 }
-                // Find and message selection never stack: each has its own Done and Escape. Find is
+                // Find and message selection never stack. Find is
                 // off while selecting, and entering selection puts an open Find bar away.
                 .focusedSceneValue(
                     \.conversationSearch,
@@ -1133,7 +1133,8 @@ private struct ConversationView: View {
                                 requestDeletion: { pendingSelectionDeletion = $0 }
                             )
                             .padding(.horizontal, 16)
-                            .padding(.bottom, 16) // The composer's bottom inset once mac-composer lands (ConversationFooterLayout.bottomInset).
+                            // Align the bar with the composer's bottom inset.
+                            .padding(.bottom, 16)
                         } else {
                             VStack(spacing: 8) {
                                 // The core rejects sends to a group the local account left or was
