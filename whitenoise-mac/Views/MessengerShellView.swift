@@ -1300,7 +1300,7 @@ private struct ConversationView: View {
                     )
                 }
             }
-            .inspectorColumnWidth(min: 280, ideal: 320, max: 420)
+            .inspectorColumnWidth(MessagesLayout.chatInfoColumnWidth)
             .background {
                 if inspectorPresented.wrappedValue && !isChatInfoSettledOpen {
                     ChatInfoSettledOpenProbe {
