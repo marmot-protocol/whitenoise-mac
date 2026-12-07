@@ -159,23 +159,26 @@ struct ChatListDrawerView: View {
                         .transition(reduceMotion ? .opacity : .move(edge: .top).combined(with: .opacity))
                 }
 
+                let noticeRows = SidebarAccountNoticeRows(
+                    deviceLinking: deviceLinking,
+                    historyNotices: historyNotices,
+                    recoveryStatus: recoveryStatus,
+                    // With no chats, the detail pane's empty state says the same thing.
+                    showsPostLinkNotice: !workspace.hasNoChats,
+                    onOpenDevicesSettings: onOpenDevicesSettings,
+                    onRowHeightChange: { row, height in noticeRowHeights[row] = height }
+                )
                 List(selection: openChatSelection(in: visibleChats)) {
-                    // Account notices are the list's first rows, so they scroll with it and can
-                    // never push the column past the window: stacked above the list, a tall
-                    // wrapped notice overflowed the column.
-                    SidebarAccountNoticeRows(
-                        deviceLinking: deviceLinking,
-                        historyNotices: historyNotices,
-                        recoveryStatus: recoveryStatus,
-                        // With no chats, the detail pane's empty state says the same thing.
-                        showsPostLinkNotice: !workspace.hasNoChats,
-                        onOpenDevicesSettings: onOpenDevicesSettings,
-                        onRowHeightChange: { row, height in noticeRowHeights[row] = height }
-                    )
+                    // Keep each notice's measured height when it scrolls offscreen. Only notices
+                    // still present in the model count towards the space above an empty state.
+                    noticeRows
 
                     // Keep the empty state under the notices in the same scroll view. A tall
                     // stack or a short window can scroll all the way to the retry button.
                     if visibleChats.isEmpty, isSearching || filter != .active || !workspace.hasNoChats {
+                        let noticesHeight = noticeRows.shownRows.reduce(CGFloat.zero) { height, row in
+                            height + (noticeRowHeights[row] ?? 0)
+                        }
                         Group {
                             if isSearching, search?.phase != .ready, search?.phase != .failed {
                                 ProgressView()
@@ -219,9 +222,7 @@ struct ChatListDrawerView: View {
                                 .allowsHitTesting(false)
                             }
                         }
-                        .frame(
-                            maxWidth: .infinity, minHeight: max(0, listHeight - noticeRowHeights.values.reduce(0, +))
-                        )
+                        .frame(maxWidth: .infinity, minHeight: max(0, listHeight - noticesHeight))
                         .listRowInsets(EdgeInsets())
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
@@ -496,7 +497,7 @@ private struct SidebarAccountNoticeRows: View {
     let recoveryStatus: AccountRecoveryStatusViewModel?
     let showsPostLinkNotice: Bool
     let onOpenDevicesSettings: () -> Void
-    /// Each row's drawn height, 0 once it is gone, so the drawer can keep its empty state under them.
+    /// Updates the measured height of a notice that has been laid out.
     var onRowHeightChange: (SidebarNoticeRow, CGFloat) -> Void = { _, _ in }
 
     var body: some View {
@@ -538,7 +539,7 @@ private struct SidebarAccountNoticeRows: View {
     /// "Catching up" row is a row rather than a callout and keeps the list's own spacing.
     static let lastCalloutBottomMargin: CGFloat = 8
 
-    private var shownRows: [SidebarNoticeRow] {
+    var shownRows: [SidebarNoticeRow] {
         var rows: [SidebarNoticeRow] = []
         if let deviceLinking, AccountDeviceWarningsBanner.hasWarnings(deviceLinking) { rows.append(.deviceWarnings) }
         if let historyNotices, !historyNotices.accountNotices.isEmpty { rows.append(.historyNotices) }
@@ -562,8 +563,7 @@ private enum SidebarNoticeRow: Hashable {
     case postLinkChats
 }
 
-/// Reports a notice row's height as it changes, and 0 when the row leaves the list (its model
-/// gone, or nothing left to show), so a stale height never holds the empty state down.
+/// Measures a notice row when it is laid out, including its margins.
 private struct SidebarNoticeRowHeightReader: ViewModifier {
     let row: SidebarNoticeRow
     let onChange: (SidebarNoticeRow, CGFloat) -> Void
@@ -575,7 +575,6 @@ private struct SidebarNoticeRowHeightReader: ViewModifier {
             } action: { height in
                 onChange(row, height)
             }
-            .onDisappear { onChange(row, 0) }
     }
 }
 

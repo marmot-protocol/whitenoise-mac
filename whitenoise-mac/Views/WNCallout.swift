@@ -201,6 +201,7 @@ struct WNSidebarCallout: View {
     let message: String
     let intent: WNCalloutIntent
     let systemImage: String
+    var showsProgress = false
     var action: WNCalloutAction?
     var dismiss: WNCalloutAction?
 
@@ -224,11 +225,17 @@ struct WNSidebarCallout: View {
             VStack(alignment: .leading, spacing: 2) {
                 // Both lines wrap in full and claim their height: a list row otherwise sizes them
                 // to one truncated line, cutting the title and the reassurance.
-                Text(title)
-                    .font(.headline)
-                    .foregroundStyle(intent.accent)
-                    .lineLimit(nil)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(title)
+                        .font(.headline)
+                        .foregroundStyle(intent.accent)
+                        .lineLimit(nil)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if showsProgress {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
+                }
 
                 Text(message)
                     .font(.subheadline)
