@@ -7480,9 +7480,9 @@ struct TimelineTests: WorkspaceTestSupport {
         )
         .environment(state)
         .frame(width: size.width, height: size.height, alignment: .bottomTrailing)
+        state.selectedTimelineMessageIds = ["another-message"]
         let host = HostedViewWindow(row, size: size)
         defer { host.close() }
-        state.selectedTimelineMessageIds = ["another-message"]
         let selecting = try #require(await host.settleDrawing { DrawnText.contains("Project notes", in: $0) })
         #expect(DrawnText.contains("Not delivered", in: selecting))
         #expect(!DrawnText.contains("Retry", in: selecting))
