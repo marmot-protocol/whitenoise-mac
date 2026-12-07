@@ -13,6 +13,8 @@ struct MessengerShellView: View {
     @Environment(SessionState.self) private var session
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    @State private var sidebarComposerEditor = SidebarSelectionComposerEditor()
+
     let settings: SettingsWindowCoordinator
     let addProfile: AddProfileSheetModel
 
@@ -57,6 +59,7 @@ struct MessengerShellView: View {
     }
 
     var body: some View {
+        let batchEscape = sidebarSelectionEscape
         Group {
             if workspace.showsMessengerChrome || showsChatsUnderAddProfile {
                 NavigationSplitView(columnVisibility: sidebarVisibility) {
@@ -121,6 +124,8 @@ struct MessengerShellView: View {
             BackgroundStatusBanner()
         }
         .environment(\.hasWindowTopNoticeBand, true)
+        .environment(\.sidebarSelectionEscape, batchEscape)
+        .onExitCommand(perform: batchEscape.map { action in { action.perform() } })
         .animation(reduceMotion ? .none : .smooth(duration: 0.2), value: workspace.isOffline)
         // Above the conversation pane rather than inside it: the image gallery is an overlay on
         // the transcript, and a download started from the gallery has to confirm itself over the
@@ -167,6 +172,37 @@ struct MessengerShellView: View {
         .task(id: productScreen) {
             guard let productScreen else { return }
             session.accountScope?.productAnalytics.record(.screen(productScreen))
+        }
+    }
+
+    /// An unhandled Escape in either pane clears the sidebar selection. Focused commands in an
+    /// overlay, a search field, or the composer get the first chance to handle it.
+    private var sidebarSelectionEscape: SidebarSelectionEscape? {
+        guard let scope = session.accountScope else { return nil }
+        let selection = scope.chatListSelection
+        guard workspace.showsMessengerChrome, workspace.isChatListVisible, !workspace.isNewChatComposerVisible,
+            !isCoveredByAddProfile,
+            SidebarSearchModeSelectionPolicy.showsBulkSelectionControls(
+                isSelectionActive: selection.isActive, isGlobalMessageSearchActive: scope.globalMessageSearch.isActive)
+        else { return nil }
+
+        return SidebarSelectionEscape(editor: sidebarComposerEditor) {
+            guard session.accountScope === scope, selection.isActive else { return false }
+            if let dictation = scope.selectedConversationModel?.dictation, dictation.isActive {
+                // The separate dictation panel has no text editor and uses this same Cancel action.
+                dictation.cancel()
+            } else if workspace.editingMessageContext != nil {
+                guard !workspace.isSending else { return false }
+                workspace.cancelEditingMessage()
+            } else if workspace.replyDraftContext != nil {
+                workspace.cancelReply()
+            } else if workspace.isRecordingVoiceMessage {
+                Task { await workspace.finishVoiceRecording() }
+            } else {
+                guard !selection.isBusy else { return false }
+                selection.end()
+            }
+            return true
         }
     }
 
@@ -1549,6 +1585,10 @@ private struct ConversationView: View {
                             let candidates = mentionCandidates(for: context)
                             guard !candidates.isEmpty else { return false }
                             let index = highlightedMentionIndex(in: candidates)
+                            if command == .dismiss {
+                                composerMentionContext = nil
+                                return true
+                            }
                             if command == .accept {
                                 return insertMention(candidates[index], for: context)
                             }

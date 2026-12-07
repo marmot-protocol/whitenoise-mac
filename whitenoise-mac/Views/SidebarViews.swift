@@ -101,12 +101,6 @@ struct ChatListDrawerView: View {
                 let isShowingArchived = filter == .archived
                 let listing = visibleChats(for: filter)
                 let visibleChats = listing.chats
-                let showsBulkControls = SidebarSearchModeSelectionPolicy.showsBulkSelectionControls(
-                    isSelectionActive: selection?.isActive == true,
-                    isGlobalMessageSearchActive: globalSearch?.isActive == true
-                )
-                let activeSelection = showsBulkControls ? selection : nil
-
                 MessagesSearchField(
                     text: $workspace.searchText,
                     accessibilityIdentifier: "chat.search",
@@ -195,19 +189,6 @@ struct ChatListDrawerView: View {
                     }
                 }
                 .listStyle(.sidebar)
-                // Escape puts a multi-selection back to the one open chat wherever focus is (the
-                // composer usually has it, and a ⌘-click on a row does not move it), as the window's
-                // cancel action, which the conversation's message selection yields to while this is
-                // active. No visible control: the rows' fills are the selection's only chrome.
-                .background {
-                    if let activeSelection {
-                        Button(L10n.string("Done", locale: locale)) { activeSelection.end() }
-                            .keyboardShortcut(.cancelAction)
-                            .opacity(0)
-                            .frame(width: 0, height: 0)
-                            .accessibilityHidden(true)
-                    }
-                }
                 .chatRowMenuShortcut {
                     if case .chat(let id) = workspace.selection { rowMenus.show(for: id) }
                 }
@@ -361,8 +342,7 @@ struct ChatListDrawerView: View {
             if !shows { selection?.end() }
         }
         // Hiding the chat list unmounts this drawer, so the `onChange` above never sees it go.
-        // Selection would stay armed with no Done button on screen, and the conversation toolbar
-        // leaves Escape to that missing button.
+        // The window should stop offering Escape for a selection that has left the screen.
         .onDisappear { selection?.end() }
         .onChange(of: workspace.isNewChatComposerVisible) { _, isVisible in
             if isVisible {

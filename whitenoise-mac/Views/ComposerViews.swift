@@ -56,6 +56,41 @@ extension EnvironmentValues {
     }
 }
 
+/// The window's selection fallback can hand Escape to the same editor even when the sidebar
+/// or inspector has focus. The window owns the reference and the composer owns the text view.
+@MainActor
+final class SidebarSelectionComposerEditor {
+    weak var view: ComposerPasteInterceptingTextView?
+}
+
+struct SidebarSelectionEscape {
+    let editor: SidebarSelectionComposerEditor
+    let afterComposer: @MainActor () -> Bool
+
+    @MainActor func perform() {
+        guard let window = NSApp.keyWindow, window.attachedSheet == nil, window.sheetParent == nil else { return }
+        if (window.firstResponder as? ComposerPasteInterceptingTextView)?.isHandlingKeyFromComposition == true {
+            return
+        }
+        if let textView = window.firstResponder as? NSTextView, textView.hasMarkedText() {
+            if let event = NSApp.currentEvent, event.type == .keyDown {
+                textView.interpretKeyEvents([event])
+            }
+            return
+        }
+        if let view = editor.view, view.window === window, !view.isHiddenOrHasHiddenAncestor {
+            if view.delegate?.textView?(view, doCommandBy: #selector(NSResponder.cancelOperation(_:))) == true {
+                return
+            }
+        }
+        _ = afterComposer()
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var sidebarSelectionEscape: SidebarSelectionEscape?
+}
+
 /// An open "@query" left of the caret, published by the text view so the shell can show the
 /// mention picker. `tokenRange` is the "@…caret" span to replace when a candidate is chosen.
 struct ComposerMentionContext: Equatable {
@@ -67,6 +102,7 @@ struct ComposerMentionContext: Equatable {
 /// the highlighted candidate, and the arrows move the highlight.
 nonisolated enum ComposerMentionCommand: Equatable {
     case accept
+    case dismiss
     case moveUp
     case moveDown
 
@@ -74,7 +110,7 @@ nonisolated enum ComposerMentionCommand: Equatable {
     /// end rather than wrapping.
     func movingHighlight(_ index: Int, among count: Int) -> Int {
         switch self {
-        case .accept: index
+        case .accept, .dismiss: index
         case .moveUp: max(index - 1, 0)
         case .moveDown: min(index + 1, count - 1)
         }
@@ -335,6 +371,7 @@ nonisolated enum ComposerKeyboardShortcutPolicy {
 }
 
 struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
+    @Environment(\.sidebarSelectionEscape) private var sidebarSelectionEscape
     @Binding var text: String
     @Binding var measuredHeight: CGFloat
     let emojiInsertion: ComposerEmojiInsertion?
@@ -438,7 +475,6 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
         context.coordinator.mentionSelections = $mentionSelections
         context.coordinator.onMentionContextChange = onMentionContextChange
         context.coordinator.onMentionCommand = onMentionCommand
-        context.coordinator.onEditCommand = onEditCommand
 
         guard let textView = scrollView.documentView as? ComposerPasteInterceptingTextView else { return }
         configureHandlers(for: textView, coordinator: context.coordinator)
@@ -460,6 +496,11 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
     }
 
     private func configureHandlers(for textView: ComposerPasteInterceptingTextView, coordinator: Coordinator) {
+        sidebarSelectionEscape?.editor.view = textView
+        coordinator.onEditCommand = { [onEditCommand, sidebarSelectionEscape] command in
+            if onEditCommand(command) { return true }
+            return command == .cancelEdit && sidebarSelectionEscape?.afterComposer() == true
+        }
         textView.mediaPasteHandler = { [weak coordinator] in
             coordinator?.handleMediaPaste() ?? false
         }
@@ -667,6 +708,8 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
                 guard textView.string.isEmpty else { return false }
                 return onEditCommand(.editLastMessage)
             case #selector(NSResponder.cancelOperation(_:)):
+                guard !textView.hasMarkedText() else { return false }
+                if applyMentionCommand(.dismiss, in: textView) { return true }
                 return onEditCommand(.cancelEdit)
             default:
                 return false
