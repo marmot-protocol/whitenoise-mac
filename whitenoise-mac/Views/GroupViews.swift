@@ -334,7 +334,7 @@ struct GroupMemberActionItems: View {
                     systemImage: follow.isFollowing ? "person.badge.minus" : "person.badge.plus",
                     action: follow.action
                 )
-                    .disabled(!follow.isEnabled)
+                .disabled(!follow.isEnabled)
             }
 
             if hasContactItems && hasRoleItems {
@@ -353,10 +353,6 @@ struct GroupMemberActionItems: View {
                 Divider()
             }
 
-            if member.canRemove {
-                Button(L10n.string("Remove from Group…"), systemImage: "minus.circle", role: .destructive, action: onRemove)
-            }
-
             if let block {
                 // Unblocking is not destructive, as on the block row.
                 Button(
@@ -366,6 +362,12 @@ struct GroupMemberActionItems: View {
                     action: block.action
                 )
                 .disabled(!block.isEnabled)
+            }
+
+            if member.canRemove {
+                Button(
+                    L10n.string("Remove from Group…"), systemImage: "minus.circle", role: .destructive, action: onRemove
+                )
             }
         }
         .menuLabelIcons()

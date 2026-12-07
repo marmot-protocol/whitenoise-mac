@@ -933,20 +933,21 @@ private struct ConversationView: View {
             },
             isDecliningInvite: workspace.isDecliningGroupInvite,
             isAcceptingInvite: workspace.isAcceptingGroupInvite,
-            measuredHeight: $floatingComposerHeight
-        ) {
-            if agentTranscript.hasAgentActivity || model.agents.failure != nil {
-                AgentActivityBar(
-                    runningTurn: agentTranscript.runningTurn,
-                    session: agentTranscript.session,
-                    waitingCount: agentTranscript.waiting.count,
-                    failure: model.agents.failure,
-                    actions: agentActions,
-                    onDismissFailure: model.agents.dismissFailure
-                )
+            measuredHeight: $floatingComposerHeight,
+            composer: {
+                if agentTranscript.hasAgentActivity || model.agents.failure != nil {
+                    AgentActivityBar(
+                        runningTurn: agentTranscript.runningTurn,
+                        session: agentTranscript.session,
+                        waitingCount: agentTranscript.waiting.count,
+                        failure: model.agents.failure,
+                        actions: agentActions,
+                        onDismissFailure: model.agents.dismissFailure
+                    )
+                }
+                composerControls
             }
-            composerControls
-        }
+        )
 
         ZStack {
             VStack(spacing: 0) {

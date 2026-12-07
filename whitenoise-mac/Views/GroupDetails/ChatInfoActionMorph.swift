@@ -119,7 +119,6 @@ private struct ChatInfoFilledPillButtonStyle: ButtonStyle {
     }
 }
 
-
 #Preview("Glass icon button") {
     HStack(spacing: ChatInfoActionMorphMetrics.actionSpacing) {
         ChatInfoGlassIconButton(symbol: "archivebox", help: "Archive Chat…", action: {})
