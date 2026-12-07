@@ -89,6 +89,7 @@ struct SidebarProfileSwitcherView: View {
                             isAccountMutationInProgress: isAccountMutationInProgress,
                             highlightsFirstRow: openedByKeyboard,
                             maxHeight: panelMaxHeight,
+                            takesWindowEscape: { isOpen },
                             onChoose: choose,
                             onDismiss: dismissPanel,
                             onResign: { setOpen(false) }
@@ -182,10 +183,6 @@ struct SidebarProfileSwitcherView: View {
     private func choose(_ item: SidebarProfileSwitcherPanel.Item) {
         guard isOpen else { return }
         setOpen(false)
-        // A double-click on the resting bar can land its second click on the emerging Settings row.
-        if let event = NSApp.currentEvent, [.leftMouseDown, .leftMouseUp].contains(event.type), event.clickCount > 1 {
-            return
-        }
         switch item {
         case .account(let id):
             guard id != activeAccount?.id, let account = signedInAccounts.first(where: { $0.id == id })
@@ -303,6 +300,9 @@ struct SidebarProfileSwitcherPanel: View {
     /// The panel's corner radius; its row highlights stay concentric with it. Settings' copy
     /// matches its profile card.
     var cornerRadius: CGFloat = MessagesLayout.sidebarProfileSwitcherCornerRadius
+    /// In the messenger, the panel has first use of Escape over the window's selection shortcuts.
+    /// Read the live owner during event delivery, including while the panel animates out.
+    var takesWindowEscape: () -> Bool = { false }
     let onChoose: (Item) -> Void
     let onDismiss: () -> Void
     /// Closes the panel without moving focus: its window stopped being key, or keyboard focus left
@@ -397,7 +397,13 @@ struct SidebarProfileSwitcherPanel: View {
         }
         .padding(MessagesLayout.sidebarProfileSwitcherPanelInset)
         .environment(\.profileSwitcherPanelCornerRadius, cornerRadius)
-        .background { ProfilePanelEventMonitor(onResign: onResign, onEscape: onDismiss) }
+        .background {
+            ProfilePanelEventMonitor(onResign: onResign) {
+                guard takesWindowEscape() else { return false }
+                onDismiss()
+                return true
+            }
+        }
         .focusable()
         .focusEffectDisabled()
         .focused($isFocused)
@@ -672,7 +678,7 @@ struct SidebarFootPanelHeightKey: PreferenceKey {
 /// panel and opens the chat.
 private struct ProfilePanelEventMonitor: NSViewRepresentable {
     let onResign: () -> Void
-    let onEscape: () -> Void
+    let onEscape: () -> Bool
 
     func makeNSView(context: Context) -> MonitorView {
         let view = MonitorView()
@@ -692,7 +698,7 @@ private struct ProfilePanelEventMonitor: NSViewRepresentable {
 
     final class MonitorView: NSView {
         var onResign: () -> Void = {}
-        var onEscape: () -> Void = {}
+        var onEscape: () -> Bool = { false }
         private var monitor: Any?
         private var resignKeyObserver: NSObjectProtocol?
 
@@ -717,17 +723,12 @@ private struct ProfilePanelEventMonitor: NSViewRepresentable {
                         event.charactersIgnoringModifiers == "\u{1b}",
                         event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
                     else { return event }
-                    self.stopMonitoring()
-                    self.onEscape()
-                    return nil
+                    return self.onEscape() ? nil : event
                 }
                 let isInside =
                     event.window === self.window
                     && self.bounds.contains(self.convert(event.locationInWindow, from: nil))
-                if !isInside {
-                    self.stopMonitoring()
-                    self.onResign()
-                }
+                if !isInside { self.onResign() }
                 return event
             }
         }
