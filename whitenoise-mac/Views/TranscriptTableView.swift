@@ -1395,8 +1395,8 @@ where Row.ID == String {
     private func updateFloatingControlFrame(of cell: TranscriptHostingCell) {
         var frame: CGRect?
         if let rect = floatingControlRect, let tableView {
-            let local = cell.host.convert(rect, from: tableView)
-            if local.intersects(cell.host.bounds) { frame = local }
+            let local = cell.host.view.convert(rect, from: tableView)
+            if local.intersects(cell.host.view.bounds) { frame = local }
         }
         if cell.visibility.floatingControlFrame != frame { cell.visibility.floatingControlFrame = frame }
     }
