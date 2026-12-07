@@ -46,7 +46,7 @@ import Testing
             runtime.onboardingState = checkpoint(chosen, revision: revision)
             workspace.showLogin()
             workspace.loginIdentity = "nsec1" + chosen.label.lowercased()
-            await sheet.signIn(in: workspace, session: session, presentationID: presentationID)
+            await session.signInForAddProfile(sheet, in: workspace, presentationID: presentationID)
             // The shell synchronizes the scope once activeAccountId changes. Repeating activate
             // with the same identity must retain its coordinator.
             await session.activate(account: workspace.activeAccount, runtime: runtime, connectivityAvailable: true)
@@ -63,7 +63,7 @@ import Testing
         // the cancelled account's next explicit sign-in or hand the sheet a new checkpoint.
         workspace.showLogin()
         workspace.cancelLogin()
-        await sheet.signIn(in: workspace, session: session, presentationID: presentationID)
+        await session.signInForAddProfile(sheet, in: workspace, presentationID: presentationID)
         #expect(runtime.begunOnboardingIdentities == ["nsec1b"])
         #expect(previous.hasReadCheckpoint && previous.snapshot == nil && !previous.isObserving)
 

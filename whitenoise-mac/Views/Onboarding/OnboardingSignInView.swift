@@ -112,7 +112,7 @@ struct OnboardingSignInView: View {
         let presentationID = addProfile?.presentationID
         Task {
             if let addProfile, let presentationID {
-                await addProfile.signIn(in: workspace, session: session, presentationID: presentationID)
+                await session.signInForAddProfile(addProfile, in: workspace, presentationID: presentationID)
             } else if let unlinked = await workspace.login() {
                 session.deviceUnlinks.present(unlinked)
             }
