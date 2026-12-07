@@ -78,8 +78,8 @@ struct SharedMediaViewerPresentation: Identifiable, Equatable {
     let id: String
     let items: [RetainedAttachmentItem]
     let initialIndex: Int
-    /// The photo already visible in the transcript when opening this item.
-    var initialPhoto: DownloadedMediaPayload?
+    /// The clicked photo or video already loaded in the transcript.
+    var initialDownload: MessageMediaDownload?
 
     /// `nil` when the clicked item has nothing to show — a rejected attachment, or one that is
     /// not a photo or video.

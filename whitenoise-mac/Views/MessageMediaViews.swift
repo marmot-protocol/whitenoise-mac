@@ -1451,6 +1451,8 @@ nonisolated enum MessageReplyMediaLayout {
 struct MessageImageGalleryPresentation: Identifiable, Equatable {
     let id: String
     let message: MessageItem
+    /// The clicked video's download, held while the shell looks up its place in the library.
+    var transcriptVideo: MessageMediaDownload?
     let imageAttachments: [MessageMediaAttachment]
     let initialIndex: Int
     /// Remains playing until the shell has a viewer ready for this exact video.
