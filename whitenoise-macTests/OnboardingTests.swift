@@ -830,9 +830,10 @@ import Testing
     /// Probes `.primary` (opaque monochrome `.borderedProminent`) so `alphaComponent` reads the
     /// native `buttonBorderShape` directly in `ImageRenderer`.
     private static func leftEdgeOnset(in rep: NSBitmapImageRep) throws -> CGFloat {
-        let top = (0..<rep.pixelsHigh).first { y in
-            (0..<rep.pixelsWide).contains { (rep.colorAt(x: $0, y: y)?.alphaComponent ?? 0) > 0.5 }
-        } ?? 0
+        let top =
+            (0..<rep.pixelsHigh).first { y in
+                (0..<rep.pixelsWide).contains { (rep.colorAt(x: $0, y: y)?.alphaComponent ?? 0) > 0.5 }
+            } ?? 0
         let row = top + Int(6 * Self.renderScale)
 
         for x in 0..<rep.pixelsWide {

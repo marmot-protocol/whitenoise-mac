@@ -533,8 +533,7 @@ struct MessagesCircleControlBackground: View {
 extension View {
     /// The keyboard-focus cue for the app's capsule search fields: a soft monochrome halo just
     /// outside the capsule, like the system focus ring but in the app's ink instead of the accent
-    /// color (M-22). One modifier for the sidebar search and `MessagesSearchField`; an inner stroke
-    /// would read as a heavy black border.
+    /// color (M-22). The halo follows the outer edge of the field.
     func capsuleFocusHalo(_ isFocused: Bool) -> some View {
         overlay {
             if isFocused {
@@ -555,9 +554,7 @@ extension View {
 /// responder when asked, and reports whether it is really being edited by watching the window's
 /// first responder (KVO-compliant), so a focus cue follows AppKit's real focus whether it came from
 /// here, a click or the keyboard. A few short retries cover the field attaching after SwiftUI's
-/// update (a toolbar item reaches its window late, an onboarding pane crossfades in). Shared by
-/// `MessagesSearchField`, the sidebar search field in the toolbar pill, `WNInput` and
-/// `OnboardingKeyField`.
+/// update (a toolbar item reaches its window late, an onboarding pane crossfades in).
 struct SearchFieldFirstResponderBridge: NSViewRepresentable {
     /// Make the field first responder once it is in the window, once per appearance (autofocus).
     /// Turning this off and on again asks once more.
