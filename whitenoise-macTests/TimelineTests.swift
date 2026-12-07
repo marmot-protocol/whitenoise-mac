@@ -7657,6 +7657,26 @@ struct TimelineTests: WorkspaceTestSupport {
     }
 
     @MainActor
+    @Test func rowMenuOffersForwardUntilAnOutgoingMessageMissesItsDeliveryDeadline() {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        let state = WorkspaceState(clientFactory: { runtime })
+        let sentAt = Date(timeIntervalSince1970: 1_000)
+        let pending = MessageItem(
+            id: "outgoing", groupIdHex: "group", sourceMessageIdHex: nil,
+            senderAccountIdHex: account.accountIdHex, senderName: "Me", body: "A message in flight",
+            sentAt: sentAt, isOutgoing: true
+        )
+
+        let deadline = sentAt.addingTimeInterval(MessageItem.pendingDeliveryGrace)
+        let before = MessageRowAction.all(for: pending, workspace: state, now: deadline.addingTimeInterval(-1))
+        let after = MessageRowAction.all(for: pending, workspace: state, now: deadline.addingTimeInterval(1))
+
+        #expect(before.contains { $0.kind == .forward })
+        #expect(!after.contains { $0.kind == .forward })
+    }
+
+    @MainActor
     @Test func invalidatedRowGetsTheSameOverflowMenuAsALiveOne() async throws {
         // An invalidated row used to have no ⋯ at all — `supportsChatActions` refused everything,
         // so a bubble wearing a failure marker offered nothing, not even Delete. It now carries the
