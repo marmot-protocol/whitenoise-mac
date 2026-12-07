@@ -31,27 +31,39 @@ struct AddToGroupSheet: View {
             Divider()
             AddToGroupContent(
                 model: model,
-                isDisabled: isGroupCommitInFlight,
+                isDisabled: isGroupCommitInFlight || inviteTask != nil,
                 onPick: { group in
+                    guard inviteTask == nil else { return }
                     inviteTask = Task {
+                        defer { inviteTask = nil }
+                        guard !Task.isCancelled else { return }
                         if await model.add(to: group, advisory: advisory), !Task.isCancelled {
                             onAdded()
                             dismiss()
                         }
                     }
                 },
-                onRetry: { loadAttempt += 1 }
+                onRetry: { if inviteTask == nil { loadAttempt += 1 } }
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if let error = model.inviteError {
+                Text(error)
+                    .font(.caption)
+                    .foregroundStyle(WNColor.backgroundContentDestructive)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+            }
             Divider()
             // Held while an invite runs, so its answer has somewhere to land.
-            AddToGroupFooter(isDisabled: model.invitingGroupId != nil, onCancel: { dismiss() })
+            AddToGroupFooter(isDisabled: inviteTask != nil, onCancel: { dismiss() })
         }
         .frame(width: 420, height: 440)
         .task(id: loadAttempt) { await model.load() }
         .groupChangeAdvisoryAlert(advisory)
         .onDisappear {
-            advisory.cancelPending()
+            advisory.close()
             inviteTask?.cancel()
         }
     }
@@ -127,10 +139,10 @@ private struct AddToGroupContent: View {
                 } footer: {
                     AddToGroupListFooter(
                         personName: model.person.title,
-                        inviteError: model.inviteError,
                         hadFailures: model.hadFailures,
                         onRetry: onRetry
                     )
+                    .disabled(isDisabled)
                 }
             }
             .formStyle(.grouped)
@@ -179,17 +191,11 @@ private struct AddToGroupRow: View {
 
 private struct AddToGroupListFooter: View {
     let personName: String
-    let inviteError: String?
     let hadFailures: Bool
     let onRetry: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let inviteError {
-                Text(inviteError)
-                    .foregroundStyle(WNColor.backgroundContentDestructive)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
             Text(String(format: L10n.string("Adds %@ to the group you pick."), personName))
             if hadFailures {
                 HStack(spacing: 6) {

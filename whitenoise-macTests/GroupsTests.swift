@@ -2954,6 +2954,46 @@ struct GroupsTests: WorkspaceTestSupport {
     }
 
     @MainActor
+    @Test(arguments: [true, false])
+    func addToGroupKeepsACommittedInviteWhenChatInfoChanges(closeInfo: Bool) async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
+        let person = Self.carolDraftRecipient()
+        runtime.installNormalizedMemberRef(query: person.npub, accountIdHex: person.accountIdHex, npub: person.npub)
+        let state = try await openInstalledGroupDetails(runtime: runtime)
+        let model = AddToGroupViewModel(person: person, source: .workspace(state))
+        await model.load()
+        let group = try #require(model.groups.first)
+
+        runtime.groupMutationGateEnabled = true
+        defer { runtime.releaseGroupMutationGate() }
+        let invite = Task { await model.add(to: group, advisory: GroupChangeAdvisoryPrompter()) }
+        try #require(await waitFor { runtime.didReachGroupMutationGate })
+        if closeInfo {
+            state.closeGroupDetails()
+        } else {
+            await state.loadGroupDetails(groupIdHex: group.id)
+            state.groupProfileDraftName = "Unsubmitted edit"
+        }
+        runtime.releaseGroupMutationGate()
+
+        #expect(await invite.value)
+        #expect(model.inviteError == nil)
+        #expect(runtime.inviteMemberRefAttempts == [[person.inviteRef]])
+        if closeInfo {
+            #expect(!state.isGroupDetailsPresented)
+            #expect(state.groupDetailsSnapshot == nil)
+        } else {
+            #expect(state.groupDetailsSnapshot?.members.contains { $0.id == person.accountIdHex } == true)
+            #expect(state.groupProfileDraftName == "Unsubmitted edit")
+        }
+        await model.load()
+        #expect(!model.groups.contains { $0.id == group.id })
+        #expect(!model.hadFailures)
+    }
+
+    @MainActor
     @Test func addToGroupShowsTheRefusalAndKeepsTheGroupWhenNobodyWasInvited() async throws {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])

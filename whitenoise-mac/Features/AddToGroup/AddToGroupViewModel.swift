@@ -81,11 +81,8 @@ extension AddToGroupSource {
         )
     }
 
-    /// The Add Members invite (`WorkspaceState.inviteMembers`) also supports a group other than the one whose
-    /// details are open: the same `inviteMembersDetailed` call through `GroupChangeAdvisoryRetry`,
-    /// the same `MemberResolutionReport` reading and error copy, and the same post-commit
-    /// reconciliation when the details read fails after the invite went out. It counts as the
-    /// workspace's in-flight group commit while it runs, as that invite does.
+    /// Invites from the picker using the same group change, advisory consent and result handling
+    /// as Add Members. The target is the selected group row, independent of the current inspector.
     @MainActor
     private static func invite(
         _ person: NewChatRecipient,
@@ -97,23 +94,10 @@ extension AddToGroupSource {
             !workspace.hasInFlightGroupCommit
         else { return .notAdded(message: nil) }
         let accountId = account.id
-        // When a profile sits above the target group's Chat Info, its existing invite updates
-        // the visible roster and reconciles a committed invitation whose details read failed.
-        if workspace.isGroupDetailsPresented, workspace.selectedChat?.id == groupIdHex,
-            workspace.groupDetailsSnapshot?.groupIdHex == groupIdHex
-        {
-            // Each deliberate row press starts a fresh one-person invite. A mark left by a
-            // previous picker must not skip this attempt.
-            workspace.resetInviteRefusals()
-            let added = await workspace.inviteMembers([person], advisory: advisory)
-            guard workspace.activeAccountId == accountId, workspace.selectedChat?.id == groupIdHex else {
-                return .notAdded(message: nil)
-            }
-            if added { return .added }
-            if !workspace.unreachableInviteRecipients([person]).isEmpty || workspace.hasUnnamedInviteRefusal {
-                return .notAdded(message: unavailableMessage(for: person))
-            }
-            return .notAdded(message: workspace.lastError ?? L10n.string("Couldn't add members."))
+        // The sheet owns this invite even if the inspector closes or reloads before the result.
+        func showsTargetInfo() -> Bool {
+            workspace.isGroupDetailsPresented && workspace.selectedChat?.id == groupIdHex
+
         }
         workspace.isInvitingGroupMember = true
         defer { workspace.isInvitingGroupMember = false }
@@ -141,6 +125,13 @@ extension AddToGroupSource {
                 welcomerAccountIdHex: result.details.group.welcomerAccountIdHex,
                 for: groupIdHex
             )
+            if showsTargetInfo() {
+                // A details read started before this commit may still be waiting. Keep it from
+                // replacing the new roster, without resetting an open profile editor's draft.
+                workspace.invalidateGroupDetailsLoad()
+                workspace.groupDetailsSnapshot = workspace.groupDetailsSnapshot(
+                    from: result.details, managementState: result.managementState)
+            }
             await workspace.reloadChats(forceFreshSnapshot: true)
             return workspace.activeAccountId == accountId ? .added : .notAdded(message: nil)
         } catch {
@@ -154,7 +145,13 @@ extension AddToGroupSource {
             workspace.invalidateGroupMembers(for: groupIdHex)
             await workspace.reloadChats(forceFreshSnapshot: true)
             guard workspace.activeAccountId == accountId else { return .notAdded(message: nil) }
-            let roster = await workspace.cachedGroupMembers(groupIdHex: groupIdHex, account: account, client: client)
+            let roster: [GroupMemberDetailsFfi]?
+            if showsTargetInfo() {
+                await workspace.loadGroupDetails(groupIdHex: groupIdHex)
+                roster = workspace.groupMemberDetailsCache[groupIdHex]
+            } else {
+                roster = await workspace.cachedGroupMembers(groupIdHex: groupIdHex, account: account, client: client)
+            }
             guard workspace.activeAccountId == accountId else { return .notAdded(message: nil) }
             let personIdHex = person.accountIdHex.lowercased()
             if roster?.contains(where: { $0.memberIdHex.lowercased() == personIdHex }) == true {
