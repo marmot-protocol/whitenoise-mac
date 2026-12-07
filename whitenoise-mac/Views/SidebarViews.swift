@@ -203,8 +203,7 @@ struct ChatListDrawerView: View {
                     List(selection: openChatSelection(in: visibleChats)) {
                         // Under a Chats header only while message matches are listed too (M-26).
                         SidebarSearchSection(
-                            title: showsMessageSection && (!visibleChats.isEmpty || showsChatSearchFailure)
-                                ? L10n.string("Chats", locale: locale) : nil
+                            showsHeader: showsMessageSection && (!visibleChats.isEmpty || showsChatSearchFailure)
                         ) {
                             ChatListRows(
                                 chats: visibleChats,
@@ -698,18 +697,17 @@ extension View {
     }
 }
 
-/// The search's Chats section, with its header only while a title is given; otherwise the rows sit
-/// in the list as they always do.
+/// Shows the Chats heading when chat and message matches share the list.
 private struct SidebarSearchSection<Content: View>: View {
-    let title: String?
+    let showsHeader: Bool
     @ViewBuilder let content: Content
 
     var body: some View {
-        if let title {
+        if showsHeader {
             Section {
                 content
             } header: {
-                Text(title)
+                Text("Chats")
                     .sidebarSearchSectionHeaderStyle()
             }
         } else {
@@ -720,7 +718,7 @@ private struct SidebarSearchSection<Content: View>: View {
 
 #Preview("SidebarSearchSection") {
     List {
-        SidebarSearchSection(title: "Chats") {
+        SidebarSearchSection(showsHeader: true) {
             Text(verbatim: "River Loop")
             Text(verbatim: "Book Club")
         }
@@ -942,6 +940,39 @@ private struct ChatListRows: View {
 
     /// The keyboard target's outline while picking: the same weight as New Group's picker outline.
     private static let keyboardTargetOutlineWidth: CGFloat = 1.25
+}
+
+#Preview("Chat list search selection") {
+    @Previewable @State var scenario = 0
+    @Previewable @State var workspace = WorkspaceState.preview()
+    @Previewable @State var batch = ChatListSelectionViewModel(accountRef: "preview", runtime: nil)
+    let chats = Array(ChatItem.samples.prefix(2))
+    VStack {
+        Picker(selection: $scenario) {
+            Text(verbatim: "Open chat").tag(0)
+            Text(verbatim: "Message result").tag(1)
+            Text(verbatim: "Batch selection").tag(2)
+        } label: {
+            Text(verbatim: "Selection")
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+
+        List {
+            ChatListRows(
+                chats: chats, archivedIds: [], rowSelection: scenario == 2 ? batch : nil,
+                batchSelection: scenario == 2 ? batch : nil, menus: ChatRowMenus(),
+                searchHighlightedChatId: scenario == 2 ? chats.last?.id : nil,
+                reachedMessageResult: scenario == 1, onRowAppear: { _ in }
+            )
+        }
+        .listStyle(.sidebar)
+    }
+    .onAppear {
+        if let first = chats.first { batch.begin(with: first.id) }
+    }
+    .environment(workspace)
+    .frame(width: 300, height: 220)
 }
 
 private struct ChatSidebarRow: View {

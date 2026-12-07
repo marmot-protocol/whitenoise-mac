@@ -69,7 +69,7 @@ struct SidebarMessageResultsSection: View {
             }
         } header: {
             HStack {
-                Text(L10n.string("Messages", locale: locale))
+                Text("Messages")
                     .sidebarSearchSectionHeaderStyle()
                 // Earlier matches stay listed while a new query runs; this marks them as updating.
                 if model.isSearching, !model.results.isEmpty {
