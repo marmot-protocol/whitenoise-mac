@@ -9,6 +9,9 @@ import MarmotKit
 /// `workspace.notificationSettings` still holds the previous account's snapshot until async reload.
 @MainActor
 final class DeviceSecurityNotificationDelivery {
+    /// Prevents a restarted `ProfileLinkRequestsMonitor` observer (triggered when another profile
+    /// signs in or out) from double-posting the same identifier while an earlier un-cancellable
+    /// `UNUserNotificationCenter.add` continuation is still in flight.
     private var inFlightIdentifiers: Set<String> = []
 
     func post(

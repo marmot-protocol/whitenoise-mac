@@ -31,6 +31,8 @@
         let snapshotReadGate = AsyncFfiGate()
         /// Parks a roster read after it has taken the roster, so its answer lands late.
         let devicesReadGate = AsyncFfiGate()
+        /// Parks `unrecognizedSignIns` reads so tests can switch active accounts mid-read.
+        let signInsReadGate = AsyncFfiGate()
         /// Thrown by every `renameLinkedDevice` while set.
         var renameError: Error?
         /// Parks `renameLinkedDevice` before it takes effect.
@@ -206,6 +208,7 @@
 
         func unrecognizedSignIns(accountRef: String) async throws -> [UnrecognizedSignInFfi] {
             try deviceLinking.read()
+            await deviceLinking.signInsReadGate.passIfArmed()
             return deviceLinking.signIns
         }
 

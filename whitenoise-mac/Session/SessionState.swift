@@ -42,8 +42,7 @@ final class SessionState {
         groupDisbandHooks: GroupDisbandHooks = GroupDisbandHooks(),
         chatsDidChange: @escaping @MainActor (ChatListBatchChanges) async -> Void = { _ in },
         globalMessageSearchScopes: @escaping @MainActor () -> [GlobalMessageSearchScope] = { [] },
-        globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none },
-        postSecurityNotification: @escaping @MainActor (LocalNotificationRequest) async -> Bool = { _ in false }
+        globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none }
     ) async {
         guard let account, let runtime else {
             await deactivate()
@@ -67,8 +66,7 @@ final class SessionState {
             groupDisbandHooks: groupDisbandHooks,
             chatsDidChange: chatsDidChange,
             globalMessageSearchScopes: globalMessageSearchScopes,
-            globalMessageSearchNicknames: globalMessageSearchNicknames,
-            postSecurityNotification: postSecurityNotification
+            globalMessageSearchNicknames: globalMessageSearchNicknames
         )
         accountScope = scope
         scope.start(connectivityAvailable: connectivityAvailable)

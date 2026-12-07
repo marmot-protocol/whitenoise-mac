@@ -180,7 +180,6 @@ struct whitenoise_macApp: App {
                 await session.linkRequests.observe(
                     client,
                     accounts: { workspace?.signedInAccounts ?? [] },
-                    activeAccountIdHex: { workspace?.activeAccount?.accountIdHex },
                     noticeStore: noticeStore,
                     onSecurityNotification: { [weak workspace, weak session] account, request in
                         guard let workspace, let session else { return false }
@@ -244,12 +243,10 @@ struct whitenoise_macApp: App {
 
     @MainActor
     private func synchronizeAccountScope() async {
-        let activatingAccount = workspace.activeAccount
         let activatingAccountID = workspace.activeAccountId
-        let activatingClient = workspace.client
         await session.activate(
-            account: activatingAccount,
-            runtime: activatingClient,
+            account: workspace.activeAccount,
+            runtime: workspace.client,
             connectivityAvailable: !workspace.isOffline,
             relayListsDidChange: { [weak workspace] in
                 guard let workspace, let accountID = activatingAccountID else { return }
@@ -309,18 +306,6 @@ struct whitenoise_macApp: App {
                     workspace.activeAccountId == accountID
                 else { return .none }
                 return workspace.activeContactNicknames
-            },
-            postSecurityNotification: { [weak workspace, weak session] request in
-                guard let workspace, let session,
-                    let account = activatingAccount,
-                    let client = activatingClient
-                else { return false }
-                return await session.securityNotifications.post(
-                    request,
-                    for: account,
-                    in: workspace,
-                    client: client
-                )
             }
         )
         guard let scope = session.accountScope else { return }

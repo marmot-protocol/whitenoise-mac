@@ -200,13 +200,7 @@ private struct SettingsSidebarCategoryRow: View {
             }
             if badgeCount > 0 {
                 Spacer(minLength: 4)
-                Text(badgeCount > 99 ? "99+" : "\(badgeCount)")
-                    .font(.caption2.weight(.semibold))
-                    .monospacedDigit()
-                    .foregroundStyle(WNColor.fillContentPrimary)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1)
-                    .background(Capsule().fill(WNColor.fillPrimary))
+                UnreadCountBadge(count: badgeCount)
                     .accessibilityLabel(L10n.plural("%lld alerts", Int64(badgeCount), locale: locale))
             }
         }

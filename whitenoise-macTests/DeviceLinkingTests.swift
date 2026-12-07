@@ -522,19 +522,14 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
         #expect(!DeviceLinkPresentation.offersKeepOrRemove(device))
     }
 
-    @Test func newUnknownSignInsNotifyOnceAndExcludeIgnoredAndBeforeThisDevice() async {
+    @Test func reviewableSignInsExcludeIgnoredAndBeforeThisDeviceAndPersistAcrossRelaunch() async {
         let runtime = makeRuntime()
         let noticeStore = LinkedDevicesNoticeFileStore(storageRootPath: runtime.storageRootPath)
-        var posted: [LocalNotificationRequest] = []
         let model = DeviceLinkingViewModel(
             accountRef: Self.account.accountRef,
             accountIdHex: Self.account.accountIdHex,
             runtime: runtime,
-            noticeStore: noticeStore,
-            onSecurityNotification: {
-                posted.append($0)
-                return true
-            }
+            noticeStore: noticeStore
         )
 
         var older = Self.earlierSignIn()
@@ -548,13 +543,6 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
         await model.refreshAll()
         #expect(model.reviewableSignIns.map(\.slotIdHex) == ["slot-new"])
         #expect(model.devicesBadgeCount == 1)
-        #expect(posted.count == 1)
-        #expect(!posted[0].title.contains("suspicious-client"))
-        #expect(!posted[0].body.contains("suspicious-client"))
-
-        // Re-refreshing does not re-notify for the same slot.
-        await model.refreshAll()
-        #expect(posted.count == 1)
 
         // Marking "Mine, don't link" persists and drops it from reviewableSignIns and the badge.
         model.setSignInIgnored(true, slotIdHex: "slot-new")
@@ -566,86 +554,20 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
             accountRef: Self.account.accountRef,
             accountIdHex: Self.account.accountIdHex,
             runtime: runtime,
-            noticeStore: noticeStore,
-            onSecurityNotification: {
-                posted.append($0)
-                return true
-            }
+            noticeStore: noticeStore
         )
         await relaunched.refreshAll()
         #expect(relaunched.isSignInIgnored("slot-new"))
         #expect(relaunched.reviewableSignIns.isEmpty)
-        #expect(posted.count == 1)
+        #expect(relaunched.devicesBadgeCount == 0)
     }
 
-    @Test func failedOrDeniedNotificationDoesNotSuppressLaterRetryAndSurvivesAccountSwitch() async {
+    @Test func compromiseWarningContributesToDevicesBadgeCount() async {
         let runtime = makeRuntime()
-        let noticeStore = LinkedDevicesNoticeFileStore(storageRootPath: runtime.storageRootPath)
-        var shouldSucceed = false
-        var posted: [LocalNotificationRequest] = []
         let model = DeviceLinkingViewModel(
             accountRef: Self.account.accountRef,
             accountIdHex: Self.account.accountIdHex,
-            runtime: runtime,
-            noticeStore: noticeStore,
-            onSecurityNotification: { request in
-                guard shouldSucceed else { return false }
-                posted.append(request)
-                return true
-            }
-        )
-
-        var signIn = Self.earlierSignIn()
-        signIn.slotIdHex = "slot-retry"
-        signIn.beforeThisDevice = false
-        runtime.deviceLinking.signIns = [signIn]
-
-        // Permission unavailable / post failed -> must NOT mark notified.
-        await model.refreshAll()
-        #expect(posted.isEmpty)
-        #expect(noticeStore.notifiedSignInSlotIds(accountIdHex: Self.account.accountIdHex).isEmpty)
-
-        // Now permission is available -> posts once and persists.
-        shouldSucceed = true
-        await model.refreshAll()
-        #expect(posted.count == 1)
-        #expect(noticeStore.notifiedSignInSlotIds(accountIdHex: Self.account.accountIdHex) == ["slot-retry"])
-
-        // Recreating the model (account switch A -> B -> A) does not re-notify.
-        let recreated = DeviceLinkingViewModel(
-            accountRef: Self.account.accountRef,
-            accountIdHex: Self.account.accountIdHex,
-            runtime: runtime,
-            noticeStore: noticeStore,
-            onSecurityNotification: { request in
-                posted.append(request)
-                return true
-            }
-        )
-        await recreated.refreshAll()
-        #expect(posted.count == 1)
-
-        // Clearing one account's notice store leaves another account's records intact.
-        let otherAccountHex = String(repeating: "e", count: 64)
-        noticeStore.setSignInIgnored(true, accountIdHex: otherAccountHex, slotIdHex: "other-slot")
-        noticeStore.clear(accountIdHex: Self.account.accountIdHex)
-        #expect(noticeStore.notifiedSignInSlotIds(accountIdHex: Self.account.accountIdHex).isEmpty)
-        #expect(noticeStore.isSignInIgnored(accountIdHex: otherAccountHex, slotIdHex: "other-slot"))
-    }
-
-    @Test func compromiseWarningPostsNeutralNotificationOnce() async {
-        let runtime = makeRuntime()
-        let noticeStore = LinkedDevicesNoticeFileStore(storageRootPath: runtime.storageRootPath)
-        var posted: [LocalNotificationRequest] = []
-        let model = DeviceLinkingViewModel(
-            accountRef: Self.account.accountRef,
-            accountIdHex: Self.account.accountIdHex,
-            runtime: runtime,
-            noticeStore: noticeStore,
-            onSecurityNotification: {
-                posted.append($0)
-                return true
-            }
+            runtime: runtime
         )
         runtime.deviceLinking.compromiseItems = [
             CompromiseWarningItemFfi(
@@ -658,11 +580,6 @@ struct DeviceLinkingTests: WorkspaceTestSupport {
 
         await model.refreshAll()
         #expect(model.devicesBadgeCount == 1)
-        #expect(posted.count == 1)
-        #expect(posted[0].title == L10n.string("Security check needed"))
-
-        await model.refreshAll()
-        #expect(posted.count == 1)
     }
 }
 
@@ -2552,20 +2469,21 @@ struct ProfileLinkRequestsMonitorTests: WorkspaceTestSupport {
         #expect(runtime.deviceLinking.snapshotReadCount == 0)
     }
 
-    @Test func inactiveAccountMonitorNotifiesForNewSignInsAndCompromiseWarnings() async {
+    @Test func monitorNotifiesForActiveAndInactiveAccountsWithDeduplicationAndRetry() async {
         let runtime = FakeMarmotRuntime(accounts: [])
         runtime.deviceGroupsEnabled = true
         let noticeStore = LinkedDevicesNoticeFileStore(storageRootPath: runtime.storageRootPath)
         let monitor = ProfileLinkRequestsMonitor()
+        var shouldSucceed = false
         var posted: [(String, LocalNotificationRequest)] = []
 
         let task = Task {
             await monitor.observe(
                 runtime,
                 accounts: { [Self.active, Self.other] },
-                activeAccountIdHex: { Self.active.accountIdHex },
                 noticeStore: noticeStore,
                 onSecurityNotification: { account, request in
+                    guard shouldSucceed else { return false }
                     posted.append((account.accountIdHex, request))
                     return true
                 }
@@ -2576,9 +2494,165 @@ struct ProfileLinkRequestsMonitorTests: WorkspaceTestSupport {
         // Wait until `observe` has subscribed to `eventHub` and completed its initial pass.
         await Self.waitUntil { runtime.deviceLinking.snapshotReadCount >= 2 }
 
+        let ignored = UnrecognizedSignInFfi(
+            slotIdHex: "ignored-slot",
+            client: "ignored-client",
+            appearedAt: 1_700_000_000,
+            lastSeenAt: 1_700_000_000,
+            beforeThisDevice: false,
+            signedIn: true,
+            state: .prompt,
+            linkedBySlotIdHex: nil,
+            previouslyLinkedHere: false
+        )
+        let earlier = UnrecognizedSignInFfi(
+            slotIdHex: "earlier-slot",
+            client: "old-client",
+            appearedAt: 1_699_000_000,
+            lastSeenAt: 1_699_000_000,
+            beforeThisDevice: true,
+            signedIn: true,
+            state: .prompt,
+            linkedBySlotIdHex: nil,
+            previouslyLinkedHere: false
+        )
+        let fresh = UnrecognizedSignInFfi(
+            slotIdHex: "fresh-slot",
+            client: "suspicious-client",
+            appearedAt: 1_700_000_000,
+            lastSeenAt: 1_700_000_000,
+            beforeThisDevice: false,
+            signedIn: true,
+            state: .prompt,
+            linkedBySlotIdHex: nil,
+            previouslyLinkedHere: false
+        )
+        noticeStore.setSignInIgnored(true, accountIdHex: Self.active.accountIdHex, slotIdHex: "ignored-slot")
+        runtime.deviceLinking.signIns = [ignored, earlier, fresh]
+        runtime.deviceLinking.compromiseItems = [
+            CompromiseWarningItemFfi(
+                reason: .rejectedSignIn,
+                slotIdHex: "slot-1",
+                keyPackageRefHex: nil,
+                occurredAt: 1_700_000_000
+            )
+        ]
+
+        // Failed / denied post must not mark notified, so a later event still delivers.
+        runtime.eventHub.emit(
+            .unrecognizedSignInsChanged(accountIdHex: Self.active.accountIdHex, accountLabel: "Active"))
+        await Self.waitUntil(timeout: .milliseconds(100)) { false }
+        #expect(posted.isEmpty)
+        #expect(noticeStore.notifiedSignInSlotIds(accountIdHex: Self.active.accountIdHex).isEmpty)
+
+        // Now delivery succeeds: both active and inactive accounts notify once with neutral lock-screen copy.
+        shouldSucceed = true
+        runtime.eventHub.emit(
+            .unrecognizedSignInsChanged(accountIdHex: Self.active.accountIdHex, accountLabel: "Active"))
+        runtime.eventHub.emit(.unrecognizedSignInsChanged(accountIdHex: Self.other.accountIdHex, accountLabel: "Other"))
+        runtime.eventHub.emit(.compromiseWarningChanged(accountIdHex: Self.active.accountIdHex, accountLabel: "Active"))
+
+        await Self.waitUntil { posted.count == 3 }
+        #expect(posted.map(\.0) == [Self.active.accountIdHex, Self.other.accountIdHex, Self.active.accountIdHex])
+        #expect(posted[0].1.userInfo["settingsPage"] == "devices")
+        #expect(!posted[0].1.title.contains("suspicious-client"))
+        #expect(!posted[0].1.body.contains("suspicious-client"))
+        #expect(posted[2].1.title == L10n.string("Security check needed"))
+
+        // Duplicate events do not re-notify.
+        runtime.eventHub.emit(
+            .unrecognizedSignInsChanged(accountIdHex: Self.active.accountIdHex, accountLabel: "Active"))
+        runtime.eventHub.emit(.compromiseWarningChanged(accountIdHex: Self.active.accountIdHex, accountLabel: "Active"))
+        await Self.waitUntil(timeout: .milliseconds(100)) { false }
+        #expect(posted.count == 3)
+
+        // Ignoring a slot on one account only filters that account, not another signed-in account.
+        #expect(noticeStore.notifiedSignInSlotIds(accountIdHex: Self.active.accountIdHex) == ["fresh-slot"])
+        #expect(
+            noticeStore.notifiedSignInSlotIds(accountIdHex: Self.other.accountIdHex)
+                == ["fresh-slot", "ignored-slot"]
+        )
+
+        // Clearing one account's notice store leaves another account's records intact.
+        noticeStore.clear(accountIdHex: Self.active.accountIdHex)
+        #expect(noticeStore.notifiedSignInSlotIds(accountIdHex: Self.active.accountIdHex).isEmpty)
+        #expect(
+            noticeStore.notifiedSignInSlotIds(accountIdHex: Self.other.accountIdHex)
+                == ["fresh-slot", "ignored-slot"]
+        )
+    }
+
+    /// Regression for PR #1204 review: switching active account from A to B while A's security-state
+    /// read is suspended must not drop A's notification when A's `AccountScope` is torn down.
+    @Test func accountSwitchDuringSuspendedSecurityReadStillDeliversOriginatingAccountNotification() async throws {
+        let previousActive = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
+        defer { restoreDefault(previousActive, forKey: WorkspaceState.activeAccountKey) }
+
+        let accountA = AccountSummaryFfi(
+            label: "Account A",
+            accountIdHex: String(repeating: "a", count: 64),
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+        let accountB = AccountSummaryFfi(
+            label: "Account B",
+            accountIdHex: String(repeating: "b", count: 64),
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+        UserDefaults.standard.set(accountA.label, forKey: WorkspaceState.activeAccountKey)
+
+        let runtime = FakeMarmotRuntime(accounts: [accountA, accountB])
+        runtime.deviceGroupsEnabled = true
+        runtime.installNotificationSettings(
+            accountRef: accountA.label,
+            settings: notificationSettings(for: accountA, localEnabled: true)
+        )
+        runtime.installNotificationSettings(
+            accountRef: accountB.label,
+            settings: notificationSettings(for: accountB, localEnabled: false)
+        )
+        let notifications = FakeLocalNotificationCenter(status: .authorized)
+        let workspace = WorkspaceState(
+            localNotificationCenter: notifications,
+            appActivityProvider: { false },
+            clientFactory: { runtime }
+        )
+        await workspace.bootstrap()
+        let session = SessionState()
+        let itemA = try #require(workspace.accounts.first { $0.id == accountA.label })
+        let itemB = try #require(workspace.accounts.first { $0.id == accountB.label })
+        await session.activate(account: itemA, runtime: runtime, connectivityAvailable: true)
+
+        let noticeStore = session.linkedDevicesNoticeStore(for: runtime)
+        let task = Task {
+            await session.linkRequests.observe(
+                runtime,
+                accounts: { workspace.signedInAccounts },
+                noticeStore: noticeStore,
+                onSecurityNotification: { account, request in
+                    await session.securityNotifications.post(
+                        request,
+                        for: account,
+                        in: workspace,
+                        client: runtime
+                    )
+                }
+            )
+        }
+        defer { task.cancel() }
+
+        await Self.waitUntil { runtime.deviceLinking.snapshotReadCount >= 2 }
+
         runtime.deviceLinking.signIns = [
             UnrecognizedSignInFfi(
-                slotIdHex: "inactive-slot",
+                slotIdHex: "mid-switch-slot",
                 client: "other-app",
                 appearedAt: 1_700_000_000,
                 lastSeenAt: 1_700_000_000,
@@ -2589,14 +2663,22 @@ struct ProfileLinkRequestsMonitorTests: WorkspaceTestSupport {
                 previouslyLinkedHere: false
             )
         ]
-        // Active account events are owned by `DeviceLinkingViewModel` and skipped by the inactive monitor.
-        runtime.eventHub.emit(
-            .unrecognizedSignInsChanged(accountIdHex: Self.active.accountIdHex, accountLabel: "Active"))
-        runtime.eventHub.emit(.unrecognizedSignInsChanged(accountIdHex: Self.other.accountIdHex, accountLabel: "Other"))
+        runtime.deviceLinking.signInsReadGate.isEnabled = true
+        runtime.eventHub.emit(.unrecognizedSignInsChanged(accountIdHex: accountA.accountIdHex, accountLabel: "A"))
+        await runtime.deviceLinking.signInsReadGate.waitUntilReached()
 
-        await Self.waitUntil { !posted.isEmpty }
-        #expect(posted.map(\.0) == [Self.other.accountIdHex])
-        #expect(posted.first?.1.userInfo["settingsPage"] == "devices")
+        // User switches from A to B (tearing down A's `AccountScope`) while A's read is suspended.
+        workspace.switchActiveAccount(itemB, finalSelection: nil)
+        await session.activate(account: itemB, runtime: runtime, connectivityAvailable: true)
+        #expect(workspace.activeAccountId == itemB.id)
+        #expect(session.accountScope?.account.id == itemB.id)
+
+        runtime.deviceLinking.signInsReadGate.release()
+        await Self.waitUntil { notifications.postedRequests.count == 1 }
+
+        #expect(notifications.postedRequests[0].userInfo["accountIdHex"] == accountA.accountIdHex.lowercased())
+        #expect(notifications.postedRequests[0].userInfo["settingsPage"] == "devices")
+        #expect(noticeStore.notifiedSignInSlotIds(accountIdHex: accountA.accountIdHex) == ["mid-switch-slot"])
     }
 }
 
