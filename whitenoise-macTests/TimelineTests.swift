@@ -123,12 +123,9 @@ struct TimelineTests: WorkspaceTestSupport {
         let menuSource = try SourceContract.declaration("MessageContextMenuItems")
         let bubbleSource = try SourceContract.declaration("MessageBubble")
 
-        // The hover popover and the reaction details' React control share one picker, which
-        // takes the configured reactions as a value; the bubble hands the details popover the
-        // same preference rather than the defaults.
+        // The menu and quick picker use the account's configured reactions.
         #expect(popoverSource.contains("QuickReactionPicker("))
         #expect(popoverSource.contains("emojis: workspace.quickReactions"))
-        #expect(bubbleSource.contains("quickReactions: workspace.quickReactions"))
         #expect(pickerSource.contains("QuickReactionButtons(emojis: emojis"))
         #expect(menuSource.contains("QuickReactionButtons("))
         #expect(menuSource.contains("emojis: workspace.quickReactions"))

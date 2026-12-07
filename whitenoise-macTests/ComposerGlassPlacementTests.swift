@@ -48,6 +48,17 @@ import Testing
         #expect(frame.maxX <= Self.bounds.maxX - ComposerGlassPlacement.windowMargin)
     }
 
+    @Test func aMessagePanelWaitsForAUsableTranscriptArea() {
+        let anchor = NSRect(x: 120, y: 100, width: 80, height: 30)
+        let outside = Self.bounds.offsetBy(dx: Self.bounds.width + 1, dy: 0)
+        let shortBand = NSRect(x: 0, y: 12, width: 800, height: 15)
+        for bounds in [Self.bounds.intersection(outside), .zero, shortBand] {
+            let frame = ComposerGlassPlacement.aboveCentered
+                .clampedFrame(size: Self.bar, anchor: anchor, isLeftToRight: true, bounds: bounds)
+            #expect(frame == .zero)
+        }
+    }
+
     @Test func aRunsFirstMessageLiftsTheBarClearOfTheSendersName() {
         // The name sits in the band just above the bubble; the bar must start above it.
         let anchor = NSRect(x: 100, y: 200, width: 400, height: 40)

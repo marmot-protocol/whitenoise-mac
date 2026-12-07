@@ -436,10 +436,6 @@ nonisolated struct MessageInlineActionPresentation: Equatable, Sendable {
     var isHoveringRow = false
     /// The pointer is over the strip itself, which can overhang the row's edge on a short bubble.
     var isHoveringStrip = false
-    /// When the quick reactions last closed. A click on the held React closes them through the
-    /// panel's outside-click monitor before the button's own action runs, so the button ignores a
-    /// press that lands within a moment of that close instead of opening them again.
-    var reactionPickerClosedAt = Date.distantPast
 
     func isPresented(_ popover: Popover, for messageID: String) -> Bool {
         self.popover == popover && self.messageID == messageID
@@ -491,7 +487,7 @@ nonisolated struct MessageInlineActionPresentation: Equatable, Sendable {
 }
 
 /// What the reaction viewer needs from outside its own model: how to name a reactor, draw and load
-/// a custom emoji, and add or remove the viewer's reaction. Closures rather than the workspace, so
+/// a custom emoji, and remove the viewer's own reaction. Closures rather than the workspace, so
 /// the popover can be previewed and tested with plain values.
 struct MessageReactionDetailsDependencies {
     var reactor: (String) -> ReactionReactorDisplay
@@ -500,23 +496,11 @@ struct MessageReactionDetailsDependencies {
     /// Reactors the complete read named, so ones outside the window's identity preview get a name
     /// from the profile directory instead of a short key.
     var requestProfiles: (Set<String>) -> Void = { _ in }
-    /// Takes back the viewer's reaction from their own reactor row, confirming as the React
-    /// control does when that retracts their other reactions too. Nil where the viewer cannot act
-    /// on the message.
+    /// Takes back the viewer's reaction from their own row, confirming if this also retracts others.
     var removeOwnReaction: ((MessageReaction) -> Void)?
-    /// The configured quick reactions, offered by the viewer's React control.
-    var quickReactions: [String] = []
-    /// The chat's custom emoji, offered in the React control's full picker. Nil offers Unicode only.
-    var customEmoji: CustomEmojiPickerContent?
-    /// Sends a React-control pick, already resolved against the complete list the popover shows:
-    /// an emoji the viewer holds is a removal. Nil where the viewer cannot react, which hides the
-    /// React control. The picker's selection marks come from the same list, never from the caller.
-    var react: ((MessageReactionPick) -> Void)?
 }
 
-/// Reaction viewer: a horizontal "All / per-emoji" filter row over a list of reactors (avatar +
-/// name + their emoji). Your own row can be clicked to remove your reaction, and the React control
-/// beside the filters adds one without leaving the popover.
+/// A filter row above the people who reacted. Clicking your own row can remove your reaction.
 ///
 /// It lists MDK's complete `messageReactions` read, not only the conversation window's bounded
 /// preview. A preview that is already complete shows at once, so a small tally opens with no wait;
@@ -889,9 +873,7 @@ private struct MessageReactionReactorRowContent: View {
                     accountIdHex: id, name: names[id] ?? DisplayText.short(id), sanitizedPictureURL: nil,
                     isSelf: id == me)
             },
-            removeOwnReaction: { _ in },
-            quickReactions: ChatReactionDefaults.quick,
-            react: { _ in }
+            removeOwnReaction: { _ in }
         )
     }
 

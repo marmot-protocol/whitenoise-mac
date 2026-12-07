@@ -690,6 +690,7 @@ struct MessageBubble: View {
     /// Whether the message collapses behind Read more, decided once per message value rather than
     /// on every hover pass (`MessageBodyCollapseMemo`).
     @State private var bodyCollapse = MessageBodyCollapseMemo()
+    @State private var reactionChipAnchor = ComposerControlAnchor()
     @State private var isReactionViewerPresented = false
     @State private var reactionViewerEmoji: String?
     /// Clock the delivery marker is resolved against, advanced once this row's send has been
@@ -803,12 +804,21 @@ struct MessageBubble: View {
                     omittedKinds: message.omittedReactionKinds,
                     emojiImages: reactionEmojiImages
                 ) { emoji in
+                    if isReactionViewerPresented {
+                        if reactionViewerEmoji == emoji {
+                            isReactionViewerPresented = false
+                        } else {
+                            reactionViewerEmoji = emoji
+                        }
+                        return
+                    }
                     reactionViewerEmoji = emoji
                     // The read starts before the popover's first frame, so a truncated preview
                     // shows the read in flight rather than an empty list.
                     conversationModel.showReactionDetails(messageIdHex: message.id)
                     isReactionViewerPresented = true
                 }
+                .background(ComposerControlAnchorView(anchor: reactionChipAnchor))
                 .task(id: message.reactions) {
                     customEmojiImages.loadReactions(message.reactions)
                 }
@@ -819,6 +829,7 @@ struct MessageBubble: View {
                 .messageGlassPanel(
                     isPresented: isReactionViewerPresented,
                     isOutgoing: message.isOutgoing,
+                    opener: reactionChipAnchor,
                     onClose: { isReactionViewerPresented = false }
                 ) {
                     MessageReactionDetailsPopoverContent(
@@ -1258,16 +1269,9 @@ struct MessageBubble: View {
             emojiImage: { [customEmojiImages] in customEmojiImages.reactionImage(for: $0) },
             loadEmojiImages: { [customEmojiImages] in customEmojiImages.loadReactions($0) },
             requestProfiles: { [workspace] in workspace.requestPeerProfileRefresh($0) },
-            // The same pick as the React control, so one popover has one removal rule: taking
-            // back a reaction that retracts the others too is confirmed either way.
             removeOwnReaction: { reaction in
                 handleReactionPick(.remove(reaction), completeRead: reactionDetailsModel)
-            },
-            quickReactions: workspace.quickReactions,
-            customEmoji: .conversation(conversationModel),
-            // The popover resolves the pick against its complete list; the bubble only confirms
-            // and sends it, so a selected emoji is taken back rather than re-sent as a no-op.
-            react: message.canReact ? { pick in handleReactionPick(pick, completeRead: reactionDetailsModel) } : nil
+            }
         )
     }
 
@@ -1349,7 +1353,6 @@ struct MessageBubble: View {
                 onReactionPick: pickReaction,
                 moderation: moderationActions,
                 discardFailedSend: discardFailedSend,
-                customEmoji: .conversation(conversationModel),
                 foldsDownloadIntoMenu: foldsDownloadIntoMenu,
                 isUndeliveredSend: isUndeliveredSend,
                 onRetry: showsRetryAction ? { Task { await workspace.retryDelivery(of: message) } } : nil
@@ -1462,7 +1465,6 @@ struct MessageBubble: View {
             message: message,
             isEnabled: message.supportsChatActions && message.canReact && !workspace.isTimelineSelectionMode
                 && !isUndeliveredSend,
-            customEmoji: .conversation(conversationModel),
             pickerLift: quickReactionLift,
             onReactionPick: pickReaction
         )
@@ -3579,13 +3581,13 @@ struct MessageInlineActions: View {
     @Environment(\.composerFocusRequester) private var composerFocusRequester
     /// Owned by the bubble, so an open popover outlives this strip being rebuilt. See
     /// `MessageInlineActionPresentation`.
+    @State private var reactAnchor = ComposerControlAnchor()
     @Binding var presentation: MessageInlineActionPresentation
     let message: MessageItem
     /// Receives the picked emoji; the bubble decides whether it reacts, retracts or confirms.
     let onReactionPick: (String) -> Void
     let moderation: MessageModerationActions
     var discardFailedSend: (() -> Void)?
-    var customEmoji: CustomEmojiPickerContent?
     /// The room beside the message is too narrow for every control: Download moves into More.
     var foldsDownloadIntoMenu = false
     /// A send nobody received: the strip shows Retry alone, or nothing when the core cannot
@@ -3626,9 +3628,7 @@ struct MessageInlineActions: View {
                 if message.canReact {
                     let isPickerOpen = presentation.isPresented(.reactionPicker, for: message.id)
                     Button {
-                        // A second click on the held React closes them (the panel already did).
-                        guard Date().timeIntervalSince(presentation.reactionPickerClosedAt) > 0.35 else { return }
-                        presentation.setPresented(true, .reactionPicker, for: message.id)
+                        presentation.setPresented(!isPickerOpen, .reactionPicker, for: message.id)
                     } label: {
                         // Held in its pressed look while the quick reactions it opened are up, as the
                         // composer's Emoji while its panel is open.
@@ -3637,20 +3637,20 @@ struct MessageInlineActions: View {
                     }
                     .buttonStyle(.plain)
                     .help(L10n.string("React"))
+                    .background(ComposerControlAnchorView(anchor: reactAnchor))
                     // Centred over the button that opened it, 4 pt above, as one stable bar drawn
                     // over the transcript; below it when the message sits too near the top.
                     .messageGlassPanel(
                         isPresented: isPickerOpen,
                         placement: .aboveCentered,
                         cornerRadius: QuickReactionPicker.capsuleRadius,
+                        opener: reactAnchor,
                         onClose: { [message] in
-                            presentation.reactionPickerClosedAt = Date()
                             presentation.setPresented(false, .reactionPicker, for: message.id)
                         }
                     ) {
                         MessageEmojiPickerPopover(
                             selectedEmojis: MessageReactionPick.selectedEmojis(in: message.reactions),
-                            customEmoji: customEmoji,
                             onMoreEmoji: {
                                 $presentation.handOffToFullEmojiPicker(from: .reactionPicker, for: message.id)
                             }
@@ -3827,15 +3827,14 @@ struct MessageEmojiPickerPopover: View {
     @Environment(WorkspaceState.self) private var workspace
     /// The emoji the viewing account already reacted with, drawn selected.
     let selectedEmojis: Set<String>
-    var customEmoji: CustomEmojiPickerContent?
     /// Hands More Emoji to the message's own full picker (`QuickReactionPicker.onMoreEmoji`).
-    var onMoreEmoji: (() -> Void)?
+    let onMoreEmoji: () -> Void
     let onPick: (String) -> Void
 
     var body: some View {
         QuickReactionPicker(
             emojis: workspace.quickReactions, selectedEmojis: selectedEmojis,
-            customEmoji: customEmoji, onMoreEmoji: onMoreEmoji, onPick: onPick)
+            onMoreEmoji: onMoreEmoji, onPick: onPick)
     }
 }
 
@@ -3872,7 +3871,6 @@ struct MessageReactionHoldModifier: ViewModifier {
     let message: MessageItem
     /// Off in selection mode, and for a message that cannot take a reaction.
     let isEnabled: Bool
-    var customEmoji: CustomEmojiPickerContent?
     /// How far the bar rises over the sender's name drawn above the bubble.
     var pickerLift: CGFloat = 0
     /// Receives the picked emoji; the bubble decides whether it reacts, retracts or confirms.
@@ -3899,7 +3897,6 @@ struct MessageReactionHoldModifier: ViewModifier {
                 content: {
                     MessageEmojiPickerPopover(
                         selectedEmojis: MessageReactionPick.selectedEmojis(in: message.reactions),
-                        customEmoji: customEmoji,
                         onMoreEmoji: {
                             $presentation.handOffToFullEmojiPicker(from: .reactionBar, for: message.id)
                         }
@@ -3941,21 +3938,15 @@ struct MessageReactionHoldGesture: ViewModifier {
     }
 }
 
-/// The quick-reaction strip with its More Emoji control, taking the configured reactions as a
-/// value so a view that cannot read the workspace — the reaction details popover — can offer the
-/// same picker the hover React control does.
+/// A message's configured quick reactions and its More Emoji control.
 struct QuickReactionPicker: View {
-    @State private var isFullPickerPresented = false
     @State private var isMoreHovering = false
     let emojis: [String]
     /// The emoji the viewing account already reacted with, drawn selected. Required, so no caller
     /// can offer the picker without the mark that tells a second click takes the reaction back.
     let selectedEmojis: Set<String>
-    /// The conversation's custom emoji, offered in the full picker.
-    var customEmoji: CustomEmojiPickerContent?
-    /// Opens the full picker somewhere other than on this strip: a message's quick reactions hand
-    /// it to the message, which opens it sideways. Nil opens it from the strip's More Emoji.
-    var onMoreEmoji: (() -> Void)?
+    /// Opens the full picker beside the message.
+    let onMoreEmoji: () -> Void
     let onPick: (String) -> Void
 
     /// Every control's target: an emoji, its selection circle, and More Emoji.
@@ -3972,13 +3963,7 @@ struct QuickReactionPicker: View {
             }
             .buttonStyle(QuickReactionStillButtonStyle())
 
-            Button {
-                if let onMoreEmoji {
-                    onMoreEmoji()
-                } else {
-                    isFullPickerPresented = true
-                }
-            } label: {
+            Button(action: onMoreEmoji) {
                 Image(systemName: "plus")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(WNColor.fillContentSecondary)
@@ -3992,24 +3977,8 @@ struct QuickReactionPicker: View {
             .onHover { isMoreHovering = $0 }
             .help(L10n.string("More Emoji"))
             .accessibilityLabel(L10n.string("More Emoji"))
-            // Used where the strip has no message to hand the picker to (the reaction details):
-            // above, as that strip opens, so the full picker never drops over the messages below.
-            .messageGlassPanel(
-                isPresented: isFullPickerPresented, placement: .above, onClose: { isFullPickerPresented = false }
-            ) {
-                // Recently Used leaves out the quick reactions this strip already shows.
-                ChatEmojiPicker(
-                    custom: customEmoji, recentExclusions: Set(emojis),
-                    onDismiss: { isFullPickerPresented = false }
-                ) { emoji in
-                    isFullPickerPresented = false
-                    onPick(emoji)
-                }
-            }
         }
         .padding(Self.inset)
-        // Escape closes the glass window it stands in (`ComposerGlassWindow`); the full picker
-        // above it, when open, takes Escape first in its own window.
     }
 }
 
@@ -4731,6 +4700,7 @@ struct TimelineDayHeaderView: View {
             QuickReactionPicker(
                 emojis: ChatReactionDefaults.quick,
                 selectedEmojis: ["👍"],
+                onMoreEmoji: {},
                 onPick: { _ in }
             )
             Menu {
