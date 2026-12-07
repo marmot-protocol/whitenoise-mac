@@ -749,16 +749,9 @@ where Row.ID == String {
         tableView?.tableColumns.first?.width ?? scrollView?.contentView.bounds.width ?? 0
     }
 
-    /// The row's height at the current column width, measured once and cached. A row with a live
-    /// cell keeps its height after a width change or a change to its value, until that cell reports
-    /// its natural height (`cellReported`): the cell knows state the off-screen sizing host does
-    /// not, such as a GIF's decoded aspect ratio, which a fresh measurement would reset. A value
-    /// change that does resize the row (an edit, a reaction) changes the live cell's natural
-    /// height, which it reports. At a new width a live row does not wait for that report: it
-    /// takes the sizing host's change in height between the two widths, so opening or closing
-    /// Chat Info reflows the visible rows in the frame the width changes instead of row by row a
-    /// beat later; the cell's report then confirms it. During a live resize, off-screen rows keep
-    /// their last height until the resize ends.
+    /// A live row measures its own content at the new column width, so wrapping and a loaded
+    /// preview both survive a resize. For a change to the row's value, its live cell reports the
+    /// new height if the content actually resizes. Rows without a cell use the off-screen host.
     private func height(of row: Row) -> CGFloat {
         let width = columnWidth
         if let cached = heights[row.id] {
