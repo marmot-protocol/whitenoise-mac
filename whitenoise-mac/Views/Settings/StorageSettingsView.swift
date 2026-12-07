@@ -137,6 +137,11 @@ private struct StorageLimitsSection: View {
         model.policy.map { StorageLimits(policy: $0) }
     }
 
+    // A reopened page has no local save loop to accept a pick until the previous one finishes.
+    private var isSavingElsewhere: Bool {
+        model.isSaving && !isApplying
+    }
+
     var body: some View {
         SettingsSection(
             title: L10n.string("Storage"),
@@ -159,6 +164,7 @@ private struct StorageLimitsSection: View {
                     ),
                     isApplying: shown.retainedMiB != stored.retainedMiB
                 )
+                .disabled(isSavingElsewhere)
 
                 StorageLimitPicker(
                     title: L10n.string("Keep disk space free"),
@@ -169,6 +175,7 @@ private struct StorageLimitsSection: View {
                     ),
                     isApplying: shown.reserveMiB != stored.reserveMiB
                 )
+                .disabled(isSavingElsewhere)
 
                 StorageLimitPicker(
                     title: L10n.string("Automatic download size limit"),
@@ -180,6 +187,7 @@ private struct StorageLimitsSection: View {
                     ),
                     isApplying: shown.transferMiB != stored.transferMiB
                 )
+                .disabled(isSavingElsewhere)
 
                 if let error = model.error {
                     SettingsStatusNote(text: error.message, intention: .failure)
@@ -216,6 +224,7 @@ private struct StorageLimitsSection: View {
     /// meanwhile into the latest. A failed save puts the menus back on the stored limits, and the
     /// model's error note says why.
     private func apply(_ limits: StorageLimits) {
+        guard !isSavingElsewhere else { return }
         pendingLimits = limits
         guard !isApplying else { return }
         isApplying = true
@@ -279,6 +288,7 @@ private struct StorageLimitPicker: View {
             }
         }
         .pickerStyle(.menu)
+        .textSelection(.disabled)
     }
 }
 
