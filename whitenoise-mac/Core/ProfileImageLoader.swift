@@ -32,6 +32,9 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
     static let defaultSourceCacheTotalCostLimit = 16 * 1_024 * 1_024
     /// How many self-uploaded pictures to keep primed. See `prime(url:data:)`.
     static let primedSourceLimit = 4
+    /// Maximum number of same-epoch retries when `prime(url:data:)` supersedes an in-flight load
+    /// for the same URL. Keeps recovery bounded even under repeated priming.
+    static let maxPrimeRetries = 4
     /// How long a URL that failed is left alone before a view may ask MDK for it again, so an
     /// avatar that 404s is not refetched every time its row scrolls back on screen.
     static let defaultFailureRetryInterval: TimeInterval = 5 * 60
@@ -39,6 +42,19 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
     private struct PrimedSource {
         let url: String
         let data: Data
+    }
+
+    private enum FetchResult {
+        case bytes(Data, epoch: Int, urlVersion: Int)
+        case supersededByPrime(epoch: Int)
+        case obsoleteEpoch
+        case unavailable
+    }
+
+    private enum VersionState {
+        case current
+        case supersededByPrime
+        case obsoleteEpoch
     }
 
     private let lock = NSLock()
@@ -114,28 +130,83 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
     /// Fetches `url` through MDK (or memory) and downsamples it to `maxPixelSize`. Nil means draw
     /// the placeholder: the URL is refused, no runtime is installed, MDK failed, or the bytes are
     /// not an image.
+    ///
+    /// When `prime(url:data:)` supersedes an in-flight load for the same URL within the same epoch,
+    /// retries (bounded by `maxPrimeRetries`) against the newly primed bytes without starting a new
+    /// network fetch. A privacy wipe or runtime swap (`epoch` change) is never retried.
     func image(for url: URL, maxPixelSize: CGFloat) async -> LoadedImage? {
         guard let url = Self.sanitizedURL(url) else { return nil }
-        if let cached = decodedImage(for: url, maxPixelSize: maxPixelSize) {
-            return cached
+        var requiredEpoch: Int?
+
+        for attempt in 0...Self.maxPrimeRetries {
+            guard !Task.isCancelled else { return nil }
+            let isPrimeRetry = attempt > 0
+            if let (cached, cachedEpoch, cachedVersion) = decodedImageWithVersion(
+                for: url, maxPixelSize: maxPixelSize, requiredEpoch: requiredEpoch
+            ) {
+                switch versionState(for: url, expectedEpoch: cachedEpoch, expectedVersion: cachedVersion) {
+                case .current:
+                    return cached
+                case .supersededByPrime:
+                    requiredEpoch = cachedEpoch
+                    continue
+                case .obsoleteEpoch:
+                    return nil
+                }
+            }
+
+            let fetched: (data: Data, epoch: Int, urlVersion: Int)
+            switch await data(for: url, requiredEpoch: requiredEpoch, primedOnly: isPrimeRetry) {
+            case .bytes(let data, let epoch, let urlVersion):
+                fetched = (data, epoch, urlVersion)
+                requiredEpoch = epoch
+            case .supersededByPrime(let epoch):
+                requiredEpoch = epoch
+                continue
+            case .obsoleteEpoch, .unavailable:
+                return nil
+            }
+
+            if let beforeDecode {
+                await beforeDecode()
+            }
+            guard !Task.isCancelled else { return nil }
+
+            switch versionState(for: url, expectedEpoch: fetched.epoch, expectedVersion: fetched.urlVersion) {
+            case .current:
+                break
+            case .supersededByPrime:
+                continue
+            case .obsoleteEpoch:
+                return nil
+            }
+
+            let key = Self.decodeKey(for: url, epoch: fetched.epoch, urlVersion: fetched.urlVersion)
+            guard let loaded = await decoder.image(for: fetched.data, cacheKey: key, maxPixelSize: maxPixelSize) else {
+                guard !Task.isCancelled else { return nil }
+                switch versionState(for: url, expectedEpoch: fetched.epoch, expectedVersion: fetched.urlVersion) {
+                case .current:
+                    recordFailure(for: url, epoch: fetched.epoch, urlVersion: fetched.urlVersion)
+                    return nil
+                case .supersededByPrime:
+                    continue
+                case .obsoleteEpoch:
+                    return nil
+                }
+            }
+
+            switch storeIfCurrent(fetched.data, for: url, epoch: fetched.epoch, urlVersion: fetched.urlVersion) {
+            case .current:
+                return loaded
+            case .supersededByPrime:
+                decoder.removeLocalDecodedImages(forLocalImageIDPrefix: "\(key)|")
+                continue
+            case .obsoleteEpoch:
+                decoder.removeLocalDecodedImages(forLocalImageIDPrefix: "\(key)|")
+                return nil
+            }
         }
-        guard let fetched = await data(for: url) else { return nil }
-        if let beforeDecode {
-            await beforeDecode()
-        }
-        guard isCurrent(epoch: fetched.epoch, urlVersion: fetched.urlVersion, for: url) else {
-            return nil
-        }
-        let key = Self.decodeKey(for: url, epoch: fetched.epoch, urlVersion: fetched.urlVersion)
-        guard let loaded = await decoder.image(for: fetched.data, cacheKey: key, maxPixelSize: maxPixelSize) else {
-            recordFailure(for: url, epoch: fetched.epoch, urlVersion: fetched.urlVersion)
-            return nil
-        }
-        guard storeIfCurrent(fetched.data, for: url, epoch: fetched.epoch, urlVersion: fetched.urlVersion) else {
-            decoder.removeLocalDecodedImages(forLocalImageIDPrefix: "\(key)|")
-            return nil
-        }
-        return loaded
+        return nil
     }
 
     /// Registers bytes the app itself just uploaded to `url`, so the avatars that are about to
@@ -202,32 +273,62 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
         return Self.decodeKey(for: url, epoch: epoch, urlVersion: urlVersion)
     }
 
-    private func isCurrent(epoch: Int, urlVersion: Int, for url: URL) -> Bool {
+    private func decodedImageWithVersion(
+        for url: URL,
+        maxPixelSize: CGFloat,
+        requiredEpoch: Int?
+    ) -> (LoadedImage, epoch: Int, urlVersion: Int)? {
         lock.lock()
-        defer { lock.unlock() }
-        return self.epoch == epoch && urlVersions[url.absoluteString, default: 0] == urlVersion
+        let epoch = self.epoch
+        if let requiredEpoch, epoch != requiredEpoch {
+            lock.unlock()
+            return nil
+        }
+        let urlVersion = urlVersions[url.absoluteString, default: 0]
+        lock.unlock()
+        let key = Self.decodeKey(for: url, epoch: epoch, urlVersion: urlVersion)
+        guard let loaded = decoder.decodedImage(forLocalImageID: key, maxPixelSize: maxPixelSize) else {
+            return nil
+        }
+        return (loaded, epoch, urlVersion)
     }
 
-    private func data(for url: URL) async -> (data: Data, epoch: Int, urlVersion: Int)? {
+    private func versionState(for url: URL, expectedEpoch: Int, expectedVersion: Int) -> VersionState {
+        lock.lock()
+        defer { lock.unlock() }
+        guard self.epoch == expectedEpoch else { return .obsoleteEpoch }
+        guard urlVersions[url.absoluteString, default: 0] == expectedVersion else { return .supersededByPrime }
+        return .current
+    }
+
+    private func data(for url: URL, requiredEpoch: Int?, primedOnly: Bool) async -> FetchResult {
         let key = url.absoluteString
         lock.lock()
         let epoch = self.epoch
+        if let requiredEpoch, epoch != requiredEpoch {
+            lock.unlock()
+            return .obsoleteEpoch
+        }
         let urlVersion = urlVersions[key, default: 0]
         if let primed = primedSources.last(where: { $0.url == key }) {
             lock.unlock()
-            return (primed.data, epoch, urlVersion)
+            return .bytes(primed.data, epoch: epoch, urlVersion: urlVersion)
+        }
+        if primedOnly {
+            lock.unlock()
+            return .unavailable
         }
         if let cached = sourceCache.data(forKey: key) {
             lock.unlock()
-            return (cached, epoch, urlVersion)
+            return .bytes(cached, epoch: epoch, urlVersion: urlVersion)
         }
         if let failed = failedAt[key], now().timeIntervalSince(failed) < failureRetryInterval {
             lock.unlock()
-            return nil
+            return .unavailable
         }
         guard let download else {
             lock.unlock()
-            return nil
+            return .unavailable
         }
         let task: Task<Data?, Never>
         if let existing = inFlight[key] {
@@ -247,24 +348,28 @@ nonisolated final class ProfileImageLoader: @unchecked Sendable {
 
         lock.lock()
         defer { lock.unlock() }
-        guard self.epoch == epoch, urlVersions[key, default: 0] == urlVersion else { return nil }
+        guard self.epoch == epoch else { return .obsoleteEpoch }
         if inFlight[key] == task { inFlight.removeValue(forKey: key) }
+        guard urlVersions[key, default: 0] == urlVersion else {
+            return .supersededByPrime(epoch: epoch)
+        }
         guard let data else {
             failedAt[key] = now()
-            return nil
+            return .unavailable
         }
-        return (data, epoch, urlVersion)
+        return .bytes(data, epoch: epoch, urlVersion: urlVersion)
     }
 
-    private func storeIfCurrent(_ data: Data, for url: URL, epoch: Int, urlVersion: Int) -> Bool {
+    private func storeIfCurrent(_ data: Data, for url: URL, epoch: Int, urlVersion: Int) -> VersionState {
         lock.lock()
         defer { lock.unlock() }
         let key = url.absoluteString
-        guard self.epoch == epoch, urlVersions[key, default: 0] == urlVersion else { return false }
+        guard self.epoch == epoch else { return .obsoleteEpoch }
+        guard urlVersions[key, default: 0] == urlVersion else { return .supersededByPrime }
         if !primedSources.contains(where: { $0.url == key }) {
             sourceCache.store(data, forKey: key)
         }
-        return true
+        return .current
     }
 
     private func recordFailure(for url: URL, epoch: Int, urlVersion: Int) {
