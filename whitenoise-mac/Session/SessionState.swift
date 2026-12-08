@@ -31,6 +31,33 @@ final class SessionState {
     /// cancelling either task cannot supersede an activation already suspended in old-scope
     /// revocation. This ticket lets only the most recent caller install a replacement scope.
     @ObservationIgnored private var activationToken = UUID()
+    private enum PendingLinkPromptAction: Equatable {
+        case review(accountIdHex: String)
+        case handleRepeatedRequests(accountIdHex: String)
+    }
+    /// One-shot intent set when the user explicitly clicks an inactive profile's link-request
+    /// notice, so the newly activated scope opens its prompt sheet or compromise flow once on load.
+    @ObservationIgnored private var pendingLinkPromptAction: PendingLinkPromptAction?
+
+    func requestLinkPromptReview(forAccountIdHex accountIdHex: String) {
+        let normalized = accountIdHex.lowercased()
+        if let scope = accountScope, scope.account.accountIdHex.lowercased() == normalized {
+            pendingLinkPromptAction = nil
+            scope.deviceLinking.requestOpenFirstAttentionPrompt()
+            return
+        }
+        pendingLinkPromptAction = .review(accountIdHex: normalized)
+    }
+
+    func requestRepeatedLinkRequestsAction(forAccountIdHex accountIdHex: String) {
+        let normalized = accountIdHex.lowercased()
+        if let scope = accountScope, scope.account.accountIdHex.lowercased() == normalized {
+            pendingLinkPromptAction = nil
+            Task { await scope.deviceLinking.handleRepeatedLinkRequests() }
+            return
+        }
+        pendingLinkPromptAction = .handleRepeatedRequests(accountIdHex: normalized)
+    }
 
     func activate(
         account: AccountItem?,
@@ -71,6 +98,16 @@ final class SessionState {
             globalMessageSearchNicknames: globalMessageSearchNicknames
         )
         accountScope = scope
+        let pendingAction = pendingLinkPromptAction
+        pendingLinkPromptAction = nil
+        switch pendingAction {
+        case .review(let target) where target == account.accountIdHex.lowercased():
+            scope.deviceLinking.requestOpenFirstAttentionPrompt()
+        case .handleRepeatedRequests(let target) where target == account.accountIdHex.lowercased():
+            scope.deviceLinking.requestHandleRepeatedLinkRequests()
+        default:
+            break
+        }
         scope.start(connectivityAvailable: connectivityAvailable)
         await updateProductAnalyticsActivity(.accountChanged)
     }
@@ -134,6 +171,7 @@ final class SessionState {
 
     func deactivate() async {
         activationToken = UUID()
+        pendingLinkPromptAction = nil
         let previous = accountScope
         accountScope = nil
         await previous?.cancelAll()

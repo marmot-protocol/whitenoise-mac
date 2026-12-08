@@ -195,6 +195,7 @@ final class AppPreferencesStore {
         stickerLoading.reset()
         dictation.reset()
         StickerDefaultPackLedger(defaults: defaults).reset()
+        DeviceLinkRequestLedger(defaults: defaults).reset()
         linkPreview.reset()
     }
 }

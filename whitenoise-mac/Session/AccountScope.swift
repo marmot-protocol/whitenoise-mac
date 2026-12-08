@@ -144,7 +144,8 @@ final class AccountScope {
             accountRef: account.accountRef,
             accountIdHex: account.accountIdHex,
             runtime: runtime,
-            noticeStore: linkedDevicesNotices
+            noticeStore: linkedDevicesNotices,
+            requestLedger: DeviceLinkRequestLedger(defaults: resolvedPreferences.defaults)
         )
         self.recoveryStatus = AccountRecoveryStatusViewModel(
             accountRef: account.accountRef,

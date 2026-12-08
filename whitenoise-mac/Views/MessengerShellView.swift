@@ -62,6 +62,24 @@ struct MessengerShellView: View {
                         globalSearch: session.accountScope?.globalMessageSearch,
                         attentionModel: session.accountScope?.attentionModel,
                         deviceLinking: session.accountScope?.deviceLinking,
+                        otherProfileLinkRequests: session.linkRequests.requests(
+                            excluding: workspace.activeAccount?.accountIdHex,
+                            accounts: workspace.signedInAccounts,
+                            requestLedger: DeviceLinkRequestLedger(defaults: workspace.preferences.defaults)
+                        ),
+                        onReviewOtherProfileLinkRequest: { request in
+                            if let account = workspace.signedInAccounts.first(where: {
+                                $0.accountIdHex.lowercased() == request.accountIdHex
+                            }) {
+                                if request.hasRepeatedRequests {
+                                    session.requestRepeatedLinkRequestsAction(
+                                        forAccountIdHex: request.accountIdHex)
+                                } else {
+                                    session.requestLinkPromptReview(forAccountIdHex: request.accountIdHex)
+                                }
+                                workspace.selectAccount(account)
+                            }
+                        },
                         onOpenSettings: { settings.open() },
                         onAddProfile: { addProfile.begin(in: workspace) },
                         onOpenDevicesSettings: { settings.open(at: .devices) },
