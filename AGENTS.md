@@ -101,7 +101,9 @@ through `Core/AppFlavor.swift`.
 - Unit tests run against the development flavor (`AppFlavorTests` asserts the host is
   development). The test host never bootstraps its own workspace (`AppLaunchConfiguration
   .isUnitTestHost`): it opens no Marmot root and connects to no relay, and every test builds its
-  own workspace on a fake runtime.
+  own workspace on a fake runtime (the one exception is `RealCoreStartupTests`, which intentionally
+  boots a real `MarmotClient` in an isolated temp root with `.invalid` endpoints under the
+  development flavor to guard real-core startup).
 - `just run`, `just run-staging` and `just test` sign with the developer's own Apple Development
   identity when the keychain has one (`LOCAL_SIGNING` in the `justfile`), with no entitlements,
   sandbox or hardened runtime, so the build behaves as unsigned but macOS keeps what it granted
@@ -121,50 +123,79 @@ through `Core/AppFlavor.swift`.
 
 ## Building and testing
 
-The project builds and tests with `xcodebuild` against the `whitenoise-mac (Production)`
-scheme (Apple Silicon / `arch=arm64`, code signing disabled for CI/local checks):
+Use the `just` recipes for local builds and tests (`justfile` mirrors `.github/workflows/mac-ci.yml`):
 
 ```sh
-# Build the app
+# Fast static checks (what develop PR CI runs: lint, locales, sanity, channel-check)
+just checks
+
+# Targeted unit test suite(s) or function(s) during iteration (fails loudly if 0 tests match)
+just test-only TimelineTests TranscriptTableViewTests
+just test-only 'TimelineTests/someTestName()'
+
+# Full unit test suite (PR test plan, arm64)
+just test
+
+# Full local pre-PR verification gate (checks, test, build-release, analyze)
+just precommit
+```
+
+`just test` and `just test-only` sign with `LOCAL_SIGNING` (your local Apple Development identity
+when present, with `ENABLE_APP_SANDBOX=NO` and no entitlements) so macOS preserves Removable
+Volumes TCC grants across rebuilds and avoids Seatbelt sandbox errors when tests touch the repo
+or temp roots. **Never use `CODE_SIGNING_ALLOWED=NO` for local unit-test runs** — unsigned/ad-hoc
+or sandboxed local test runs drop TCC grants on every rebuild and hit Seatbelt errors. Reserve
+`CODE_SIGNING_ALLOWED=NO` for headless CI runners, Release smoke builds (`just build-release`),
+and static analysis (`just analyze`).
+
+For headless/CI or direct `xcodebuild` invocations (Apple Silicon / `arch=arm64`):
+
+```sh
+# Build the app (unsigned / CI smoke)
 xcodebuild -scheme "whitenoise-mac (Production)" -configuration Debug build CODE_SIGNING_ALLOWED=NO
 
-# Build the unit-test target (catches test-only breakage without running)
+# Build the unit-test target without running (catches test-only breakage)
 xcodebuild -scheme "whitenoise-mac (Production)" -configuration Debug build-for-testing CODE_SIGNING_ALLOWED=NO
-
-# Run the unit tests in the PR test plan
-xcodebuild test-without-building -scheme "whitenoise-mac (Production)" -configuration Debug \
-  -destination 'platform=macOS,arch=arm64' CODE_SIGNING_ALLOWED=NO
 
 # Run UI performance tests (requires macOS UI automation permissions)
 xcodebuild test -scheme "whitenoise-mac (Production)" -configuration Debug -testPlan UIPerformance \
   -destination 'platform=macOS,arch=arm64'
 ```
 
+### Xcode 26 (CI) vs newer local Xcode
+
+GitHub Actions `Full CI` runs on `macos-26` (Xcode 26 / Swift 6.2) with
+`SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`, while local machines may run newer Xcode releases
+(e.g. Xcode 27.2) whose compiler is more permissive in two places. Because `develop` PR CI runs
+static checks only, these compile locally and fail post-merge `Full CI` unless avoided up front:
+
+1. **Mark extensions and nested types on `nonisolated` types explicitly `nonisolated`.** Under
+   Swift 6.2 with default `MainActor` isolation, an unannotated `extension` of a `nonisolated` type
+   (such as `FakeMarmotRuntime+*.swift`) — and any nested/helper `struct`, `Codable` type, or FFI
+   subclass inside it — defaults to `@MainActor`. Annotate both the `extension` and its nested
+   helper types `nonisolated`.
+2. **Do not rely on synthesized memberwise `init` with a plain `private var` property on a
+   `struct`.** Even when the `private var` has a default value, Swift 6.2 synthesizes the
+   memberwise initializer as `private`, blocking same-file callers (such as a parent view in the
+   same file). Use `fileprivate var` or write an explicit `init` instead.
+
 Unit tests live in `whitenoise-macTests/`, split by domain across `TimelineTests`,
 `ChatListTests`, `GroupsTests`, `MediaTests`, `SettingsTests`, `AccountTests` and
 smaller focused suites, with shared fakes and helpers in
 `whitenoise-macTests/Support/`.
 
-During iteration, run targeted + dependent suites with `just test-only` (it prepends
-`whitenoise-macTests/` automatically and fails loudly if the filter matches 0 tests):
-
-```sh
-just test-only TimelineTests TranscriptTableViewTests
-just test-only 'TimelineTests/someTestName()'
-```
-
 Expand from your direct unit tests to dependent suites based on change blast radius:
 
 | Changed area | Direct & dependent suites to run during iteration |
 | --- | --- |
-| `Core/` (workspace, runtime, stores, migrations, notifications) | Direct `*Tests` for the edited type + `AccountTests`, `ChatListTests`, `TimelineTests`, `StorageRootIsolationTests` |
-| `Features/Conversation/` (transcript, composer, reactions, polls, search) | `TimelineTests`, `TranscriptTableViewTests`, `ConversationActionsAndRichMediaTests`, `ConversationSearchTests`, `MessageReactionsTests`, `PollTests` |
-| `Features/ChatList/` & `Features/NewChat/` | `ChatListTests`, `ChatListSearchTests`, `ChatListSelectionTests`, `DirectChatChooserTests`, `MemberResolutionReportTests` |
-| `Features/Groups*`, `GroupChangeAdvisory/`, `GroupDisband/`, `GroupInfoEdit/`, `GroupImage/` | `GroupsTests`, `GroupChangeAdvisoryFlowTests`, `GroupDisbandTests`, `GroupInfoEditTests`, `GroupDetailsPermissionsTests`, `ChatListTests` |
+| `Core/` (workspace, runtime, stores, migrations, notifications) | Direct `*Tests` for the edited type + `AccountTests`, `ChatListTests`, `TimelineTests`, `StorageRootIsolationTests`, `RealCoreStartupTests`, `AppLanguageTests` |
+| `Features/Conversation/` (transcript, composer, reactions, polls, search) | `TimelineTests`, `TranscriptTableViewTests`, `ConversationActionsAndRichMediaTests`, `ConversationObservationIsolationTests`, `ConversationSearchTests`, `MessageReactionsTests`, `PollTests` |
+| `Features/ChatList/` & `Features/NewChat/` | `ChatListTests`, `ChatListSearchTests`, `ChatListSelectionTests`, `ChatListWidthTests`, `SplitDividerLockTests`, `DirectChatChooserTests`, `MemberResolutionReportTests` |
+| `Features/AddToGroup/`, `GroupChangeAdvisory/`, `GroupDisband/`, `GroupInfoEdit/`, `GroupImage/`, `GroupsInCommon/` | `GroupsTests`, `GroupChangeAdvisoryFlowTests`, `GroupDisbandTests`, `GroupInfoEditTests`, `GroupDetailsPermissionsTests`, `ChatListTests` |
 | `Features/Attachments/`, `Stickers/`, `CustomEmoji/`, `EmojiSets/`, `WebImageSearch/`, media caches | `MediaTests`, `LargeAttachmentTests`, `AttachmentHandoffTests`, `OutgoingMediaAttachmentPolicyTests`, `StickerTests`, `CustomEmojiTests`, `TimelineTests` |
-| `Features/Settings/`, `Features/Devices/` | `SettingsTests`, `SettingsProfileTests`, `DeviceLinkingTests`, `ManageStorageViewModelTests`, `RelayConfigurationTests`, `AccountTests` |
+| `Features/Settings/`, `Features/Devices/` | `SettingsTests`, `SettingsAppPagesTests`, `SettingsDevicesStorageRelaysViewTests`, `SettingsProfileTests`, `DeviceLinkingTests`, `ManageStorageViewModelTests`, `RelayConfigurationTests`, `AccountTests` |
 | `Features/Onboarding/`, `Session/`, account/profile | `OnboardingTests`, `OnboardingCoordinatorTests`, `AccountTests`, `AccountScopeTests`, `ProfileKeysViewModelTests`, `SignOutSheetExitTests` |
-| `Features/Safety/` | `ModerationReportTests`, `BlockedLeaveTests`, `GroupsTests`, `TimelineTests` |
+| `Features/Safety/` | `ModerationReportTests`, `BlockedLeaveTests`, `AccountRecoveryStatusTests`, `RefusedIntentNoticesTests`, `GroupsTests`, `TimelineTests` |
 | `Features/Agents/`, `Features/Dictation/`, `Features/Forwarding/` | `AgentItemTests`, `DictationControllerTests`, `ForwardingTests`, `TimelineTests` |
 | Shared `Views/`, `Models/`, `Localizable.xcstrings`, `Config/` | Affected feature suites + `just checks` (`just locales`, `just sanity`) |
 
@@ -226,6 +257,12 @@ per test and per process by default — see `whitenoise-macTests/Support/TestSto
   to a per-process temporary root under a test run, and `MediaUploadScratch.purge()` — which every
   `bootstrap()` calls — does nothing there, since parallel suites stage into it. Test the purge
   through `purge(directories:)`.
+- `RealCoreStartupTests` is the one integration test that boots a real `MarmotClient` rather than
+  `FakeMarmotRuntime`. It asserts `AppFlavor.current == .development` before constructing
+  `MarmotClient`, resolves an isolated per-test temporary storage root
+  (`MarmotStorageRoot.resolve(baseURL:)`), injects unresolvable `.invalid` relay and telemetry
+  endpoints with `nil` tokens so no network traffic leaves the host, and calls
+  `shutdownAndClose()` during cleanup.
 - Do not reintroduce a fixed shared path. Isolation that has to be remembered is
   isolation that gets forgotten; `StorageRootIsolationTests` guards these properties.
 
@@ -276,7 +313,8 @@ be exercised from a test.
 Two things the number will not tell you. Files xccov never reports are *not* counted as 0%: they
 are compiled into no instrumented target, which is a target membership problem rather than a
 testing one, so `just coverage` warns about them separately. And coverage says nothing about
-whether a test asserts on behavior — see the note on source-scraping tests above.
+whether a test asserts on real behavior (executing code paths without checking outcomes still
+raises line coverage).
 
 ## Project structure is filesystem-synchronized
 
@@ -418,9 +456,11 @@ build.
 - `MarmotRuntime` (in `Core/MarmotClient.swift`) is the `nonisolated` protocol the
   app calls; the concrete `MarmotClient` forwards thinly to the generated `Marmot`
   object, and `FakeMarmotRuntime` mirrors it. **Adding an FFI method means updating all
-  three.** The fake and the test support it needs live in `whitenoise-mac/DebugSupport/`,
-  compiled into DEBUG builds only (and ignored by coverage) so the UI fixture can run on it;
-  the tests use it through `FakeMarmotRuntime(accounts:)`, which keeps the per-test storage root.
+  three.** `FakeMarmotRuntime` is split across `DebugSupport/FakeMarmotRuntime.swift` and domain
+  extensions in `DebugSupport/FakeMarmotRuntime+*.swift` (all `#if DEBUG`, `// coverage:ignore-file`,
+  and `nonisolated` so Swift 6.2 default `MainActor` isolation does not trap them); the rest of
+  the fake and UI-fixture support lives alongside them in `whitenoise-mac/DebugSupport/`. Tests
+  use the fake through `FakeMarmotRuntime(accounts:)`, which keeps the per-test storage root.
 - Projection subscriptions are owned below `Session/AccountScope.swift` and use
   cancellation-aware `nextCancellable()` bridges. Since 0.16.0 MarmotKit generates five of them
   (chat list, chat-list window, account attention, conversation window, block list); the
@@ -437,9 +477,10 @@ build.
   201 → 207), which 0.16.0 refuses. 0.18.0 moves account databases through 208–216 (schema
   207 → 216), `shared.sqlite3` from 4 to 5 and the directory cache from 2 to 3, which 0.17.0
   refuses. 0.19.0 moves account databases through 217–218 (schema 216 → 218), which 0.18.0
-  refuses. 0.20.0 (pinned on develop as `0.20.0-rc.7`, `00c87b8`, for agent items, multi-device
-  readiness/auto-activation and Gen-3 recovery) moves them through 219–233 (schema 218 → 233), which
-  0.19.0 refuses. An older app must not
+  refuses. 0.20.0 (which introduced agent items, multi-device readiness/auto-activation and Gen-3
+  recovery) moves them through 219–233 (schema 218 → 233), which 0.19.0 refuses. Check
+  `Vendored/MarmotKit/MARMOT_VERSION` for the branch's current pin (on `develop` at `82b4e405`,
+  `marmotkit-v0.23.0-rc.1`). An older app must not
   reopen an upgraded database (0.10.4 refuses a 0.11.0 one with `UnsupportedSchemaVersion`; locally that
   shows as a `storage_backend` startup error after a branch switch). 0.14.0 also rekeys every
   database once to a raw SQLCipher key, which 0.13.0 cannot open at all, so the only way back is a
@@ -487,9 +528,9 @@ build.
 
 The app is mid-refactor out of a `WorkspaceState` god object. Everything below is a contract for
 **new** code — existing code is migrated one feature at a time, never swept — and none of it is
-gated. The migration order is: break the test monolith open, then `AccountScope`, then delete
-`lastError` as a global channel, then Settings as the first feature/view-model/service slice, then
-the view layer.
+gated. The test monolith has been split by domain, `Session/AccountScope.swift` and `Features/`
+are in place, and the remaining `WorkspaceState` state (including global `lastError` and legacy
+reset helpers) is being retired one slice at a time.
 
 **The layer direction is `App → Session → Features → Core`, and nothing below reaches up.** `App` is
 the shell that composes everything (`whitenoise_macApp`, `ContentView`). `Session` owns per-launch
@@ -497,39 +538,40 @@ and per-account lifetime. `Features` are self-contained panes that own their own
 view-agnostic services and value types. A `Core` type never imports a feature, and no layer reads
 the layer above it.
 
-Where the tree actually stands, measured at `04cf5e0` — quote these numbers rather than guessing,
+Where the tree actually stands, measured at `82b4e405` — quote these numbers rather than guessing,
 and never write a rule's target as though it were already true:
 
-| | Today |
+| | Today (`82b4e405`) |
 | --- | --- |
-| `WorkspaceState` family | 17,424 lines across 33 files (`WorkspaceState.swift` + 32 `WorkspaceState+*.swift`) |
-| `@Environment(WorkspaceState.self)` reads | 121, spread over 51 files |
-| computed `var …: some View` | 351 |
-| `#Preview` blocks | 5, against 280 `View` structs |
-| `…Generation` stored properties | 38 |
-| view models | 0 |
-| `Session/`, `Features/`, `AccountScope` | do not exist yet |
+| `WorkspaceState` family | 15,527 lines across 32 files (`WorkspaceState.swift` + 31 `WorkspaceState+*.swift`) |
+| `@Environment(WorkspaceState.self)` reads | 87, spread over 49 files |
+| computed `var …: some View` (excluding `body`) | 24 |
+| `#Preview` blocks | 404, against 852 `View` structs |
+| `…Generation` stored properties | 26 in app code (21 in `WorkspaceState.swift`; plus 1 fixture string in `DebugSupport/`) |
+| `*ViewModel` types | 40 (all under `Features/`) |
+| `Session/`, `Features/`, `AccountScope` | `Session/` (3 files, incl. `AccountScope`), `Features/` (127 files across 22 slices) |
 
 The rules, in the order they are most often broken:
 
 - **`WorkspaceState` is frozen.** Never add a stored property to it, never add a feature method to
-  it, and never add a 34th `WorkspaceState+*.swift` file — 33 is a ceiling, not a running total.
-  New feature state goes on a `@MainActor @Observable final class <Feature>ViewModel` in its own
-  file. *(No example in the tree yet; the Settings slice writes the first one.)*
-- **Account-scoped state goes on `AccountScope`**, an object whose lifetime is one signed-in
-  account, so switching accounts destroys the state instead of running a reset checklist against
-  it. *(No example in the tree yet. Until there is one, do not grow
-  `resetActiveAccountUIState()` and its private helper — 51 statements between them, and both are
-  scheduled for deletion.)*
+  it, and never add a 33rd `WorkspaceState+*.swift` file — 32 files total is a ceiling, not a
+  running total. New feature state goes on a `@MainActor @Observable final class <Feature>ViewModel`
+  in its own file under `Features/` (see `ConversationViewModel`, `ChatListViewModel`,
+  `DeviceLinkingViewModel`, `RelaySettingsViewModel`, `ManageStorageViewModel`).
+- **Account-scoped state goes on `AccountScope`** (`Session/AccountScope.swift`), an object whose
+  lifetime is one signed-in account, so switching accounts destroys the state instead of running a
+  reset checklist against it; injectable app preferences go through `AppPreferencesStore`. Do not
+  grow the remaining `resetActiveAccountUIState()` or `resetAccountScopedGroupAndNewChatUIState()`
+  helpers on `WorkspaceState` — both are legacy teardown checklists scheduled for deletion.
 - **A new `…Generation` counter needs a written reason, at the declaration, why cancelling the
   owning scope's task cannot do the job.** Hand-rolled staleness tokens are a failure mode this
   refactor exists to remove: a trailing fire-and-forget task steals the counter, the test passes
-  locally, and it flakes only in CI. There are 38 of them; the 39th without that comment is a
-  review rejection.
-- **A feature view takes its model through `init`** — `let model: RelaySettingsViewModel`, not
-  `@Environment`. `@Environment(WorkspaceState.self)` is reserved for the app shell. A dependency
-  that is invisible in the initialiser is one nobody can substitute, which is why views are
-  currently untestable and unpreviewable.
+  locally, and it flakes only in CI. There are 26 left in app code; any new one without that
+  comment is a review rejection.
+- **A feature view takes its model through `init`** — e.g. `let model: RelaySettingsViewModel`,
+  `ConversationViewModel`, `ChatListViewModel`, or `DeviceLinkingViewModel` — not `@Environment`.
+  `@Environment(WorkspaceState.self)` is reserved for the app shell. A dependency that is invisible
+  in the initialiser is one nobody can substitute, making views untestable and unpreviewable.
 - **Every new view gets a `#Preview`.** If you cannot write one, the view depends on something it
   should not; fix the dependency rather than skip the preview. This is the cheapest possible check
   that the rule above was actually followed.

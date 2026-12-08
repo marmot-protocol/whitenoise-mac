@@ -11,7 +11,7 @@ boundary, localization, tests) and is worth reading whether or not you are an ag
 | `develop` | Where work lands. Staging builds are cut from here. | the latest Release Candidate, bumped daily |
 | `master` | What production ships. Changes only through releases and hotfixes. | Stable only |
 | `feature/…`, `fix/…`, any name | Your work, branched from `develop` | whatever `develop` has |
-| `release/X.Y.Z` | A staging tag on its way to production | Stable, after `just promote-stable` |
+| `release/YYYY.MM.DD` | A soaked staging commit/tag on its way to production | Stable, after `just promote-stable` |
 | `automation/marmotkit-rc` | The daily RC bump, opened by a workflow | the new RC |
 
 So, for nearly everything:
@@ -36,8 +36,8 @@ git push -u origin fix/composer-paste   # then open a pull request into develop
 - **"PR Checks" must be green.** It is the one required status.
 - **Describe the problem and the fix** in a few plain sentences: what was wrong for a person
   using the app, and why this change fixes it.
-- Every user-facing string needs all ten languages (`just locales`); every new view needs a
-  `#Preview`. AGENTS.md lists the rest.
+- Every user-facing string needs every target language translated (`just locales`); every new view
+  needs a `#Preview`. AGENTS.md lists the rest.
 
 ## The daily MarmotKit bump
 
@@ -58,9 +58,11 @@ RCs migrate account databases one way. Test them with `White Noise Dev` or
 
 ## Staging and production
 
-Cut staging builds from `develop` and tag each one you hand out. To ship one, branch
-`release/X.Y.Z` from its tag, run `just promote-stable`, and open a pull request into `master`
-whose only change is the MarmotKit pin. Merge `master` back into `develop` afterwards.
+Cut staging builds from `develop` and tag each one you hand out (`staging/YYYY.MM.DD`). To ship
+one, branch `release/YYYY.MM.DD` from that soaked commit/tag, run `just promote-stable`, bump
+`MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` and release notes, and open a pull request into
+`master` (merged via a regular merge commit). Once TestFlight soak passes, run `just tag-release`
+on `origin/master`, push the annotated `v*` tag, and merge `master` back into `develop`.
 [docs/release-flow.md](docs/release-flow.md) has every step, including what to do when mdk
 promoted a different RC from the one you tested.
 
