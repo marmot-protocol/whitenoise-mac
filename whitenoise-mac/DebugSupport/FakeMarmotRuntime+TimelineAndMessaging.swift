@@ -9,7 +9,7 @@
     import Foundation
     import MarmotKit
 
-    extension FakeMarmotRuntime {
+    nonisolated extension FakeMarmotRuntime {
         func clearTimelineMessageQueries() {
             timelineMessageQueries = []
         }
@@ -423,7 +423,7 @@
             }
             return localSendAcceptance ?? LocalSendAcceptanceFfi(clientToken: clientToken, messageIdHex: "reply")
         }
-        struct SentCustomEvent: Equatable {
+        nonisolated struct SentCustomEvent: Equatable {
             let groupIdHex: String
             let kind: UInt64
             let tags: [[String]]

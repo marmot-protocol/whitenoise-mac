@@ -9,7 +9,7 @@
     import Foundation
     import MarmotKit
 
-    extension FakeMarmotRuntime {
+    nonisolated extension FakeMarmotRuntime {
         func installChatListUpdates(_ updates: [ChatListSubscriptionUpdateFfi]) {
             chatListUpdates = updates
         }

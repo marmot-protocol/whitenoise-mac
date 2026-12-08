@@ -9,7 +9,7 @@
     import Foundation
     import MarmotKit
 
-    extension FakeMarmotRuntime {
+    nonisolated extension FakeMarmotRuntime {
         func waitUntilGroupManagementStateGateReached() async {
             await groupManagementStateGate.waitUntilReached()
         }

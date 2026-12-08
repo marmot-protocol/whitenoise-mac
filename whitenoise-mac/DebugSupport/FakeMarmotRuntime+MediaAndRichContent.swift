@@ -10,7 +10,21 @@
     import Foundation
     import MarmotKit
 
-    extension FakeMarmotRuntime {
+    private nonisolated final class FakeRetainedAttachmentsCursor: RetainedAttachmentsCursor, @unchecked Sendable {
+        let offset: Int
+
+        init(offset: Int) {
+            self.offset = offset
+            super.init(noPointer: .init())
+        }
+
+        @available(*, unavailable)
+        required init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
+            fatalError("FakeRetainedAttachmentsCursor is test-only")
+        }
+    }
+
+    nonisolated extension FakeMarmotRuntime {
         func installMediaRecord(_ record: MediaRecordFfi, download: MediaDownloadResultFfi) {
             mediaRecordsByGroupId[record.groupIdHex, default: []].append(record)
             mediaDownloadsByPlaintextSha256[record.reference.plaintextSha256] = download
@@ -157,19 +171,6 @@
         {
             chatStoragePageReadCount += 1
             return ChatStoragePageFfi(chats: Array(chatStorageUsage.prefix(Int(limit))), nextCursor: nil)
-        }
-        private final class FakeRetainedAttachmentsCursor: RetainedAttachmentsCursor, @unchecked Sendable {
-            let offset: Int
-
-            init(offset: Int) {
-                self.offset = offset
-                super.init(noPointer: .init())
-            }
-
-            @available(*, unavailable)
-            required init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
-                fatalError("FakeRetainedAttachmentsCursor is test-only")
-            }
         }
         func largestRetainedAttachments(
             accountRef: String, groupIdHex: String?, limit: UInt32, cursor: RetainedAttachmentsCursor?

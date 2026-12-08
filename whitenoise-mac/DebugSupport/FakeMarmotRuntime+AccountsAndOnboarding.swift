@@ -9,7 +9,7 @@
     import Foundation
     import MarmotKit
 
-    extension FakeMarmotRuntime {
+    nonisolated extension FakeMarmotRuntime {
         /// Overrides the account's published NIP-65 write relays, so a test can prove a peer
         /// profile refresh searches them alongside the seed relays.
         func installAccountNip65Relays(_ relays: [String]) {
@@ -22,7 +22,7 @@
                 inbox: relayLists.inbox
             )
         }
-        struct UserSearchCall: Equatable {
+        nonisolated struct UserSearchCall: Equatable {
             let accountIdHex: String
             let query: String
             let radiusStart: UInt8
@@ -115,7 +115,7 @@
         }
         /// The relay arguments of every account-creating call, in order: identity creation, legacy
         /// login, and onboarding (whose `discoveryRelays` stand in for bootstrap).
-        struct AccountRelayArguments: Equatable {
+        nonisolated struct AccountRelayArguments: Equatable {
             var defaultRelays: [String]
             var bootstrapRelays: [String]
             var inboxRelays: [String]
