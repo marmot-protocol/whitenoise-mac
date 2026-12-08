@@ -116,10 +116,6 @@ struct ContentView: View {
                 )
                 applyAppearance(workspace.appearancePreference)
             }
-            .onChange(of: session.accountScope?.deviceLinking.presentedSheet) {
-                settings.updateDeviceLinkHost(
-                    sheetIsPresented: session.accountScope?.deviceLinking.presentedSheet != nil)
-            }
             .onChange(of: workspace.appearancePreference) { _, preference in
                 applyAppearance(preference)
             }
@@ -170,8 +166,6 @@ struct ContentView: View {
                     for: NSWindow.didBecomeKeyNotification
                 )
             ) { notification in
-                settings.updateDeviceLinkHost(
-                    sheetIsPresented: session.accountScope?.deviceLinking.presentedSheet != nil)
                 guard ConversationWindowIdentity.matches(notification.object), !settings.isPresented else { return }
                 Task {
                     await workspace.handleConversationVisibilityChange(visibleMessageIds: visibleConversationMessageIds)

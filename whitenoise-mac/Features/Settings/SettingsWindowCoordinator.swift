@@ -1,16 +1,15 @@
-import AppKit
 import Combine
+import Foundation
 import Observation
 
-/// Routes Settings for the current workspace. An account's form and sheet state lives in
-/// the Settings scene and is discarded when its account changes.
+/// Routes inline Settings for the current workspace. An account's form and sheet state is
+/// discarded when its account changes.
 @MainActor
 @Observable
 final class SettingsWindowCoordinator {
     private(set) var page: SettingsPage = .profile
     private(set) var accountID: String?
     private(set) var pendingPage: SettingsPage?
-    private(set) var hostsDeviceLinkSheet = false
     /// Settings-owned error text so Settings and main-window Chat Info never clobber or display
     /// each other's failures.
     private(set) var lastError: String?
@@ -22,7 +21,6 @@ final class SettingsWindowCoordinator {
     private var addProfileReturn: AddProfileReturn?
     private var lastErrorAccountID: String?
     @ObservationIgnored private weak var workspace: WorkspaceState?
-    @ObservationIgnored private weak var window: NSWindow?
     @ObservationIgnored private var handoffs: AnyCancellable?
     @ObservationIgnored private var showWindow: (() -> Void)?
     @ObservationIgnored private var showMainWindow: (() -> Void)?
@@ -70,25 +68,6 @@ final class SettingsWindowCoordinator {
     func installPresentationActions(showSettings: @escaping () -> Void, showMain: @escaping () -> Void) {
         showWindow = showSettings
         showMainWindow = showMain
-    }
-
-    func register(_ window: NSWindow, sheetIsPresented: Bool = false) {
-        self.window = window
-        adoptVisibleWindow()
-        updateDeviceLinkHost(sheetIsPresented: sheetIsPresented)
-    }
-
-    func didClose(_ notification: Notification) {
-        guard let closed = notification.object as? NSWindow, closed === window else { return }
-        window = nil
-        accountID = nil
-        hostsDeviceLinkSheet = false
-    }
-
-    func updateDeviceLinkHost(sheetIsPresented: Bool) {
-        // A sheet already on screen stays on its originating window.
-        guard !sheetIsPresented else { return }
-        hostsDeviceLinkSheet = accountID != nil && window?.isKeyWindow == true
     }
 
     func focusMainWindow() {
@@ -147,8 +126,8 @@ final class SettingsWindowCoordinator {
             interruptedPage = nil
         }
         guard workspace.showsMessengerChrome, let activeID = workspace.activeAccount?.id else {
-            if accountID != nil || window != nil {
-                if accountID != nil, !workspace.signedInAccounts.isEmpty { interruptedPage = page }
+            if accountID != nil {
+                if !workspace.signedInAccounts.isEmpty { interruptedPage = page }
                 close()
                 focusMainWindow()
             }
@@ -157,11 +136,6 @@ final class SettingsWindowCoordinator {
         if let lastErrorAccountID, lastErrorAccountID != activeID {
             lastError = nil
             self.lastErrorAccountID = nil
-        }
-        if accountID == nil, window != nil {
-            adoptVisibleWindow()
-            updateDeviceLinkHost(sheetIsPresented: window?.attachedSheet != nil)
-            return
         }
         // Switching via the chooser delivers its route synchronously. Reaching a ready account
         // through another path (for example, adding a profile from the chooser) consumes the chooser.
@@ -176,37 +150,10 @@ final class SettingsWindowCoordinator {
         page = availablePage(page, developerModeEnabled: workspace.developerMode)
     }
 
-    /// Reconciles a Settings window opened directly by AppKit (e.g. macOS window restoration)
-    /// without going through `open(at:show:)`.
-    private func adoptVisibleWindow() {
-        guard let workspace else { return }
-        // Cold-launch restoration can register the window before bootstrap finishes; keep it
-        // parked until startup either resolves to a signed-in account or leaves messenger chrome.
-        if case .bootstrapping = workspace.phase {
-            return
-        }
-        guard workspace.showsMessengerChrome, let activeID = workspace.activeAccount?.id else {
-            close()
-            focusMainWindow()
-            return
-        }
-        guard accountID == nil else { return }
-        if let lastErrorAccountID, lastErrorAccountID != activeID {
-            lastError = nil
-            self.lastErrorAccountID = nil
-        }
-        page = availablePage(pendingPage ?? page, developerModeEnabled: workspace.developerMode)
-        pendingPage = nil
-        interruptedPage = nil
-        accountID = activeID
-    }
-
     func close() {
         accountID = nil
-        hostsDeviceLinkSheet = false
         lastError = nil
         lastErrorAccountID = nil
-        window?.close()
     }
 
     private func routeAccountMutation() {

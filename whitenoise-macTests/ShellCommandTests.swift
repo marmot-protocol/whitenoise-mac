@@ -83,37 +83,6 @@ struct ShellCommandTests: WorkspaceTestSupport {
         #expect(commands.activeChat(matching: other.id) == nil)
     }
 
-    @Test func restoredSettingsWindowAdoptsActiveAccountAndKeyDeviceLinkHost() throws {
-        let workspace = WorkspaceState.preview()
-        let activeID = try #require(workspace.activeAccountId)
-        let coordinator = SettingsWindowCoordinator(workspace: workspace)
-        let window = ShellTestWindow()
-        window.key = true
-
-        coordinator.register(window, sheetIsPresented: false)
-
-        #expect(coordinator.accountID == activeID)
-        #expect(coordinator.page == .profile)
-        #expect(coordinator.hostsDeviceLinkSheet)
-        #expect(!window.didClose)
-    }
-
-    @Test func restoredSettingsWindowClosesImmediatelyDuringOnboarding() {
-        let workspace = WorkspaceState.preview()
-        workspace.showAccountOnboarding()
-        let coordinator = SettingsWindowCoordinator(workspace: workspace)
-        var focusedMain = false
-        coordinator.installPresentationActions(showSettings: {}, showMain: { focusedMain = true })
-        let window = ShellTestWindow()
-
-        coordinator.register(window, sheetIsPresented: false)
-
-        #expect(coordinator.accountID == nil)
-        #expect(!coordinator.hostsDeviceLinkSheet)
-        #expect(window.didClose)
-        #expect(focusedMain)
-    }
-
     @Test func settingsErrorsAndMainWindowChatInfoErrorsStayIsolated() {
         let workspace = WorkspaceState.preview()
         let coordinator = SettingsWindowCoordinator(workspace: workspace)
@@ -1113,58 +1082,6 @@ struct ShellCommandTests: WorkspaceTestSupport {
         #expect(settingsOpens == 0)
     }
 
-    @Test func coldLaunchRestoredSettingsWindowWaitsForBootstrapAndAdoptsReadyAccount() async throws {
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: String(repeating: "7", count: 64),
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        let workspace = WorkspaceState(clientFactory: { runtime })
-        try #require(workspace.phase == .bootstrapping)
-
-        let coordinator = SettingsWindowCoordinator(workspace: workspace)
-        let window = ShellTestWindow()
-        window.key = true
-        coordinator.register(window, sheetIsPresented: false)
-
-        #expect(!window.didClose)
-        #expect(coordinator.accountID == nil)
-
-        await workspace.bootstrap()
-        coordinator.synchronize()
-
-        let activeID = try #require(workspace.activeAccountId)
-        #expect(!window.didClose)
-        #expect(coordinator.accountID == activeID)
-        #expect(coordinator.hostsDeviceLinkSheet)
-    }
-
-    @Test func coldLaunchRestoredSettingsWindowClosesWhenStartupResolvesToOnboarding() async throws {
-        let runtime = FakeMarmotRuntime(accounts: [])
-        let workspace = WorkspaceState(clientFactory: { runtime })
-        try #require(workspace.phase == .bootstrapping)
-
-        let coordinator = SettingsWindowCoordinator(workspace: workspace)
-        var focusedMain = false
-        coordinator.installPresentationActions(showSettings: {}, showMain: { focusedMain = true })
-        let window = ShellTestWindow()
-        coordinator.register(window, sheetIsPresented: false)
-        #expect(!window.didClose)
-
-        await workspace.bootstrap()
-        coordinator.synchronize()
-
-        #expect(workspace.phase == .onboarding)
-        #expect(window.didClose)
-        #expect(coordinator.accountID == nil)
-        #expect(focusedMain)
-    }
-
     @Test func settingsErrorsClearOnAccountSwitchAndDropLateErrorsFromPreviousAccount() async throws {
         let first = AccountSummaryFfi(
             label: "First",
@@ -1320,16 +1237,9 @@ struct ShellCommandTests: WorkspaceTestSupport {
 final class ShellTestWindow: NSWindow {
     var testVisible = true
     var minimized = false
-    var key = false
-    var didClose = false
     var testSheet: NSWindow?
 
     override var isVisible: Bool { testVisible }
     override var isMiniaturized: Bool { minimized }
-    override var isKeyWindow: Bool { key }
     override var attachedSheet: NSWindow? { testSheet }
-
-    override func close() {
-        didClose = true
-    }
 }
