@@ -53,6 +53,7 @@ struct ContentView: View {
                 onRemove: { notice in
                     Task {
                         await session.deviceUnlinks.finishLeaving(notice.accountIdHex)
+                        let noticeStore = workspace.client.map { session.linkedDevicesNoticeStore(for: $0) }
                         let removal = await AccountExit.removeUnlinkedAccount(
                             accountIdHex: notice.accountIdHex, in: workspace)
                         // Didn't go: the notice comes back, so Delete Everything can be tried again.
@@ -60,6 +61,7 @@ struct ContentView: View {
                         if let account = removal.leftBehind {
                             session.deviceUnlinks.present(account)
                         } else {
+                            noticeStore?.clear(accountIdHex: notice.accountIdHex)
                             session.reportWipe(removal.outcome)
                         }
                     }

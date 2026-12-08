@@ -20,6 +20,13 @@ final class SessionState {
     /// "This Mac was unlinked", for any profile on this Mac. Here rather than on the shell so the
     /// sign-in pane can raise it when a key it was given belongs to an unlinked profile.
     let deviceUnlinks = DeviceUnlinkMonitor()
+    /// Delivers unknown sign-in and compromise local notifications using authoritative per-account
+    /// preferences and in-flight deduplication across active and inactive observers.
+    @ObservationIgnored let securityNotifications = DeviceSecurityNotificationDelivery()
+    /// Single shared `LinkedDevicesNoticeFileStore` per runtime instance so `AccountScope`,
+    /// `ProfileLinkRequestsMonitor`, and account removal never hold diverging in-memory caches.
+    @ObservationIgnored private var noticeStoreEntry:
+        (runtimeId: ObjectIdentifier, store: LinkedDevicesNoticeFileStore)?
     /// The app shell has two independent task owners (bootstrap and account-id observation), so
     /// cancelling either task cannot supersede an activation already suspended in old-scope
     /// revocation. This ticket lets only the most recent caller install a replacement scope.
@@ -52,6 +59,7 @@ final class SessionState {
         let scope = AccountScope(
             account: account,
             runtime: runtime,
+            linkedDevicesNotices: linkedDevicesNoticeStore(for: runtime),
             relayListsDidChange: relayListsDidChange,
             attachmentsDidChange: attachmentsDidChange,
             removeAccount: removeAccount,
@@ -75,6 +83,16 @@ final class SessionState {
             return accountScope.attentionModel.applicationBadgeCount
         }
         return hasSignedInAccounts ? nil : 0
+    }
+
+    func linkedDevicesNoticeStore(for runtime: any MarmotRuntime) -> LinkedDevicesNoticeFileStore {
+        let runtimeId = ObjectIdentifier(runtime as AnyObject)
+        if let entry = noticeStoreEntry, entry.runtimeId == runtimeId {
+            return entry.store
+        }
+        let store = LinkedDevicesNoticeFileStore(storageRootPath: runtime.storageRootPath)
+        noticeStoreEntry = (runtimeId: runtimeId, store: store)
+        return store
     }
 
     func updateConnectivity(available: Bool) {

@@ -14,6 +14,7 @@ struct SettingsSidebarView: View {
     let coordinator: SettingsWindowCoordinator
     let account: AccountItem
     let devicesAvailable: Bool
+    var devicesBadgeCount: Int = 0
     let isAccountMutationInProgress: Bool
     let preferredLocale: Locale
     var onBackToChats: (() -> Void)? = nil
@@ -51,6 +52,7 @@ struct SettingsSidebarView: View {
                         ForEach(group) { page in
                             SettingsSidebarCategoryRow(
                                 page: page,
+                                badgeCount: page == .devices ? devicesBadgeCount : 0,
                                 hasOpenChild: coordinator.page != page && coordinator.parentPage == page,
                                 onReselect: {
                                     coordinator.navigate(to: page)
@@ -184,15 +186,23 @@ private struct SettingsSidebarAddProfileRow: View {
 private struct SettingsSidebarCategoryRow: View {
     @Environment(\.locale) private var locale
     let page: SettingsPage
+    var badgeCount: Int = 0
     let hasOpenChild: Bool
     let onReselect: () -> Void
 
     private var label: some View {
-        Label {
-            Text(page.title(in: locale))
-        } icon: {
-            Image(systemName: page.systemImage)
-                .foregroundStyle(.secondary)
+        HStack(spacing: 6) {
+            Label {
+                Text(page.title(in: locale))
+            } icon: {
+                Image(systemName: page.systemImage)
+                    .foregroundStyle(.secondary)
+            }
+            if badgeCount > 0 {
+                Spacer(minLength: 4)
+                UnreadCountBadge(count: badgeCount)
+                    .accessibilityLabel(L10n.plural("%lld alerts", Int64(badgeCount), locale: locale))
+            }
         }
     }
 

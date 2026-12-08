@@ -93,6 +93,16 @@ private struct DeviceWarningsSection: View {
                                 .joined(separator: "\n"),
                             intent: .error
                         )
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(L10n.string("What to do"))
+                                .font(.subheadline.weight(.semibold))
+                            ForEach(DeviceLinkPresentation.compromiseNextSteps, id: \.self) { step in
+                                Text(step)
+                                    .font(.subheadline)
+                                    .foregroundStyle(WNColor.backgroundContentSecondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
                         Button(L10n.string("Dismiss")) {
                             Task { await model.dismissCompromiseWarning() }
                         }
@@ -642,20 +652,33 @@ private struct SignInRow: View {
             HStack(spacing: 8) {
                 switch signIn.state {
                 case .prompt, .notNow:
-                    if signIn.state == .prompt {
-                        Button(L10n.string("Not Now")) {
-                            Task { await model.answer(slotIdHex: signIn.slotIdHex, response: .notNow) }
+                    if model.isSignInIgnored(signIn.slotIdHex) {
+                        Button(L10n.string("Show in Alerts")) {
+                            model.setSignInIgnored(false, slotIdHex: signIn.slotIdHex)
                         }
                         .wnSecondaryButtonStyle()
                         .disabled(busy)
-                    }
-                    // Linking starts on that device; this explains how and waits for its request.
-                    Button(L10n.string("Link This Device…")) { model.showAddNewDevice() }
+                    } else {
+                        if signIn.state == .prompt {
+                            Button(L10n.string("Not Now")) {
+                                Task { await model.answer(slotIdHex: signIn.slotIdHex, response: .notNow) }
+                            }
+                            .wnSecondaryButtonStyle()
+                            .disabled(busy)
+                        }
+                        // Linking starts on that device; this explains how and waits for its request.
+                        Button(L10n.string("Link This Device…")) { model.showAddNewDevice() }
+                            .wnSecondaryButtonStyle()
+                            .disabled(busy)
+                        Button(L10n.string("Mine, Don’t Link")) {
+                            model.setSignInIgnored(true, slotIdHex: signIn.slotIdHex)
+                        }
                         .wnSecondaryButtonStyle()
                         .disabled(busy)
-                    Button(L10n.string("This Wasn’t Me…"), role: .destructive) { confirmingReject = true }
-                        .wnDestructiveButtonStyle()
-                        .disabled(busy)
+                        Button(L10n.string("This Wasn’t Me…"), role: .destructive) { confirmingReject = true }
+                            .wnDestructiveButtonStyle()
+                            .disabled(busy)
+                    }
                 case .linkedElsewhere, .rejectedElsewhere:
                     Button(L10n.string("Dismiss")) {
                         Task { await model.answer(slotIdHex: signIn.slotIdHex, response: .dismiss) }

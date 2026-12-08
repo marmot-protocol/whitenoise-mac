@@ -59,10 +59,17 @@ struct whitenoise_macApp: App {
         let session = SessionState()
         _workspace = State(initialValue: workspace)
         _session = State(initialValue: session)
-        _settings = State(initialValue: SettingsWindowCoordinator(workspace: workspace))
-        let notificationResponses = NotificationResponseRouter(workspace: workspace) { [weak session] in
-            session?.accountScope?.onboarding
-        }
+        let settings = SettingsWindowCoordinator(workspace: workspace)
+        _settings = State(initialValue: settings)
+        let notificationResponses = NotificationResponseRouter(
+            workspace: workspace,
+            onOpenSettingsPage: { [weak settings] page in
+                settings?.open(at: page)
+            },
+            onboarding: { [weak session] in
+                session?.accountScope?.onboarding
+            }
+        )
         workspace.localNotificationCenter.setResponseHandler { [weak notificationResponses] userInfo in
             notificationResponses?.route(userInfo)
         }
@@ -170,7 +177,22 @@ struct whitenoise_macApp: App {
             linkRequestsObservation?.cancel()
             guard let client = workspace.client else { return }
             linkRequestsObservation = Task { [weak workspace, weak session] in
-                await session?.linkRequests.observe(client, accounts: { workspace?.signedInAccounts ?? [] })
+                guard let session else { return }
+                let noticeStore = session.linkedDevicesNoticeStore(for: client)
+                await session.linkRequests.observe(
+                    client,
+                    accounts: { workspace?.signedInAccounts ?? [] },
+                    noticeStore: noticeStore,
+                    onSecurityNotification: { [weak workspace, weak session] account, request in
+                        guard let workspace, let session else { return false }
+                        return await session.securityNotifications.post(
+                            request,
+                            for: account,
+                            in: workspace,
+                            client: client
+                        )
+                    }
+                )
             }
         }
         .onChange(

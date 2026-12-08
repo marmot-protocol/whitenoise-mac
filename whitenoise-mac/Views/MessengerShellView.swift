@@ -42,6 +42,7 @@ struct MessengerShellView: View {
                                 coordinator: settings,
                                 account: activeAccount,
                                 devicesAvailable: scope.deviceLinking.isAvailable,
+                                devicesBadgeCount: scope.deviceLinking.devicesBadgeCount,
                                 isAccountMutationInProgress: workspace.isAccountMutationInProgress,
                                 preferredLocale: workspace.preferredLocale,
                                 onBackToChats: { settings.close() }
