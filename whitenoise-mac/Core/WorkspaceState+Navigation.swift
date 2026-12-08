@@ -40,13 +40,6 @@ extension WorkspaceState {
 
     func selectChat(_ chat: ChatItem) {
         leaveActiveConversation()
-        // Re-selecting the chat the conversation projection already owns keeps its claim: the
-        // host only claims when the selection changes, and without the claim the load below
-        // would replace the projection's window with the latest page and mark it read.
-        if !(timelineTaskGroupId == chat.id && timelineTask == nil) {
-            stopTimelineListener()
-        }
-        cancelTimelineLoad()
         clearEnteredLoginIdentity()
         // Selecting a chat lands on its transcript. The shell only drops the profile and
         // chat-info panes when `chat.id` changes, so re-selecting the open chat from the sidebar
@@ -60,7 +53,6 @@ extension WorkspaceState {
         closeNewChatComposer()
         pruneMessageCache(keeping: chat.id)
         beginTimelineInitialLoadIfNeeded(groupIdHex: chat.id)
-        Task { await loadMessages(groupIdHex: chat.id) }
     }
 
     func showNewChat() {
@@ -124,8 +116,6 @@ extension WorkspaceState {
 
     func showSettings(_ page: SettingsPage = .profile) {
         leaveActiveConversation()
-        stopTimelineListener()
-        cancelTimelineLoad()
         clearEnteredLoginIdentity()
         // `lastError` is scoped to the user action on the current screen, but every settings
         // pane renders it through the shared `SettingsScaffold`. Without clearing it here a

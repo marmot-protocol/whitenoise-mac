@@ -407,7 +407,6 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
 
         let chat = try #require(workspace.activeChats.first)
         workspace.selectChat(chat)
-        workspace.timelineTaskGroupId = chat.id
         let present = GlobalMessageSearchResult(
             messageId: String(repeating: "b", count: 64),
             groupId: chat.id,
@@ -647,6 +646,143 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
                 retainedByteCount: nil
             ) == L10n.string("File")
         )
+    }
+
+    @Test func globalMessageSearchSnippetFallsBackToBoundedPrefixWhenNoTokenMatches() {
+        let shortSnippet = GlobalMessageSearchText.snippet(from: "Short note", tokens: ["missing"])
+        #expect(shortSnippet == GlobalMessageSearchSnippet(leading: "Short note", match: "", trailing: ""))
+
+        let longText = String(repeating: "a", count: 200)
+        let longSnippet = GlobalMessageSearchText.snippet(from: longText, tokens: ["missing"])
+        #expect(longSnippet.match.isEmpty)
+        #expect(longSnippet.trailing.isEmpty)
+        #expect(longSnippet.leading == String(repeating: "a", count: 160) + "…")
+    }
+
+    @Test func globalMessageSearchEnginePaginatesOlderPagesUntilItFindsNewestMatch() throws {
+        let account = desktopAccount()
+        let unknownSender = String(repeating: "e", count: 64)
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        var group = messageGroup()
+        group.groupIdHex = "paged-group"
+        runtime.installGroups([group])
+        var records: [TimelineMessageRecordFfi] = [
+            timelineMessage(
+                id: "m-match",
+                groupIdHex: "paged-group",
+                sender: unknownSender,
+                plaintext: "needle in page two",
+                recordedAt: 1_700_000_000
+            )
+        ]
+        for index in 1...205 {
+            records.append(
+                timelineMessage(
+                    id: "m-\(index)",
+                    groupIdHex: "paged-group",
+                    sender: unknownSender,
+                    plaintext: "unrelated filler \(index)",
+                    recordedAt: 1_700_000_000 + UInt64(index)
+                )
+            )
+        }
+        runtime.installTimelinePage(
+            TimelinePageFfi(messages: records, hasMoreBefore: false, hasMoreAfter: false),
+            groupIdHex: "paged-group"
+        )
+
+        let results = try GlobalMessageSearchEngine.searchLatestByChat(
+            client: runtime,
+            accountRef: account.label,
+            localAccountId: account.accountIdHex,
+            localDisplayName: "Me",
+            nicknames: .none,
+            scopes: [GlobalMessageSearchScope(groupId: "paged-group", title: "Paged")],
+            query: "needle",
+            checkCancellation: {}
+        )
+        #expect(results.count == 1)
+        #expect(results.first?.messageId == "m-match")
+        #expect(runtime.timelineMessageQueries.count == 2)
+    }
+
+    @Test func completePendingMessageNavigationClearsOnlyMatchingTarget() {
+        let workspace = WorkspaceState.preview()
+        let first = GlobalMessageNavigationTarget(
+            requestId: UUID(), groupId: "g1", messageId: "m1", searchQuery: "needle"
+        )
+        let other = GlobalMessageNavigationTarget(
+            requestId: UUID(), groupId: "g1", messageId: "m2", searchQuery: "needle"
+        )
+        workspace.pendingMessageNavigation = first
+        workspace.completePendingMessageNavigation(other)
+        #expect(workspace.pendingMessageNavigation == first)
+        workspace.completePendingMessageNavigation(first)
+        #expect(workspace.pendingMessageNavigation == nil)
+    }
+
+    @Test func sidebarGlobalSearchViewModelHandlesEmptyQueryErrorsRetryAndOpenResult() async throws {
+        // Without a searchRunner or with whitespace query, results clear cleanly.
+        let runnerless = SidebarGlobalSearchViewModel(debounce: .zero, searchRunner: nil)
+        runnerless.activate(initialQuery: "hello")
+        #expect(runnerless.results.isEmpty)
+        #expect(!runnerless.isSearching)
+
+        let hit = GlobalMessageSearchResult(
+            messageId: "m1",
+            groupId: "g1",
+            chatTitle: "Chat",
+            senderName: "Alice",
+            timelineAt: 1_700_000_000,
+            snippet: GlobalMessageSearchSnippet(leading: "", match: "hello", trailing: "")
+        )
+        var shouldFail = true
+        var searchRuns = 0
+        let model = SidebarGlobalSearchViewModel(
+            debounce: .zero,
+            searchRunner: { _, _ in
+                searchRuns += 1
+                if shouldFail { throw FakeMarmotRuntimeError.unused }
+                return [hit]
+            }
+        )
+
+        model.activate(initialQuery: "hello")
+        _ = await waitForSearchIdle(model)
+        #expect(model.error != nil)
+        #expect(model.results.isEmpty)
+
+        // Re-activating with a different query updates query; retry re-runs immediately.
+        shouldFail = false
+        model.retry()
+        let recovered = await waitForSearchIdle(model)
+        #expect(model.error == nil)
+        #expect(recovered == [hit])
+
+        // Re-activating while already active updates the query.
+        model.activate(initialQuery: "hello again")
+        _ = await waitForSearchIdle(model)
+        #expect(model.query == "hello again")
+
+        // Clearing to whitespace resets results.
+        model.query = "   "
+        #expect(model.results.isEmpty)
+        #expect(!model.isSearching)
+
+        // openResult returning nil invalidates and restarts; returning a target dismisses.
+        model.query = "hello"
+        _ = await waitForSearchIdle(model)
+        let runsBeforeNilOpen = searchRuns
+        model.openResult(hit, query: "hello") { _, _ in nil }
+        let restarted = await waitFor(attempts: 200) { searchRuns > runsBeforeNilOpen && !model.isSearching }
+        #expect(restarted)
+        #expect(model.isActive)
+
+        model.openResult(hit, query: "hello") { _, _ in
+            GlobalMessageNavigationTarget(requestId: UUID(), groupId: "g1", messageId: "m1", searchQuery: "hello")
+        }
+        let dismissed = await waitFor(attempts: 200) { !model.isActive }
+        #expect(dismissed)
     }
 
     // MARK: - Contrast helper (WCAG 2.1)

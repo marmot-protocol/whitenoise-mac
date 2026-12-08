@@ -320,8 +320,6 @@ extension WorkspaceState {
             peerProfileReprojectionCount += 1
         #endif
 
-        await reprojectSelectedTimelineForPeerProfiles(ids: ids, account: account, client: client)
-        guard activeAccountId == account.id else { return }
         await reprojectChatRowsForPeerProfiles(ids: ids, account: account, client: client)
     }
 
@@ -335,83 +333,6 @@ extension WorkspaceState {
             pendingPeerProfileReprojectionIds.removeAll()
             schedulePeerProfileReprojection(ids: pending)
         }
-    }
-
-    /// Replays the open conversation's authoritative window so every row re-resolves whatever the
-    /// projection bakes into it — sender names, and the mention tokens rendered into each bubble
-    /// — including rows the live delta path would never revisit.
-    ///
-    /// `snapshot()` is a pure in-memory clone of the window the runtime already holds: no
-    /// store read, no relay traffic, and identical bounds, so a scrolled-back reader keeps
-    /// their position and pagination state. `loadMessages` would instead re-run the
-    /// initial-load path and re-anchor the window to the head.
-    ///
-    /// Callers decide whether a replay is worth it; this only re-checks that the window it is
-    /// about to replace is still the one on screen, which is also what makes it safe for a
-    /// caller whose conversation or account moved on while it was suspended.
-    func replaySelectedTimelineWindow(account: AccountItem, client: any MarmotRuntime) async {
-        guard let subscription = activeTimelineSubscription,
-            let groupIdHex = activeTimelineGroupId,
-            selectedChat?.id == groupIdHex
-        else { return }
-
-        guard let page = try? await FFIExecutor.run({ subscription.snapshot() }) else { return }
-        guard activeAccountId == account.id,
-            activeTimelineSubscription === subscription,
-            selectedChat?.id == groupIdHex
-        else { return }
-
-        await applyTimelineWindow(
-            page,
-            groupIdHex: groupIdHex,
-            account: account,
-            client: client,
-            owner: .subscription(subscription)
-        )
-    }
-
-    /// Replays the open window for peers that just became nameable.
-    private func reprojectSelectedTimelineForPeerProfiles(
-        ids: Set<String>,
-        account: AccountItem,
-        client: any MarmotRuntime
-    ) async {
-        guard let groupIdHex = activeTimelineGroupId, selectedChat?.id == groupIdHex else { return }
-
-        // A mentioned person need not have authored a row in the current window. Upgrade those
-        // tokens directly from the roster before applying the sender-based replay guard below.
-        if let store = messageTimelineStores[groupIdHex] {
-            for member in groupMemberDetailsCache[groupIdHex] ?? []
-            where ids.contains(member.memberIdHex) && !member.npub.isEmpty {
-                let resolved = peerProfileFFICache[member.memberIdHex]?.resolved
-                _ = store.relabelMention(
-                    bech32: member.npub,
-                    name: member.nickname(from: activeContactNicknames)
-                        ?? MentionPublishedName.resolve(
-                            profileDisplayName: resolved?.profileDisplayName,
-                            profileName: resolved?.profileName,
-                            rosterDisplayName: member.displayName,
-                            directoryDisplayName: resolved?.directoryDisplayName
-                        )
-                )
-            }
-        }
-
-        // Replay only when a resolved id is one the open window's rows actually name. Most
-        // requests come from rosters and reaction lists — a 40-member group whose members
-        // have never posted, or reactors whose rows read `peerProfileFFICache` directly and
-        // repaint on their own. Replaying for those re-maps and re-diffs the whole transcript
-        // to produce byte-identical rows, once per debounce window for the length of a drain.
-        //
-        // `timelineProjectedSenderIds` is the exact `senderIds` set the last projection of
-        // this window resolved, so it covers reply-quote authors and group-system actors too
-        // — identities the materialized `MessageItem`s do not carry and a scan of the store
-        // would miss.
-        guard let projectedSenderIds = timelineProjectedSenderIds[groupIdHex],
-            !projectedSenderIds.isDisjoint(with: ids)
-        else { return }
-
-        await replaySelectedTimelineWindow(account: account, client: client)
     }
 
     /// Re-titles direct-chat rows whose peer just became nameable.
@@ -440,25 +361,36 @@ extension WorkspaceState {
         for chats in [chatsByAccount[account.id] ?? [], archivedChatsByAccount[account.id] ?? []] {
             for chat in chats {
                 guard !Task.isCancelled, activeAccountId == account.id else { return }
-                // The roster check also catches a row whose first enrichment ran before the
-                // roster was cached.
-                guard affectedGroupIds.contains(chat.id) || chat.directPeerAccountIdHex.map(ids.contains) == true,
-                    let members = groupMemberDetailsCache[chat.id]
-                else { continue }
+                let peerTarget: (id: String, fallbackDisplayName: String?)
+                if let members = groupMemberDetailsCache[chat.id] {
+                    // The roster check also catches a row whose first enrichment ran before the
+                    // roster was cached.
+                    guard affectedGroupIds.contains(chat.id) || chat.directPeerAccountIdHex.map(ids.contains) == true
+                    else { continue }
 
-                // Test two-party membership here rather than letting `directPeerProfile` return
-                // nil for group rows. It is not a pure query: on a multi-member roster it calls
-                // `forgetDirectPeer`, and it resolves the peer over FFI before it can answer. A
-                // profile refresh has no business dropping remembered-peer state, and paying an
-                // FFI resolve per group row on every pass is the cost this guard removes.
-                guard Self.otherMembers(in: members, activeAccount: account).count == 1 else { continue }
+                    // Test two-party membership here rather than letting `directPeerProfile` return
+                    // nil for group rows. It is not a pure query: on a multi-member roster it calls
+                    // `forgetDirectPeer`, and it resolves the peer over FFI before it can answer. A
+                    // profile refresh has no business dropping remembered-peer state, and paying an
+                    // FFI resolve per group row on every pass is the cost this guard removes.
+                    let otherMembers = Self.otherMembers(in: members, activeAccount: account)
+                    guard otherMembers.count == 1, let otherMember = otherMembers.first else { continue }
 
-                // A named two-person conversation is a group (MDK's `conversation_kind`), and its
-                // title is the name its members gave it — projecting a peer profile onto it would
-                // put the other member's name back over that name on every profile refresh. Rows
-                // whose kind MDK did not supply stay eligible, since they are the legacy
-                // roster-enriched ones this pass exists for.
-                guard chat.isDirect || !chat.hasAuthoritativeConversationKind else { continue }
+                    // A named two-person conversation is a group (MDK's `conversation_kind`), and its
+                    // title is the name its members gave it — projecting a peer profile onto it would
+                    // put the other member's name back over that name on every profile refresh. Rows
+                    // whose kind MDK did not supply stay eligible, since they are the legacy
+                    // roster-enriched ones this pass exists for.
+                    guard chat.isDirect || !chat.hasAuthoritativeConversationKind else { continue }
+
+                    peerTarget = (otherMember.memberIdHex, otherMember.displayName)
+                } else if chat.isDirect, let peerId = chat.directPeerAccountIdHex, ids.contains(peerId) {
+                    // Prepared direct-chat rows intentionally skip fetching `groupDetails`, so the
+                    // roster cache is absent even though MDK already identified the peer.
+                    peerTarget = (peerId, nil)
+                } else {
+                    continue
+                }
 
                 // `readStateMetadataEnrichmentAttempts` is a permanent per-group "tried once"
                 // flag, so a group whose single enrichment pass ran before this peer's
@@ -470,17 +402,22 @@ extension WorkspaceState {
                 // is nickname-first and `publishedDisplayName` carries what the peer actually
                 // published. Re-projecting from it therefore refreshes the published name
                 // behind a nickname without ever overwriting the nickname itself.
-                guard
-                    let peer = await directPeerProfile(
-                        from: members,
-                        groupIdHex: chat.id,
-                        activeAccount: account,
-                        client: client
-                    ),
-                    let name = PeerDisplayText.sanitize(peer.displayName),
-                    !name.isEmpty
-                else { continue }
-                let publishedName = peer.publishedDisplayName.flatMap { PeerDisplayText.sanitize($0) }
+                let peer = await directPeerProfile(
+                    forMemberId: peerTarget.id,
+                    fallbackDisplayName: peerTarget.fallbackDisplayName,
+                    groupIdHex: chat.id,
+                    activeAccount: account,
+                    client: client
+                )
+                let name: String
+                let publishedName: String?
+                if let sanitizedName = PeerDisplayText.sanitize(peer.displayName), !sanitizedName.isEmpty {
+                    name = sanitizedName
+                    publishedName = peer.publishedDisplayName.flatMap { PeerDisplayText.sanitize($0) }
+                } else {
+                    name = chat.title
+                    publishedName = chat.publishedTitle
+                }
                 guard
                     name != chat.title
                         || publishedName != chat.publishedTitle
@@ -512,9 +449,6 @@ extension WorkspaceState {
         queuedPeerProfileRefreshIds.removeAll()
         peerProfileLookupRelaysByAccountId.removeAll()
         pendingPeerProfileReprojectionIds.removeAll()
-        // Sender sets describe the previous account's windows; the new account's timelines
-        // record their own on first projection.
-        timelineProjectedSenderIds.removeAll()
         let refreshTask = peerProfileRefreshTask
         peerProfileRefreshTask = nil
         peerProfileRefreshTaskId = nil

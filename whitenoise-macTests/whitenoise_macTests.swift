@@ -534,56 +534,6 @@ struct whitenoise_macTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func timelineListenerRestartsWhenLiveStreamEndsForSelectedChat() async throws {
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let aliceId = "alice1234567890alice1234567890alice1234567890alice1234567890"
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.installDirectGroup(
-            directGroup(),
-            selfAccountIdHex: account.accountIdHex,
-            otherAccountIdHex: aliceId,
-            otherDisplayName: "Alice",
-            otherProfile: UserProfileMetadataFfi(
-                name: "alice",
-                displayName: "Alice",
-                about: nil,
-                picture: nil,
-                nip05: nil,
-                lud16: nil
-            )
-        )
-        runtime.installMessages(
-            [
-                appMessage(
-                    id: "initial",
-                    groupIdHex: "direct-group",
-                    sender: aliceId,
-                    plaintext: "Initial message",
-                    kind: 9,
-                    recordedAt: 1_700_000_000
-                )
-            ], groupIdHex: "direct-group")
-        runtime.timelineStreamEndsAfterUpdates = true
-        let state = WorkspaceState(clientFactory: { runtime })
-
-        await state.bootstrap()
-        let didRestart = await waitFor {
-            runtime.timelineSubscriptionCount >= 2
-        }
-
-        #expect(didRestart)
-        await state.deleteAllData()
-    }
-
-    @MainActor
     @Test func notificationDeliveryFailureRoutesToBackgroundStatusNotLastError() async throws {
         let account = AccountSummaryFfi(
             label: "Desktop Account",

@@ -847,6 +847,87 @@ extension ChatListSelectionTests {
         #expect(model.pendingDelete == nil)
         #expect(runtime.deleteGroupLocalCallCount == 0)
     }
+
+    @MainActor
+    @Test func bulkSelectionReportsSelectedStateAndSurfacesMuteLeaveAndDeleteErrors() async throws {
+        let runtime = selectionRuntime(groupIds: ["a", "b"])
+        // Mark "b" as leave-unavailable (neither leavable nor last admin).
+        var unavailableGroup = messageGroup()
+        unavailableGroup.groupIdHex = "b"
+        runtime.installGroupDetailsRecord(
+            GroupDetailsFfi(group: unavailableGroup, members: []),
+            managementState: GroupManagementStateFfi(
+                myAccountIdHex: desktopAccount().accountIdHex,
+                isSelfAdmin: false,
+                isLastAdmin: false,
+                canInvite: false,
+                canLeave: false,
+                requiresSelfDemoteBeforeLeave: false,
+                memberActions: []
+            )
+        )
+        let model = ChatListSelectionViewModel(accountRef: "account", runtime: runtime)
+        model.updateVisibleChats(["a", "b"], query: ChatListSearchQuery.unfiltered(.chats))
+        model.begin(with: "a")
+        #expect(model.isSelected("a"))
+        #expect(!model.isSelected("b"))
+
+        // Mute error surfaces notification failure alert.
+        runtime.setChatMutedError = ChatListSelectionTestError()
+        await model.setMuted(.indefinitely, groupIds: ["a"])?.value
+        #expect(
+            model.alert
+                == ChatActionAlert(
+                    title: L10n.string("Couldn't update notifications"),
+                    message: L10n.plural("%lld chats remain. Try again.", Int64(1))
+                )
+        )
+        model.alert = nil
+        runtime.setChatMutedError = nil
+
+        // requestLeave revalidation error surfaces the generic leave-failed alert.
+        runtime.chatListIdsErrors = [ChatListSelectionTestError()]
+        await model.requestLeave([selectionChat("a")])?.value
+        #expect(model.alert == ChatActionAlert.leaveFailed())
+        model.alert = nil
+
+        // requestLeave unavailable blocker names the blocked chat and explains why it cannot leave.
+        model.toggle("b")
+        await model.requestLeave([selectionChat("a"), selectionChat("b")])?.value
+        #expect(
+            model.alert
+                == ChatActionAlert(
+                    title: String(
+                        format: L10n.string("Couldn't leave “%@”"), PeerDisplayText.templateFragment("Chat b")),
+                    message: ChatDestructiveActions.LeaveBlocker.unavailable.message
+                )
+        )
+        #expect(model.pendingLeave == nil)
+        model.alert = nil
+
+        // confirmLeave revalidation error surfaces the bulk leave failure alert.
+        runtime.chatListIdsErrors = [ChatListSelectionTestError()]
+        await model.confirmLeave(ChatListSelectionViewModel.LeaveConfirmation(groupIds: ["a"]))?.value
+        #expect(
+            model.alert
+                == ChatActionAlert(
+                    title: L10n.string("Couldn't leave chat"),
+                    message: L10n.plural("Couldn't leave %lld chats. Try again.", Int64(1))
+                )
+        )
+        model.alert = nil
+
+        // confirmDelete revalidation error surfaces the bulk delete failure alert.
+        runtime.chatListIdsErrors = [ChatListSelectionTestError()]
+        await model.confirmDelete(ChatListSelectionViewModel.DeleteConfirmation(groupIds: ["a"]))?.value
+        #expect(
+            model.alert
+                == ChatActionAlert(
+                    title: L10n.string("Couldn't delete chat"),
+                    message: L10n.plural("%lld chats remain. Try again.", Int64(1))
+                )
+        )
+    }
 }
 
 // MARK: - Fixtures

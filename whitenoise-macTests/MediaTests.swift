@@ -4347,24 +4347,20 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(stillCachedMiss.sourceEpoch == 0)
         #expect(runtime.listMediaCallCount == 1)
 
-        await state.applyTimelineProjection(
-            TimelineProjectionUpdateFfi(
-                groupIdHex: "group",
-                messages: [],
-                changes: [
-                    .upsert(
-                        trigger: .newMessage,
-                        message: timelineMessage(
-                            id: "inbound-media-message",
-                            groupIdHex: "group",
-                            sender: "alice",
-                            plaintext: "",
-                            recordedAt: 1_700_000_001,
-                            mediaJson: mediaJson(for: timelineReference)
-                        ))
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
+                messages: [
+                    timelineMessage(
+                        id: "inbound-media-message",
+                        groupIdHex: "group",
+                        sender: "alice",
+                        plaintext: "",
+                        recordedAt: 1_700_000_001,
+                        mediaJson: mediaJson(for: timelineReference)
+                    )
                 ],
-                chatListRow: nil,
-                chatListTrigger: .newLastMessage
+                hasMoreBefore: false,
+                hasMoreAfter: false
             ),
             groupIdHex: "group",
             account: accountItem,
@@ -4423,27 +4419,23 @@ struct MediaTests: WorkspaceTestSupport {
             plaintextSha256: String(repeating: "f", count: 64)
         )
 
-        // Seed the store with the media message. This first projection is a genuine new-media
+        // Seed the store with the media message. This first window is a genuine new-media
         // event, so it is *expected* to invalidate the (empty) cache.
         let mediaJsonPayload = mediaJson(for: timelineReference)
-        await state.applyTimelineProjection(
-            TimelineProjectionUpdateFfi(
-                groupIdHex: "group",
-                messages: [],
-                changes: [
-                    .upsert(
-                        trigger: .newMessage,
-                        message: timelineMessage(
-                            id: "inbound-media-message",
-                            groupIdHex: "group",
-                            sender: "alice",
-                            plaintext: "",
-                            recordedAt: 1_700_000_001,
-                            mediaJson: mediaJsonPayload
-                        ))
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
+                messages: [
+                    timelineMessage(
+                        id: "inbound-media-message",
+                        groupIdHex: "group",
+                        sender: "alice",
+                        plaintext: "",
+                        recordedAt: 1_700_000_001,
+                        mediaJson: mediaJsonPayload
+                    )
                 ],
-                chatListRow: nil,
-                chatListTrigger: .newLastMessage
+                hasMoreBefore: false,
+                hasMoreAfter: false
             ),
             groupIdHex: "group",
             account: accountItem,
@@ -4492,24 +4484,20 @@ struct MediaTests: WorkspaceTestSupport {
 
         // A pure delivery-state tick for the same message re-carries the identical media
         // fields, so the mapped `mediaAttachments` are unchanged and the cache must be kept.
-        await state.applyTimelineProjection(
-            TimelineProjectionUpdateFfi(
-                groupIdHex: "group",
-                messages: [],
-                changes: [
-                    .upsert(
-                        trigger: .deliveryOrSendStateChanged,
-                        message: timelineMessage(
-                            id: "inbound-media-message",
-                            groupIdHex: "group",
-                            sender: "alice",
-                            plaintext: "",
-                            recordedAt: 1_700_000_001,
-                            mediaJson: mediaJsonPayload
-                        ))
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
+                messages: [
+                    timelineMessage(
+                        id: "inbound-media-message",
+                        groupIdHex: "group",
+                        sender: "alice",
+                        plaintext: "",
+                        recordedAt: 1_700_000_001,
+                        mediaJson: mediaJsonPayload
+                    )
                 ],
-                chatListRow: nil,
-                chatListTrigger: .newLastMessage
+                hasMoreBefore: false,
+                hasMoreAfter: false
             ),
             groupIdHex: "group",
             account: accountItem,
@@ -4528,9 +4516,9 @@ struct MediaTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func timelineMediaProjectionDefersMediaReferenceCacheInvalidationUntilRetained() async throws {
-        // Regression for whitenoise-mac#631: inbound media newer than a detached window head is
-        // suppressed without invalidating the cache, then invalidates once the row is retained.
+    @Test func timelineWindowInvalidatesMediaReferenceMissCacheOnlyOnceMediaArrives() async throws {
+        // Regression for whitenoise-mac#631: replacing a window without the new media row keeps
+        // the cached miss, then invalidates it once a window retains the newer media row.
         let account = AccountSummaryFfi(
             label: "Desktop Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -4621,24 +4609,19 @@ struct MediaTests: WorkspaceTestSupport {
                 sizeBytes: 4
             )
         )
-        await state.applyTimelineProjection(
-            TimelineProjectionUpdateFfi(
-                groupIdHex: "group",
-                messages: [],
-                changes: [
-                    .upsert(
-                        trigger: .newMessage,
-                        message: timelineMessage(
-                            id: "inbound-media-message",
-                            groupIdHex: "group",
-                            sender: "alice",
-                            plaintext: "",
-                            recordedAt: 1_700_000_100,
-                            mediaJson: mediaJson(for: inboundReference)
-                        ))
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
+                messages: [
+                    timelineMessage(
+                        id: "historical-text-message",
+                        groupIdHex: "group",
+                        sender: "alice",
+                        plaintext: "historical",
+                        recordedAt: 1_700_000_000
+                    )
                 ],
-                chatListRow: nil,
-                chatListTrigger: .newLastMessage
+                hasMoreBefore: true,
+                hasMoreAfter: true
             ),
             groupIdHex: "group",
             account: accountItem,
@@ -4674,20 +4657,15 @@ struct MediaTests: WorkspaceTestSupport {
                 mediaJson: mediaJson(for: inboundReference)
             ),
         ]
-        let subscription = FakeTimelineMessagesSubscription(
-            messages: acceptedRecords,
-            limit: acceptedRecords.count,
-            windowCap: acceptedRecords.count
-        )
-        state.activeTimelineSubscription = subscription
-        state.activeTimelineGroupId = "group"
-        let acceptedPage = try #require(subscription.snapshot())
         await state.applyTimelineWindow(
-            acceptedPage,
+            TimelinePageFfi(
+                messages: acceptedRecords,
+                hasMoreBefore: false,
+                hasMoreAfter: false
+            ),
             groupIdHex: "group",
             account: accountItem,
-            client: runtime,
-            owner: .subscription(subscription)
+            client: runtime
         )
         #expect(
             state.messagesByChat["group"]?.map(\.id) == [

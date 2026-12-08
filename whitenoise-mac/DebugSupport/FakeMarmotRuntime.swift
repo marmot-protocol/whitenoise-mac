@@ -357,7 +357,6 @@
         private var pendingLeaveGroupIds: Set<String> = []
         private var messagesByGroupId: [String: [AppMessageRecordFfi]] = [:]
         private var timelinePagesByGroupId: [String: TimelinePageFfi] = [:]
-        private var timelineUpdatesByGroupId: [String: [TimelineSubscriptionUpdateFfi]] = [:]
         private var mediaRecordsByGroupId: [String: [MediaRecordFfi]] = [:]
         private var mediaDownloadsByPlaintextSha256: [String: MediaDownloadResultFfi] = [:]
         private var chatListUpdates: [ChatListSubscriptionUpdateFfi] = []
@@ -749,18 +748,6 @@
             recordedStateLock.withLock { _notificationSubscriptionCount }
         }
         private var _notificationSubscriptionCount = 0
-        var timelineSubscriptionCount: Int {
-            recordedStateLock.withLock { _timelineSubscriptionCount }
-        }
-        private var _timelineSubscriptionCount = 0
-        var timelineSubscriptionAccountRefs: [String] {
-            recordedStateLock.withLock { _timelineSubscriptionAccountRefs }
-        }
-        private var _timelineSubscriptionAccountRefs: [String] = []
-        var lastTimelineSubscription: FakeTimelineMessagesSubscription? {
-            recordedStateLock.withLock { _lastTimelineSubscription }
-        }
-        private var _lastTimelineSubscription: FakeTimelineMessagesSubscription?
         var chatListStreamEndsAfterUpdates = false
         /// Simulates async relay/runtime latency before a chat-list subscription is ready.
         var chatListSubscriptionDelayNanoseconds: UInt64 = 0
@@ -789,7 +776,6 @@
             let radiusEnd: UInt8
         }
         var notificationStreamEndsImmediately = false
-        var timelineStreamEndsAfterUpdates = false
         private(set) var timelineMessageQueries: [TimelineMessageQueryFfi] = []
         var profileRefreshDelaysByAccountId: [String: UInt64] = [:]
         /// Awaited inside each `refreshProfile`, after any delay: lets a test park the relay refresh.
@@ -803,9 +789,6 @@
         /// When set, `subscribeNotifications()` throws this error, simulating a background
         /// notification-listener failure for routing tests.
         var subscribeNotificationsError: Error?
-        /// Simulates the async relay/runtime delay before the first timeline snapshot is available.
-        var timelineSubscriptionDelayNanoseconds: UInt64 = 0
-        var timelineUpdateDelayNanoseconds: UInt64 = 0
         /// Issue #78 reentrancy-test support: when armed, the first message-action FFI call
         /// (`sendText`/`replyToMessage`/`reactToMessage`/`deleteMessage`) suspends until
         /// `releaseMessageActionGate()` is invoked, holding the first invocation in-flight so a
@@ -1346,10 +1329,6 @@
 
         func installChatListUpdates(_ updates: [ChatListSubscriptionUpdateFfi]) {
             chatListUpdates = updates
-        }
-
-        func installTimelineUpdates(_ updates: [TimelineSubscriptionUpdateFfi], groupIdHex: String) {
-            timelineUpdatesByGroupId[groupIdHex] = updates
         }
 
         func installMediaRecord(_ record: MediaRecordFfi, download: MediaDownloadResultFfi) {
@@ -2616,7 +2595,6 @@
             groups = []
             messagesByGroupId = [:]
             timelinePagesByGroupId = [:]
-            timelineUpdatesByGroupId = [:]
             mediaRecordsByGroupId = [:]
             mediaDownloadsByPlaintextSha256 = [:]
             chatListUpdates = []
@@ -3319,11 +3297,14 @@
             setAccountRelaysGate.release()
         }
 
+        var openChatListWindowErrors: [Error] = []
+
         func openChatListWindow(accountRef: String, view: ChatListViewFfi, initialRows: UInt32?) async throws
             -> ChatListWindowSubscription
         {
             chatListWindowSubscriptionCount += 1
             lastChatListWindowInitialRows = initialRows
+            if !openChatListWindowErrors.isEmpty { throw openChatListWindowErrors.removeFirst() }
             let snapshot =
                 chatListWindowInitialSnapshot
                 ?? ChatListWindowSnapshotFfi(
@@ -3557,10 +3538,15 @@
             try await subscription.next()
         }
 
+        var openPresentedChatListErrors: [Error] = []
+        let openPresentedChatListGate = AsyncFfiGate()
+
         func openPresentedChatList(accountRef: String, includeArchived: Bool) async throws
             -> PresentedChatListSubscription
         {
             recordedStateLock.withLock { _chatListSubscriptionCount += 1 }
+            if !openPresentedChatListErrors.isEmpty { throw openPresentedChatListErrors.removeFirst() }
+            await openPresentedChatListGate.passIfArmed()
             if chatListSubscriptionDelayNanoseconds > 0 {
                 try await Task.sleep(nanoseconds: chatListSubscriptionDelayNanoseconds)
             }
@@ -3667,13 +3653,15 @@
                         && peer != nil
                         && groupDetailsById[row.groupIdHex]?.members.count == 2
                 }
+                let isNamed = PeerDisplayText.sanitize(row.groupName) != nil
+                let isPresentableDirect = isDirect && row.selfMembership == .member && peer != nil
                 let source: PresentationSourceFfi =
-                    isDirect
+                    isPresentableDirect
                     ? (profile == nil ? .peerFallback : .peerProfile)
                     : .group
                 let title: String
                 let avatarURL: String?
-                if isDirect {
+                if isPresentableDirect {
                     title =
                         profile.flatMap { profile in
                             let display = profile.displayName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -3684,6 +3672,16 @@
                 } else {
                     title = row.title
                     avatarURL = row.avatarUrl
+                }
+                let presentationTitle: PresentationTextFfi
+                if isPresentableDirect || isNamed {
+                    presentationTitle = .literal(text: title)
+                } else if row.conversationKind == .group || row.conversationKind == .direct {
+                    presentationTitle = .unnamedGroup(
+                        memberCount: groupDetailsById[row.groupIdHex].map { UInt64($0.members.count) }
+                    )
+                } else {
+                    presentationTitle = .literal(text: title)
                 }
                 let avatar: SelectedAvatarFfi =
                     avatarURL.map {
@@ -3706,11 +3704,11 @@
                     ),
                     row: row,
                     presentation: ConversationPresentationFfi(
-                        title: .literal(text: title),
+                        title: presentationTitle,
                         avatar: avatar,
                         titleSource: source,
                         avatarSource: source,
-                        peerId: isDirect ? peer?.memberIdHex : nil,
+                        peerId: isPresentableDirect ? peer?.memberIdHex : nil,
                         resolution: profile == nil ? .fallback : .cached
                     ),
                     avatarAsset: avatarAssets.first { $0.target == row.groupIdHex }
@@ -3919,37 +3917,6 @@
             return page
         }
 
-        func subscribeTimelineMessages(accountRef: String, groupIdHex: String?, limit: UInt32?) async throws
-            -> TimelineMessagesSubscription
-        {
-            recordedStateLock.withLock {
-                _timelineSubscriptionCount += 1
-                _timelineSubscriptionAccountRefs.append(accountRef)
-            }
-            if timelineSubscriptionDelayNanoseconds > 0 {
-                try await Task.sleep(nanoseconds: timelineSubscriptionDelayNanoseconds)
-            }
-            let ordered: [TimelineMessageRecordFfi]
-            if let groupIdHex {
-                ordered = timelinePagesByGroupId[groupIdHex]?.messages ?? []
-            } else {
-                ordered = timelinePagesByGroupId.values.flatMap(\.messages)
-            }
-            let subscription = FakeTimelineMessagesSubscription(
-                messages: ordered,
-                limit: Int(limit ?? 100),
-                windowCap: 200,
-                updates: groupIdHex.flatMap { timelineUpdatesByGroupId[$0] } ?? [],
-                updateDelayNanoseconds: timelineUpdateDelayNanoseconds,
-                endsWhenExhausted: timelineStreamEndsAfterUpdates,
-                recordSnapshot: { [weak self] in
-                    self?.recordSyncCall("timelineMessagesSubscription.snapshot")
-                }
-            )
-            recordedStateLock.withLock { _lastTimelineSubscription = subscription }
-            return subscription
-        }
-
         func openConversationWindow(
             accountRef: String,
             groupIdHex: String,
@@ -3984,12 +3951,6 @@
 
         func cancelConversationWindow(subscription: ConversationWindowSubscription) async {
             await subscription.cancel()
-        }
-
-        func initializeChatReadState(accountRef: String, groupIdHex: String) throws -> ChatListRowFfi? {
-            recordSyncCall("initializeChatReadState")
-            guard initializeChatReadStateReturnsRow else { return nil }
-            return groups.first(where: { $0.groupIdHex == groupIdHex }).map(chatListRow(for:))
         }
 
         func markTimelineMessageRead(accountRef: String, groupIdHex: String, messageIdHex: String) throws
@@ -4045,8 +4006,21 @@
             return draft
         }
 
+        var selectedMessageDraftError: Error? {
+            get { recordedStateLock.withLock { _selectedMessageDraftError } }
+            set { recordedStateLock.withLock { _selectedMessageDraftError = newValue } }
+        }
+        private var _selectedMessageDraftError: Error?
+
+        var saveMessageDraftError: Error? {
+            get { recordedStateLock.withLock { _saveMessageDraftError } }
+            set { recordedStateLock.withLock { _saveMessageDraftError = newValue } }
+        }
+        private var _saveMessageDraftError: Error?
+
         func selectedMessageDraft(accountRef: String, groupIdHex: String) throws -> SelectedMessageDraftFfi {
             recordSyncCall("selectedMessageDraft")
+            if let error = selectedMessageDraftError { throw error }
             let selected = recordedStateLock.withLock { () -> SelectedMessageDraftFfi in
                 if let selected = _selectedDrafts[groupIdHex] { return selected }
                 let selected = SelectedMessageDraftFfi(
@@ -4085,6 +4059,7 @@
             mediaAttachments: [MessageDraftAttachmentInputFfi]
         ) throws -> SelectedMessageDraftFfi {
             recordSyncCall("saveMessageDraftInputsIfRevision")
+            if let saveMessageDraftError { throw saveMessageDraftError }
             return try recordedStateLock.withLock { () throws -> SelectedMessageDraftFfi in
                 let groupIdHex = try currentDraftGroupLocked(for: revision)
                 _savedDraftAttachmentInputs.append(mediaAttachments)
@@ -4784,9 +4759,6 @@
             secureDeleteExpiredGate.didReach
         }
         var accountAttentionFallbackRows: [AccountUnreadFfi] = []
-        /// Withholds the selected chat's read-state row, so a test can keep the timeline's off-main
-        /// `applyChatRow` out of a window where it counts chat-list work.
-        var initializeChatReadStateReturnsRow = true
         func parseMarkdown(text: String) -> MarkdownDocumentFfi {
             parseMarkdownCallCount += 1
             return MarkdownDocumentFfi(blocks: [], truncated: false)
@@ -4922,16 +4894,23 @@
             )
         }
 
+        var retentionSweepReport = RetentionSweepReportFfi(groups: [])
+
         func sweepExpiredRetention(accountRef: String, nowMs: UInt64) async throws -> RetentionSweepReportFfi {
             sweepExpiredRetentionCallCount += 1
-            return RetentionSweepReportFfi(groups: [])
+            return retentionSweepReport
         }
+
+        var setChatManuallyUnreadError: Error?
+        var setChatMutedError: Error?
+        var clearChatMutedError: Error?
 
         func setChatManuallyUnread(accountRef: String, groupIdHex: String, manuallyUnread: Bool) throws
             -> ChatListRowFfi?
         {
             setChatManuallyUnreadCallCount += 1
             lastManuallyUnreadValue = manuallyUnread
+            if let setChatManuallyUnreadError { throw setChatManuallyUnreadError }
             return nil
         }
 
@@ -4951,6 +4930,7 @@
         {
             setChatMutedCallCount += 1
             lastMutedUntilMs = mutedUntilMs
+            if let setChatMutedError { throw setChatMutedError }
             return ChatNotificationSettingsFfi(
                 accountRef: accountRef,
                 accountIdHex: accountRef,
@@ -4963,6 +4943,7 @@
 
         func clearChatMuted(accountRef: String, groupIdHex: String) throws -> ChatNotificationSettingsFfi {
             clearChatMutedCallCount += 1
+            if let clearChatMutedError { throw clearChatMutedError }
             return ChatNotificationSettingsFfi(
                 accountRef: accountRef,
                 accountIdHex: accountRef,
@@ -5020,6 +5001,18 @@
                 .compactMap { $0.firstIndex(of: group.groupIdHex) }
                 .first
                 .map { UInt32($0) }
+            let groupHasExplicitName =
+                !group.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            let members = groupDetailsById[group.groupIdHex]?.members
+            let otherMemberCount = members?.filter { !$0.isSelf }.count ?? 0
+            let conversationKind: ChatConversationKindFfi
+            if !groupHasExplicitName, let members, members.count == 2, otherMemberCount == 1 {
+                conversationKind = .direct
+            } else if groupHasExplicitName || members != nil {
+                conversationKind = .group
+            } else {
+                conversationKind = .unknown
+            }
             return ChatListRowFfi(
                 groupIdHex: group.groupIdHex,
                 archived: group.archived,
@@ -5058,6 +5051,7 @@
                 updatedAt: latest?.timelineAt ?? 0,
                 selfMembership: group.selfMembership,
                 leaveRequestPending: pendingLeaveGroupIds.contains(group.groupIdHex),
+                conversationKind: conversationKind,
                 // The shared `groups` are not per account, so any account's pin applies; a row
                 // that always said "unpinned" would erase the pin on the next snapshot.
                 pinned: pinnedPosition != nil,

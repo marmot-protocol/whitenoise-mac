@@ -43,10 +43,8 @@ enum AccountExit {
         // the reload picks what to show next.
         workspace.removeChats(forAccountId: account.id)
         if wasActive {
-            workspace.stopTimelineListener()
-            workspace.cancelTimelineLoad()
             workspace.cancelChatListReload()
-            workspace.stopChatListListener()
+            workspace.cancelChatListEnrichment()
             workspace.resetActiveAccountUIState()
             workspace.activeAccountId = nil
         }
