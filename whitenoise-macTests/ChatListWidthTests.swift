@@ -9,8 +9,10 @@
 //  or "collapsed" because an absent preference read as zero.
 //
 
+import AppKit
 import CoreGraphics
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import whitenoise_mac
@@ -206,5 +208,160 @@ struct ChatListWidthTests {
 
         state.stepChatListDrawerWidth(.wider)
         #expect(state.chatListWidth == ChatListWidthPolicy.minimumExpandedWidth)
+    }
+
+    /// Regression test for #1151: the sidebar must enforce `ChatListWidthPolicy`'s expanded bounds
+    /// (`minimumExpandedWidth`..`maximumWidth`), keep **New chat** visible in the toolbar at every
+    /// allowed width (with secondary actions overflowing first), still persist dragged widths, and
+    /// keep Filter + Search visible in Archived view where New chat is hidden.
+    @MainActor
+    @Test func sidebarEnforcesWidthBoundsAndKeepsNewChatVisibleAcrossAllowedWidths() async throws {
+        let workspace = WorkspaceState.preview()
+        let session = SessionState()
+        let settings = SettingsWindowCoordinator(workspace: workspace)
+
+        let window = NSWindow(
+            contentRect: CGRect(x: -10_000, y: -10_000, width: 1_100, height: 700),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        window.toolbarStyle = .unified
+        window.contentViewController = NSHostingController(
+            rootView: MessengerShellView(settings: settings)
+                .environment(workspace)
+                .environment(session)
+                .environment(\.locale, Locale(identifier: "en"))
+        )
+        window.orderFrontRegardless()
+        defer { window.close() }
+
+        func findSplitView(in view: NSView) -> NSSplitView? {
+            if let splitView = view as? NSSplitView { return splitView }
+            for subview in view.subviews {
+                if let found = findSplitView(in: subview) { return found }
+            }
+            return nil
+        }
+
+        func settle(timeout: Duration = .seconds(3), until predicate: () -> Bool) async -> Bool {
+            let deadline = ContinuousClock.now + timeout
+            while ContinuousClock.now < deadline {
+                window.layoutIfNeeded()
+                if predicate() { return true }
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+            window.layoutIfNeeded()
+            return predicate()
+        }
+
+        let newChatLabel = "New chat"
+        let filterLabel = "Filter chats"
+        let searchLabel = "Search all messages"
+
+        let ready = await settle {
+            guard let splitView = window.contentView.flatMap(findSplitView(in:)),
+                splitView.delegate is NSSplitViewController,
+                let labels = window.toolbar?.items.map(\.label)
+            else { return false }
+            return labels.contains(newChatLabel)
+                && labels.contains(filterLabel)
+                && labels.contains(searchLabel)
+        }
+        #expect(ready, "Expected MessengerShellView split view and sidebar toolbar items to mount")
+
+        let splitView = try #require(window.contentView.flatMap(findSplitView(in:)))
+        let splitController = try #require(splitView.delegate as? NSSplitViewController)
+        let sidebarItem = try #require(splitController.splitViewItems.first)
+        let toolbar = try #require(window.toolbar)
+
+        // 1. `.navigationSplitViewColumnWidth` must reach AppKit's split-view item (not be dropped
+        // by an outer modifier), so the sidebar cannot be dragged into the sub-250pt range where
+        // chat names truncate and all toolbar buttons overflow.
+        #expect(sidebarItem.minimumThickness == ChatListWidthPolicy.minimumExpandedWidth)
+        #expect(sidebarItem.maximumThickness == ChatListWidthPolicy.maximumWidth)
+
+        // 2. New chat must outrank secondary actions in AppKit's overflow order (higher
+        // `visibilityPriority`, or earlier in `toolbar.items` at equal priority) so secondary
+        // actions always overflow first when toolbar space tightens.
+        let newChatItem = try #require(toolbar.items.first { $0.label == newChatLabel })
+        let filterItem = try #require(toolbar.items.first { $0.label == filterLabel })
+        let searchItem = try #require(toolbar.items.first { $0.label == searchLabel })
+
+        func staysVisibleLonger(_ primary: NSToolbarItem, than secondary: NSToolbarItem) -> Bool {
+            if primary.visibilityPriority != secondary.visibilityPriority {
+                return primary.visibilityPriority.rawValue > secondary.visibilityPriority.rawValue
+            }
+            guard let primaryIndex = toolbar.items.firstIndex(where: { $0 === primary }),
+                let secondaryIndex = toolbar.items.firstIndex(where: { $0 === secondary })
+            else { return false }
+            return primaryIndex < secondaryIndex
+        }
+
+        #expect(staysVisibleLonger(newChatItem, than: filterItem))
+        #expect(staysVisibleLonger(newChatItem, than: searchItem))
+
+        func visibleLabels() -> Set<String> {
+            Set((toolbar.visibleItems ?? []).map(\.label))
+        }
+
+        func resizeSidebar(to proposedWidth: CGFloat, expecting expectedWidth: CGFloat) async -> CGFloat {
+            splitView.setPosition(proposedWidth, ofDividerAt: 0)
+            _ = await settle(timeout: .seconds(1)) {
+                guard let width = splitView.arrangedSubviews.first?.frame.width else { return false }
+                return abs(width - expectedWidth) <= 1
+            }
+            return splitView.arrangedSubviews.first?.frame.width ?? 0
+        }
+
+        // 3. Attempting to drag below minimum clamps at `minimumExpandedWidth`, and New chat stays
+        // visible at the narrowest allowed width.
+        let clampedWidth = await resizeSidebar(to: 150, expecting: ChatListWidthPolicy.minimumExpandedWidth)
+        #expect(clampedWidth >= ChatListWidthPolicy.minimumExpandedWidth)
+        let newChatVisibleAtNarrowest = await settle(timeout: .seconds(1)) {
+            visibleLabels().contains(newChatLabel)
+        }
+        #expect(newChatVisibleAtNarrowest, "New chat must stay visible at the narrowest allowed sidebar width")
+
+        // 4. Dragging to an intermediate expanded width still updates `workspace.chatListWidth` via
+        // `.onGeometryChange`, and New chat remains visible.
+        let draggedTarget = ChatListWidthPolicy.minimumExpandedWidth + 22
+        let draggedWidth = await resizeSidebar(to: draggedTarget, expecting: draggedTarget)
+        #expect(abs(draggedWidth - draggedTarget) <= 1)
+        let persistedDrag = await settle(timeout: .seconds(1)) {
+            abs(workspace.chatListWidth - draggedTarget) <= 1
+        }
+        #expect(persistedDrag, "Dragging the sidebar must still persist the resized width")
+        #expect(visibleLabels().contains(newChatLabel))
+
+        // 5. At the maximum width, all three sidebar actions fit without overflowing.
+        _ = await resizeSidebar(to: ChatListWidthPolicy.maximumWidth, expecting: ChatListWidthPolicy.maximumWidth)
+        let allVisibleAtMax = await settle(timeout: .seconds(1)) {
+            let labels = visibleLabels()
+            return labels.contains(newChatLabel)
+                && labels.contains(filterLabel)
+                && labels.contains(searchLabel)
+        }
+        #expect(allVisibleAtMax, "All sidebar actions should be visible at maximum sidebar width")
+
+        // 6. Archived view omits New chat and keeps Filter + Search visible at the narrowest width.
+        workspace.chatListFilter = .archived
+        let archivedToolbarUpdated = await settle(timeout: .seconds(1)) {
+            !toolbar.items.map(\.label).contains(newChatLabel)
+        }
+        #expect(archivedToolbarUpdated)
+        _ = await resizeSidebar(
+            to: ChatListWidthPolicy.minimumExpandedWidth,
+            expecting: ChatListWidthPolicy.minimumExpandedWidth
+        )
+        let archivedActionsVisible = await settle(timeout: .seconds(1)) {
+            let labels = visibleLabels()
+            return !labels.contains(newChatLabel)
+                && labels.contains(filterLabel)
+                && labels.contains(searchLabel)
+        }
+        #expect(archivedActionsVisible, "Archived view should keep Filter and Search visible at minimum width")
     }
 }
