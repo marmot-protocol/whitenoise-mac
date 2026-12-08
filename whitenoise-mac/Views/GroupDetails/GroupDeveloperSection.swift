@@ -2,7 +2,7 @@
 //  GroupDeveloperSection.swift
 //  whitenoise-mac
 //
-//  Group info's developer-mode section: transcript export and the raw group state.
+//  Group info's developer-mode section: transcript export, member list copy and the raw group state.
 //
 
 import SwiftUI
@@ -13,6 +13,7 @@ struct GroupDeveloperSection: View {
     /// The MLS epoch from the live conversation header, so it advances with every commit
     /// without a separate `groupMlsState` read. `nil` until the window's header arrives.
     let epoch: UInt64?
+    let memberListModel: GroupMemberListViewModel
 
     var body: some View {
         Section(L10n.string("Developer")) {
@@ -37,6 +38,28 @@ struct GroupDeveloperSection: View {
                     }
                 } else if let status = workspace.groupTranscriptExportStatus {
                     Label(status, systemImage: "checkmark.circle")
+                        .font(.callout)
+                        .foregroundStyle(WNColor.intentionSuccessContent)
+                }
+            }
+
+            HStack(spacing: 10) {
+                Button {
+                    memberListModel.copy(snapshot: snapshot, workspace: workspace)
+                } label: {
+                    Label(L10n.string("Copy Member List"), systemImage: "doc.on.doc")
+                }
+                .disabled(memberListModel.isCopying || snapshot.members.isEmpty || workspace.client == nil)
+
+                if memberListModel.isCopying {
+                    ProgressView()
+                        .controlSize(.small)
+                } else if let error = memberListModel.errorMessage {
+                    Label(error, systemImage: "exclamationmark.triangle")
+                        .font(.callout)
+                        .foregroundStyle(WNColor.intentionErrorContent)
+                } else if memberListModel.didCopy {
+                    Label(L10n.string("Copied"), systemImage: "checkmark.circle")
                         .font(.callout)
                         .foregroundStyle(WNColor.intentionSuccessContent)
                 }
