@@ -77,6 +77,10 @@ struct ConversationMessageRow: View {
     let message: MessageItem
     let safetyModel: GroupSafetyViewModel
     let conversationModel: ConversationViewModel
+    /// Whether this conversation is a direct chat. Passed by value from `TranscriptRowContext` so
+    /// visible rows never observe `workspace.selectedChat` (which invalidates on unrelated chat
+    /// list updates). Defaults to `true` (fail-closed for group reports and sender chrome).
+    var isDirect = true
     /// Whether this account can vote here; mirrors whether the composer is usable.
     var canVoteInPolls = false
     var showsDebugMetadata = false
@@ -133,7 +137,7 @@ struct ConversationMessageRow: View {
                 timeLabel: message.timeLabel(at: timestampReferenceDate, locale: timestampLocale),
                 actions: conversationModel.agents.actions(
                     memberCount: conversationModel.snapshot?.header.memberCount,
-                    isDirect: workspace.selectedChat?.isDirect ?? false,
+                    isDirect: isDirect,
                     copyText: { workspace.copyText($0) }
                 )
             )
@@ -143,6 +147,7 @@ struct ConversationMessageRow: View {
                 safetyModel: safetyModel,
                 customEmojiImages: conversationModel.customEmojiImages,
                 conversationModel: conversationModel,
+                isDirect: isDirect,
                 showsDebugMetadata: showsDebugMetadata,
                 timestampReferenceDate: timestampReferenceDate,
                 timestampLocale: timestampLocale,
@@ -193,7 +198,7 @@ struct ConversationMessageRow: View {
 extension ConversationMessageRow {
     /// A poll or unsupported-event card names its sender only at the start of a run, like a bubble.
     fileprivate var showsSenderName: Bool {
-        cluster.startsCluster && MessageBubble.showsSenderIdentity(for: message, in: workspace.selectedChat)
+        cluster.startsCluster && MessageBubble.showsSenderIdentity(for: message, isDirect: isDirect)
     }
 
     /// `poll` is MDK's tally, not the in-flight overlay: the sheet lists what MDK projected.
@@ -333,6 +338,9 @@ struct MessageBubble: View {
     let customEmojiImages: CustomEmojiImageStore
     /// Owns the reaction details popover's model, so its read follows the conversation's window.
     let conversationModel: ConversationViewModel
+    /// Whether this conversation is a direct chat. Defaults to `true` so an unknown chat never
+    /// exposes group reports or group sender chrome, and bubbles never observe `workspace.selectedChat`.
+    var isDirect = true
     let showsDebugMetadata: Bool
     let timestampReferenceDate: Date
     let timestampLocale: Locale
@@ -595,7 +603,7 @@ struct MessageBubble: View {
     private var moderationActions: MessageModerationActions {
         let eligibility = safetyModel.moderationEligibility(
             for: message,
-            isDirectChat: workspace.selectedChat?.isDirect ?? true
+            isDirectChat: isDirect
         )
         return MessageModerationActions(
             eligibility: eligibility,
@@ -786,12 +794,16 @@ struct MessageBubble: View {
     /// Incoming messages in a group carry the sender's name above the bubble and their avatar in a
     /// leading gutter; DMs and the local account's own messages carry neither, since there is only
     /// one person the message can be from. Shared with poll rows so the two never disagree.
+    static func showsSenderIdentity(for message: MessageItem, isDirect: Bool) -> Bool {
+        !message.isOutgoing && !isDirect
+    }
+
     static func showsSenderIdentity(for message: MessageItem, in chat: ChatItem?) -> Bool {
-        !message.isOutgoing && !(chat?.isDirect ?? true)
+        showsSenderIdentity(for: message, isDirect: chat?.isDirect ?? true)
     }
 
     private var showsSenderIdentity: Bool {
-        Self.showsSenderIdentity(for: message, in: workspace.selectedChat)
+        Self.showsSenderIdentity(for: message, isDirect: isDirect)
     }
 
     private var showsSenderContactLink: Bool {
