@@ -77,9 +77,9 @@ final class HostedViewWindow {
     }
 
     /// What the window draws now, read from its layer tree. `cacheDisplay` leaves SwiftUI's images
-    /// out.
-    func snapshot() -> NSBitmapImageRep? {
-        guard let view = window.contentView, let layer = view.layer else { return nil }
+    /// out. `targetWindow` reads another window instead, such as the hosted view's attached sheet.
+    func snapshot(of targetWindow: NSWindow? = nil) -> NSBitmapImageRep? {
+        guard let view = (targetWindow ?? window).contentView, let layer = view.layer else { return nil }
         view.layoutSubtreeIfNeeded()
         view.displayIfNeeded()
         guard
