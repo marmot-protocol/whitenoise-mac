@@ -28,6 +28,13 @@ env:
 # compiles Release and `analyze` compiles Debug under the analyzer, so even when
 # these steps sat in one job they never reused a single object file.
 #
+# Runner split: fast checks (`checks`, `coverage`, `pr-checks`), post-merge
+# pushes, daily scheduled runs, and external fork PRs stay on free GitHub
+# runners. The three heavy Xcode compilation/test jobs (`test`, `build`,
+# `analyze`) run on Blacksmith M4 Apple Silicon runners on internal PRs (and
+# manual dispatches) to avoid GitHub's 5-job macOS concurrency cap and cut PR
+# wall clock without double-billing post-merge or scheduled runs.
+#
 # `coverage` is the one job that waits on another. It is deliberately thin: the
 # number is measured inside `test`, where the result bundle already sits on a
 # machine that has Xcode, and only the comparison against master runs here --
@@ -95,7 +102,7 @@ jobs:
 
   test:
     name: Unit tests
-    runs-on: macos-26
+    runs-on: ${{ ((github.event_name == 'pull_request' && !github.event.pull_request.head.repo.fork) || github.event_name == 'workflow_dispatch') && 'blacksmith-6vcpu-macos-26' || 'macos-26' }}
     timeout-minutes: 30
 
     steps:
@@ -151,7 +158,7 @@ jobs:
 
   build:
     name: Release build
-    runs-on: macos-26
+    runs-on: ${{ ((github.event_name == 'pull_request' && !github.event.pull_request.head.repo.fork) || github.event_name == 'workflow_dispatch') && 'blacksmith-6vcpu-macos-26' || 'macos-26' }}
     timeout-minutes: 30
 
     steps:
@@ -177,7 +184,7 @@ jobs:
 
   analyze:
     name: Static analysis
-    runs-on: macos-26
+    runs-on: ${{ ((github.event_name == 'pull_request' && !github.event.pull_request.head.repo.fork) || github.event_name == 'workflow_dispatch') && 'blacksmith-6vcpu-macos-26' || 'macos-26' }}
     timeout-minutes: 30
 
     steps:
