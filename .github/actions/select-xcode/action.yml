@@ -1,0 +1,42 @@
+name: Select Xcode 27
+description: >-
+  Select the newest installed Xcode 27.x toolchain without relying on a
+  third-party GitHub Action (this repository allows GitHub-owned and local
+  actions only).
+
+outputs:
+  version:
+    description: Selected Xcode version string (for example, 27.2).
+    value: ${{ steps.select.outputs.version }}
+
+runs:
+  using: composite
+  steps:
+    - name: Select Xcode 27
+      id: select
+      shell: bash
+      run: |
+        set -euo pipefail
+
+        # Prefer the newest non-beta Xcode_27*.app, then any Xcode_27*.app,
+        # otherwise check whether the active default Xcode is already 27.x.
+        best=""
+        best="$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -vi beta | sort -V | tail -n 1 || true)"
+        if [ -z "$best" ]; then
+          best="$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+        fi
+
+        if [ -n "$best" ]; then
+          echo "Selecting $best"
+          sudo xcode-select -s "$best/Contents/Developer"
+        fi
+
+        version="$(xcodebuild -version | awk '/^Xcode / { print $2 }')"
+        if [[ ! "$version" =~ ^27(\.|$) ]]; then
+          echo "::error::Expected Xcode 27.x, found '${version:-none}'. Installed Xcode apps:"
+          ls -d /Applications/Xcode*.app 2>/dev/null || true
+          exit 1
+        fi
+
+        echo "Selected Xcode $version ($(xcode-select -p))"
+        echo "version=$version" >> "$GITHUB_OUTPUT"

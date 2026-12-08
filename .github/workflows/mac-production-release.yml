@@ -48,9 +48,7 @@ jobs:
 
       - name: Select Xcode
         id: xcode
-        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
-        with:
-          xcode-version: "27"
+        uses: ./.github/actions/select-xcode
 
       - name: Cache MarmotKit binary artifact
         uses: ./.github/actions/marmotkit-cache

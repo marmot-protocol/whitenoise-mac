@@ -83,9 +83,7 @@ jobs:
 
       - name: Select Xcode
         id: xcode
-        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
-        with:
-          xcode-version: "27"
+        uses: ./.github/actions/select-xcode
 
       # Ordered cheapest-first, and each static check runs even when an earlier
       # one failed so a formatting slip never hides a missing translation or
@@ -145,9 +143,7 @@ jobs:
 
       - name: Select Xcode
         id: xcode
-        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
-        with:
-          xcode-version: "27"
+        uses: ./.github/actions/select-xcode
 
       - name: Swift format lint
         run: |
