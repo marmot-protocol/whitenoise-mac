@@ -81,7 +81,12 @@ struct SettingsWindowView: View {
         .environment(\.settingsWindowOwnsNavigation, true)
         .environment(\.endingGroupIds, session.accountScope?.endingGroupIds ?? [])
         .environment(\.isBulkLeavingChats, session.accountScope?.chatListSelection.isLeaving == true)
-        .environment(\.openURL, OpenURLAction { workspace.handleMessageLinkOpen($0) })
+        .environment(
+            \.openURL,
+            OpenURLAction { url in
+                SupportLinks.openInSettingsWindow(url, messageLink: workspace.handleMessageLinkOpen)
+            }
+        )
         .preferredColorScheme(workspace.preferredColorScheme)
         .textSelection(.enabled)
         .onAppear {
