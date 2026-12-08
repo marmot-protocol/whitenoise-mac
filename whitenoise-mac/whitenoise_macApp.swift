@@ -190,6 +190,7 @@ struct whitenoise_macApp: App {
         {
             linkRequestsObservation?.cancel()
             guard let client = workspace.client else { return }
+            let requestLedger = DeviceLinkRequestLedger(defaults: workspace.preferences.defaults)
             linkRequestsObservation = Task { [weak workspace, weak session] in
                 guard let session else { return }
                 let noticeStore = session.linkedDevicesNoticeStore(for: client)
@@ -197,6 +198,7 @@ struct whitenoise_macApp: App {
                     client,
                     accounts: { workspace?.signedInAccounts ?? [] },
                     noticeStore: noticeStore,
+                    requestLedger: requestLedger,
                     onSecurityNotification: { [weak workspace, weak session] account, request in
                         guard let workspace, let session else { return false }
                         return await session.securityNotifications.post(
@@ -208,16 +210,6 @@ struct whitenoise_macApp: App {
                     }
                 )
             }
-        }
-        .onChange(
-            of: LinkRequestAlertKey(
-                pending: session.linkRequests.pending,
-                active: workspace.activeAccountId,
-                showing: session.linkRequests.alert != nil
-            )
-        ) {
-            session.linkRequests.presentIfNeeded(
-                activeAccountIdHex: workspace.activeAccount?.accountIdHex, accounts: workspace.signedInAccounts)
         }
         .onChange(of: workspace.accounts.filter(\.unlinked).map(\.accountIdHex), initial: true) {
             session.deviceUnlinks.remind(about: workspace.accounts)
@@ -445,12 +437,6 @@ final class ConversationProjectionCoordinator {
 private struct LinkRequestsObserveKey: Equatable {
     let runtime: ObjectIdentifier?
     let signedIn: [String]
-}
-
-private struct LinkRequestAlertKey: Equatable {
-    let pending: [String: [String]]
-    let active: String?
-    let showing: Bool
 }
 
 /// Fences overlapping conversation snapshot presentations onto `WorkspaceState` for one open chat.

@@ -68,15 +68,16 @@ struct ContentView: View {
             // Held while the Add Profile sheet covers the window; the prompt stays pending and asks
             // once the card closes.
             .groupChangeAdvisoryAlert(showsAddProfileSheet ? nil : session.accountScope?.groupChangeAdvisory)
-            // A device-link request can arrive whatever the user is looking at, and wants an answer
-            // while both screens show the code. Held, not closed, while Add Profile is up.
+            // Device-linking sheets open only on explicit user action (or when the user already
+            // opened Add Device to wait for a request). Held, not closed, while Add Profile is up.
             .deviceLinkSheet(
                 settings.hostsDeviceLinkSheet || showsAddProfileSheet ? nil : currentAccountScope?.deviceLinking,
                 profileName: workspace.activeAccount?.displayName,
                 locale: workspace.preferredLocale,
                 suggestionAllowed: currentAccountScope.map {
                     $0.onboarding.canEnterChats && $0.onboarding.hasShownIncompleteSetup
-                } == true
+                } == true,
+                onOpenDevicesSettings: { settings.open(at: .devices) }
             )
             // While the Add Profile sheet is up, the sheet hosts this alert: the sign-in pane raises it
             // for a key whose profile was unlinked.
@@ -87,10 +88,6 @@ struct ContentView: View {
                     .environment(\.locale, workspace.preferredLocale)
             }
             .accountWipeReportAlert(session, isEnabled: !showsAddProfileSheet)
-            // Held while Add Profile is up, neither shown nor put off, and asked once it closes.
-            .profileLinkRequestAlert(session.linkRequests, isEnabled: !showsAddProfileSheet) { request in
-                reviewLinkRequest(request)
-            }
             // App-wide default: static text is selectable, so anything on screen — a startup
             // failure message, a relay URL, an npub, a profile field — can be selected and
             // copied without the view having to opt in. `.textSelection` propagates through the
@@ -234,17 +231,6 @@ struct ContentView: View {
         session.accountScope?.selectedConversationModel?.readableMessageIds
     }
 
-    /// Review on another profile's link request: switch to it. Its own `DeviceLinkingViewModel`
-    /// reads the request and presents it, so comparing and linking run as that profile.
-    private func reviewLinkRequest(_ request: ProfileLinkRequestsMonitor.Request) {
-        guard
-            let account = workspace.signedInAccounts.first(where: {
-                $0.accountIdHex.lowercased() == request.accountIdHex
-            })
-        else { return }
-        workspace.selectAccount(account)
-    }
-
     private func applyAppearance(_ preference: AppearancePreference) {
         NativeAppearanceController.apply(preference)
     }
@@ -342,6 +328,8 @@ private struct DeviceUnlinkAlertHost: ViewModifier {
                         session.deviceUnlinks.present(account)
                     } else {
                         noticeStore?.clear(accountIdHex: notice.accountIdHex)
+                        DeviceLinkRequestLedger(defaults: workspace.preferences.defaults).clear(
+                            accountIdHex: notice.accountIdHex)
                         session.reportWipe(removal.outcome)
                     }
                 }

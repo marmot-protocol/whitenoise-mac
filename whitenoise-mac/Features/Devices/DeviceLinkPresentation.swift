@@ -97,12 +97,90 @@ nonisolated enum DeviceLinkPresentation {
         }
     }
 
-    /// Prompt states that want the user's attention: the sheet opens on its own for these.
+    /// Prompt states that want the user's attention via a non-intrusive notice (or in-place when the
+    /// user explicitly opened Add a New Device).
     static func needsAttention(_ state: DeviceLinkPromptStateFfi) -> Bool {
         switch state {
         case .preparing, .comparing, .competingRequests, .rateLimited, .cannotLink, .tooManyDevices: true
         case .linking, .linked, .addedElsewhere, .ended: false
         }
+    }
+
+    /// Prompt states that can advance through pre-emoji confirmation and Touch ID / password auth.
+    static func requiresInitiatorConfirmation(_ state: DeviceLinkPromptStateFfi) -> Bool {
+        switch state {
+        case .preparing, .comparing: true
+        case .competingRequests, .rateLimited, .cannotLink, .tooManyDevices, .linking, .linked, .addedElsewhere, .ended:
+            false
+        }
+    }
+
+    /// Prompt states that indicate a link request was approved or handled legitimately elsewhere,
+    /// so it should be excluded from the repeated unanswered/declined counter.
+    static func isApprovedPromptState(_ state: DeviceLinkPromptStateFfi) -> Bool {
+        switch state {
+        case .linking, .linked, .addedElsewhere, .ended(reason: .answeredElsewhere), .ended(reason: .linkFailed):
+            true
+        case .preparing, .comparing, .competingRequests, .rateLimited, .cannotLink, .tooManyDevices, .ended:
+            false
+        }
+    }
+
+    /// Snapshot prompt states that represent a request that finished unanswered or declined.
+    /// In-progress requests (`.preparing`, `.comparing`, etc.) are never counted here so a single
+    /// timed-out attempt followed by a legitimate retry never triggers a false repeated-request alarm.
+    static func isEndedUnansweredOrDeclinedPromptState(_ state: DeviceLinkPromptStateFfi) -> Bool {
+        switch state {
+        case .ended(reason: .timedOut), .ended(reason: .cancelled), .ended(reason: .cancelledElsewhere),
+            .ended(reason: .rejected), .ended(reason: .codesDiffer), .ended(reason: .verificationFailed):
+            true
+        default:
+            false
+        }
+    }
+
+    /// Original timestamp for a prompt when MDK reported `requestedAt`, falling back to `now`.
+    static func promptOccurredAt(for prompt: DeviceLinkPromptFfi, fallback now: Date) -> Date {
+        prompt.requestedAt > 0 ? Date(timeIntervalSince1970: TimeInterval(prompt.requestedAt)) : now
+    }
+
+    static func preEmojiWarningMessage(locale: Locale = AppLanguage.currentLocale) -> String {
+        L10n.string(
+            "Only continue if you’re setting up White Noise on another device yourself and it’s in front of you now. White Noise never contacts you to ask you to link a device or check emoji. If someone asked you to do this, it’s a scam.",
+            locale: locale
+        )
+    }
+
+    /// Formatted arrival time for a device-link prompt, e.g. "Requested 2 minutes ago (1:14 PM)".
+    static func requestTime(
+        for requestedAt: UInt64,
+        now: Date = Date(),
+        locale: Locale = AppLanguage.currentLocale
+    ) -> String? {
+        guard requestedAt > 0 else { return nil }
+        let date = Date(timeIntervalSince1970: TimeInterval(requestedAt))
+        let relativeText = relative(requestedAt, now: now, locale: locale)
+        let timeFormatter = DateFormatter()
+        timeFormatter.locale = locale
+        timeFormatter.dateStyle = .none
+        timeFormatter.timeStyle = .short
+        return String(
+            format: L10n.string("Requested %1$@ (%2$@)", locale: locale),
+            relativeText,
+            timeFormatter.string(from: date)
+        )
+    }
+
+    /// Title for the 72-hour sidebar notice after a new device is linked to the account.
+    static func recentlyLinkedDevicesTitle(
+        for devices: [LinkedDeviceFfi],
+        locale: Locale = AppLanguage.currentLocale
+    ) -> String {
+        let names = devices.map(name(of:)).joined(separator: ", ")
+        return String(
+            format: L10n.string("New device linked: %@", locale: locale),
+            names
+        )
     }
 
     static func isFinished(_ state: DeviceLinkPromptStateFfi) -> Bool {
@@ -420,9 +498,13 @@ nonisolated enum DeviceLinkPresentation {
         }
     }
 
-    private static func relative(_ unixSeconds: UInt64, now: Date) -> String {
+    private static func relative(
+        _ unixSeconds: UInt64,
+        now: Date,
+        locale: Locale = AppLanguage.currentLocale
+    ) -> String {
         let formatter = RelativeDateTimeFormatter()
-        formatter.locale = AppLanguage.currentLocale
+        formatter.locale = locale
         formatter.unitsStyle = .full
         return formatter.localizedString(for: Date(timeIntervalSince1970: TimeInterval(unixSeconds)), relativeTo: now)
     }

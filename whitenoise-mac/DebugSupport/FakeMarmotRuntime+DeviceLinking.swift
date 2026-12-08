@@ -39,6 +39,8 @@
         let renameGate = AsyncFfiGate()
         /// Parks `linkDevice`'s reply after the link went through, so the reply lands late.
         let linkReplyGate = AsyncFfiGate()
+        /// Parks `declineDeviceLink` mid-flight so tests can inject a new request while an action awaits.
+        let declineGate = AsyncFfiGate()
 
         private(set) var snapshotReadCount = 0
         private(set) var deviceReadCount = 0
@@ -131,6 +133,7 @@
         }
 
         func declineDeviceLink(accountRef: String, promptId: String) async throws -> DeviceLinkSnapshotFfi {
+            await deviceLinking.declineGate.passIfArmed()
             try deviceLinking.act()
             deviceLinking.recordDecline(promptId)
             deviceLinking.snapshot.prompts.removeAll { $0.promptId == promptId }

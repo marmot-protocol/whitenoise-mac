@@ -582,8 +582,12 @@ private struct OtherProfileLinkRequestsSection: View {
         ) {
             ForEach(requests) { request in
                 DeviceLinkStatusRow(
-                    title: ProfileLinkRequestsPresentation.message(profileName: request.profileName),
-                    actionTitle: L10n.string("Review"),
+                    title: request.hasRepeatedRequests
+                        ? ProfileLinkRequestsPresentation.repeatedMessage(profileName: request.profileName)
+                        : ProfileLinkRequestsPresentation.message(profileName: request.profileName),
+                    actionTitle: request.hasRepeatedRequests
+                        ? L10n.string("I didn’t start this")
+                        : L10n.string("Review"),
                     action: { onReview(request) }
                 )
             }

@@ -58,7 +58,8 @@ struct SettingsWindowView: View {
                     coordinator.hostsDeviceLinkSheet ? scope.deviceLinking : nil,
                     profileName: account.displayName,
                     locale: workspace.preferredLocale,
-                    suggestionAllowed: scope.onboarding.canEnterChats && scope.onboarding.hasShownIncompleteSetup
+                    suggestionAllowed: scope.onboarding.canEnterChats && scope.onboarding.hasShownIncompleteSetup,
+                    onOpenDevicesSettings: openDevicesSettings
                 )
                 .id(scope.account.id)
             }
@@ -116,11 +117,10 @@ struct SettingsWindowView: View {
                 coordinator.focusMainWindow()
             }
         }
-        .onChange(of: session.linkRequests.alert) {
-            if coordinator.isPresented, SettingsWindowIdentity.isKey, session.linkRequests.alert != nil {
-                coordinator.focusMainWindow()
-            }
-        }
+    }
+
+    private func openDevicesSettings() {
+        coordinator.open(at: .devices)
     }
 }
 

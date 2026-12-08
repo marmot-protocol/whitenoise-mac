@@ -13,8 +13,21 @@ enum DeviceLinkSheet: Hashable, Identifiable {
     case addNewDevice
     /// Another device asked this one to link it.
     case prompt(id: String)
+    /// Compromise warning shown after "I didn't start this", "Someone asked me to do this",
+    /// or repeated unanswered/declined link requests within an hour.
+    case compromiseWarning
 
     var id: Self { self }
+}
+
+/// Stage of the device-link approval sheet for one open prompt presentation.
+nonisolated enum DeviceLinkPromptApprovalStage: Equatable, Sendable {
+    /// Pre-emoji anti-scam confirmation before revealing verification emoji.
+    case confirmInitiator
+    /// Waiting for Touch ID or the macOS account password.
+    case authenticating
+    /// Owner verified: verification emoji may be shown; Link Device enables after a 1-second delay.
+    case verified
 }
 
 /// Device linking for the signed-in account: this device's own link, the prompts for sign-ins it
@@ -39,12 +52,17 @@ final class DeviceLinkingViewModel {
 
     enum Action: Hashable {
         case startLink, confirmMatch, cancelLink, reset, checkSignIns, startFresh, dismissCompromise
+        case handleRepeatedLinkRequests
+        case authenticatePrompt(promptId: String)
+        case reportUnrecognizedLink(promptId: String)
         case link(promptId: String)
         case decline(promptId: String)
         case device(slotIdHex: String)
         case signIn(slotIdHex: String)
         case moveSibling(slotIdHex: String)
     }
+
+    static let recentlyLinkedNoticeWindowSeconds: TimeInterval = 72 * 60 * 60
 
     let isAvailable: Bool
     private(set) var snapshot = DeviceLinkSnapshotFfi(newDevice: nil, prompts: [], moves: [], deviceGroupStalled: false)
@@ -84,16 +102,58 @@ final class DeviceLinkingViewModel {
     @ObservationIgnored private let accountIdHex: String
     @ObservationIgnored private let runtime: (any MarmotRuntime)?
     @ObservationIgnored private let noticeStore: LinkedDevicesNoticeFileStore?
+    @ObservationIgnored private let requestLedger: DeviceLinkRequestLedger
+    @ObservationIgnored private let ownerAuthenticator: any DeviceOwnerAuthenticating
+    @ObservationIgnored private let now: @Sendable () -> Date
+    @ObservationIgnored private let linkApprovalDelay: @Sendable () async throws -> Void
     /// Invoked after Settings → Devices enables linked devices for a group so any cached per-group
     /// model updates immediately. Set by `AccountScope` after `init`.
     @ObservationIgnored var onDidEnableGroupAccountDevices: (@MainActor (String) async -> Void)?
     @ObservationIgnored private var eventsTask: Task<Void, Never>?
     @ObservationIgnored private var refreshers: [Part: CoalescingRead] = [:]
     /// Prompts the user closed or finished with. A prompt id is local to this runtime and MDK keeps
-    /// a finished prompt listed, so this keeps one from opening its sheet again; it is never
-    /// persisted, and a new request is a new prompt id. Observed: `openPrompts` reads it, so closing
-    /// a finished prompt has to take its "Review" row off the Devices page there and then.
+    /// a finished prompt listed, so this keeps one from re-appearing on the Devices page or sidebar
+    /// notice; it is never persisted, and a new request is a new prompt id.
     private var settledPromptIds: Set<String> = []
+    /// Observed revision bumped whenever `requestLedger` changes so sidebar notices re-evaluate.
+    private var requestLedgerRevision = 0
+    /// Outcome of declining/rejecting an unrecognized or repeated link request, used by the
+    /// compromise warning sheet so it never claims a decline succeeded when an FFI call failed and
+    /// offers a direct Retry button when needed.
+    struct CompromiseSheetState: Equatable {
+        var didConfirmDecline: Bool
+        var pendingRetryPromptIds: [String]
+        var pendingRetrySlotIds: [String]
+        /// Captured cohort of prompt IDs that initiated the consolidated repeated-requests action,
+        /// preserved across retries so only those prompts are marked handled and newly arriving
+        /// prompts during awaits are never silently acknowledged.
+        var cohortPromptIds: [String]
+
+        var canRetry: Bool {
+            !pendingRetryPromptIds.isEmpty || !pendingRetrySlotIds.isEmpty
+        }
+    }
+
+    /// Approval state for the prompt currently being reviewed.
+    private struct PromptApprovalState: Equatable {
+        let promptId: String
+        var stage: DeviceLinkPromptApprovalStage
+        var isLinkEnabled: Bool
+    }
+    private(set) var compromiseSheetState: CompromiseSheetState?
+    private var promptApproval: PromptApprovalState?
+    @ObservationIgnored private var linkEnableTask: Task<Void, Never>?
+    /// Tracks whether at least one link snapshot has been installed so startup actions know
+    /// whether to run immediately or wait for the initial snapshot load.
+    @ObservationIgnored private var hasLoadedLinkSnapshot = false
+    private enum PendingStartupAction {
+        case openFirstAttentionPrompt
+        case handleRepeatedLinkRequests
+    }
+    /// Set when the user explicitly clicked an inactive profile's sidebar notice before this
+    /// scope's first link snapshot loaded. Consumed once on the next snapshot install.
+    @ObservationIgnored private var pendingStartupAction: PendingStartupAction?
+    @ObservationIgnored private var pendingStartupTask: Task<Void, Never>?
     @ObservationIgnored private var linkSuggestionShown = false
     /// A name for this device the user gave while it had none, to write once the roster lists it:
     /// after the first link this device founds the device group, and only then has a slot to rename.
@@ -120,6 +180,10 @@ final class DeviceLinkingViewModel {
     init(
         accountRef: String, accountIdHex: String, runtime: (any MarmotRuntime)?,
         noticeStore: LinkedDevicesNoticeFileStore? = nil,
+        requestLedger: DeviceLinkRequestLedger? = nil,
+        ownerAuthenticator: any DeviceOwnerAuthenticating = LocalAuthenticationDeviceOwnerAuthenticator(),
+        now: @escaping @Sendable () -> Date = { Date() },
+        linkApprovalDelay: @escaping @Sendable () async throws -> Void = { try await Task.sleep(for: .seconds(1)) },
         isAvailable: Bool? = nil,
         nameRetries: Int = 20, nameRetryDelay: Duration = .seconds(3)
     ) {
@@ -127,6 +191,12 @@ final class DeviceLinkingViewModel {
         self.accountIdHex = accountIdHex.lowercased()
         self.runtime = runtime
         self.noticeStore = noticeStore
+        self.requestLedger =
+            requestLedger
+            ?? DeviceLinkRequestLedger(defaults: AppPreferencesStore.makeDefaultForCurrentProcess().defaults)
+        self.ownerAuthenticator = ownerAuthenticator
+        self.now = now
+        self.linkApprovalDelay = linkApprovalDelay
         self.ignoredSignInSlotIds = noticeStore?.ignoredSignInSlotIds(accountIdHex: self.accountIdHex) ?? []
         self.isAvailable = isAvailable ?? (runtime?.deviceGroupsEnabled == true)
         self.nameRetries = nameRetries
@@ -135,6 +205,10 @@ final class DeviceLinkingViewModel {
 
     // MARK: Derived
 
+    func currentTime() -> Date {
+        now()
+    }
+
     /// New unknown sign-ins that still need review (not from before this Mac, not resolved elsewhere,
     /// and not marked "Mine, don't link").
     var reviewableSignIns: [UnrecognizedSignInFfi] {
@@ -142,7 +216,54 @@ final class DeviceLinkingViewModel {
     }
 
     var devicesBadgeCount: Int {
-        compromiseItems.count + reviewableSignIns.count
+        compromiseItems.count + reviewableSignIns.count + attentionPrompts.count
+    }
+
+    /// Open link prompts that still need the user's attention.
+    var attentionPrompts: [DeviceLinkPromptFfi] {
+        openPrompts.filter { DeviceLinkPresentation.needsAttention($0.state) }
+    }
+
+    var firstAttentionPrompt: DeviceLinkPromptFfi? {
+        attentionPrompts.first
+    }
+
+    /// True once at least two unanswered or declined link requests have been recorded for this
+    /// account within the past hour. Consolidates repeated prompts into one compromise notice.
+    var hasRepeatedLinkRequestsWithinHour: Bool {
+        guard isAvailable else { return false }
+        _ = requestLedgerRevision
+        return requestLedger.recentPromptIds(accountIdHex: accountIdHex, now: now()).count >= 2
+    }
+
+    /// Active sibling devices (excluding this Mac and the founding device) linked within the last
+    /// 72 hours, sorted newest first.
+    var recentlyLinkedDevices: [LinkedDeviceFfi] {
+        guard isAvailable else { return [] }
+        let currentTimestamp = now().timeIntervalSince1970
+        return
+            devices
+            .filter { device in
+                !device.isThisDevice
+                    && device.linkedBySlotIdHex != nil
+                    && device.status == .active
+                    && !device.removalPending
+                    && device.linkedAt > 0
+                    && currentTimestamp - TimeInterval(device.linkedAt) <= Self.recentlyLinkedNoticeWindowSeconds
+            }
+            .sorted { $0.linkedAt > $1.linkedAt }
+    }
+
+    func approvalStage(for promptId: String) -> DeviceLinkPromptApprovalStage {
+        guard let promptApproval, promptApproval.promptId == promptId else { return .confirmInitiator }
+        return promptApproval.stage
+    }
+
+    /// True only after the user confirmed "The new device is with me", passed Touch ID / password
+    /// authentication, and the 1-second anti-tapjacking delay elapsed after the emoji appeared.
+    func isLinkEnabled(for promptId: String) -> Bool {
+        guard let promptApproval, promptApproval.promptId == promptId else { return false }
+        return promptApproval.stage == .verified && promptApproval.isLinkEnabled
     }
 
     func isSignInIgnored(_ slotIdHex: String) -> Bool {
@@ -294,6 +415,11 @@ final class DeviceLinkingViewModel {
         eventsTask = nil
         thisDeviceLabelTask?.cancel()
         thisDeviceLabelTask = nil
+        pendingStartupTask?.cancel()
+        pendingStartupTask = nil
+        resetPromptApproval()
+        pendingStartupAction = nil
+        compromiseSheetState = nil
         for refresher in refreshers.values { refresher.cancel() }
         refreshers.removeAll()
         presentedSheet = nil
@@ -361,18 +487,347 @@ final class DeviceLinkingViewModel {
 
     /// `thisDeviceLabel` names this device too, when it had no name: written once the link has
     /// made this device's roster entry (see `nameThisDevice`).
+    ///
+    /// Refuses to run unless the user confirmed "The new device is with me", passed Touch ID or
+    /// macOS password verification, and waited through the anti-tapjacking delay.
     func link(
         promptId: String, label: String, addToAllChats: Bool, bringHistory: Bool, thisDeviceLabel: String? = nil
     ) async {
+        guard isLinkEnabled(for: promptId) else { return }
         let label = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Trade-off: an authenticated successful link clears prior recent entries captured before
+        // the link starts (preventing a user's own earlier timeouts from stranding the alarm after
+        // they succeed), while never swallowing a brand-new prompt arriving during the call.
+        let preLinkCohort = requestLedger.recentPromptIds(accountIdHex: accountIdHex, now: now())
         let linked = await perform(.link(promptId: promptId)) { runtime, accountRef in
             try await runtime.linkDevice(
                 accountRef: accountRef, promptId: promptId, label: label, addToAllChats: addToAllChats,
                 bringHistory: bringHistory)
         }
-        if linked, let thisDeviceLabel, DeviceLinkPresentation.isValidLabel(thisDeviceLabel) {
-            nameThisDevice(thisDeviceLabel)
+        if linked {
+            if requestLedger.markHandled(preLinkCohort.union([promptId]), accountIdHex: accountIdHex) {
+                requestLedgerRevision += 1
+            }
+            if let thisDeviceLabel, DeviceLinkPresentation.isValidLabel(thisDeviceLabel) {
+                nameThisDevice(thisDeviceLabel)
+            }
         }
+    }
+
+    /// Confirms the user has the new device in front of them and requires Touch ID or the macOS
+    /// account password before revealing the verification emoji.
+    @discardableResult
+    func confirmNewDeviceIsWithMe(promptId: String) async -> Bool {
+        guard isAvailable, prompt(id: promptId) != nil else { return false }
+        let action = Action.authenticatePrompt(promptId: promptId)
+        guard !isBusy(action), approvalStage(for: promptId) == .confirmInitiator else { return false }
+
+        inFlight.insert(action)
+        actionError = nil
+        linkEnableTask?.cancel()
+        linkEnableTask = nil
+        let pendingState = PromptApprovalState(promptId: promptId, stage: .authenticating, isLinkEnabled: false)
+        promptApproval = pendingState
+        defer { inFlight.remove(action) }
+
+        let result = await ownerAuthenticator.authenticate(
+            localizedReason: L10n.string("verify your identity to link a new device")
+        )
+        guard !Task.isCancelled, promptApproval == pendingState, let current = prompt(id: promptId) else {
+            return false
+        }
+
+        switch result {
+        case .authenticated:
+            // Do not mark the prompt handled here: if the user sees mismatched emoji and declines
+            // (or the prompt ends with `.codesDiffer`), it must still count in the repeat ledger.
+            promptApproval = PromptApprovalState(promptId: promptId, stage: .verified, isLinkEnabled: false)
+            if case .comparing = current.state {
+                armLinkEnableDelayIfNeeded(for: promptId)
+            }
+            return true
+        case .cancelled:
+            promptApproval = PromptApprovalState(promptId: promptId, stage: .confirmInitiator, isLinkEnabled: false)
+            return false
+        case .failed(let message):
+            promptApproval = PromptApprovalState(promptId: promptId, stage: .confirmInitiator, isLinkEnabled: false)
+            actionError = message
+            return false
+        }
+    }
+
+    /// Handles "I didn't start this" and "Someone asked me to do this" on a link prompt: declines the
+    /// request immediately, rejects the sign-in whenever a slot is known or unambiguously
+    /// discoverable from the pre-action sign-in cohort (handling `.preparing` where `slotIdHex` is
+    /// nil), and always shows the compromise warning with honest error/retry feedback if any FFI
+    /// call failed.
+    func reportUnrecognizedLinkRequest(promptId: String) async {
+        guard isAvailable, let runtime else { return }
+        let action = Action.reportUnrecognizedLink(promptId: promptId)
+        guard !isBusy(action) else { return }
+
+        inFlight.insert(action)
+        actionError = nil
+        defer { inFlight.remove(action) }
+
+        let targetPrompt = prompt(id: promptId)
+        let promptSlotId = targetPrompt?.slotIdHex
+        let occurredAt =
+            targetPrompt.map { DeviceLinkPresentation.promptOccurredAt(for: $0, fallback: now()) } ?? now()
+        // Resolve any fallback sign-in slot BEFORE awaiting decline so a legitimate sign-in
+        // arriving during the decline await can never be targeted by fallback.
+        let slotToReject = await resolveSlotIdToReject(preferredSlotIdHex: promptSlotId, runtime: runtime)
+
+        var failedPromptIds: [String] = []
+        var failedSlotIds: [String] = []
+        var firstError: Error?
+        var declined = false
+
+        do {
+            _ = try await runtime.declineDeviceLink(accountRef: accountRef, promptId: promptId)
+            declined = true
+        } catch let error where isUnknownPromptRefusal(error) {
+            declined = true
+        } catch is CancellationError {
+            return
+        } catch {
+            firstError = error
+            failedPromptIds.append(promptId)
+        }
+
+        if failedPromptIds.isEmpty {
+            settledPromptIds.insert(promptId)
+            if requestLedger.record(
+                promptId: promptId,
+                slotIdHex: promptSlotId,
+                accountIdHex: accountIdHex,
+                occurredAt: occurredAt,
+                now: now()
+            ) {
+                requestLedgerRevision += 1
+            }
+        }
+
+        if let slotToReject {
+            do {
+                try await runtime.answerSignIn(accountRef: accountRef, slotIdHex: slotToReject, response: .reject)
+            } catch is CancellationError {
+                return
+            } catch {
+                if firstError == nil { firstError = error }
+                failedSlotIds.append(slotToReject)
+            }
+        }
+
+        actionError = firstError.map(DeviceLinkPresentation.errorMessage(for:))
+        compromiseSheetState = CompromiseSheetState(
+            didConfirmDecline: firstError == nil && declined,
+            pendingRetryPromptIds: failedPromptIds,
+            pendingRetrySlotIds: failedSlotIds,
+            cohortPromptIds: []
+        )
+        resetPromptApproval()
+        presentedSheet = .compromiseWarning
+
+        await refresh(.link)
+        await refresh(.signIns)
+        await refresh(.compromise)
+    }
+
+    /// Dismisses the consolidated repeated-requests warning when the user confirms those earlier
+    /// attempts were their own ("It was me"): marks only the currently recorded cohort as handled,
+    /// without rejecting any sign-in or declining any live incoming prompt.
+    func dismissRepeatedLinkRequests() {
+        let cohort = requestLedger.recentPromptIds(accountIdHex: accountIdHex, now: now())
+        if requestLedger.markHandled(cohort, accountIdHex: accountIdHex) {
+            requestLedgerRevision += 1
+        }
+    }
+
+    /// Handles the consolidated "Repeated link requests: someone may have your key" sidebar notice:
+    /// captures the current cohort of unresolved attention prompts, recent recorded prompts, and
+    /// candidate sign-in slots before awaiting declines, declines all unresolved attention prompts
+    /// (including locally closed ones), rejects all known slots associated with the cohort
+    /// (including ended prompts), marks only that captured cohort handled once confirmed, and opens
+    /// the compromise warning.
+    func handleRepeatedLinkRequests() async {
+        guard isAvailable, let runtime, !isBusy(.handleRepeatedLinkRequests) else { return }
+        inFlight.insert(.handleRepeatedLinkRequests)
+        actionError = nil
+        defer { inFlight.remove(.handleRepeatedLinkRequests) }
+
+        let currentTime = now()
+        let activePrompts = snapshot.prompts.filter { DeviceLinkPresentation.needsAttention($0.state) }
+        let recentEntries = requestLedger.recentEntries(accountIdHex: accountIdHex, now: currentTime)
+        var cohortPromptIds: [String] = []
+        for id in activePrompts.map(\.promptId) + recentEntries.map(\.promptId) where !cohortPromptIds.contains(id) {
+            cohortPromptIds.append(id)
+        }
+        let cohortSet = Set(cohortPromptIds)
+
+        var slotsToReject: [String] = []
+        for prompt in snapshot.prompts where cohortSet.contains(prompt.promptId) {
+            if let slot = prompt.slotIdHex, !slot.isEmpty, !slotsToReject.contains(slot) {
+                slotsToReject.append(slot)
+            }
+        }
+        for entry in recentEntries {
+            if let slot = entry.slotIdHex, !slot.isEmpty, !slotsToReject.contains(slot) {
+                slotsToReject.append(slot)
+            }
+        }
+        // Resolve any fallback sign-in slot BEFORE awaiting declines so a sign-in arriving while
+        // declines are in flight is never rejected as part of this earlier cohort.
+        if slotsToReject.isEmpty,
+            let fallbackSlot = await resolveSlotIdToReject(preferredSlotIdHex: nil, runtime: runtime)
+        {
+            slotsToReject.append(fallbackSlot)
+        }
+
+        var failedPromptIds: [String] = []
+        var failedSlotIds: [String] = []
+        var firstError: Error?
+        var declinedAny = false
+
+        for prompt in activePrompts {
+            do {
+                _ = try await runtime.declineDeviceLink(accountRef: accountRef, promptId: prompt.promptId)
+                settledPromptIds.insert(prompt.promptId)
+                declinedAny = true
+            } catch let error where isUnknownPromptRefusal(error) {
+                settledPromptIds.insert(prompt.promptId)
+                declinedAny = true
+            } catch is CancellationError {
+                return
+            } catch {
+                if firstError == nil { firstError = error }
+                failedPromptIds.append(prompt.promptId)
+            }
+        }
+        for slot in slotsToReject {
+            do {
+                try await runtime.answerSignIn(accountRef: accountRef, slotIdHex: slot, response: .reject)
+            } catch is CancellationError {
+                return
+            } catch {
+                if firstError == nil { firstError = error }
+                failedSlotIds.append(slot)
+            }
+        }
+
+        if failedPromptIds.isEmpty && failedSlotIds.isEmpty {
+            if requestLedger.markHandled(cohortPromptIds, accountIdHex: accountIdHex) {
+                requestLedgerRevision += 1
+            }
+        }
+
+        actionError = firstError.map(DeviceLinkPresentation.errorMessage(for:))
+        compromiseSheetState = CompromiseSheetState(
+            didConfirmDecline: firstError == nil && declinedAny,
+            pendingRetryPromptIds: failedPromptIds,
+            pendingRetrySlotIds: failedSlotIds,
+            cohortPromptIds: cohortPromptIds
+        )
+        resetPromptApproval()
+        presentedSheet = .compromiseWarning
+
+        await refresh(.link)
+        await refresh(.signIns)
+        await refresh(.compromise)
+    }
+
+    /// Retries any prompt declines or sign-in rejections that failed when entering the compromise
+    /// warning sheet, preserving the original cohort so newly arriving prompts are never swallowed
+    /// while picking up any slot that became known for an original retry prompt.
+    func retryCompromiseAction() async {
+        guard isAvailable, let runtime, let state = compromiseSheetState, state.canRetry,
+            !isBusy(.handleRepeatedLinkRequests)
+        else { return }
+        inFlight.insert(.handleRepeatedLinkRequests)
+        actionError = nil
+        defer { inFlight.remove(.handleRepeatedLinkRequests) }
+
+        var slotsToReject = state.pendingRetrySlotIds
+        for promptId in state.pendingRetryPromptIds {
+            if let slot = prompt(id: promptId)?.slotIdHex, !slot.isEmpty, !slotsToReject.contains(slot) {
+                slotsToReject.append(slot)
+            }
+        }
+
+        var remainingPromptIds: [String] = []
+        var remainingSlotIds: [String] = []
+        var firstError: Error?
+        var declinedAny = state.didConfirmDecline
+
+        for promptId in state.pendingRetryPromptIds {
+            let targetPrompt = prompt(id: promptId)
+            let occurredAt =
+                targetPrompt.map { DeviceLinkPresentation.promptOccurredAt(for: $0, fallback: now()) }
+                ?? now()
+            do {
+                _ = try await runtime.declineDeviceLink(accountRef: accountRef, promptId: promptId)
+                settledPromptIds.insert(promptId)
+                declinedAny = true
+                if state.cohortPromptIds.isEmpty,
+                    requestLedger.record(
+                        promptId: promptId,
+                        slotIdHex: targetPrompt?.slotIdHex,
+                        accountIdHex: accountIdHex,
+                        occurredAt: occurredAt,
+                        now: now()
+                    )
+                {
+                    requestLedgerRevision += 1
+                }
+            } catch let error where isUnknownPromptRefusal(error) {
+                settledPromptIds.insert(promptId)
+                declinedAny = true
+                if state.cohortPromptIds.isEmpty,
+                    requestLedger.record(
+                        promptId: promptId,
+                        slotIdHex: targetPrompt?.slotIdHex,
+                        accountIdHex: accountIdHex,
+                        occurredAt: occurredAt,
+                        now: now()
+                    )
+                {
+                    requestLedgerRevision += 1
+                }
+            } catch is CancellationError {
+                return
+            } catch {
+                if firstError == nil { firstError = error }
+                remainingPromptIds.append(promptId)
+            }
+        }
+        for slotId in slotsToReject {
+            do {
+                try await runtime.answerSignIn(accountRef: accountRef, slotIdHex: slotId, response: .reject)
+            } catch is CancellationError {
+                return
+            } catch {
+                if firstError == nil { firstError = error }
+                remainingSlotIds.append(slotId)
+            }
+        }
+
+        if remainingPromptIds.isEmpty && remainingSlotIds.isEmpty && !state.cohortPromptIds.isEmpty {
+            if requestLedger.markHandled(state.cohortPromptIds, accountIdHex: accountIdHex) {
+                requestLedgerRevision += 1
+            }
+        }
+
+        actionError = firstError.map(DeviceLinkPresentation.errorMessage(for:))
+        compromiseSheetState = CompromiseSheetState(
+            didConfirmDecline: firstError == nil && declinedAny,
+            pendingRetryPromptIds: remainingPromptIds,
+            pendingRetrySlotIds: remainingSlotIds,
+            cohortPromptIds: state.cohortPromptIds
+        )
+
+        await refresh(.link)
+        await refresh(.signIns)
+        await refresh(.compromise)
     }
 
     /// Names this device in the roster. It may have no entry yet (the link that founds the device
@@ -467,28 +922,95 @@ final class DeviceLinkingViewModel {
     }
 
     func decline(promptId: String) async {
+        let targetPrompt = prompt(id: promptId)
+        let occurredAt =
+            targetPrompt.map { DeviceLinkPresentation.promptOccurredAt(for: $0, fallback: now()) }
+            ?? now()
         let declined = await perform(.decline(promptId: promptId)) { runtime, accountRef in
             try await runtime.declineDeviceLink(accountRef: accountRef, promptId: promptId)
         }
-        if declined { closePrompt(promptId) }
+        if declined {
+            if requestLedger.record(
+                promptId: promptId,
+                slotIdHex: targetPrompt?.slotIdHex,
+                accountIdHex: accountIdHex,
+                occurredAt: occurredAt,
+                now: now()
+            ) {
+                requestLedgerRevision += 1
+            }
+            closePrompt(promptId)
+        }
     }
 
     func showPrompt(_ promptId: String) {
+        actionError = nil
+        compromiseSheetState = nil
+        resetPromptApproval()
+        promptApproval = PromptApprovalState(promptId: promptId, stage: .confirmInitiator, isLinkEnabled: false)
         presentedSheet = .prompt(id: promptId)
     }
 
-    /// Closes a prompt's sheet without answering it. A prompt still linking carries on; one the user
-    /// closes is not opened again on its own.
+    /// Opens the first attention prompt once loaded, used only after an explicit user click on
+    /// another profile's link-request notice.
+    func requestOpenFirstAttentionPrompt() {
+        guard isAvailable else { return }
+        if let first = firstAttentionPrompt {
+            showPrompt(first.promptId)
+        } else {
+            pendingStartupAction = .openFirstAttentionPrompt
+        }
+    }
+
+    /// Runs the repeated-link-requests compromise flow immediately if loaded, or once the initial
+    /// link snapshot loads, used only after an explicit user click on another profile's
+    /// repeated-requests notice.
+    func requestHandleRepeatedLinkRequests() {
+        guard isAvailable else { return }
+        if hasLoadedLinkSnapshot {
+            pendingStartupAction = nil
+            pendingStartupTask?.cancel()
+            pendingStartupTask = Task { [weak self] in
+                await self?.handleRepeatedLinkRequests()
+            }
+        } else {
+            pendingStartupAction = .handleRepeatedLinkRequests
+        }
+    }
+
+    /// Closes a prompt's sheet without answering it. A prompt still linking carries on; closing a
+    /// prompt never auto-opens another prompt sheet.
     func closePrompt(_ promptId: String) {
+        if let prompt = prompt(id: promptId), DeviceLinkPresentation.needsAttention(prompt.state) {
+            let occurredAt = DeviceLinkPresentation.promptOccurredAt(for: prompt, fallback: now())
+            if requestLedger.record(
+                promptId: promptId,
+                slotIdHex: prompt.slotIdHex,
+                accountIdHex: accountIdHex,
+                occurredAt: occurredAt,
+                now: now()
+            ) {
+                requestLedgerRevision += 1
+            }
+        }
         settledPromptIds.insert(promptId)
-        if presentedSheet == .prompt(id: promptId) { presentedSheet = nil }
-        presentNextPromptIfNeeded()
+        if presentedSheet == .prompt(id: promptId) {
+            presentedSheet = nil
+            resetPromptApproval()
+        }
     }
 
     func closeSheet() {
         switch presentedSheet {
-        case .prompt(let id): closePrompt(id)
-        case .newDevice, .linkSuggestion, .addNewDevice, nil: presentedSheet = nil
+        case .prompt(let id):
+            closePrompt(id)
+        case .compromiseWarning:
+            presentedSheet = nil
+            compromiseSheetState = nil
+            actionError = nil
+            resetPromptApproval()
+        case .newDevice, .linkSuggestion, .addNewDevice, nil:
+            presentedSheet = nil
         }
     }
 
@@ -547,9 +1069,38 @@ final class DeviceLinkingViewModel {
 
     @discardableResult
     func remove(slotIdHex: String) async -> Bool {
-        await performDevice(slotIdHex) { runtime, accountRef in
-            try await runtime.removeLinkedDevice(accountRef: accountRef, slotIdHex: slotIdHex)
+        let action = Action.device(slotIdHex: slotIdHex)
+        guard isAvailable, let runtime, !isBusy(action) else { return false }
+        inFlight.insert(action)
+        actionError = nil
+        defer { inFlight.remove(action) }
+
+        let auth = await ownerAuthenticator.authenticate(
+            localizedReason: L10n.string("remove a linked device")
+        )
+        guard !Task.isCancelled else { return false }
+        switch auth {
+        case .authenticated:
+            break
+        case .cancelled:
+            return false
+        case .failed(let message):
+            actionError = message
+            return false
         }
+
+        let succeeded: Bool
+        do {
+            try await runtime.removeLinkedDevice(accountRef: accountRef, slotIdHex: slotIdHex)
+            succeeded = true
+        } catch is CancellationError {
+            succeeded = false
+        } catch {
+            actionError = DeviceLinkPresentation.errorMessage(for: error)
+            succeeded = false
+        }
+        await refresh(.devices)
+        return succeeded
     }
 
     /// Discards this device's stalled copy of the device group and publishes a fresh KeyPackage, the
@@ -659,27 +1210,127 @@ final class DeviceLinkingViewModel {
     }
 
     private func install(_ next: DeviceLinkSnapshotFfi) {
+        hasLoadedLinkSnapshot = true
         snapshot = next
+        syncRequestLedger(with: next.prompts)
         if case .prompt(let id) = presentedSheet, prompt(id: id) == nil {
             presentedSheet = nil
+            resetPromptApproval()
         }
-        presentNextPromptIfNeeded()
+        if var approval = promptApproval, approval.stage == .verified {
+            if case .comparing = prompt(id: approval.promptId)?.state {
+                if !approval.isLinkEnabled {
+                    armLinkEnableDelayIfNeeded(for: approval.promptId)
+                }
+            } else {
+                linkEnableTask?.cancel()
+                linkEnableTask = nil
+                if approval.isLinkEnabled {
+                    approval.isLinkEnabled = false
+                    promptApproval = approval
+                }
+            }
+        }
+        if let startupAction = pendingStartupAction {
+            pendingStartupAction = nil
+            switch startupAction {
+            case .openFirstAttentionPrompt:
+                if let first = firstAttentionPrompt {
+                    showPrompt(first.promptId)
+                }
+            case .handleRepeatedLinkRequests:
+                pendingStartupTask?.cancel()
+                pendingStartupTask = Task { [weak self] in
+                    await self?.handleRepeatedLinkRequests()
+                }
+            }
+            return
+        }
+        // Only the user-initiated Add a New Device sheet ("Waiting for a request…") transitions
+        // automatically when a request arrives. Requests never open a sheet on their own.
+        if presentedSheet == .addNewDevice, let first = firstAttentionPrompt {
+            showPrompt(first.promptId)
+        }
     }
 
-    /// Opens the first prompt that needs the user, unless a sheet is already up. Like a
-    /// verification request on Signal or Element: the answer is wanted now, wherever the user is.
-    private func presentNextPromptIfNeeded() {
-        // A request arriving while this device waits for one, or while it asks which device is new,
-        // answers that question: it replaces those sheets.
-        switch presentedSheet {
-        case nil, .addNewDevice, .linkSuggestion: break
-        case .newDevice, .prompt: return
+    private func syncRequestLedger(with prompts: [DeviceLinkPromptFfi]) {
+        let currentTime = now()
+        var changed = false
+        for prompt in prompts {
+            if DeviceLinkPresentation.isApprovedPromptState(prompt.state) {
+                if requestLedger.markHandled([prompt.promptId], accountIdHex: accountIdHex) {
+                    changed = true
+                }
+            } else if DeviceLinkPresentation.isEndedUnansweredOrDeclinedPromptState(prompt.state) {
+                let occurredAt = DeviceLinkPresentation.promptOccurredAt(for: prompt, fallback: currentTime)
+                if requestLedger.record(
+                    promptId: prompt.promptId,
+                    slotIdHex: prompt.slotIdHex,
+                    accountIdHex: accountIdHex,
+                    occurredAt: occurredAt,
+                    now: currentTime
+                ) {
+                    changed = true
+                }
+            }
         }
-        if let next = snapshot.prompts.first(where: {
-            !settledPromptIds.contains($0.promptId) && DeviceLinkPresentation.needsAttention($0.state)
-        }) {
-            presentedSheet = .prompt(id: next.promptId)
+        if changed {
+            requestLedgerRevision += 1
         }
+    }
+
+    private func armLinkEnableDelayIfNeeded(for promptId: String) {
+        guard let approval = promptApproval,
+            approval.promptId == promptId,
+            approval.stage == .verified,
+            !approval.isLinkEnabled,
+            linkEnableTask == nil
+        else { return }
+        let delay = linkApprovalDelay
+        linkEnableTask = Task { [weak self] in
+            do {
+                try await delay()
+            } catch {
+                return
+            }
+            guard let self, !Task.isCancelled else { return }
+            if var current = self.promptApproval,
+                current.promptId == promptId,
+                current.stage == .verified
+            {
+                current.isLinkEnabled = true
+                self.promptApproval = current
+            }
+            self.linkEnableTask = nil
+        }
+    }
+
+    private func resetPromptApproval() {
+        linkEnableTask?.cancel()
+        linkEnableTask = nil
+        promptApproval = nil
+    }
+
+    private func isUnknownPromptRefusal(_ error: Error) -> Bool {
+        if case MarmotKitError.Runtime(let details) = error {
+            return details == DeviceLinkPresentation.refusalPrefix + "unknown_prompt"
+        }
+        return false
+    }
+
+    private func resolveSlotIdToReject(
+        preferredSlotIdHex: String?,
+        runtime: any MarmotRuntime
+    ) async -> String? {
+        if let preferredSlotIdHex, !preferredSlotIdHex.isEmpty {
+            return preferredSlotIdHex
+        }
+        let freshSignIns = (try? await runtime.unrecognizedSignIns(accountRef: accountRef)) ?? signIns
+        let candidates = DeviceSecurityAlertNotifications.reviewableSignIns(
+            from: freshSignIns,
+            ignoredSlots: ignoredSignInSlotIds
+        )
+        return candidates.count == 1 ? candidates[0].slotIdHex : nil
     }
 
     private func refresh(_ part: Part) async {

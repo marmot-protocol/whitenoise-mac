@@ -600,6 +600,71 @@
         }
       }
     },
+    "%@ and other profiles have device link requests." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ und andere Profile haben Anfragen zur Geräteverknüpfung."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ y otros perfiles tienen solicitudes de vinculación de dispositivos."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Profiililla %@ ja muilla profiileilla on laitteen linkityspyyntöjä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ et d’autres profils ont des demandes d’association d’appareil."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ e altri profili hanno richieste di collegamento dispositivo."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ e outros perfis têm solicitações de vinculação de dispositivo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "У профиля %@ и других профилей есть запросы на привязку устройств."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ve diğer profillerde cihaz bağlama istekleri var."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 和其他资料有设备关联请求。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 和其他個人檔案有裝置連結請求。"
+          }
+        }
+      }
+    },
     "%@ became an admin" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2049,6 +2114,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ 的 npub"
+          }
+        }
+      }
+    },
+    "%@ received repeated link requests." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ hat wiederholte Verknüpfungsanfragen erhalten."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ recibió solicitudes de vinculación repetidas."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Profiili %@ sai toistuvia linkityspyyntöjä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ a reçu des demandes d’association répétées."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ha ricevuto richieste di collegamento ripetute."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ recebeu solicitações de vinculação repetidas."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Профиль %@ получил повторные запросы на привязку."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ yinelenen bağlama istekleri aldı."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 反复收到关联请求。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 重複收到連結請求。"
           }
         }
       }
@@ -14354,6 +14484,71 @@
         }
       }
     },
+    "A link request is ready to review." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine Verknüpfungsanfrage kann geprüft werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hay una solicitud de vinculación lista para revisar."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linkityspyyntö on valmis tarkistettavaksi."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une demande d’association est prête à être examinée."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una richiesta di collegamento è pronta per la verifica."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uma solicitação de vinculação está pronta para revisão."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запрос на привязку готов к проверке."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir bağlama isteği incelenmeye hazır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有一个关联请求可供查看。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有一個連結請求可供檢視。"
+          }
+        }
+      }
+    },
     "A message couldn’t be retrieved." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -23770,6 +23965,71 @@
         }
       }
     },
+    "Authentication isn’t available on this Mac." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Authentifizierung ist auf diesem Mac nicht verfügbar."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La autenticación no está disponible en esta Mac."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todennus ei ole käytettävissä tässä Macissa."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’authentification n’est pas disponible sur ce Mac."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’autenticazione non è disponibile su questo Mac."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A autenticação não está disponível neste Mac."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Аутентификация недоступна на этом Mac."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu Mac’te kimlik doğrulama kullanılamıyor."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Mac 不支持身份验证。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此 Mac 無法使用身分驗證。"
+          }
+        }
+      }
+    },
     "Authorized" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -29746,6 +30006,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你退出或遭移除的聊天會顯示在這裡。"
+          }
+        }
+      }
+    },
+    "Check Devices settings for any unrecognized sign-ins or devices." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prüfe in den Geräteeinstellungen, ob unbekannte Anmeldungen oder Geräte vorhanden sind."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revisa los ajustes de Dispositivos por si hay inicios de sesión o dispositivos que no reconoces."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tarkista Laitteet-asetuksista tuntemattomat kirjautumiset ja laitteet."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérifiez dans les réglages Appareils s’il y a des connexions ou des appareils que vous ne reconnaissez pas."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controlla nelle impostazioni Dispositivi eventuali accessi o dispositivi che non riconosci."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verifique nos ajustes de Dispositivos se há logins ou dispositivos desconhecidos."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверьте в настройках «Устройства», нет ли неизвестных входов или устройств."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tanımadığınız oturum açmalar veya cihazlar için Cihazlar ayarlarını kontrol edin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请检查“设备”设置，查看是否有无法识别的登录或设备。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請檢查「裝置」設定，查看是否有無法辨識的登入或裝置。"
           }
         }
       }
@@ -43004,6 +43329,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "拒絕"
+          }
+        }
+      }
+    },
+    "Decline any requests you didn’t start and review your account security." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lehne alle Anfragen ab, die du nicht gestartet hast, und überprüfe deine Kontosicherheit."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rechaza cualquier solicitud que no hayas iniciado y revisa la seguridad de tu cuenta."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hylkää kaikki pyynnöt, joita et aloittanut, ja tarkista tilisi suojaus."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refusez les demandes que vous n’avez pas lancées et vérifiez la sécurité de votre compte."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rifiuta le richieste che non hai avviato e controlla la sicurezza del tuo account."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recuse qualquer solicitação que você não iniciou e revise a segurança da sua conta."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Отклоните все запросы, которые вы не начинали, и проверьте безопасность аккаунта."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başlatmadığınız istekleri reddedin ve hesap güvenliğinizi gözden geçirin."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拒绝任何并非由你发起的请求，并检查你的账号安全。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "拒絕任何並非由你發起的請求，並檢查你的帳號安全。"
           }
         }
       }
@@ -63584,6 +63974,71 @@
         }
       }
     },
+    "I didn’t start this" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das habe ich nicht gestartet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No inicié esto"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En aloittanut tätä"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Je n’ai pas lancé cette demande"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non l’ho avviato io"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eu não iniciei isso"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это начал не я"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bunu ben başlatmadım"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这不是我发起的"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這不是我發起的"
+          }
+        }
+      }
+    },
     "Identities" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -64039,6 +64494,71 @@
         }
       }
     },
+    "If someone else has your private key, they can sign in to your profile on their own device." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn jemand anderes deinen privaten Schlüssel hat, kann sich diese Person auf einem eigenen Gerät in deinem Profil anmelden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si otra persona tiene tu llave privada, puede iniciar sesión en tu perfil desde su propio dispositivo."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jos jollakulla muulla on yksityinen avaimesi, hän voi kirjautua profiiliisi omalla laitteellaan."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si quelqu’un d’autre détient votre clé privée, il peut se connecter à votre profil sur son propre appareil."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se qualcun altro ha la tua chiave privata, può accedere al tuo profilo dal proprio dispositivo."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se outra pessoa tiver a sua chave privada, ela poderá entrar no seu perfil no próprio dispositivo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Если у кого-то ещё есть ваш приватный ключ, он может войти в ваш профиль на своём устройстве."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Özel anahtarınız başka birindeyse kendi cihazında profilinizle oturum açabilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果其他人掌握了你的私钥，他们就可以在自己的设备上登录你的资料。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果其他人掌握了你的私鑰，他們就能在自己的裝置上登入你的個人檔案。"
+          }
+        }
+      }
+    },
     "If you decline, this chat will be removed from your chat list." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -64100,6 +64620,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "如果你拒絕，此聊天將從聊天列表中移除。"
+          }
+        }
+      }
+    },
+    "If you didn’t link this device, remove it in Devices." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wenn du dieses Gerät nicht verknüpft hast, entferne es unter „Geräte“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si no vinculaste este dispositivo, elimínalo en Dispositivos."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jos et linkittänyt tätä laitetta, poista se Laitteet-näkymässä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si vous n’avez pas associé cet appareil, supprimez-le dans Appareils."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se non hai collegato questo dispositivo, rimuovilo in Dispositivi."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se você não vinculou este dispositivo, remova-o em Dispositivos."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Если вы не привязывали это устройство, удалите его в разделе «Устройства»."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu cihazı siz bağlamadıysanız Cihazlar bölümünden kaldırın."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果这不是你关联的设备，请在“设备”中将其移除。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果這不是你連結的裝置，請在「裝置」中將其移除。"
           }
         }
       }
@@ -66862,6 +67447,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "它以 nsec 開頭。"
+          }
+        }
+      }
+    },
+    "It was me" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das war ich"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fui yo"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se olin minä"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "C’était moi"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ero io"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fui eu"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Это был я"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bendim"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "是我本人"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "是我本人"
           }
         }
       }
@@ -81707,6 +82357,71 @@
         }
       }
     },
+    "New device linked: %@" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neues Gerät verknüpft: %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nuevo dispositivo vinculado: %@"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uusi laite linkitetty: %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nouvel appareil associé : %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nuovo dispositivo collegato: %@"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Novo dispositivo vinculado: %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Привязано новое устройство: %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni cihaz bağlandı: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已关联新设备：%@"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已連結新裝置：%@"
+          }
+        }
+      }
+    },
     "New encrypted message" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -90284,6 +90999,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "只有此群組的管理員才能執行此操作。"
+          }
+        }
+      }
+    },
+    "Only continue if you’re setting up White Noise on another device yourself and it’s in front of you now. White Noise never contacts you to ask you to link a device or check emoji. If someone asked you to do this, it’s a scam." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fahre nur fort, wenn du White Noise selbst auf einem anderen Gerät einrichtest und es gerade vor dir liegt. White Noise kontaktiert dich niemals, um dich zum Verknüpfen eines Geräts oder zum Prüfen von Emoji aufzufordern. Wenn dich jemand darum gebeten hat, handelt es sich um Betrug."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continúa solo si estás configurando White Noise en otro dispositivo tú mismo y lo tienes delante ahora. White Noise nunca se pone en contacto contigo para pedirte que vincules un dispositivo o compruebes emoji. Si alguien te pidió que hagas esto, es una estafa."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jatka vain, jos otat White Noisen itse käyttöön toisella laitteella ja laite on nyt edessäsi. White Noise ei koskaan ota sinuun yhteyttä pyytääkseen linkittämään laitetta tai tarkistamaan emojeja. Jos joku pyysi sinua tekemään näin, kyseessä on huijaus."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ne continuez que si vous configurez vous-même White Noise sur un autre appareil qui se trouve devant vous en ce moment. White Noise ne vous contacte jamais pour vous demander d’associer un appareil ou de vérifier des emoji. Si quelqu’un vous l’a demandé, c’est une arnaque."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continua solo se stai configurando White Noise su un altro dispositivo di persona e lo hai davanti a te ora. White Noise non ti contatta mai per chiederti di collegare un dispositivo o controllare delle emoji. Se qualcuno te lo ha chiesto, è una truffa."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue apenas se você estiver configurando o White Noise em outro dispositivo por conta própria e ele estiver na sua frente agora. O White Noise nunca entra em contato para pedir que você vincule um dispositivo ou confira emojis. Se alguém pediu para você fazer isso, é golpe."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Продолжайте, только если вы сами настраиваете White Noise на другом устройстве и оно сейчас перед вами. White Noise никогда не связывается с вами с просьбой привязать устройство или сверить эмодзи. Если вас об этом попросил кто-то другой, это мошенничество."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yalnızca White Noise’u başka bir cihazda kendiniz kuruyorsanız ve o cihaz şu anda önünüzdeyse devam edin. White Noise hiçbir zaman bir cihaz bağlamanızı veya emojileri kontrol etmenizi istemek için sizinle iletişime geçmez. Bunu sizden biri istediyse bu bir dolandırıcılıktır."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅当你本人正在另一台设备上设置 White Noise 且该设备就在你面前时，才应继续。White Noise 绝不会联系你要求关联设备或核对表情符号。如果有人要求你这样做，那就是诈骗。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "僅當你本人正在另一台裝置上設定 White Noise 且該裝置就在你面前時，才應繼續。White Noise 絕不會聯繫你要求連結裝置或核對表情符號。如果有人要求你這樣做，那就是詐騙。"
           }
         }
       }
@@ -105104,6 +105884,71 @@
         }
       }
     },
+    "Repeated link requests: someone may have your key" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wiederholte Verknüpfungsanfragen: Jemand hat möglicherweise deinen Schlüssel"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solicitudes de vinculación repetidas: alguien podría tener tu llave"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toistuvia linkityspyyntöjä: jollakulla voi olla avaimesi"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demandes d’association répétées : quelqu’un a peut-être votre clé"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Richieste di collegamento ripetute: qualcuno potrebbe avere la tua chiave"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solicitações de vinculação repetidas: alguém pode ter a sua chave"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Повторные запросы на привязку: возможно, у кого-то есть ваш ключ"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yinelenen bağlama istekleri: anahtarınız başka birinde olabilir"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "反复收到关联请求：可能有人掌握了你的密钥"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重複收到連結請求：可能有人掌握了你的金鑰"
+          }
+        }
+      }
+    },
     "Replace quick reaction %d, currently %@" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -106190,6 +107035,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在重新發布..."
+          }
+        }
+      }
+    },
+    "Requested %1$@ (%2$@)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Angefragt %1$@ (%2$@)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solicitado %1$@ (%2$@)"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pyydetty %1$@ (%2$@)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demandé %1$@ (%2$@)"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Richiesto %1$@ (%2$@)"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solicitado %1$@ (%2$@)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запрошено %1$@ (%2$@)"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İstendi: %1$@ (%2$@)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请求时间：%1$@（%2$@）"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "請求時間：%1$@（%2$@）"
           }
         }
       }
@@ -119943,6 +120853,71 @@
         }
       }
     },
+    "Someone asked me to do this" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jemand hat mich darum gebeten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alguien me pidió que hiciera esto"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Joku pyysi minua tekemään tämän"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quelqu’un m’a demandé de faire cela"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qualcuno mi ha chiesto di farlo"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alguém me pediu para fazer isso"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Меня попросил об этом кто-то другой"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bunu yapmamı biri istedi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有人让我这样做"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有人叫我這樣做"
+          }
+        }
+      }
+    },
     "Someone else may have your private key. Open Devices to review." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -128089,6 +129064,71 @@
         }
       }
     },
+    "The link request was declined. If someone else has your private key, they can sign in to your profile on their own device." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Verknüpfungsanfrage wurde abgelehnt. Wenn jemand anderes deinen privaten Schlüssel hat, kann sich diese Person auf einem eigenen Gerät in deinem Profil anmelden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se rechazó la solicitud de vinculación. Si otra persona tiene tu llave privada, puede iniciar sesión en tu perfil desde su propio dispositivo."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Linkityspyyntö hylättiin. Jos jollakulla muulla on yksityinen avaimesi, hän voi kirjautua profiiliisi omalla laitteellaan."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La demande d’association a été refusée. Si quelqu’un d’autre détient votre clé privée, il peut se connecter à votre profil sur son propre appareil."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La richiesta di collegamento è stata rifiutata. Se qualcun altro ha la tua chiave privata, può accedere al tuo profilo dal proprio dispositivo."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A solicitação de vinculação foi recusada. Se outra pessoa tiver a sua chave privada, ela poderá entrar no seu perfil no próprio dispositivo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Запрос на привязку отклонён. Если у кого-то ещё есть ваш приватный ключ, он может войти в ваш профиль на своём устройстве."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bağlama isteği reddedildi. Özel anahtarınız başka birindeyse kendi cihazında profilinizle oturum açabilir."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "该关联请求已被拒绝。如果其他人掌握了你的私钥，他们就可以在自己的设备上登录你的资料。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "該連結請求已遭拒絕。如果其他人掌握了你的私鑰，他們就能在自己的裝置上登入你的個人檔案。"
+          }
+        }
+      }
+    },
     "The media cache encryption key stored in Keychain is invalid." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -128281,6 +129321,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "新裝置已連結到你的個人資料。"
+          }
+        }
+      }
+    },
+    "The new device is with me" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das neue Gerät ist bei mir"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El dispositivo nuevo está conmigo"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uusi laite on luonani"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le nouvel appareil est avec moi"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Il nuovo dispositivo è con me"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O novo dispositivo está comigo"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Новое устройство у меня"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni cihaz yanımda"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新设备就在我身边"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "新裝置就在我身邊"
           }
         }
       }
@@ -142950,6 +144055,71 @@
         }
       }
     },
+    "Verifying…" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wird überprüft…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verificando…"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vahvistetaan…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vérification…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verifica in corso…"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verificando…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Проверка…"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doğrulanıyor…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在验证…"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在驗證…"
+          }
+        }
+      }
+    },
     "Version" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -156722,6 +157892,71 @@
         }
       }
     },
+    "remove a linked device" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ein verknüpftes Gerät zu entfernen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "eliminar un dispositivo vinculado"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "poistaa linkitetyn laitteen"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "supprimer un appareil associé"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rimuovere un dispositivo collegato"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "remover um dispositivo vinculado"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "удалить привязанное устройство"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "bağlı bir cihazı kaldırmak"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除已关联的设备"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除已連結的裝置"
+          }
+        }
+      }
+    },
     "stale" : {
       "comment" : "A label for a stale token.",
       "extractionState" : "manual",
@@ -156785,6 +158020,71 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "陳舊"
+          }
+        }
+      }
+    },
+    "verify your identity to link a new device" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "deine Identität zu bestätigen, um ein neues Gerät zu verknüpfen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "verificar tu identidad para vincular un dispositivo nuevo"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "vahvistaa henkilöllisyytesi uuden laitteen linkittämiseksi"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "vérifier votre identité pour associer un nouvel appareil"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "verificare la tua identità per collegare un nuovo dispositivo"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "verificar sua identidade para vincular um novo dispositivo"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "подтвердить вашу личность для привязки нового устройства"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "yeni bir cihaz bağlamak için kimliğinizi doğrulamak"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "验证你的身份以关联新设备"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "驗證你的身分以連結新裝置"
           }
         }
       }

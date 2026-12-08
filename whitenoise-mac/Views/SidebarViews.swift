@@ -49,6 +49,8 @@ struct ChatListDrawerView: View {
     let globalSearch: SidebarGlobalSearchViewModel?
     let attentionModel: AccountAttentionViewModel?
     let deviceLinking: DeviceLinkingViewModel?
+    let otherProfileLinkRequests: [ProfileLinkRequestsMonitor.Request]
+    let onReviewOtherProfileLinkRequest: (ProfileLinkRequestsMonitor.Request) -> Void
     let onOpenSettings: () -> Void
     let onAddProfile: () -> Void
     let onOpenDevicesSettings: () -> Void
@@ -83,6 +85,8 @@ struct ChatListDrawerView: View {
         globalSearch: SidebarGlobalSearchViewModel? = nil,
         attentionModel: AccountAttentionViewModel? = nil,
         deviceLinking: DeviceLinkingViewModel? = nil,
+        otherProfileLinkRequests: [ProfileLinkRequestsMonitor.Request] = [],
+        onReviewOtherProfileLinkRequest: @escaping (ProfileLinkRequestsMonitor.Request) -> Void = { _ in },
         onOpenSettings: @escaping () -> Void = {},
         onAddProfile: @escaping () -> Void = {},
         onOpenDevicesSettings: @escaping () -> Void = {},
@@ -96,6 +100,8 @@ struct ChatListDrawerView: View {
         self.globalSearch = globalSearch
         self.attentionModel = attentionModel
         self.deviceLinking = deviceLinking
+        self.otherProfileLinkRequests = otherProfileLinkRequests
+        self.onReviewOtherProfileLinkRequest = onReviewOtherProfileLinkRequest
         self.onOpenSettings = onOpenSettings
         self.onAddProfile = onAddProfile
         self.onOpenDevicesSettings = onOpenDevicesSettings
@@ -152,10 +158,12 @@ struct ChatListDrawerView: View {
                 ScrollViewReader { proxy in
                     let noticeRows = SidebarAccountNoticeRows(
                         deviceLinking: deviceLinking,
+                        otherProfileLinkRequests: otherProfileLinkRequests,
                         historyNotices: historyNotices,
                         recoveryStatus: recoveryStatus,
                         // With no chats, the detail pane's empty state says the same thing.
                         showsPostLinkNotice: !workspace.hasNoChats,
+                        onReviewOtherProfileLinkRequest: onReviewOtherProfileLinkRequest,
                         onOpenDevicesSettings: onOpenDevicesSettings,
                         onRowHeightChange: { row, height in noticeRowHeights[row] = height }
                     )
@@ -1086,9 +1094,11 @@ extension View {
 /// none and draw no fill or separator.
 private struct SidebarAccountNoticeRows: View {
     let deviceLinking: DeviceLinkingViewModel?
+    var otherProfileLinkRequests: [ProfileLinkRequestsMonitor.Request] = []
     let historyNotices: HistoryNoticesViewModel?
     let recoveryStatus: AccountRecoveryStatusViewModel?
     let showsPostLinkNotice: Bool
+    var onReviewOtherProfileLinkRequest: (ProfileLinkRequestsMonitor.Request) -> Void = { _ in }
     let onOpenDevicesSettings: () -> Void
     /// Updates the measured height of a notice that has been laid out.
     var onRowHeightChange: (SidebarNoticeRow, CGFloat) -> Void = { _, _ in }
@@ -1102,6 +1112,19 @@ private struct SidebarAccountNoticeRows: View {
                 AccountDeviceWarningsBanner(model: deviceLinking, onOpenDevicesSettings: onOpenDevicesSettings)
                     .padding(.bottom, bottomMargin(for: .deviceWarnings))
                     .modifier(SidebarNoticeRowHeightReader(row: .deviceWarnings, onChange: onRowHeightChange))
+            }
+            if DeviceLinkSidebarNoticesView.hasNotices(
+                model: deviceLinking,
+                otherProfileRequests: otherProfileLinkRequests
+            ) {
+                DeviceLinkSidebarNoticesView(
+                    model: deviceLinking,
+                    otherProfileRequests: otherProfileLinkRequests,
+                    onReviewOtherProfile: onReviewOtherProfileLinkRequest,
+                    onOpenDevicesSettings: onOpenDevicesSettings
+                )
+                .padding(.bottom, bottomMargin(for: .deviceLinkNotices))
+                .modifier(SidebarNoticeRowHeightReader(row: .deviceLinkNotices, onChange: onRowHeightChange))
             }
             if let historyNotices, !historyNotices.accountNotices.isEmpty {
                 AccountHistoryNoticesView(model: historyNotices)
@@ -1135,6 +1158,12 @@ private struct SidebarAccountNoticeRows: View {
     var shownRows: [SidebarNoticeRow] {
         var rows: [SidebarNoticeRow] = []
         if let deviceLinking, AccountDeviceWarningsBanner.hasWarnings(deviceLinking) { rows.append(.deviceWarnings) }
+        if DeviceLinkSidebarNoticesView.hasNotices(
+            model: deviceLinking,
+            otherProfileRequests: otherProfileLinkRequests
+        ) {
+            rows.append(.deviceLinkNotices)
+        }
         if let historyNotices, !historyNotices.accountNotices.isEmpty { rows.append(.historyNotices) }
         if let recoveryStatus, recoveryStatus.isCatchingUp { rows.append(.catchingUp) }
         if showsPostLinkNotice, let deviceLinking, deviceLinking.showsPostLinkChatsNotice {
@@ -1151,6 +1180,7 @@ private struct SidebarAccountNoticeRows: View {
 /// The sidebar's account notice rows, in list order.
 private enum SidebarNoticeRow: Hashable {
     case deviceWarnings
+    case deviceLinkNotices
     case historyNotices
     case catchingUp
     case postLinkChats
