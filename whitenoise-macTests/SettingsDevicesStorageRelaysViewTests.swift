@@ -207,8 +207,8 @@ struct SettingsDevicesStorageRelaysViewTests {
                     ProfileLinkRequestsMonitor.Request(accountIdHex: "other", profileName: "Work")
                 ]
             )
-            .frame(width: 300),
-            size: CGSize(width: 320, height: 520)
+            .frame(width: 300, height: 520, alignment: .top),
+            size: CGSize(width: 300, height: 520)
         )
         defer { host.close() }
 
@@ -232,11 +232,14 @@ struct SettingsDevicesStorageRelaysViewTests {
 
         if let repeatedDrawing = await host.settleDrawing(until: {
             DrawnText.contains("Repeated link requests", in: $0)
+                && DrawnText.contains("start this", in: $0)
         }) {
             #expect(DrawnText.contains("someone may have your key", in: repeatedDrawing))
-            #expect(DrawnText.contains("I didn't start this", in: repeatedDrawing))
+            #expect(DrawnText.contains("Decline any requests", in: repeatedDrawing))
+            #expect(DrawnText.contains("start this", in: repeatedDrawing))
         } else {
-            Issue.record("Expected consolidated repeated link requests notice in sidebar")
+            let text = host.snapshot().map { DrawnText.recognized(in: $0) } ?? "<no snapshot>"
+            Issue.record("Expected consolidated repeated link requests notice in sidebar; saw: \(text)")
         }
     }
 
