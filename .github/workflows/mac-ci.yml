@@ -26,25 +26,54 @@ env:
 
 # Two-lane design to conserve macOS runners:
 #
-# 1. `checks` (PRs targeting non-master branches, e.g. develop): runs only the
-#    lightweight static checks (lint, localizations, channel, sanity) on a
-#    single macOS runner (~1-2 min). Heavy verification (unit tests, Release
+# 1. `checks` (PRs targeting non-master branches, e.g. develop, excluding the
+#    automated `automation/marmotkit-rc` bump PR): runs only the lightweight
+#    static checks (lint, localizations, channel, sanity) on a single macOS
+#    runner (~1-2 min, 5 min cap). Heavy verification (unit tests, Release
 #    build, static analysis) happens locally via `just precommit` before PRs
 #    are opened/merged.
 #
-# 2. `full` (PRs targeting master, pushes to develop/master, daily schedule,
-#    manual dispatch): runs the entire verification pipeline serially in a
-#    single lane on ONE macOS runner so post-merge develop CI catches any
-#    environment-specific issues without fanning out across multiple runners.
+# 2. `full` (PRs targeting master, the daily `automation/marmotkit-rc` bump PR,
+#    pushes to develop/master, daily schedule, manual dispatch): runs the
+#    entire verification pipeline serially in a single lane on ONE macOS runner
+#    so post-merge develop CI and bot PRs catch build/test regressions without
+#    fanning out across multiple runners.
 #
 # `PR Checks` at the bottom is the aggregate gate. Keep that name: it is what
 # branch protection requires, and it is the only status that has to be green.
 jobs:
+  # Single source of truth for which lane runs, so `checks`, `full`, and
+  # `pr-checks` cannot drift.
+  classify:
+    name: Select CI lane
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      lane: ${{ steps.lane.outputs.lane }}
+
+    steps:
+      - name: Choose lane
+        id: lane
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          IS_FORK: ${{ github.event.pull_request.head.repo.fork }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ] \
+            || [ "$BASE_REF" = "master" ] \
+            || { [ "$IS_FORK" != "true" ] && [ "$HEAD_REF" = "automation/marmotkit-rc" ]; }; then
+            echo "lane=full" >> "$GITHUB_OUTPUT"
+          else
+            echo "lane=checks" >> "$GITHUB_OUTPUT"
+          fi
+
   checks:
     name: Static checks
-    if: ${{ github.event_name == 'pull_request' && github.base_ref != 'master' }}
+    needs: classify
+    if: ${{ needs.classify.outputs.lane == 'checks' }}
     runs-on: macos-26
-    timeout-minutes: 10
+    timeout-minutes: 5
 
     steps:
       - name: Check out
@@ -97,9 +126,10 @@ jobs:
 
   full:
     name: Full CI
-    if: ${{ github.event_name != 'pull_request' || github.base_ref == 'master' }}
+    needs: classify
+    if: ${{ needs.classify.outputs.lane == 'full' }}
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 90
 
     steps:
       - name: Check out
@@ -195,18 +225,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: ${{ always() }}
-    needs: [checks, full]
+    needs: [classify, checks, full]
 
     steps:
       - name: Report job results
         run: |
+          printf 'selected lane : %s\n' "${{ needs.classify.outputs.lane }}"
           printf 'static checks : %s\n' "${{ needs.checks.result }}"
           printf 'full ci       : %s\n' "${{ needs.full.result }}"
 
       - name: Fail if required lane did not succeed
         if: >-
-          ${{ ((github.event_name == 'pull_request' && github.base_ref != 'master') && needs.checks.result != 'success')
-           || (!(github.event_name == 'pull_request' && github.base_ref != 'master') && needs.full.result != 'success') }}
+          ${{ needs.classify.result != 'success'
+           || (needs.classify.outputs.lane == 'checks' && needs.checks.result != 'success')
+           || (needs.classify.outputs.lane == 'full' && needs.full.result != 'success')
+           || (needs.classify.outputs.lane != 'checks' && needs.classify.outputs.lane != 'full') }}
         run: |
           echo "::error::Required Mac CI job did not succeed."
           exit 1

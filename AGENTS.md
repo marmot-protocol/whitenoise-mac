@@ -35,12 +35,13 @@ should start with [CONTRIBUTING.md](CONTRIBUTING.md); everything below applies t
 - **Local-first verification and CI split.** GitHub Actions macOS runner capacity is limited, so
   `mac-ci.yml` (credential-free) runs two lanes behind the single required `"PR Checks"` status:
   - **PRs targeting `develop`**: lightweight `Static checks` only (`just checks`: lint,
-    localizations, MarmotKit channel, project sanity) on 1 macOS runner (~1–2 min). **PR CI on
-    `develop` does not run unit tests, Release builds, or `xcodebuild analyze`.**
-  - **Post-merge `develop`/`master` pushes, PRs targeting `master`, daily schedule, and manual
-    dispatch**: single-lane `Full CI` on 1 macOS runner (serial: static checks → unit tests →
-    Release build → static analysis; `develop` coalesces concurrent pushes so it never takes more
-    than one runner at a time).
+    localizations, MarmotKit channel, project sanity) on 1 macOS runner (~1–2 min, 5 min cap).
+    **PR CI on `develop` does not run unit tests, Release builds, or `xcodebuild analyze`**
+    (except the automated `automation/marmotkit-rc` bump PR, which runs `Full CI`).
+  - **Post-merge `develop`/`master` pushes, PRs targeting `master`, `automation/marmotkit-rc`
+    bump PRs, daily schedule, and manual dispatch**: single-lane `Full CI` on 1 macOS runner
+    (serial: static checks → unit tests → Release build → static analysis; `develop` coalesces
+    concurrent pushes so it never takes more than one runner at a time).
 - **Verification workflow (mandatory for agents and developers):**
   1. **While iterating — targeted + dependent tests:** Run `just checks` and use
      `just test-only <Suite...>` to run the test suites for the files you changed *plus* the
@@ -159,10 +160,10 @@ Expand from your direct unit tests to dependent suites based on change blast rad
 | `Core/` (workspace, runtime, stores, migrations, notifications) | Direct `*Tests` for the edited type + `AccountTests`, `ChatListTests`, `TimelineTests`, `StorageRootIsolationTests` |
 | `Features/Conversation/` (transcript, composer, reactions, polls, search) | `TimelineTests`, `TranscriptTableViewTests`, `ConversationActionsAndRichMediaTests`, `ConversationSearchTests`, `MessageReactionsTests`, `PollTests` |
 | `Features/ChatList/` & `Features/NewChat/` | `ChatListTests`, `ChatListSearchTests`, `ChatListSelectionTests`, `DirectChatChooserTests`, `MemberResolutionReportTests` |
-| `Features/Groups*`, `GroupChangeAdvisory/`, `GroupDisband/`, `GroupInfoEdit/`, `GroupImage/` | `GroupsTests`, `GroupChangeAdvisoryFlowTests`, `GroupDisbandTests`, `GroupInfoEditTests`, `GroupDetailsPresentationTests`, `ChatListTests` |
+| `Features/Groups*`, `GroupChangeAdvisory/`, `GroupDisband/`, `GroupInfoEdit/`, `GroupImage/` | `GroupsTests`, `GroupChangeAdvisoryFlowTests`, `GroupDisbandTests`, `GroupInfoEditTests`, `GroupDetailsPermissionsTests`, `ChatListTests` |
 | `Features/Attachments/`, `Stickers/`, `CustomEmoji/`, `EmojiSets/`, `WebImageSearch/`, media caches | `MediaTests`, `LargeAttachmentTests`, `AttachmentHandoffTests`, `OutgoingMediaAttachmentPolicyTests`, `StickerTests`, `CustomEmojiTests`, `TimelineTests` |
-| `Features/Settings/`, `Features/Devices/` | `SettingsTests`, `SettingsProfileTests`, `DeviceLinkingTests`, `ManageStorageTests`, `RelayConfigurationTests`, `AccountTests` |
-| `Features/Onboarding/`, `Session/`, account/profile | `OnboardingTests`, `OnboardingCoordinatorTests`, `AccountTests`, `AccountScopeTests`, `ProfileKeysAndSignOutTests` |
+| `Features/Settings/`, `Features/Devices/` | `SettingsTests`, `SettingsProfileTests`, `DeviceLinkingTests`, `ManageStorageViewModelTests`, `RelayConfigurationTests`, `AccountTests` |
+| `Features/Onboarding/`, `Session/`, account/profile | `OnboardingTests`, `OnboardingCoordinatorTests`, `AccountTests`, `AccountScopeTests`, `ProfileKeysViewModelTests`, `SignOutSheetExitTests` |
 | `Features/Safety/` | `ModerationReportTests`, `BlockedLeaveTests`, `GroupsTests`, `TimelineTests` |
 | `Features/Agents/`, `Features/Dictation/`, `Features/Forwarding/` | `AgentItemTests`, `DictationControllerTests`, `ForwardingTests`, `TimelineTests` |
 | Shared `Views/`, `Models/`, `Localizable.xcstrings`, `Config/` | Affected feature suites + `just checks` (`just locales`, `just sanity`) |

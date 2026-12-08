@@ -78,16 +78,7 @@ locales *ARGS:
 sanity:
     scripts/ci/macos-sanity-checks.sh
 
-# Build the unit-test target once (useful before iterating with `just test-only`)
-build-tests:
-    xcodebuild build-for-testing \
-        -project "{{PROJECT}}" \
-        -scheme "{{SCHEME}}" \
-        -testPlan PR \
-        -destination "{{DESTINATION}}" \
-        {{LOCAL_SIGNING}}
-
-# Fails loudly if the filter matches 0 tests (functions need trailing '()').
+# Fails loudly if all filters together match 0 tests (functions need trailing '()').
 # Example: just test-only TimelineTests TranscriptTableViewTests
 #          just test-only 'TimelineTests/someTestName()'
 # Run targeted test suite(s) or function(s) during local iteration
@@ -105,7 +96,6 @@ test-only +TARGETS:
     done
     log="$(mktemp)"
     trap 'rm -f "$log"' EXIT
-    set -o pipefail
     xcodebuild test \
         -project "{{PROJECT}}" \
         -scheme "{{SCHEME}}" \
