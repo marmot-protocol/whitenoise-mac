@@ -29,6 +29,8 @@ final class ChatListViewModel {
     @ObservationIgnored private var subscriptionTask: Task<Void, Never>?
     @ObservationIgnored private var windowTask: Task<Void, Never>?
     @ObservationIgnored private var windowCommandTask: Task<Void, Never>?
+    @ObservationIgnored private var activeWindowCommands: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var activePagingCommandID: UUID?
     @ObservationIgnored private var windowSubscription: ChatListWindowSubscription?
     @ObservationIgnored private var latestSnapshot: PresentedChatListSnapshotFfi?
     @ObservationIgnored private var snapshotObserver: (@MainActor (PresentedChatListSnapshotFfi) async -> Void)?
@@ -56,7 +58,7 @@ final class ChatListViewModel {
     }
 
     func start() {
-        guard subscriptionTask == nil else { return }
+        guard subscriptionTask == nil, windowTask == nil else { return }
         isLoading = presentedRows.isEmpty
         subscriptionTask = Task { [weak self] in
             await self?.runSubscription()
@@ -71,9 +73,19 @@ final class ChatListViewModel {
         subscriptionTask = nil
         windowTask?.cancel()
         windowTask = nil
+        cancelWindowCommands()
+        windowSubscription = nil
+    }
+
+    private func cancelWindowCommands() {
+        for task in activeWindowCommands.values {
+            task.cancel()
+        }
+        activeWindowCommands.removeAll()
         windowCommandTask?.cancel()
         windowCommandTask = nil
-        windowSubscription = nil
+        activePagingCommandID = nil
+        isPaging = false
     }
 
     func setSnapshotObserver(
@@ -241,16 +253,24 @@ final class ChatListViewModel {
         guard !isPaging, let snapshot = windowSnapshot else { return }
         if direction == .forward, !snapshot.hasMoreAfter { return }
         if direction == .backward, !snapshot.hasMoreBefore { return }
+        guard
+            let enqueued = enqueueWindowCommand({ subscription, sequence in
+                try await subscription.page(
+                    sequence: sequence,
+                    direction: direction,
+                    count: count
+                )
+            })
+        else { return }
         isPaging = true
-        defer { isPaging = false }
-        let command = enqueueWindowCommand { subscription, sequence in
-            try await subscription.page(
-                sequence: sequence,
-                direction: direction,
-                count: count
-            )
+        activePagingCommandID = enqueued.id
+        defer {
+            if activePagingCommandID == enqueued.id {
+                activePagingCommandID = nil
+                isPaging = false
+            }
         }
-        await command?.value
+        await enqueued.task.value
     }
 
     @discardableResult
@@ -258,10 +278,18 @@ final class ChatListViewModel {
         _ operation:
             @escaping @Sendable (ChatListWindowSubscription, UInt64) async throws
             -> ChatListWindowSnapshotFfi
-    ) -> Task<Void, Never>? {
+    ) -> (id: UUID, task: Task<Void, Never>)? {
         guard let subscription = windowSubscription else { return nil }
+        let commandID = UUID()
         let previous = windowCommandTask
         let command = Task { [weak self] in
+            defer {
+                if let self, let finished = self.activeWindowCommands.removeValue(forKey: commandID),
+                    self.windowCommandTask == finished
+                {
+                    self.windowCommandTask = nil
+                }
+            }
             await previous?.value
             guard let self, !Task.isCancelled, self.windowSubscription === subscription,
                 let sequence = self.windowSnapshot?.sequence
@@ -269,17 +297,19 @@ final class ChatListViewModel {
             do {
                 let replacement = try await operation(subscription, sequence)
                 guard !Task.isCancelled, self.windowSubscription === subscription else { return }
-                await self.installWindow(replacement)
+                await self.installWindow(replacement, for: subscription)
             } catch is CancellationError {
                 return
             } catch MarmotKitError.ChatWindowStale {
                 return
             } catch {
+                guard !Task.isCancelled, self.windowSubscription === subscription else { return }
                 self.error = .unavailable(UserFacingError.message(for: error))
             }
         }
+        activeWindowCommands[commandID] = command
         windowCommandTask = command
-        return command
+        return (commandID, command)
     }
 
     private func runSubscription() async {
@@ -294,6 +324,7 @@ final class ChatListViewModel {
                 let initialSnapshot = try await FFIExecutor.run { [runtime] in
                     runtime.presentedChatListSubscriptionSnapshot(subscription: subscription)
                 }
+                try Task.checkCancellation()
                 guard let initial = initialSnapshot else {
                     throw CancellationError()
                 }
@@ -319,6 +350,7 @@ final class ChatListViewModel {
             } catch is CancellationError {
                 return
             } catch {
+                guard !Task.isCancelled else { return }
                 if presentedRows.isEmpty {
                     self.error = .unavailable(UserFacingError.message(for: error))
                 }
@@ -347,20 +379,21 @@ final class ChatListViewModel {
                 )
                 try Task.checkCancellation()
                 activeSubscription = subscription
-                windowSubscription = subscription
                 guard let initial = runtime.chatListWindowSnapshot(subscription: subscription) else {
                     throw CancellationError()
                 }
-                await installWindow(initial, reopening: true)
+                await installWindow(initial, for: subscription, reopening: true)
+                try Task.checkCancellation()
                 retryNanoseconds = 250_000_000
                 let generation = initial.subscriptionGeneration
                 while let replacement = try await runtime.nextChatListWindowSnapshot(subscription: subscription) {
                     try Task.checkCancellation()
                     guard replacement.subscriptionGeneration == generation else { break }
-                    await installWindow(replacement)
+                    await installWindow(replacement, for: subscription)
                 }
             } catch is CancellationError {
                 if let activeSubscription, windowSubscription === activeSubscription {
+                    cancelWindowCommands()
                     windowSubscription = nil
                 }
                 return
@@ -369,6 +402,7 @@ final class ChatListViewModel {
                 // handle is reopening, so a window transport failure does not blank the inbox.
             }
             if let activeSubscription, windowSubscription === activeSubscription {
+                cancelWindowCommands()
                 windowSubscription = nil
             }
             guard !Task.isCancelled else { return }
@@ -385,26 +419,49 @@ final class ChatListViewModel {
         _ replacement: ChatListWindowSnapshotFfi,
         reopening: Bool
     ) -> Bool {
-        guard let current = windowSnapshot else { return true }
-        if current.subscriptionGeneration == replacement.subscriptionGeneration {
-            return replacement.sequence >= current.sequence
+        if reopening {
+            return true
         }
-        return reopening
+        guard let current = windowSnapshot else { return true }
+        return current.subscriptionGeneration == replacement.subscriptionGeneration
+            && replacement.sequence > current.sequence
+    }
+
+    private func missingAvatarReferences(for rows: [PresentedChatRowFfi]) -> [String] {
+        AvatarAssetReads.readableReferences(
+            rows.map(\.avatarAsset).filter { asset in
+                guard let asset, let reference = asset.reference else { return false }
+                guard let cached = avatarBytesByReference[reference] else { return true }
+                return cached.contentRevision < asset.contentRevision
+            }
+        )
+    }
+
+    private func mergeAndPruneAvatarBytes(_ payloads: [String: AvatarBytesFfi]) {
+        if !payloads.isEmpty {
+            avatarBytesByReference.merge(payloads) { existing, candidate in
+                candidate.contentRevision > existing.contentRevision ? candidate : existing
+            }
+        }
+        var liveReferences = Set(AvatarAssetReads.readableReferences(presentedRows.map(\.avatarAsset)))
+        if let windowRows = windowSnapshot?.rows {
+            liveReferences.formUnion(AvatarAssetReads.readableReferences(windowRows.map(\.avatarAsset)))
+        }
+        avatarBytesByReference = avatarBytesByReference.filter { liveReferences.contains($0.key) }
     }
 
     private func installWindow(
         _ replacement: ChatListWindowSnapshotFfi,
+        for subscription: ChatListWindowSubscription,
         reopening: Bool = false
     ) async {
-        guard !Task.isCancelled, canInstallWindow(replacement, reopening: reopening) else { return }
+        guard !Task.isCancelled,
+            reopening || windowSubscription === subscription,
+            canInstallWindow(replacement, reopening: reopening)
+        else { return }
         // Re-read when the core's content revision moves, not only when the reference is new: a
         // `.stale` picture and its refreshed replacement share one reference.
-        let missingReferences = AvatarAssetReads.readableReferences(
-            replacement.rows.map(\.avatarAsset).filter { asset in
-                guard let reference = asset?.reference else { return false }
-                return avatarBytesByReference[reference]?.contentRevision != asset?.contentRevision
-            }
-        )
+        let missingReferences = missingAvatarReferences(for: replacement.rows)
         var fetchedPayloads: [String: AvatarBytesFfi] = [:]
         if !missingReferences.isEmpty {
             do {
@@ -419,29 +476,31 @@ final class ChatListViewModel {
                 // Remote URL/placeholder presentation remains available for this replacement.
             }
         }
-        guard !Task.isCancelled, canInstallWindow(replacement, reopening: reopening) else { return }
-        if !fetchedPayloads.isEmpty {
-            avatarBytesByReference.merge(fetchedPayloads) { existing, candidate in
-                candidate.contentRevision >= existing.contentRevision ? candidate : existing
-            }
+        guard !Task.isCancelled,
+            reopening || windowSubscription === subscription,
+            canInstallWindow(replacement, reopening: reopening)
+        else { return }
+        if reopening {
+            windowSubscription = subscription
         }
         windowSnapshot = replacement
+        mergeAndPruneAvatarBytes(fetchedPayloads)
         isLoading = false
         error = nil
     }
 
     private func install(_ snapshot: PresentedChatListSnapshotFfi) async {
         guard !Task.isCancelled else { return }
-        let readyReferences = AvatarAssetReads.readableReferences(snapshot.rows.map(\.avatarAsset))
+        let missingReferences = missingAvatarReferences(for: snapshot.rows)
         let payloads: [String: AvatarBytesFfi]
-        if readyReferences.isEmpty {
+        if missingReferences.isEmpty {
             payloads = [:]
         } else {
             do {
                 payloads = try await AvatarAssetReads.read(
                     runtime: runtime,
                     accountRef: account.accountRef,
-                    references: readyReferences
+                    references: missingReferences
                 )
             } catch is CancellationError {
                 return
@@ -450,9 +509,9 @@ final class ChatListViewModel {
             }
         }
         guard !Task.isCancelled else { return }
-        avatarBytesByReference = payloads
         latestSnapshot = snapshot
         presentedRows = snapshot.rows
+        mergeAndPruneAvatarBytes(payloads)
         error = nil
         isLoading = false
         if let snapshotObserver {

@@ -180,6 +180,10 @@
             chatListWindowSubscriptionCount += 1
             lastChatListWindowInitialRows = initialRows
             if !openChatListWindowErrors.isEmpty { throw openChatListWindowErrors.removeFirst() }
+            await openChatListWindowGate.passIfArmed()
+            if !chatListWindowSubscriptions.isEmpty {
+                return chatListWindowSubscriptions.removeFirst()
+            }
             let snapshot =
                 chatListWindowInitialSnapshot
                 ?? ChatListWindowSnapshotFfi(
@@ -360,7 +364,8 @@
         func nextChatListWindowSnapshot(subscription: ChatListWindowSubscription) async throws
             -> ChatListWindowSnapshotFfi?
         {
-            try await subscription.next()
+            recordedStateLock.withLock { _chatListWindowNextCallCount += 1 }
+            return try await subscription.next()
         }
         func openPresentedChatList(accountRef: String, includeArchived: Bool) async throws
             -> PresentedChatListSubscription
@@ -402,6 +407,9 @@
                 endsWhenExhausted: chatListStreamEndsAfterUpdates,
                 recordSnapshot: { [weak self] in
                     self?.recordSyncCall("chatListSubscription.snapshot")
+                },
+                onDeinit: { [weak self] in
+                    self?.recordedStateLock.withLock { self?._presentedChatListSubscriptionDeinitCount += 1 }
                 }
             )
         }

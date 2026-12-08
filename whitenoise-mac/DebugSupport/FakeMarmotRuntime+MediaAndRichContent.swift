@@ -148,6 +148,9 @@
                 throw MarmotKitError.InvalidMediaReference(details: "invalid avatar byte budget")
             }
             readAvatarReferenceBatches.append(references)
+            if let handler = readAvatarAssetsHandler {
+                return try await handler(references)
+            }
             await readAvatarAssetsGate.passIfArmed()
             return avatarBytes.filter { references.contains($0.reference) }
         }

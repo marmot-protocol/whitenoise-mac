@@ -11,12 +11,14 @@
         private var updates: [PresentedChatListUpdateFfi]
         private let endsWhenExhausted: Bool
         private let recordSnapshot: @Sendable () -> Void
+        private let onDeinit: @Sendable () -> Void
 
         required init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
             initial = nil
             updates = []
             endsWhenExhausted = false
             recordSnapshot = {}
+            onDeinit = {}
             super.init(unsafeFromRawPointer: pointer)
         }
 
@@ -24,13 +26,19 @@
             initial: PresentedChatListUpdateFfi,
             updates: [PresentedChatListUpdateFfi] = [],
             endsWhenExhausted: Bool = false,
-            recordSnapshot: @escaping @Sendable () -> Void = {}
+            recordSnapshot: @escaping @Sendable () -> Void = {},
+            onDeinit: @escaping @Sendable () -> Void = {}
         ) {
             self.initial = initial
             self.updates = updates
             self.endsWhenExhausted = endsWhenExhausted
             self.recordSnapshot = recordSnapshot
+            self.onDeinit = onDeinit
             super.init(noPointer: NoPointer())
+        }
+
+        deinit {
+            onDeinit()
         }
 
         override func snapshot() -> PresentedChatListUpdateFfi? {
@@ -63,6 +71,9 @@
         private var recordedCommands: [Command] = []
         private let advancesSequence: Bool
         private let endsWhenExhausted: Bool
+        private let anchorGate: AsyncFfiGate?
+        private let pageGate: AsyncFfiGate?
+        private let onAnchorCancelled: @Sendable () -> Void
 
         /// Every anchor and page command, in the order they reached the window.
         var commands: [Command] { lock.withLock { recordedCommands } }
@@ -75,6 +86,9 @@
             nextErrors = []
             advancesSequence = false
             endsWhenExhausted = false
+            anchorGate = nil
+            pageGate = nil
+            onAnchorCancelled = {}
             super.init(unsafeFromRawPointer: pointer)
         }
 
@@ -88,7 +102,10 @@
             pageErrors: [Error] = [],
             nextErrors: [Error] = [],
             advancesSequence: Bool = false,
-            endsWhenExhausted: Bool = false
+            endsWhenExhausted: Bool = false,
+            anchorGate: AsyncFfiGate? = nil,
+            pageGate: AsyncFfiGate? = nil,
+            onAnchorCancelled: @escaping @Sendable () -> Void = {}
         ) {
             current = initial
             self.updates = updates
@@ -97,6 +114,9 @@
             self.nextErrors = nextErrors
             self.advancesSequence = advancesSequence
             self.endsWhenExhausted = endsWhenExhausted
+            self.anchorGate = anchorGate
+            self.pageGate = pageGate
+            self.onAnchorCancelled = onAnchorCancelled
             super.init(noPointer: NoPointer())
         }
 
@@ -119,6 +139,9 @@
             -> ChatListWindowSnapshotFfi
         {
             lock.withLock { recordedCommands.append(.page(direction, sequence: sequence)) }
+            if let pageGate {
+                await pageGate.passIfArmed()
+            }
             if !pageErrors.isEmpty { throw pageErrors.removeFirst() }
             guard var current else { throw FakeMarmotRuntimeError.unused }
             guard !pages.isEmpty else {
@@ -139,6 +162,13 @@
 
         override func setVisibleAnchor(sequence: UInt64, groupIdHex: String) async throws -> ChatListWindowSnapshotFfi {
             lock.withLock { recordedCommands.append(.anchor(groupIdHex, sequence: sequence)) }
+            if let anchorGate {
+                await anchorGate.passIfArmed()
+                if Task.isCancelled {
+                    onAnchorCancelled()
+                    throw CancellationError()
+                }
+            }
             guard var current else { throw FakeMarmotRuntimeError.unused }
             guard advancesSequence else { return current }
             let index = current.rows.firstIndex { $0.row.groupIdHex == groupIdHex } ?? 0
