@@ -223,14 +223,22 @@ extension WorkspaceState {
         // list never runs the enrichment that records one — so record it while it is presented.
         // Recorded in one batch, before the rows below read it: one write for the whole snapshot.
         var presentedPeers: [String: RememberedDirectPeer] = [:]
+        var groupIdsToForgetPeer: [String] = []
         for prepared in preparedRows.values {
             let groupIdHex = prepared.row.groupIdHex
             let recorded = rememberedDirectPeer(groupIdHex: groupIdHex, accountId: account.id)
             if let peer = RememberedDirectPeer(presented: prepared, recorded: recorded) {
                 presentedPeers[groupIdHex] = peer
+            } else if recorded != nil, PeerDisplayText.sanitize(prepared.row.groupName) != nil {
+                // Naming a formerly nameless two-person chat turns it into a named group; drop
+                // any remembered peer immediately so clearing the name later cannot resurrect it.
+                groupIdsToForgetPeer.append(groupIdHex)
             }
         }
         rememberDirectPeers(presentedPeers, accountId: account.id)
+        for groupIdHex in groupIdsToForgetPeer {
+            forgetDirectPeer(groupIdHex: groupIdHex, accountId: account.id)
+        }
         let item: (ChatListRowFfi) -> ChatItem = { row in
             guard let prepared = preparedRows[row.groupIdHex] else {
                 return self.baseChatItem(from: row, account: account)

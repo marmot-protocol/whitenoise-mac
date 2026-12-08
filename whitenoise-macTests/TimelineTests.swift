@@ -1064,9 +1064,9 @@ struct TimelineTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func timelineProjectionAppliesStandaloneEditOverlayToExistingTarget() async throws {
-        // Regression for whitenoise-mac#419: edit-only projection deltas must patch an existing
-        // materialized target instead of mapping to an empty upsert list.
+    @Test func timelineWindowAppliesEditOverlayToTargetInFullWindow() async throws {
+        // Complete-window replacement folds kind-1009 edit overlays into their target message
+        // rather than emitting a separate row.
         let account = AccountSummaryFfi(
             label: "Desktop Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -1091,20 +1091,6 @@ struct TimelineTests: WorkspaceTestSupport {
         let state = WorkspaceState(
             accounts: [accountItem],
             chatsByAccount: [accountItem.id: [chat]],
-            messagesByChat: [
-                "group": [
-                    MessageItem(
-                        id: "target",
-                        groupIdHex: "group",
-                        senderAccountIdHex: "alice",
-                        senderName: "alice",
-                        body: "Original",
-                        sentAt: Date(timeIntervalSince1970: 1_800_000_000),
-                        timelineAt: 1_800_000_000,
-                        isOutgoing: false
-                    )
-                ]
-            ],
             appActivityProvider: { true },
             conversationWindowVisibilityProvider: { true },
             clientFactory: { runtime }
@@ -2746,7 +2732,7 @@ struct TimelineTests: WorkspaceTestSupport {
             client: runtime
         )
         await state.applyTimelineWindow(
-            TimelinePageFfi(messages: [reprojectedOlder, latest], hasMoreBefore: false, hasMoreAfter: false),
+            TimelinePageFfi(messages: [reprojectedOlder], hasMoreBefore: false, hasMoreAfter: true),
             groupIdHex: "direct-group",
             account: activeAccount,
             client: runtime

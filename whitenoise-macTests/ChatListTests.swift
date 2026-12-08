@@ -2067,13 +2067,15 @@ struct ChatListTests: WorkspaceTestSupport {
         let state = WorkspaceState(directPeerMemoryStore: store, clientFactory: { runtime })
 
         await state.bootstrap()
-        // The roster fetch is the enrichment pass this test is about, so wait for it rather than
-        // for a title change — with the fix there is no change to observe.
-        let didEnrich = await waitFor { (runtime.groupDetailsCallCounts["book-club"] ?? 0) >= 1 }
-        #expect(didEnrich)
-        // Bounded negative check: the buggy path retitles the row from the peer profile.
-        let didRetitleFromPeer = await waitFor { state.activeChats.first?.title == "Alice Actual" }
-        #expect(!didRetitleFromPeer)
+        let activeAccount = try #require(state.activeAccount)
+        let namedRow = try #require(
+            try await runtime.presentedChatList(accountRef: activeAccount.accountRef, includeArchived: true).rows
+                .first { $0.row.groupIdHex == "book-club" }?.row
+        )
+        // Also run the enrichment pass directly: even with a two-person roster, a named group
+        // must keep its explicit name and never record or keep a direct peer.
+        await state.enrichChatRows([namedRow], account: activeAccount)
+        #expect((runtime.groupDetailsCallCounts["book-club"] ?? 0) >= 1)
 
         let chat = try #require(state.activeChats.first)
         #expect(chat.title == "Book club")

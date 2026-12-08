@@ -409,11 +409,15 @@ extension WorkspaceState {
                     activeAccount: account,
                     client: client
                 )
-                guard
-                    let name = PeerDisplayText.sanitize(peer.displayName),
-                    !name.isEmpty
-                else { continue }
-                let publishedName = peer.publishedDisplayName.flatMap { PeerDisplayText.sanitize($0) }
+                let name: String
+                let publishedName: String?
+                if let sanitizedName = PeerDisplayText.sanitize(peer.displayName), !sanitizedName.isEmpty {
+                    name = sanitizedName
+                    publishedName = peer.publishedDisplayName.flatMap { PeerDisplayText.sanitize($0) }
+                } else {
+                    name = chat.title
+                    publishedName = chat.publishedTitle
+                }
                 guard
                     name != chat.title
                         || publishedName != chat.publishedTitle
