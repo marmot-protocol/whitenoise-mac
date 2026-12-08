@@ -143112,6 +143112,138 @@
           }
         }
       }
+    },
+    "Unsupported ciphersuite" : {
+      "comment" : "A quarantine reason when a stored group uses an MLS ciphersuite not supported by this runtime.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht unterstützte Cipher-Suite"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conjunto de cifrado no compatible"
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salausalgoritmia ei tueta"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suite cryptographique non prise en charge"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suite di cifratura non supportata"
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conjunto de cifras não suportado"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Неподдерживаемый набор шифров"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desteklenmeyen şifre paketi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不支持的加密套件"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "不支援的加密套件"
+          }
+        }
+      }
+    },
+    "This group uses an MLS ciphersuite not supported by this version of White Noise. Reopen with a version that supports it to recover this group." : {
+      "comment" : "Shown instead of a Retry button for a quarantined group whose MLS ciphersuite is not enabled in the current build.",
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Gruppe verwendet eine MLS-Cipher-Suite, die von dieser Version von White Noise nicht unterstützt wird. Öffne sie mit einer Version, die sie unterstützt, um diese Gruppe wiederherzustellen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este grupo usa un conjunto de cifrado MLS no compatible con esta versión de White Noise. Vuelve a abrirlo con una versión compatible para recuperar este grupo."
+          }
+        },
+        "fi" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tämä ryhmä käyttää MLS-salausalgoritmia, jota tämä White Noise -versio ei tue. Palauta ryhmä avaamalla se versiolla, joka tukee sitä."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce groupe utilise une suite cryptographique MLS non prise en charge par cette version de White Noise. Rouvrez-le avec une version compatible pour récupérer ce groupe."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo gruppo utilizza una suite di cifratura MLS non supportata da questa versione di White Noise. Riaprilo con una versione compatibile per ripristinare questo gruppo."
+          }
+        },
+        "pt" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este grupo usa um conjunto de cifras MLS não suportado por esta versão do White Noise. Reabra com uma versão compatível para recuperar este grupo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Эта группа использует набор шифров MLS, не поддерживаемый этой версией White Noise. Откройте её в версии с поддержкой этого набора шифров, чтобы восстановить группу."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu grup, White Noise’un bu sürümünde desteklenmeyen bir MLS şifre paketi kullanıyor. Bu grubu kurtarmak için bunu destekleyen bir sürümle yeniden aç."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此群组使用的 MLS 加密套件不受当前版本的 White Noise 支持。请使用支持该套件的版本重新打开以恢复此群组。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "此群組使用的 MLS 加密套件不受目前版本的 White Noise 支援。請使用支援該套件的版本重新開啟以復原此群組。"
+          }
+        }
+      }
     }
   },
   "version" : "1.1"

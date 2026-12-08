@@ -615,6 +615,7 @@ struct SettingsDevicesStorageRelaysViewTests {
         runtime.quarantinedGroupRecords = [
             AppQuarantinedGroupFfi(groupIdHex: String(repeating: "a", count: 64), reason: .openMlsLoadFailed),
             AppQuarantinedGroupFfi(groupIdHex: String(repeating: "b", count: 64), reason: .rewindRestoreFailed),
+            AppQuarantinedGroupFfi(groupIdHex: String(repeating: "c", count: 64), reason: .unsupportedCiphersuite),
         ]
 
         let workspace = WorkspaceState.preview()
@@ -643,9 +644,10 @@ struct SettingsDevicesStorageRelaysViewTests {
             size: CGSize(width: 760, height: 640)
         )
         defer { quarantinedHost.close() }
-        #expect(await quarantinedHost.settle { quarantinedModel.groups.count == 2 })
+        #expect(await quarantinedHost.settle { quarantinedModel.groups.count == 3 })
         #expect(QuarantinedGroupReason.canRetry(.openMlsLoadFailed))
         #expect(!QuarantinedGroupReason.canRetry(.rewindRestoreFailed))
+        #expect(!QuarantinedGroupReason.canRetry(.unsupportedCiphersuite))
 
         let agentsWithAccount = Self.hostedSize(
             AIAgentsSettingsView(model: .preview())
