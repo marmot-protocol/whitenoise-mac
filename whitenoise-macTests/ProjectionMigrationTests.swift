@@ -942,13 +942,25 @@ struct ProjectionMigrationTests {
 
     /// MarmotKit 0.16.0: only the next account open can restore a failed rewind, and
     /// `retryHydrateQuarantinedGroup` always answers `false` for it, so no Retry is offered.
-    @Test func aRewindRestoreFailureIsNotOfferedARetry() {
+    /// MarmotKit 0.23.0: an unsupported ciphersuite also cannot be retried in-process, and
+    /// needs distinct recovery guidance instead of the restart-only message.
+    @Test func nonRetryableQuarantineReasonsHaveDistinctGuidance() {
         #expect(!QuarantinedGroupReason.canRetry(.rewindRestoreFailed))
+        #expect(!QuarantinedGroupReason.canRetry(.unsupportedCiphersuite))
         #expect(QuarantinedGroupReason.canRetry(.openMlsGroupMissing))
         #expect(QuarantinedGroupReason.canRetry(.groupRecordLoadFailed))
         #expect(
             QuarantinedGroupReason.title(.rewindRestoreFailed)
                 != QuarantinedGroupReason.title(.groupRecordLoadFailed))
+        #expect(
+            QuarantinedGroupReason.title(.unsupportedCiphersuite)
+                != QuarantinedGroupReason.title(.rewindRestoreFailed))
+        #expect(QuarantinedGroupReason.recoveryGuidance(.openMlsGroupMissing) == nil)
+        #expect(QuarantinedGroupReason.recoveryGuidance(.rewindRestoreFailed) != nil)
+        #expect(QuarantinedGroupReason.recoveryGuidance(.unsupportedCiphersuite) != nil)
+        #expect(
+            QuarantinedGroupReason.recoveryGuidance(.unsupportedCiphersuite)
+                != QuarantinedGroupReason.recoveryGuidance(.rewindRestoreFailed))
     }
 
     @Test func blockedUsersSettingsUsesTheScopeOwnedLiveModel() async {

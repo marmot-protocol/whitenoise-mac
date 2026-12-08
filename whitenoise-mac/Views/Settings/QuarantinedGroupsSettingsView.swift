@@ -79,8 +79,8 @@ private struct QuarantinedGroupSettingsRow: View {
                 }
                 .wnSecondaryButtonStyle()
                 .disabled(isRetrying)
-            } else {
-                Text(L10n.string("Quit and reopen White Noise to restore this group."))
+            } else if let guidance = QuarantinedGroupReason.recoveryGuidance(group.reason) {
+                Text(guidance)
                     .font(.subheadline)
                     .foregroundStyle(WNColor.backgroundContentSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -99,14 +99,41 @@ nonisolated enum QuarantinedGroupReason {
         case .groupRecordLoadFailed: L10n.string("Group record load failed")
         case .pendingCommitRecoveryFailed: L10n.string("Pending commit recovery failed")
         case .rewindRestoreFailed: L10n.string("Rewind restore failed")
+        case .unsupportedCiphersuite: L10n.string("Unsupported ciphersuite")
         }
     }
 
     /// MarmotKit 0.16.0: a group whose rewind could not be restored is retried only by the next
-    /// account open. `retryHydrateQuarantinedGroup` always answers `false` for it, so a Retry
-    /// button would do nothing.
+    /// account open. MarmotKit 0.23.0: a group using an unsupported ciphersuite cannot be hydrated
+    /// in-process because the running engine's configured ciphersuites do not change at runtime.
     static func canRetry(_ reason: AppGroupHydrationQuarantineReasonFfi) -> Bool {
-        reason != .rewindRestoreFailed
+        switch reason {
+        case .openMlsLoadFailed,
+            .openMlsGroupMissing,
+            .memberValidationFailed,
+            .groupRecordLoadFailed,
+            .pendingCommitRecoveryFailed:
+            true
+        case .rewindRestoreFailed, .unsupportedCiphersuite:
+            false
+        }
+    }
+
+    static func recoveryGuidance(_ reason: AppGroupHydrationQuarantineReasonFfi) -> String? {
+        switch reason {
+        case .openMlsLoadFailed,
+            .openMlsGroupMissing,
+            .memberValidationFailed,
+            .groupRecordLoadFailed,
+            .pendingCommitRecoveryFailed:
+            nil
+        case .rewindRestoreFailed:
+            L10n.string("Quit and reopen White Noise to restore this group.")
+        case .unsupportedCiphersuite:
+            L10n.string(
+                "This group uses an MLS ciphersuite not supported by this version of White Noise. Reopen with a version that supports it to recover this group."
+            )
+        }
     }
 }
 
