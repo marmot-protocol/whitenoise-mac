@@ -132,6 +132,7 @@ upload the verified `.pkg` with `xcrun altool`.
 | Scope | Name | Purpose |
 | --- | --- | --- |
 | Repo variable | `APPLE_TEAM_ID` | Apple Developer Team ID (`V8U75D7Q49`) |
+| Environment variable (`apple-staging-signing`, `apple-production-signing`; optional) | `ASC_APP_ID` | Numeric App Store Connect Apple ID for that flavor; passed as `altool --apple-id` to skip `list-apps` lookups |
 | Org secret (`marmot-protocol`) | `ASC_API_KEY_P8_BASE64` | Base64-encoded App Store Connect API `.p8` key (Cloud Signing + ASC API) |
 | Org secret (`marmot-protocol`) | `ASC_API_KEY_ID` | App Store Connect API Key ID |
 | Org secret (`marmot-protocol`) | `ASC_API_ISSUER_ID` | App Store Connect API Issuer UUID |

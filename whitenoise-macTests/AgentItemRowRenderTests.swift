@@ -199,20 +199,15 @@ import Vision
     }
 
     private static func centerOfText(_ phrase: String, in rep: NSBitmapImageRep) -> CGPoint? {
-        guard let image = rep.cgImage else { return nil }
         for level in [VNRequestTextRecognitionLevel.accurate, .fast] {
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = level
-            request.usesLanguageCorrection = false
-            try? VNImageRequestHandler(cgImage: image).perform([request])
-            for observation in request.results ?? [] {
+            for observation in DrawnText.observations(in: rep, level: level) {
                 guard let candidate = observation.topCandidates(1).first,
                     let range = candidate.string.range(of: phrase, options: .caseInsensitive)
                 else { continue }
                 let box = (try? candidate.boundingBox(for: range))?.boundingBox ?? observation.boundingBox
                 return CGPoint(
-                    x: box.midX * CGFloat(image.width) / HostedViewWindow.scale,
-                    y: (1 - box.midY) * CGFloat(image.height) / HostedViewWindow.scale
+                    x: box.midX * CGFloat(rep.pixelsWide) / HostedViewWindow.scale,
+                    y: (1 - box.midY) * CGFloat(rep.pixelsHigh) / HostedViewWindow.scale
                 )
             }
         }
