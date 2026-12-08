@@ -1199,8 +1199,6 @@ struct ChatListTests: WorkspaceTestSupport {
         // The memory was per account in storage but only ever read at launch, so a switch fell back
         // to the new account's newest row — and then persisted *that* as the account's last chat,
         // erasing the real one. One hop was enough to make the whole setting look account-blind.
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let first = AccountItem(
             id: "First Account",
@@ -1247,8 +1245,6 @@ struct ChatListTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func accountSwitchWithoutCachedRowsDefersRestorationToTheFreshSnapshot() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let first = AccountItem(
             id: "First Account",
@@ -1290,8 +1286,6 @@ struct ChatListTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func accountSwitchNeverAdoptsAnotherAccountsRememberedChat() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let first = AccountItem(
             id: "First Account",
@@ -1332,8 +1326,6 @@ struct ChatListTests: WorkspaceTestSupport {
         // the group from another device meanwhile never reaches that cache, so the switch reopened
         // the group; the fresh snapshot then filed it under Left, and nothing chose again. The user
         // sat in a departed group's transcript with no row beside it in the Active filter.
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let primary = desktopAccount()
         let secondary = AccountSummaryFfi(
@@ -1427,8 +1419,6 @@ struct ChatListTests: WorkspaceTestSupport {
         // The rail avatar is the way back from Settings, and it picks a conversation for the user —
         // so it needs the same protection as the post-snapshot pass, or a settings-anchored account
         // switch would quietly forget an archived memory on the way out.
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let account = AccountItem(
             id: "Desktop Account",
@@ -1485,8 +1475,6 @@ struct ChatListTests: WorkspaceTestSupport {
         // The rail can be tapped while the account's rows are still whatever was cached earlier in
         // the process. Deciding a memory is dead from that list would destroy it just before the
         // fresh snapshot arrives to honor it.
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let account = AccountItem(
             id: "Desktop Account",

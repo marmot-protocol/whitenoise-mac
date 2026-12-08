@@ -493,12 +493,9 @@ struct SignOutSheetExitTests: WorkspaceTestSupport {
     /// switches straight into it, and that profile's settings load fails. `lastError` is set, yet
     /// the exit went through and the sheet must close.
     @Test func aFailedLoadForTheOnlyProfileLeftStillClosesTheSheet() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount(), Self.backup])
         runtime.notificationSettingsErrorByAccountRef = ["Backup Account": SettingsReadFailed()]
-        UserDefaults.standard.set("Desktop Account", forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         let settings = SettingsWindowCoordinator(workspace: state)
         await state.bootstrap()
@@ -515,12 +512,9 @@ struct SignOutSheetExitTests: WorkspaceTestSupport {
 
     /// A refused sign-out leaves the account signed in, so the sheet stays to show why.
     @Test func aRefusedSignOutKeepsTheSheet() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount(), Self.backup])
         runtime.signOutError = SettingsReadFailed()
-        UserDefaults.standard.set("Desktop Account", forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         let settings = SettingsWindowCoordinator(workspace: state)
         await state.bootstrap()

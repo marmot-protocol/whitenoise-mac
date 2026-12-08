@@ -1646,8 +1646,6 @@ struct GroupsTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func switchingAccountsClearsTheFollowList() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let primary = desktopAccount()
         let secondary = AccountSummaryFfi(
@@ -1679,8 +1677,6 @@ struct GroupsTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func followIsBlockedForEveryLocalAccountNotJustTheActiveOne() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let primary = desktopAccount()
         let secondary = AccountSummaryFfi(
@@ -4313,9 +4309,6 @@ struct GroupsTests: WorkspaceTestSupport {
         )
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount(), second])
         runtime.installGroups([messageGroup()])
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
-        UserDefaults.standard.set("Desktop Account", forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         let chat = try #require(state.activeChats.first)
@@ -4344,9 +4337,6 @@ struct GroupsTests: WorkspaceTestSupport {
     @Test func signingOutTheLastAccountDiscardsPendingDestructiveConfirmations() async throws {
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
         runtime.installGroups([messageGroup()])
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
-        UserDefaults.standard.set("Desktop Account", forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         let chat = try #require(state.activeChats.first)
@@ -5519,7 +5509,6 @@ struct GroupsTests: WorkspaceTestSupport {
         )
         let runtime = FakeMarmotRuntime(accounts: [accountA, accountB])
         runtime.createGroupFailure = MarmotKitError.Publish(details: "relay refused")
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
@@ -5768,7 +5757,6 @@ struct GroupsTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [accountA, accountB])
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()

@@ -173,9 +173,6 @@ struct AccountTests: WorkspaceTestSupport {
     /// two, and it is the active one.
     @MainActor
     @Test func loggingInWithADeactivatedIdentitysKeyReactivatesThatSameRow() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
-
         let signedOut = signedOutBackupAccount()
         // What the core hands back: the *same* account id, no longer signed out.
         let reactivated = AccountSummaryFfi(
@@ -188,8 +185,9 @@ struct AccountTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [signedOut], createdAccount: reactivated)
-        UserDefaults.standard.set(signedOut.label, forKey: WorkspaceState.activeAccountKey)
-        let state = WorkspaceState(clientFactory: { runtime })
+        let preferences = AppPreferencesStore.makeEphemeral()
+        preferences.savedActiveAccountId = signedOut.label
+        let state = WorkspaceState(preferences: preferences, clientFactory: { runtime })
 
         await state.bootstrap()
         // The premise: nothing is signed in, so the app is on the login surface with no chooser.
@@ -606,15 +604,14 @@ struct AccountTests: WorkspaceTestSupport {
     @MainActor
     @Test func resettingToANewInstallClosesTheImprovementsPrompt() async throws {
         let (state, _) = Self.improvementsPromptWorkspace()
-        let legacyKey = "whitenoise.mac.improvementsPromptOfferedAccountIdHexes"
-        UserDefaults.standard.set(["abc"], forKey: legacyKey)
-        defer { UserDefaults.standard.removeObject(forKey: legacyKey) }
+        let legacyKey = AppPreferencesStore.Key.legacyImprovementsPromptOffered
+        state.preferences.defaults.set(["abc"], forKey: legacyKey)
 
         state.isImprovementsPromptPresented = true
         state.resetToNewInstallState(storageRootPath: TestStorageRoot.isolated.resolvedPath())
 
         #expect(!state.isImprovementsPromptPresented)
-        #expect(UserDefaults.standard.object(forKey: legacyKey) == nil)
+        #expect(state.preferences.defaults.object(forKey: legacyKey) == nil)
     }
 
     /// The prompt belongs to the identity that *entered* the session, not to whoever is active by
@@ -982,9 +979,6 @@ struct AccountTests: WorkspaceTestSupport {
         // bringing the runtime online. If start() then threw, the app was left pointed at the
         // new, offline account with no rollback. The switch must not be committed until the
         // runtime is online.
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
-
         let primary = AccountSummaryFfi(
             label: "Primary Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -1000,7 +994,7 @@ struct AccountTests: WorkspaceTestSupport {
         await state.bootstrap()
         #expect(state.phase == .ready)
         #expect(state.activeAccountId == "Primary Account")
-        #expect(UserDefaults.standard.string(forKey: WorkspaceState.activeAccountKey) == "Primary Account")
+        #expect(state.preferences.savedActiveAccountId == "Primary Account")
 
         // Simulate the user sitting on a Settings page for the current account.
         state.selection = .settings(.overview)
@@ -1026,7 +1020,7 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(state.lastError != nil)
         #expect(runtime.startCallCount == 2)
         #expect(state.activeAccountId == "Primary Account")
-        #expect(UserDefaults.standard.string(forKey: WorkspaceState.activeAccountKey) == "Primary Account")
+        #expect(state.preferences.savedActiveAccountId == "Primary Account")
         #expect(state.selection == .settings(.overview))
         #expect(state.phase == .ready)
     }
@@ -1035,9 +1029,6 @@ struct AccountTests: WorkspaceTestSupport {
     @Test func addingSecondAccountViaSignUpWhenRuntimeStartFailsKeepsPriorActiveAccount() async throws {
         // Companion to the login case: the Create Identity add-account path must also defer the
         // active-account switch until the runtime is online. See #333.
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
-
         let primary = AccountSummaryFfi(
             label: "Primary Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -1071,7 +1062,7 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(state.lastError != nil)
         #expect(runtime.startCallCount == 2)
         #expect(state.activeAccountId == "Primary Account")
-        #expect(UserDefaults.standard.string(forKey: WorkspaceState.activeAccountKey) == "Primary Account")
+        #expect(state.preferences.savedActiveAccountId == "Primary Account")
         #expect(state.selection == .settings(.overview))
         #expect(state.phase == .ready)
     }
@@ -1211,8 +1202,6 @@ struct AccountTests: WorkspaceTestSupport {
     /// returned to a blank window would be offering something it cannot do.
     @MainActor
     @Test func onlyAnOnboardingFlowWithAccountsBehindItOffersAWayOut() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let empty = WorkspaceState(clientFactory: { FakeMarmotRuntime(accounts: []) })
         await empty.bootstrap()
@@ -1251,13 +1240,11 @@ struct AccountTests: WorkspaceTestSupport {
     /// thing lost.
     @MainActor
     @Test func bootstrapWithOnlyDeactivatedIdentitiesOpensTheLoginSurface() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
-
         let signedOut = signedOutBackupAccount()
         let runtime = FakeMarmotRuntime(accounts: [signedOut])
-        UserDefaults.standard.set(signedOut.label, forKey: WorkspaceState.activeAccountKey)
-        let state = WorkspaceState(clientFactory: { runtime })
+        let preferences = AppPreferencesStore.makeEphemeral()
+        preferences.savedActiveAccountId = signedOut.label
+        let state = WorkspaceState(preferences: preferences, clientFactory: { runtime })
 
         await state.bootstrap()
 
@@ -1270,7 +1257,7 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(state.signedInAccounts.isEmpty)
         // The stale active-account pointer must not survive: it named an account that cannot
         // drive the UI, and a later launch would restore it.
-        #expect(UserDefaults.standard.string(forKey: WorkspaceState.activeAccountKey) == nil)
+        #expect(preferences.savedActiveAccountId == nil)
     }
 
     /// Signing out the last identity lands where a first launch does.
@@ -1279,12 +1266,9 @@ struct AccountTests: WorkspaceTestSupport {
     /// reactivate the identity whose sign-out the user had just confirmed in Settings.
     @MainActor
     @Test func signingOutTheLastIdentityOpensTheLoginSurface() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let primary = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [primary])
-        UserDefaults.standard.set(primary.label, forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         let account = try #require(state.accounts.first { $0.id == primary.label })
@@ -1306,13 +1290,10 @@ struct AccountTests: WorkspaceTestSupport {
     /// `.ready` with no active account.
     @MainActor
     @Test func removingTheLastSignedInIdentityOpensTheLoginSurface() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let primary = desktopAccount()
         let signedOut = signedOutBackupAccount()
         let runtime = FakeMarmotRuntime(accounts: [primary, signedOut])
-        UserDefaults.standard.set(primary.label, forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         let account = try #require(state.accounts.first { $0.id == primary.label })
@@ -1459,7 +1440,6 @@ struct AccountTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [primary, secondary])
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
@@ -1494,7 +1474,6 @@ struct AccountTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [primary, secondary])
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
@@ -1557,7 +1536,6 @@ struct AccountTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [primary, secondary])
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
@@ -1603,8 +1581,6 @@ struct AccountTests: WorkspaceTestSupport {
     /// `resetActiveAccountUIState()`, which does not clear it.
     @MainActor
     @Test func removingTheActiveAccountClearsTheGIFCache() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let secondary = AccountSummaryFfi(
             label: "Backup Account",
@@ -1616,7 +1592,6 @@ struct AccountTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount(), secondary])
-        UserDefaults.standard.set("Desktop Account", forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         let active = try #require(state.activeAccount)
@@ -1635,9 +1610,6 @@ struct AccountTests: WorkspaceTestSupport {
     /// overview, never on the next profile's deletion page.
     @MainActor
     @Test func deletingTheActiveProfileFromItsPageLeavesThePage() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
-
         let secondary = AccountSummaryFfi(
             label: "Backup Account",
             accountIdHex: "1111111111111111111111111111111111111111111111111111111111111111",
@@ -1648,7 +1620,6 @@ struct AccountTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount(), secondary])
-        UserDefaults.standard.set("Desktop Account", forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         let active = try #require(state.activeAccount)
@@ -1660,7 +1631,7 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(runtime.removedAccountRefs == ["Desktop Account"])
         #expect(state.phase == .ready)
         #expect(state.activeAccountId == "Backup Account")
-        #expect(UserDefaults.standard.string(forKey: WorkspaceState.activeAccountKey) == "Backup Account")
+        #expect(state.preferences.savedActiveAccountId == "Backup Account")
         #expect(state.selection == nil)
         #expect(state.lastError == nil)
     }
@@ -1669,9 +1640,6 @@ struct AccountTests: WorkspaceTestSupport {
     /// iOS. Picking one activates it and lands on the settings the deletion left, not on a chat.
     @MainActor
     @Test func choosingAProfileAfterDeletionActivatesItOnSettings() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
-
         let secondary = AccountSummaryFfi(
             label: "Backup Account",
             accountIdHex: "1111111111111111111111111111111111111111111111111111111111111111",
@@ -1682,7 +1650,6 @@ struct AccountTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount(), secondary, Self.thirdAccount])
-        UserDefaults.standard.set("Desktop Account", forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         let active = try #require(state.activeAccount)
@@ -1693,7 +1660,7 @@ struct AccountTests: WorkspaceTestSupport {
 
         #expect(state.activeAccountId == nil)
         #expect(state.signedInAccounts.map(\.id) == ["Backup Account", "Third Account"])
-        #expect(UserDefaults.standard.string(forKey: WorkspaceState.activeAccountKey) == nil)
+        #expect(state.preferences.savedActiveAccountId == nil)
         #expect(state.selection == nil)
         #expect(router.accountID == nil)
         #expect(router.pendingPage == .overview)
@@ -1705,7 +1672,7 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(router.accountID == "Backup Account")
         #expect(router.page == .overview)
         #expect(router.pendingPage == nil)
-        #expect(UserDefaults.standard.string(forKey: WorkspaceState.activeAccountKey) == "Backup Account")
+        #expect(state.preferences.savedActiveAccountId == "Backup Account")
         #expect(state.selection == nil)
     }
 
@@ -1713,9 +1680,6 @@ struct AccountTests: WorkspaceTestSupport {
     /// chooser rather than to an account nobody picked.
     @MainActor
     @Test func cancellingAddProfileFromTheChooserReturnsToIt() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
-
         let secondary = AccountSummaryFfi(
             label: "Backup Account",
             accountIdHex: "1111111111111111111111111111111111111111111111111111111111111111",
@@ -1726,7 +1690,6 @@ struct AccountTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount(), secondary, Self.thirdAccount])
-        UserDefaults.standard.set("Desktop Account", forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         let active = try #require(state.activeAccount)
@@ -1745,9 +1708,6 @@ struct AccountTests: WorkspaceTestSupport {
     /// The signed-out identity stays on this Mac but is not offered in the chooser.
     @MainActor
     @Test func signingOutTheActiveProfileAsksForTheNextOne() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
-
         let secondary = AccountSummaryFfi(
             label: "Backup Account",
             accountIdHex: "1111111111111111111111111111111111111111111111111111111111111111",
@@ -1758,7 +1718,6 @@ struct AccountTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount(), secondary, Self.thirdAccount])
-        UserDefaults.standard.set("Desktop Account", forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         let active = try #require(state.activeAccount)
@@ -1772,7 +1731,7 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(state.activeAccount == nil)
         #expect(state.signedInAccounts.map(\.id) == ["Backup Account", "Third Account"])
         #expect(state.accounts.first { $0.id == "Desktop Account" }?.signedOut == true)
-        #expect(UserDefaults.standard.string(forKey: WorkspaceState.activeAccountKey) == nil)
+        #expect(state.preferences.savedActiveAccountId == nil)
         #expect(state.selection == nil)
         #expect(state.lastError == nil)
 
@@ -1780,7 +1739,7 @@ struct AccountTests: WorkspaceTestSupport {
         state.selectAccountFromSettings(next)
 
         #expect(state.activeAccountId == "Backup Account")
-        #expect(UserDefaults.standard.string(forKey: WorkspaceState.activeAccountKey) == "Backup Account")
+        #expect(state.preferences.savedActiveAccountId == "Backup Account")
         #expect(state.selection == nil)
     }
 
@@ -1789,9 +1748,6 @@ struct AccountTests: WorkspaceTestSupport {
     /// sign-out left.
     @MainActor
     @Test func signingOutTheActiveProfileWithOneLeftSwitchesToIt() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
-
         let secondary = AccountSummaryFfi(
             label: "Backup Account",
             accountIdHex: "1111111111111111111111111111111111111111111111111111111111111111",
@@ -1802,7 +1758,6 @@ struct AccountTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount(), secondary])
-        UserDefaults.standard.set("Desktop Account", forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         let active = try #require(state.activeAccount)
@@ -1815,7 +1770,7 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(state.activeAccountId == "Backup Account")
         #expect(state.activeAccount?.id == "Backup Account")
         #expect(state.accounts.first { $0.id == "Desktop Account" }?.signedOut == true)
-        #expect(UserDefaults.standard.string(forKey: WorkspaceState.activeAccountKey) == "Backup Account")
+        #expect(state.preferences.savedActiveAccountId == "Backup Account")
         #expect(state.selection == nil)
         #expect(state.lastError == nil)
     }
@@ -1826,9 +1781,6 @@ struct AccountTests: WorkspaceTestSupport {
     @MainActor
     @Test(arguments: [true, false])
     func aSignedOutSurvivorDoesNotTurnTheOnlyProfileLeftIntoAChoice(removes: Bool) async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
-
         let secondary = AccountSummaryFfi(
             label: "Backup Account",
             accountIdHex: "1111111111111111111111111111111111111111111111111111111111111111",
@@ -1842,7 +1794,6 @@ struct AccountTests: WorkspaceTestSupport {
         signedOutThird.signedOut = true
         signedOutThird.running = false
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount(), secondary, signedOutThird])
-        UserDefaults.standard.set("Desktop Account", forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         let active = try #require(state.activeAccount)
@@ -1861,7 +1812,7 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(state.signedInAccounts.map(\.id) == ["Backup Account"])
         #expect(state.accounts.contains { $0.id == "Third Account" && $0.signedOut })
         #expect(state.activeAccountId == "Backup Account")
-        #expect(UserDefaults.standard.string(forKey: WorkspaceState.activeAccountKey) == "Backup Account")
+        #expect(state.preferences.savedActiveAccountId == "Backup Account")
         #expect(state.selection == nil)
         #expect(state.lastError == nil)
     }
@@ -1908,12 +1859,9 @@ struct AccountTests: WorkspaceTestSupport {
         // straight to onboarding, removing the composer that owns the Stop control.
         // It must still run active-conversation teardown so the mic is not left hot
         // and the plaintext scratch recording does not survive sign-out.
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let primary = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [primary])
-        UserDefaults.standard.set(primary.label, forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
@@ -1961,7 +1909,6 @@ struct AccountTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [primary, secondary])
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
@@ -1981,7 +1928,7 @@ struct AccountTests: WorkspaceTestSupport {
         // The active account must never point at the removed identity; recovery must
         // reselect the surviving account.
         #expect(state.activeAccountId == "Desktop Account")
-        #expect(UserDefaults.standard.string(forKey: "whitenoise.mac.activeAccountId") == "Desktop Account")
+        #expect(state.preferences.savedActiveAccountId == "Desktop Account")
         #expect(state.chatsByAccount["Backup Account"] == nil)
     }
 
@@ -2025,7 +1972,6 @@ struct AccountTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [primary, other, backup])
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
@@ -2046,7 +1992,7 @@ struct AccountTests: WorkspaceTestSupport {
         // The user's explicit mid-flight selection must survive: sign-out must not reselect
         // the first signed-in account ("Other Account") over the raced-to "Backup Account".
         #expect(state.activeAccountId == "Backup Account")
-        #expect(UserDefaults.standard.string(forKey: "whitenoise.mac.activeAccountId") == "Backup Account")
+        #expect(state.preferences.savedActiveAccountId == "Backup Account")
     }
 
     @MainActor
@@ -2087,7 +2033,6 @@ struct AccountTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [primary, other, signedOut])
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
@@ -2108,7 +2053,7 @@ struct AccountTests: WorkspaceTestSupport {
         // The user's explicit mid-flight selection must survive: sign-in must not activate
         // the just-signed-in "Backup Account" over the raced-to "Other Account".
         #expect(state.activeAccountId == "Other Account")
-        #expect(UserDefaults.standard.string(forKey: "whitenoise.mac.activeAccountId") == "Other Account")
+        #expect(state.preferences.savedActiveAccountId == "Other Account")
     }
 
     @MainActor
@@ -2143,7 +2088,6 @@ struct AccountTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [primary, signedOut])
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
@@ -2187,7 +2131,6 @@ struct AccountTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [primary, other])
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
@@ -2226,7 +2169,6 @@ struct AccountTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [primary, secondary])
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
@@ -2275,7 +2217,6 @@ struct AccountTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [primary, other, signedOut])
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
@@ -2315,7 +2256,6 @@ struct AccountTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [primary, secondary])
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
@@ -2355,7 +2295,6 @@ struct AccountTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [primary, signedOut])
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
@@ -2406,7 +2345,6 @@ struct AccountTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [primary, secondary, signedOut])
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
@@ -2452,7 +2390,6 @@ struct AccountTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [primary, secondary])
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
@@ -2482,7 +2419,6 @@ struct AccountTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [primary])
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
@@ -2497,7 +2433,7 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(state.activeAccountId == nil)
         #expect(state.selection == nil)
         #expect(!state.showsMessengerChrome)
-        #expect(UserDefaults.standard.string(forKey: "whitenoise.mac.activeAccountId") == nil)
+        #expect(state.preferences.savedActiveAccountId == nil)
     }
 
     @MainActor
@@ -2520,10 +2456,6 @@ struct AccountTests: WorkspaceTestSupport {
         let store = PinnedChatFileStore(directoryURL: directory)
         try store.write(["group"], forAccountId: primary.label)
         try store.write(["other-group"], forAccountId: secondary.label)
-
-        let previousActiveAccount = UserDefaults.standard.object(forKey: "whitenoise.mac.activeAccountId")
-        defer { restoreDefault(previousActiveAccount, forKey: "whitenoise.mac.activeAccountId") }
-        UserDefaults.standard.set(primary.label, forKey: "whitenoise.mac.activeAccountId")
 
         let state = WorkspaceState(pinnedChatStore: store, clientFactory: { runtime })
         await state.bootstrap()
@@ -2571,10 +2503,6 @@ struct AccountTests: WorkspaceTestSupport {
         try store.write([contact: "Mum"], forOwnerAccountIdHex: primary.accountIdHex)
         try store.write([contact: "Landlord"], forOwnerAccountIdHex: secondary.accountIdHex)
 
-        let previousActiveAccount = UserDefaults.standard.object(forKey: "whitenoise.mac.activeAccountId")
-        defer { restoreDefault(previousActiveAccount, forKey: "whitenoise.mac.activeAccountId") }
-        UserDefaults.standard.set(primary.label, forKey: "whitenoise.mac.activeAccountId")
-
         let state = WorkspaceState(contactNicknameStore: store, clientFactory: { runtime })
         await state.bootstrap()
 
@@ -2605,9 +2533,6 @@ struct AccountTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func failedDeleteAllDataRestartsReadySessionListenersAndReloadsSelectedChat() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: "whitenoise.mac.activeAccountId")
-        defer { restoreDefault(previousActiveAccount, forKey: "whitenoise.mac.activeAccountId") }
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
 
         let account = AccountSummaryFfi(
             label: "Desktop Account",
@@ -3405,7 +3330,6 @@ struct AccountTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func tappingTheActiveAccountAvatarKeepsTheLoadedSessionAndItsProjection() async throws {
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
         runtime.installGroup(messageGroup())
         let state = WorkspaceState(clientFactory: { runtime })
@@ -3437,9 +3361,6 @@ struct AccountTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func notificationResponseAccountSwitchClearsPeerProfileFFICache() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: "whitenoise.mac.activeAccountId")
-        defer { restoreDefault(previousActiveAccount, forKey: "whitenoise.mac.activeAccountId") }
-        UserDefaults.standard.removeObject(forKey: "whitenoise.mac.activeAccountId")
 
         let primary = AccountSummaryFfi(
             label: "primary-account",
@@ -3555,9 +3476,6 @@ struct AccountTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func notificationResponseForActiveAccountAllowsUnsyncedGroupBeforeReload() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: "whitenoise.mac.activeAccountId")
-        defer { restoreDefault(previousActiveAccount, forKey: "whitenoise.mac.activeAccountId") }
-        UserDefaults.standard.removeObject(forKey: "whitenoise.mac.activeAccountId")
 
         let account = AccountSummaryFfi(
             label: "primary-account",
@@ -3610,9 +3528,6 @@ struct AccountTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func notificationResponseForUnresolvableAccountDoesNotSelectForeignGroup() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: "whitenoise.mac.activeAccountId")
-        defer { restoreDefault(previousActiveAccount, forKey: "whitenoise.mac.activeAccountId") }
-        UserDefaults.standard.removeObject(forKey: "whitenoise.mac.activeAccountId")
 
         let account = AccountSummaryFfi(
             label: "primary-account",
@@ -3662,9 +3577,6 @@ struct AccountTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func notificationResponseForSignedOutAccountDoesNotSwitchOrSelectForeignGroup() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: "whitenoise.mac.activeAccountId")
-        defer { restoreDefault(previousActiveAccount, forKey: "whitenoise.mac.activeAccountId") }
-        UserDefaults.standard.removeObject(forKey: "whitenoise.mac.activeAccountId")
 
         let primary = AccountSummaryFfi(
             label: "primary-account",

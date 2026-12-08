@@ -30,11 +30,15 @@ struct AppLaunchConfiguration {
     func makeWorkspace() -> WorkspaceState {
         #if DEBUG
             if let uiFixtureName {
-                return WorkspaceState.uiFixture(named: uiFixtureName)
+                let workspace = WorkspaceState.uiFixture(named: uiFixtureName)
+                AppLanguage.setDefaults(workspace.preferences.defaults)
+                return workspace
             }
         #endif
 
-        return WorkspaceState()
+        let workspace = WorkspaceState()
+        AppLanguage.setDefaults(workspace.preferences.defaults)
+        return workspace
     }
 
     private static func fixtureName(arguments: [String], environment: [String: String]) -> String? {

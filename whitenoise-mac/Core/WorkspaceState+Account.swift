@@ -194,7 +194,7 @@ extension WorkspaceState {
         clearEnteredLoginIdentity()
         activeAccountId = account.id
         invalidateNotificationSettingsOperations()
-        UserDefaults.standard.set(account.id, forKey: Self.activeAccountKey)
+        preferences.savedActiveAccountId = account.id
         chatListFilter = .active
         archivingChatId = nil
         // Destructive-action dialogs name a group id, which is only meaningful for the account that
@@ -755,7 +755,7 @@ extension WorkspaceState {
             if signedInAccounts.isEmpty {
                 activeAccountId = nil
                 invalidateNotificationSettingsOperations()
-                UserDefaults.standard.removeObject(forKey: Self.activeAccountKey)
+                preferences.savedActiveAccountId = nil
                 selection = nil
                 authenticationMode = .landing
                 clearEnteredLoginIdentity()
@@ -788,7 +788,7 @@ extension WorkspaceState {
                 }
                 activeAccountId = nil
                 invalidateNotificationSettingsOperations()
-                UserDefaults.standard.removeObject(forKey: Self.activeAccountKey)
+                preferences.savedActiveAccountId = nil
                 notificationSettings = .defaults
                 selection = nil
                 if postSettingsHandoff {
@@ -816,7 +816,7 @@ extension WorkspaceState {
                     // main window without popping Settings open, and clear any stale active id.
                     activeAccountId = nil
                     invalidateNotificationSettingsOperations()
-                    UserDefaults.standard.removeObject(forKey: Self.activeAccountKey)
+                    preferences.savedActiveAccountId = nil
                     notificationSettings = .defaults
                     selection = nil
                 }
@@ -1086,11 +1086,7 @@ extension WorkspaceState {
         }
         activeAccountId = accounts.first(where: { !$0.signedOut })?.id
         invalidateNotificationSettingsOperations()
-        if let activeAccountId {
-            UserDefaults.standard.set(activeAccountId, forKey: Self.activeAccountKey)
-        } else {
-            UserDefaults.standard.removeObject(forKey: Self.activeAccountKey)
-        }
+        preferences.savedActiveAccountId = activeAccountId
     }
 
     /// Refresh public profile metadata after the local account snapshot is usable.
@@ -1149,7 +1145,7 @@ extension WorkspaceState {
             peerProfileFFICache.removeAll()
             clearPeerProfileRefreshState()
         }
-        UserDefaults.standard.set(preferredAccount.id, forKey: Self.activeAccountKey)
+        preferences.savedActiveAccountId = preferredAccount.id
         invalidateSidebarMessageSearch(clearQuery: true)
         clearAllComposerDrafts()
         selection = nil
@@ -1195,7 +1191,7 @@ extension WorkspaceState {
         RemoteGIFLoadingPreference.shared.reset()
         StickerLoadingPreference.shared.reset()
         DictationPreference.shared.reset()
-        StickerDefaultPackLedger().reset()
+        StickerDefaultPackLedger(defaults: preferences.defaults).reset()
         LinkPreviewPreference.shared.reset()
         LinkPreviewLoader.shared.clearCache()
         settingsLoadTask?.cancel()
@@ -1217,7 +1213,7 @@ extension WorkspaceState {
         dismissImprovementsPrompt()
         // The per-identity "offered" list shipped through v2026.11.16 and is no longer read; MarmotKit's
         // receipt replaced it. An erased Mac keeps none of it.
-        UserDefaults.standard.removeObject(forKey: "whitenoise.mac.improvementsPromptOfferedAccountIdHexes")
+        preferences.clearLegacyImprovementsPromptOffered()
         isRefreshing = false
         isSending = false
         authenticationMode = .landing
@@ -1239,7 +1235,7 @@ extension WorkspaceState {
         lastConfirmedReadMarkers = [:]
         deliveredNotificationKeys = []
         deliveredNotificationKeyOrder = []
-        UserDefaults.standard.removeObject(forKey: Self.activeAccountKey)
+        preferences.savedActiveAccountId = nil
         phase = .onboarding
     }
 

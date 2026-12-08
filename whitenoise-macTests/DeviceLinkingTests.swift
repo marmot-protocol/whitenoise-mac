@@ -1241,7 +1241,6 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
             localSigning: true, externalSigning: false, signedOut: false, running: true, unlinked: false)
         let runtime = FakeMarmotRuntime(accounts: [desktop, backup])
         runtime.installGroup(messageGroup())
-        UserDefaults.standard.set(desktop.label, forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         #expect(state.activeAccountId == desktop.label)
@@ -1287,7 +1286,6 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
             accountIdHex: "1111111111111111111111111111111111111111111111111111111111111111",
             localSigning: true, externalSigning: false, signedOut: false, running: true, unlinked: false)
         let runtime = FakeMarmotRuntime(accounts: [desktop, backup])
-        UserDefaults.standard.set(desktop.label, forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         let backupItem = try #require(state.accounts.first { $0.id == backup.label })
@@ -1323,7 +1321,6 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
             accountIdHex: "1111111111111111111111111111111111111111111111111111111111111111",
             localSigning: true, externalSigning: false, signedOut: false, running: true, unlinked: false)
         let runtime = FakeMarmotRuntime(accounts: [desktop, backup])
-        UserDefaults.standard.set(desktop.label, forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         #expect(state.activeAccountId == desktop.label)
@@ -1355,7 +1352,6 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
                 localSigning: true, externalSigning: false, signedOut: false, running: true, unlinked: false)
         }
         let runtime = FakeMarmotRuntime(accounts: [desktop] + others)
-        UserDefaults.standard.set(desktop.label, forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         #expect(state.activeAccountId == desktop.label)
@@ -1380,7 +1376,6 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
             localSigning: true, externalSigning: false, signedOut: false, running: true, unlinked: false)
         let runtime = FakeMarmotRuntime(accounts: [desktop, backup])
         runtime.installGroup(messageGroup())
-        UserDefaults.standard.set(desktop.label, forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         #expect(state.activeAccountId == desktop.label)
@@ -1405,7 +1400,6 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
             localSigning: true, externalSigning: false, signedOut: false, running: true, unlinked: false)
         let runtime = FakeMarmotRuntime(accounts: [desktop, backup])
         runtime.installGroup(messageGroup())
-        UserDefaults.standard.set(desktop.label, forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         #expect(!state.activeChats.isEmpty)
@@ -1429,7 +1423,6 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
     private func twoProfiles() async -> (FakeMarmotRuntime, WorkspaceState) {
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount(), Self.backupSummary])
         runtime.installGroup(messageGroup())
-        UserDefaults.standard.set(desktopAccount().label, forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         return (runtime, state)
@@ -1808,7 +1801,6 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
         runtime.deviceGroupsEnabled = true
         runtime.notificationSettings = notificationSettings(for: desktop, localEnabled: true)
         let notifications = FakeLocalNotificationCenter(status: .authorized)
-        UserDefaults.standard.set(desktop.label, forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(
             localNotificationCenter: notifications,
             appActivityProvider: { false },
@@ -1832,8 +1824,6 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
     /// Issue #1094: when another device removes this Mac, its alerts leave Notification Center and
     /// other accounts' stay.
     @Test func liveUnlinkWithdrawsOnlyTheUnlinkedAccountsNotifications() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
         let (runtime, state, notifications) = await unlinkHarness()
         let desktopId = desktopAccount().accountIdHex.lowercased()
         let monitor = DeviceUnlinkMonitor()
@@ -1856,8 +1846,6 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
     /// profile on screen and for a background one, including one an unrelated reload saw first.
     @Test(arguments: [false, true])
     func missedUnlinkIsWithdrawnOnRefresh(ofBackgroundAccount background: Bool) async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
         let (runtime, state, notifications) = await unlinkHarness()
         let unlinked = background ? Self.backupSummary : desktopAccount()
 
@@ -1900,8 +1888,6 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
     /// Issue #1094: a sign-out that fails after the unlink (an unreadable account list) still
     /// withdraws the account's notifications.
     @Test func unlinkWithdrawsNotificationsEvenWhenTeardownFails() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
         let (runtime, state, notifications) = await unlinkHarness()
 
         runtime.unlinkFromAnotherDevice(accountRef: desktopAccount().label)
@@ -1915,8 +1901,6 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
     /// deleted, is never posted.
     @Test(arguments: [false, true])
     func notificationInPreparationIsDroppedOnUnlink(thenDeleted: Bool) async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
         let (runtime, state, notifications) = await unlinkHarness()
         let desktop = desktopAccount()
         runtime.notificationSettingsGateEnabled = true
@@ -1942,8 +1926,6 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
     /// Issue #1094: an alert whose post was already under way when the unlink landed is withdrawn
     /// by its own identifier once the post returns, delivered or not.
     @Test func notificationPostedDuringUnlinkIsWithdrawnByIdentifier() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
         let (runtime, state, notifications) = await unlinkHarness()
         let desktop = desktopAccount()
         notifications.postGateEnabled = true
@@ -1984,8 +1966,6 @@ struct DeviceUnlinkMonitorTests: WorkspaceTestSupport {
     /// Issue #1094: deleting an unlinked profile before any refresh swept it withdraws its alerts:
     /// once it is gone, no later sweep can find it.
     @Test func deletingAnUnlinkedAccountWithdrawsItsNotifications() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
         let (runtime, state, notifications) = await unlinkHarness()
 
         runtime.unlinkFromAnotherDevice(accountRef: Self.backupSummary.label)
@@ -2585,8 +2565,6 @@ struct ProfileLinkRequestsMonitorTests: WorkspaceTestSupport {
     /// Regression for PR #1204 review: switching active account from A to B while A's security-state
     /// read is suspended must not drop A's notification when A's `AccountScope` is torn down.
     @Test func accountSwitchDuringSuspendedSecurityReadStillDeliversOriginatingAccountNotification() async throws {
-        let previousActive = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActive, forKey: WorkspaceState.activeAccountKey) }
 
         let accountA = AccountSummaryFfi(
             label: "Account A",
@@ -2606,7 +2584,6 @@ struct ProfileLinkRequestsMonitorTests: WorkspaceTestSupport {
             running: true,
             unlinked: false
         )
-        UserDefaults.standard.set(accountA.label, forKey: WorkspaceState.activeAccountKey)
 
         let runtime = FakeMarmotRuntime(accounts: [accountA, accountB])
         runtime.deviceGroupsEnabled = true
@@ -2683,7 +2660,6 @@ struct ProfileLinkRequestsMonitorTests: WorkspaceTestSupport {
 }
 
 @MainActor
-@Suite(.serialized)
 struct DeviceSecurityNotificationDeliveryTests: WorkspaceTestSupport {
     private static let accountA = AccountSummaryFfi(
         label: "Account A",
@@ -2743,10 +2719,6 @@ struct DeviceSecurityNotificationDeliveryTests: WorkspaceTestSupport {
     /// still holds A's snapshot until async reload finishes. Security notifications must always read
     /// the originating account's authoritative FFI settings instead of `workspace.notificationSettings`.
     @Test func usesAuthoritativePerAccountNotificationSettingsDuringAccountSwitch() async throws {
-        let previousActive = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActive, forKey: WorkspaceState.activeAccountKey) }
-        UserDefaults.standard.set(Self.accountA.label, forKey: WorkspaceState.activeAccountKey)
-
         let (runtime, workspace, notifications) = await makeWorkspace()
         runtime.installNotificationSettings(
             accountRef: Self.accountA.label,
@@ -2794,10 +2766,6 @@ struct DeviceSecurityNotificationDeliveryTests: WorkspaceTestSupport {
     }
 
     @Test func suppressesOrWithdrawsSecurityNotificationOnUnlinkSignOutAndRemovalMidFlight() async throws {
-        let previousActive = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActive, forKey: WorkspaceState.activeAccountKey) }
-        UserDefaults.standard.set(Self.accountA.label, forKey: WorkspaceState.activeAccountKey)
-
         // 1. Account unlinked while reading notificationSettings -> never posted.
         do {
             let (runtime, workspace, notifications) = await makeWorkspace()
@@ -2872,10 +2840,6 @@ struct DeviceSecurityNotificationDeliveryTests: WorkspaceTestSupport {
     }
 
     @Test func deduplicatesConcurrentInFlightDeliveryAndSharesNoticeStoreAcrossSession() async throws {
-        let previousActive = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActive, forKey: WorkspaceState.activeAccountKey) }
-        UserDefaults.standard.set(Self.accountA.label, forKey: WorkspaceState.activeAccountKey)
-
         let (runtime, workspace, notifications) = await makeWorkspace()
         runtime.installNotificationSettings(
             accountRef: Self.accountA.label,

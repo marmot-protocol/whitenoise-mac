@@ -222,7 +222,6 @@ struct DeleteProfileRemovalTests: WorkspaceTestSupport {
 
     /// A workspace signed in to the desktop account and a backup, with the desktop one active.
     private func signedInWorkspace(_ runtime: FakeMarmotRuntime) async throws -> (WorkspaceState, AccountItem) {
-        UserDefaults.standard.set("Desktop Account", forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         let active = try #require(state.activeAccount)
@@ -233,8 +232,6 @@ struct DeleteProfileRemovalTests: WorkspaceTestSupport {
     /// A signed-in account is removed through MDK's sign-out-and-wipe, so linked devices take it out
     /// of their chats, and what that left undone reaches the shell's report.
     @Test func aSignedInAccountIsWipedAndItsReportShown() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount(), Self.backup])
         runtime.wipeOutcome.siblingsNotReached = true
@@ -251,8 +248,6 @@ struct DeleteProfileRemovalTests: WorkspaceTestSupport {
     /// An account the user signed out has nothing to tell the network: it is removed locally, and
     /// there is no report. (One another device unlinked goes through MDK's wipe instead.)
     @Test func aSignedOutAccountIsRemovedLocally() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         var signedOut = Self.backup
         signedOut.signedOut = true
@@ -297,8 +292,6 @@ struct DeleteProfileRemovalTests: WorkspaceTestSupport {
     /// and its settings then failed to load. That failure is the backup's, not the deletion's: the page
     /// reported success, and the error stays where the backup's settings page will show it.
     @Test func aFailedLoadForTheNextAccountIsNotAFailedDeletion() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount(), Self.backup])
         runtime.notificationSettingsErrorByAccountRef = ["Backup Account": SettingsReadFailed()]
@@ -317,8 +310,6 @@ struct DeleteProfileRemovalTests: WorkspaceTestSupport {
     /// The core refused and the account is still here: the page is told why, and the message moves
     /// off Settings' error channel so the page's scaffold does not draw it a second time.
     @Test func aRefusedRemovalIsReportedToThePageOnly() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount(), Self.backup])
         runtime.removeAccountError = RemovalRefused()
@@ -335,8 +326,6 @@ struct DeleteProfileRemovalTests: WorkspaceTestSupport {
     /// Another account change holds the gate, so nothing ran and nothing said why. The page still
     /// hears that the deletion did not happen, rather than that it did.
     @Test func aHeldGateIsASilentFailureNotASuccess() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount(), Self.backup])
         let (state, active) = try await signedInWorkspace(runtime)

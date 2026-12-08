@@ -7885,16 +7885,7 @@ struct TimelineTests: WorkspaceTestSupport {
             .appendingPathComponent("whitenoise-hidden-message-tests-\(UUID().uuidString)", isDirectory: true)
         let hiddenMessageStore = HiddenMessageFileStore(directoryURL: directory)
         defer { try? FileManager.default.removeItem(at: directory) }
-        // Snapshot the shared defaults so the test never wipes real hidden-message state.
         let hiddenDefaultsKey = WorkspaceState.hiddenMessagesDefaultsKey
-        let priorHidden = UserDefaults.standard.dictionary(forKey: hiddenDefaultsKey)
-        defer {
-            if let priorHidden {
-                UserDefaults.standard.set(priorHidden, forKey: hiddenDefaultsKey)
-            } else {
-                UserDefaults.standard.removeObject(forKey: hiddenDefaultsKey)
-            }
-        }
         let state = WorkspaceState(hiddenMessageStore: hiddenMessageStore, clientFactory: { runtime })
         state.clearAllHiddenMessages()
         let message = MessageItem(
@@ -7927,7 +7918,7 @@ struct TimelineTests: WorkspaceTestSupport {
                 HiddenMessageScope(accountId: accountId, groupIdHex: chat.id)
             ] == [message.id]
         )
-        #expect(UserDefaults.standard.object(forKey: hiddenDefaultsKey) == nil)
+        #expect(state.preferences.defaults.object(forKey: hiddenDefaultsKey) == nil)
     }
 
     @MainActor
@@ -7940,26 +7931,23 @@ struct TimelineTests: WorkspaceTestSupport {
         defer { try? FileManager.default.removeItem(at: directory) }
 
         let hiddenDefaultsKey = WorkspaceState.hiddenMessagesDefaultsKey
-        let priorHidden = UserDefaults.standard.dictionary(forKey: hiddenDefaultsKey)
-        defer {
-            if let priorHidden {
-                UserDefaults.standard.set(priorHidden, forKey: hiddenDefaultsKey)
-            } else {
-                UserDefaults.standard.removeObject(forKey: hiddenDefaultsKey)
-            }
-        }
+        let preferences = AppPreferencesStore.makeEphemeral()
         let scope = HiddenMessageScope(accountId: account.accountIdHex, groupIdHex: "group")
-        UserDefaults.standard.set(
+        preferences.defaults.set(
             ["\(scope.accountId)\u{1F}\(scope.groupIdHex)": ["legacy-hidden"]],
             forKey: hiddenDefaultsKey
         )
 
-        let state = WorkspaceState(hiddenMessageStore: hiddenMessageStore, clientFactory: { runtime })
+        let state = WorkspaceState(
+            preferences: preferences,
+            hiddenMessageStore: hiddenMessageStore,
+            clientFactory: { runtime }
+        )
         await state.bootstrap()
 
         #expect(state.hiddenMessageIds(accountId: scope.accountId, groupIdHex: scope.groupIdHex) == ["legacy-hidden"])
         #expect(try hiddenMessageStore.loadAll()[scope] == ["legacy-hidden"])
-        #expect(UserDefaults.standard.object(forKey: hiddenDefaultsKey) == nil)
+        #expect(preferences.defaults.object(forKey: hiddenDefaultsKey) == nil)
     }
 
     @MainActor

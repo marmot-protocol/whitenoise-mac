@@ -46,7 +46,8 @@ nonisolated enum AppLanguage: String, CaseIterable, Identifiable {
     // The generation token prevents a cache-miss resolver from publishing a stale
     // `UserDefaults` read if `refreshCachedLocale()` updates the preference while
     // resolution happens outside the lock.
-    private struct LocaleCache {
+    private struct LocaleCache: @unchecked Sendable {
+        var defaults: UserDefaults = .standard
         var locale: Locale?
         var twelveHourLocale: Locale?
         var generation: UInt64 = 0
@@ -150,6 +151,30 @@ nonisolated enum AppLanguage: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Replaces the `UserDefaults` domain that `currentLocale` reads the saved language from,
+    /// and refreshes the cached locale and localized bundle. Returns the previous domain.
+    @discardableResult
+    static func setDefaults(_ defaults: UserDefaults) -> UserDefaults {
+        let previous = cachedLocale.withLock { cache -> UserDefaults in
+            let old = cache.defaults
+            cache.defaults = defaults
+            cache.generation &+= 1
+            cache.locale = nil
+            cache.twelveHourLocale = nil
+            return old
+        }
+        refreshCachedLocale()
+        return previous
+    }
+
+    /// Recompute the cached locale only when `defaults` is the active domain `AppLanguage` reads
+    /// from, so isolated workspaces do not clobber the process-wide locale cache.
+    static func refreshCachedLocale(ifUsing defaults: UserDefaults) {
+        let matches = cachedLocale.withLock { $0.defaults === defaults }
+        guard matches else { return }
+        refreshCachedLocale()
+    }
+
     /// Recompute the cached locale from the stored language preference. Call this
     /// whenever the preference changes so `currentLocale` remains an
     /// allocation-free in-memory read in the common case. Also invalidates
@@ -174,13 +199,22 @@ nonisolated enum AppLanguage: String, CaseIterable, Identifiable {
     }
 
     private static func resolvedLocaleFromDefaults() -> Locale {
-        let rawValue = UserDefaults.standard.string(forKey: storageKey)
+        let defaults = cachedLocale.withLock { $0.defaults }
+        return resolvedLocale(in: defaults)
+    }
+
+    static func resolvedLocale(in defaults: UserDefaults) -> Locale {
+        let rawValue = defaults.string(forKey: storageKey)
         let language = resolved(rawValue: rawValue)
         return language.locale ?? systemLocale()
     }
 
     private static func systemLocale() -> Locale {
         systemLocaleOverride ?? .autoupdatingCurrent
+    }
+
+    static func currentSystemLocale() -> Locale {
+        systemLocale()
     }
 
     static func currentSystemLocaleIdentifier() -> String {

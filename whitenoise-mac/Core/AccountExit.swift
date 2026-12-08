@@ -179,7 +179,7 @@ enum AccountExit {
             // `accounts` lists first. The shell retains the Settings destination for the chooser.
             workspace.activeAccountId = nil
             workspace.invalidateNotificationSettingsOperations()
-            UserDefaults.standard.removeObject(forKey: WorkspaceState.activeAccountKey)
+            workspace.preferences.savedActiveAccountId = nil
             workspace.notificationSettings = .defaults
             workspace.selection = nil
             if postSettingsHandoff {
@@ -194,7 +194,7 @@ enum AccountExit {
             // on login, so this identity's chats are still waiting behind its key.
             workspace.activeAccountId = nil
             workspace.invalidateNotificationSettingsOperations()
-            UserDefaults.standard.removeObject(forKey: WorkspaceState.activeAccountKey)
+            workspace.preferences.savedActiveAccountId = nil
             workspace.selection = nil
             workspace.authenticationMode = .landing
             workspace.clearEnteredLoginIdentity()

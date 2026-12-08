@@ -529,9 +529,6 @@ struct SettingsTests: WorkspaceTestSupport {
     /// off from a second window would otherwise leave a reader on a page nothing routes to.
     @MainActor
     @Test func turningDeveloperModeOffLeavesTheKeyPackagesPage() async throws {
-        let defaults = UserDefaults.standard
-        let previousDeveloperMode = defaults.object(forKey: "whitenoise.mac.developerMode")
-        defer { restoreDefault(previousDeveloperMode, forKey: "whitenoise.mac.developerMode") }
 
         let state = WorkspaceState.preview()
         let router = SettingsWindowCoordinator(workspace: state)
@@ -561,8 +558,6 @@ struct SettingsTests: WorkspaceTestSupport {
     /// straight into it on that overview rather than asking the user to pick from a single row.
     @MainActor
     @Test func signingOutTheActiveAccountFromAChatLandsOnTheSettingsOverview() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let primary = desktopAccount()
         let secondary = AccountSummaryFfi(
@@ -576,7 +571,6 @@ struct SettingsTests: WorkspaceTestSupport {
         )
         let runtime = FakeMarmotRuntime(accounts: [primary, secondary])
         runtime.installGroup(messageGroup())
-        UserDefaults.standard.set(primary.label, forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
@@ -650,13 +644,6 @@ struct SettingsTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func streamingDebugRequiresDeveloperMode() async throws {
-        let defaults = UserDefaults.standard
-        let previousDeveloperMode = defaults.object(forKey: "whitenoise.mac.developerMode")
-        let previousStreamingDebugMode = defaults.object(forKey: "whitenoise.mac.streamingDebugMode")
-        defer {
-            restoreDefault(previousDeveloperMode, forKey: "whitenoise.mac.developerMode")
-            restoreDefault(previousStreamingDebugMode, forKey: "whitenoise.mac.streamingDebugMode")
-        }
 
         let state = WorkspaceState.preview()
         state.developerMode = false
@@ -1032,7 +1019,6 @@ struct SettingsTests: WorkspaceTestSupport {
             accountRef: "Backup Account",
             settings: notificationSettings(for: accountB, localEnabled: false)
         )
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
         let state = WorkspaceState(
             localNotificationCenter: FakeLocalNotificationCenter(status: .authorized),
             clientFactory: { runtime }
@@ -1065,8 +1051,6 @@ struct SettingsTests: WorkspaceTestSupport {
     @Test func staleNotificationSettingsLoadDoesNotClobberReenteredAccountSettings() async throws {
         // A monotonic notification-settings generation closes the A→B→A hole that an id-only stale
         // guard leaves open: the older A read must not overwrite a newer A snapshot after re-entry.
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
         let accountA = AccountSummaryFfi(
             label: "Desktop Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -1094,7 +1078,6 @@ struct SettingsTests: WorkspaceTestSupport {
             accountRef: "Backup Account",
             settings: notificationSettings(for: accountB, localEnabled: false)
         )
-        UserDefaults.standard.set("Desktop Account", forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(
             localNotificationCenter: FakeLocalNotificationCenter(status: .authorized),
             clientFactory: { runtime }
@@ -1160,7 +1143,6 @@ struct SettingsTests: WorkspaceTestSupport {
             accountRef: "Backup Account",
             settings: notificationSettings(for: accountB, localEnabled: false)
         )
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
         let state = WorkspaceState(
             localNotificationCenter: FakeLocalNotificationCenter(status: .authorized),
             clientFactory: { runtime }
@@ -1194,8 +1176,6 @@ struct SettingsTests: WorkspaceTestSupport {
     @Test func staleLocalNotificationToggleDoesNotClobberReenteredAccountSettings() async throws {
         // The stale toggle returns an older A snapshot after the user has switched A→B→A and loaded
         // a newer A snapshot. The generation guard must keep the newer A value.
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
         let accountA = AccountSummaryFfi(
             label: "Desktop Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -1223,7 +1203,6 @@ struct SettingsTests: WorkspaceTestSupport {
             accountRef: "Backup Account",
             settings: notificationSettings(for: accountB, localEnabled: false)
         )
-        UserDefaults.standard.set("Desktop Account", forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(
             localNotificationCenter: FakeLocalNotificationCenter(status: .authorized),
             clientFactory: { runtime }
@@ -1263,8 +1242,6 @@ struct SettingsTests: WorkspaceTestSupport {
     @Test func staleLocalNotificationPermissionRequestDoesNotPublishAuthorizationAfterSwitch() async throws {
         // If account A is waiting on the macOS permission sheet and the user switches accounts, the
         // eventual permission result must not update the now-current account's UI snapshot.
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
         let accountA = AccountSummaryFfi(
             label: "Desktop Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -1292,7 +1269,6 @@ struct SettingsTests: WorkspaceTestSupport {
             accountRef: "Backup Account",
             settings: notificationSettings(for: accountB, localEnabled: false)
         )
-        UserDefaults.standard.set("Desktop Account", forKey: WorkspaceState.activeAccountKey)
         let notificationCenter = FakeLocalNotificationCenter(
             status: .notDetermined,
             requestedStatus: .authorized
@@ -1497,9 +1473,6 @@ struct SettingsTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func observabilityRuntimeConfigurationSkipsUnchangedRequests() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: "whitenoise.mac.activeAccountId")
-        defer { restoreDefault(previousActiveAccount, forKey: "whitenoise.mac.activeAccountId") }
-        UserDefaults.standard.removeObject(forKey: "whitenoise.mac.activeAccountId")
 
         let primary = AccountSummaryFfi(
             label: "primary-account",
@@ -1585,9 +1558,6 @@ struct SettingsTests: WorkspaceTestSupport {
     /// launch; and a destination the core rejects must not take the rest of startup down with it.
     @MainActor
     @Test func aRejectedAuditDestinationDoesNotBlockObservabilityStartup() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: "whitenoise.mac.activeAccountId")
-        defer { restoreDefault(previousActiveAccount, forKey: "whitenoise.mac.activeAccountId") }
-        UserDefaults.standard.removeObject(forKey: "whitenoise.mac.activeAccountId")
 
         let account = AccountSummaryFfi(
             label: "primary-account",
@@ -1999,8 +1969,6 @@ struct SettingsTests: WorkspaceTestSupport {
         // record of what is filed away — is maintained for the active account alone. A background
         // account's archive state therefore has to come from the core, or archived chats on every
         // account but the open one keep interrupting.
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
         let accountA = desktopAccount()
         let accountB = AccountSummaryFfi(
             label: "Backup Account",
@@ -2020,7 +1988,6 @@ struct SettingsTests: WorkspaceTestSupport {
             accountRef: accountB.label,
             settings: notificationSettings(for: accountB, localEnabled: true)
         )
-        UserDefaults.standard.set(accountA.label, forKey: WorkspaceState.activeAccountKey)
         var archivedGroup = messageGroup()
         archivedGroup.archived = true
         runtime.installGroups([archivedGroup, directGroup()])
@@ -2181,8 +2148,6 @@ struct SettingsTests: WorkspaceTestSupport {
         // has to come from the core — the same path an invite's first message takes when it lands
         // before the chat list has caught up with the welcome. The two accounts disagree about the
         // same group — accepted on A, pending on B — so answering B from A's row would ring.
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
         let accountA = desktopAccount()
         let accountB = AccountSummaryFfi(
             label: "Backup Account",
@@ -2202,7 +2167,6 @@ struct SettingsTests: WorkspaceTestSupport {
             accountRef: accountB.label,
             settings: notificationSettings(for: accountB, localEnabled: true)
         )
-        UserDefaults.standard.set(accountA.label, forKey: WorkspaceState.activeAccountKey)
         let sharedGroup = messageGroup()
         runtime.installGroups([sharedGroup, directGroup()])
         var pendingOnB = sharedGroup
@@ -2481,8 +2445,6 @@ struct SettingsTests: WorkspaceTestSupport {
         // Issue #591: the client-wide notification listener serves every local account.
         // Suppression must require the update to target the active account; viewing the
         // same MLS group as account A must not drop a notification addressed to account B.
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
         let accountA = AccountSummaryFfi(
             label: "Desktop Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -2511,7 +2473,6 @@ struct SettingsTests: WorkspaceTestSupport {
             accountRef: accountB.label,
             settings: notificationSettings(for: accountB, localEnabled: true)
         )
-        UserDefaults.standard.set(accountA.label, forKey: WorkspaceState.activeAccountKey)
         runtime.installDirectGroup(
             sharedGroup,
             selfAccountIdHex: accountA.accountIdHex,
@@ -2552,8 +2513,6 @@ struct SettingsTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func accountSwitchPreservesClientWideNotificationReplayDeduplication() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
         let accountA = AccountSummaryFfi(
             label: "Desktop Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -2581,7 +2540,6 @@ struct SettingsTests: WorkspaceTestSupport {
             accountRef: accountB.label,
             settings: notificationSettings(for: accountB, localEnabled: true)
         )
-        UserDefaults.standard.set(accountA.label, forKey: WorkspaceState.activeAccountKey)
         let notificationCenter = FakeLocalNotificationCenter(status: .authorized)
         let state = WorkspaceState(
             localNotificationCenter: notificationCenter,
@@ -3351,7 +3309,6 @@ struct SettingsTests: WorkspaceTestSupport {
                 lud16: nil
             )
         )
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
@@ -3435,7 +3392,6 @@ struct SettingsTests: WorkspaceTestSupport {
                 lud16: nil
             )
         )
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()

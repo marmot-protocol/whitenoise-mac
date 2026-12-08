@@ -9,7 +9,9 @@
 
 import Foundation
 import MarmotKit
+import Observation
 import Testing
+import os
 
 @testable import whitenoise_mac
 
@@ -232,5 +234,85 @@ struct StorageRootIsolationTests {
         #expect(await cache.cachedDownload(for: key)?.data == plaintext)
         #expect(FileManager.default.fileExists(atPath: root.path(percentEncoded: false)))
         #expect(root.path(percentEncoded: false).hasPrefix(TestStorageRoot.processRoot.path(percentEncoded: false)))
+    }
+
+    // MARK: - App preferences
+
+    @MainActor
+    @Test func aWorkspaceBuiltWithNoPreferencesGetsAnIsolatedStore() {
+        let standard = UserDefaults.standard
+        let appearanceBefore = standard.object(forKey: WorkspaceState.appearancePreferenceKey) as? String
+        let previewBefore = standard.object(forKey: WorkspaceState.notificationPreviewModeKey) as? String
+
+        let first = WorkspaceState()
+        let second = WorkspaceState()
+
+        #expect(first.preferences.defaults !== standard)
+        #expect(first.preferences.defaults !== second.preferences.defaults)
+        #expect(first.appearancePreference == .system)
+
+        first.appearancePreference = .light
+        first.notificationPreviewMode = .hidden
+        first.chatListWidth = ChatListWidthPolicy.collapsedWidth
+
+        #expect(second.appearancePreference == .system)
+        #expect(second.notificationPreviewMode == .full)
+        #expect(second.chatListWidth == ChatListWidthPolicy.defaultWidth)
+        #expect(standard.object(forKey: WorkspaceState.appearancePreferenceKey) as? String == appearanceBefore)
+        #expect(standard.object(forKey: WorkspaceState.notificationPreviewModeKey) as? String == previewBefore)
+    }
+
+    @MainActor
+    @Test func anInjectedPreferencesStoreRoundTripsAcrossRelaunches() throws {
+        let suiteName = "whitenoise.tests.preferencesRoundTrip.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defaults.removePersistentDomain(forName: suiteName)
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let first = WorkspaceState(preferences: AppPreferencesStore(defaults: defaults))
+        first.appearancePreference = .dark
+        first.languagePreference = .german
+        first.chatListWidth = ChatListWidthPolicy.minimumExpandedWidth + 16
+        first.notificationPreviewMode = .senderOnly
+        first.developerMode = true
+        first.streamingDebugMode = true
+        first.preferences.savedActiveAccountId = "relaunch-account"
+        first.setRestoreLastSelectedChat(true)
+        first.replaceQuickReaction(at: 0, with: "🔥")
+        first.mediaDownloadDestinationStore.alwaysAsksWhereToSave = true
+
+        let relaunched = WorkspaceState(preferences: AppPreferencesStore(defaults: defaults))
+        #expect(relaunched.appearancePreference == .dark)
+        #expect(relaunched.languagePreference == .german)
+        #expect(relaunched.chatListWidth == ChatListWidthPolicy.minimumExpandedWidth + 16)
+        #expect(relaunched.notificationPreviewMode == .senderOnly)
+        #expect(relaunched.developerMode == true)
+        #expect(relaunched.streamingDebugMode == true)
+        #expect(relaunched.activeAccountId == "relaunch-account")
+        #expect(relaunched.restoreLastSelectedChat == true)
+        #expect(relaunched.quickReactions.first == "🔥")
+        #expect(relaunched.mediaDownloadDestinationStore.alwaysAsksWhereToSave == true)
+    }
+
+    @MainActor
+    @Test func workspaceStateForwardsObservationFromAppPreferencesStore() {
+        let state = WorkspaceState()
+        let appearanceObserved = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking {
+            _ = state.appearancePreference
+        } onChange: {
+            appearanceObserved.withLock { $0 = true }
+        }
+        state.appearancePreference = .dark
+        #expect(appearanceObserved.withLock { $0 })
+
+        let developerModeObserved = OSAllocatedUnfairLock(initialState: false)
+        withObservationTracking {
+            _ = state.developerMode
+        } onChange: {
+            developerModeObserved.withLock { $0 = true }
+        }
+        state.developerMode = true
+        #expect(developerModeObserved.withLock { $0 })
     }
 }
