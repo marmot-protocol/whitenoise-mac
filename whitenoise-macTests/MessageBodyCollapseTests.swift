@@ -272,7 +272,7 @@ import Testing
             searchHighlight: match?.highlight,
             context: TranscriptRowContext(
                 canVoteInPolls: true, showsDebugMetadata: false, isSelectionMode: false, localeIdentifier: "en",
-                referenceDay: 0),
+                referenceDay: 0, isDirect: false),
             expandedBodies: expanded
         )
     }

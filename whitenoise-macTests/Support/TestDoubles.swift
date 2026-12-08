@@ -316,6 +316,7 @@ struct TranscriptPerformanceRows: View {
                     message: message,
                     safetyModel: safetyModel,
                     conversationModel: conversationModel,
+                    isDirect: false,
                     showsDebugMetadata: false
                 ) { _ in
                 } onNavigateToMessage: { _ in
