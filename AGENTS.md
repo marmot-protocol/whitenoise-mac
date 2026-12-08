@@ -102,7 +102,7 @@ through `Core/AppFlavor.swift`.
   development). The test host never bootstraps its own workspace (`AppLaunchConfiguration
   .isUnitTestHost`): it opens no Marmot root and connects to no relay, and every test builds its
   own workspace on a fake runtime (the one exception is `RealCoreStartupTests`, which intentionally
-  boots a real `MarmotClient` in an isolated temp root with `.invalid` endpoints under the
+  boots a real `MarmotClient` in an isolated temp root with `.invalid.test` endpoints under the
   development flavor to guard real-core startup).
 - `just run`, `just run-staging` and `just test` sign with the developer's own Apple Development
   identity when the keychain has one (`LOCAL_SIGNING` in the `justfile`), with no entitlements,
@@ -215,9 +215,10 @@ decide whether the filter matches anything, and only one of them is loud when it
 - The function name **keeps its trailing `()`**, quoted so the shell does not
   glob it. Without the parentheses the filter selects nothing, silently.
 
-`-testPlan PR` is required: the scheme's default plan does not contain the test
-target. Never trust the exit code of a raw filtered run — grep the log for
-`Executed [0-9]* test` (or use `just test-only`, which enforces this automatically).
+Pass `-testPlan PR` explicitly for predictable unit-test selection (`PR` is the
+`whitenoise-mac (Production)` scheme's default test plan, separate from `UIPerformance`).
+Never trust the exit code of a raw filtered run — grep the log for `Executed [0-9]* test`
+(or use `just test-only`, which enforces this automatically).
 
 UI performance tests live in `whitenoise-macUITests/`, are isolated in the
 `UIPerformance` test plan, and launch the app with the DEBUG-only
@@ -260,9 +261,9 @@ per test and per process by default — see `whitenoise-macTests/Support/TestSto
 - `RealCoreStartupTests` is the one integration test that boots a real `MarmotClient` rather than
   `FakeMarmotRuntime`. It asserts `AppFlavor.current == .development` before constructing
   `MarmotClient`, resolves an isolated per-test temporary storage root
-  (`MarmotStorageRoot.resolve(baseURL:)`), injects unresolvable `.invalid` relay and telemetry
-  endpoints with `nil` tokens so no network traffic leaves the host, and calls
-  `shutdownAndClose()` during cleanup.
+  (`MarmotStorageRoot.resolve(baseURL:)`), injects reserved `.invalid.test` relay and telemetry
+  endpoints (`relay.invalid.test`, `otlp.invalid.test`, `audit.invalid.test`) with `nil` tokens so
+  tests never contact real relays or telemetry hosts, and calls `shutdownAndClose()` during cleanup.
 - Do not reintroduce a fixed shared path. Isolation that has to be remembered is
   isolation that gets forgotten; `StorageRootIsolationTests` guards these properties.
 
@@ -457,8 +458,9 @@ build.
   app calls; the concrete `MarmotClient` forwards thinly to the generated `Marmot`
   object, and `FakeMarmotRuntime` mirrors it. **Adding an FFI method means updating all
   three.** `FakeMarmotRuntime` is split across `DebugSupport/FakeMarmotRuntime.swift` and domain
-  extensions in `DebugSupport/FakeMarmotRuntime+*.swift` (all `#if DEBUG`, `// coverage:ignore-file`,
-  and `nonisolated` so Swift 6.2 default `MainActor` isolation does not trap them); the rest of
+  extensions in `DebugSupport/FakeMarmotRuntime+*.swift` (all `#if DEBUG` and
+  `// coverage:ignore-file`; keep the class, new extensions, and nested helper types `nonisolated`
+  so Swift 6.2 default `MainActor` isolation does not trap them); the rest of
   the fake and UI-fixture support lives alongside them in `whitenoise-mac/DebugSupport/`. Tests
   use the fake through `FakeMarmotRuntime(accounts:)`, which keeps the per-test storage root.
 - Projection subscriptions are owned below `Session/AccountScope.swift` and use
@@ -547,14 +549,14 @@ and never write a rule's target as though it were already true:
 | `@Environment(WorkspaceState.self)` reads | 87, spread over 49 files |
 | computed `var …: some View` (excluding `body`) | 24 |
 | `#Preview` blocks | 404, against 852 `View` structs |
-| `…Generation` stored properties | 26 in app code (21 in `WorkspaceState.swift`; plus 1 fixture string in `DebugSupport/`) |
+| mutable `…Generation` stored properties | 26 in app code (21 in `WorkspaceState.swift`; plus 1 fixture string in `DebugSupport/`) |
 | `*ViewModel` types | 40 (all under `Features/`) |
 | `Session/`, `Features/`, `AccountScope` | `Session/` (3 files, incl. `AccountScope`), `Features/` (127 files across 22 slices) |
 
 The rules, in the order they are most often broken:
 
 - **`WorkspaceState` is frozen.** Never add a stored property to it, never add a feature method to
-  it, and never add a 33rd `WorkspaceState+*.swift` file — 32 files total is a ceiling, not a
+  it, and never add a 32nd `WorkspaceState+*.swift` file — 32 files total is a ceiling, not a
   running total. New feature state goes on a `@MainActor @Observable final class <Feature>ViewModel`
   in its own file under `Features/` (see `ConversationViewModel`, `ChatListViewModel`,
   `DeviceLinkingViewModel`, `RelaySettingsViewModel`, `ManageStorageViewModel`).

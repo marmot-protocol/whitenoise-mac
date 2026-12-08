@@ -142,8 +142,8 @@ just reset-staging   # wipe every byte of staging data; production is untouched
 Unit tests run against the development flavor, and the test host never opens
 a Marmot root or connects to a relay of its own.
 
-> The app uses a single `Window` scene (not `WindowGroup`) intentionally — the
-> whole UI is driven by one shared `WorkspaceState`, so multi-window is
+> The app uses a single `Window` scene (not `WindowGroup`) intentionally —
+> app-wide shell state lives in one shared `WorkspaceState`, so multi-window is
 > disabled by design (no ⌘N).
 
 ## How work lands
