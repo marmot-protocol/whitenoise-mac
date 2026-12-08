@@ -1946,6 +1946,7 @@ struct GroupsTests: WorkspaceTestSupport {
     @Test func composeContactFillKeepsANicknameSetWhileItRuns() async throws {
         let account = desktopAccount()
         let bobHex = String(repeating: "b", count: 64)
+        let carolHex = String(repeating: "c", count: 64)
         let runtime = FakeMarmotRuntime(accounts: [account])
         var shared = messageGroup()
         shared.groupIdHex = String(repeating: "e", count: 64)
@@ -1960,6 +1961,9 @@ struct GroupsTests: WorkspaceTestSupport {
                     GroupMemberDetailsFfi(
                         memberIdHex: bobHex, account: nil, local: false,
                         isAdmin: false, isSelf: false, npub: "npub1p0p", displayName: "Bob"),
+                    GroupMemberDetailsFfi(
+                        memberIdHex: carolHex, account: nil, local: false,
+                        isAdmin: false, isSelf: false, npub: "npub1carol", displayName: "Carol"),
                 ]
             )
         )
@@ -1972,8 +1976,8 @@ struct GroupsTests: WorkspaceTestSupport {
         let clock = MutableClock(now: Date(timeIntervalSince1970: 1_000_000))
         let state = WorkspaceState(nowProvider: { clock.now }, clientFactory: { runtime })
         await state.bootstrap()
-        // Bootstrap's enrichment cached Bob's profile; age it out so his picture is the fill
-        // pass's own `userProfile` lookup, which the gate can hold.
+        // Advance past any cached peer profile from bootstrap so Bob's picture comes from the
+        // fill pass's own `userProfile` lookup, which the gate can hold.
         clock.now = clock.now.addingTimeInterval(WorkspaceState.peerProfileCacheTTL + 1)
         runtime.userProfileGateEnabled = true
         let refresh = Task { await state.refreshComposeContacts() }

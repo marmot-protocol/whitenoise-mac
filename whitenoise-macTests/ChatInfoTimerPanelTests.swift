@@ -195,12 +195,15 @@ struct ChatInfoTimerPanelTests {
         panel.open(below: host.window.contentView, locale: Locale(identifier: "en_US")) {
             Text("Duration")
         }
+        try #require(await host.settle { host.window.childWindows?.isEmpty == false })
         let child = try #require(host.window.childWindows?.first)
         let menuWindow = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 120, height: 80), styleMask: [.borderless],
             backing: .buffered, defer: false)
         menuWindow.level = .popUpMenu
-        let sheet = NSPanel(contentRect: .zero, styleMask: [.titled], backing: .buffered, defer: false)
+        let sheet = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 160, height: 90), styleMask: [.titled],
+            backing: .buffered, defer: false)
         sheet.animationBehavior = .none
         child.beginSheet(sheet, completionHandler: nil)
         defer { if child.attachedSheet === sheet { child.endSheet(sheet) } }
