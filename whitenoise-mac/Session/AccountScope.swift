@@ -32,6 +32,8 @@ final class AccountScope {
     let refusedIntents: RefusedIntentNoticesViewModel
     /// Reports to the White Noise team and Block and Report, with their transient feedback.
     let moderationReporter: ModerationReporter
+    /// The download toast: what attachment downloads saved, and which failed in which chat.
+    let mediaDownloadNotices = MediaDownloadNoticesViewModel()
     /// Installed and discoverable sticker packs, and the sticker images this account has loaded.
     let stickers: StickerLibrary
     /// Installed and discoverable NIP-51 emoji sets, whose emoji every chat's picker offers.

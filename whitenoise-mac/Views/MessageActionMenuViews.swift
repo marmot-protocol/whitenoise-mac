@@ -355,6 +355,7 @@ private struct MessageOverflowMenuButton: View {
 struct MessageContextMenuItems: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.composerFocusRequester) private var composerFocusRequester
+    @Environment(\.mediaDownloadNotices) private var mediaDownloadNotices
     let message: MessageItem
     /// Receives the picked emoji; the bubble decides whether it reacts, retracts or confirms.
     let onReactionPick: (String) -> Void
@@ -381,7 +382,9 @@ struct MessageContextMenuItems: View {
         // A send nobody received keeps only its recovery actions (`MessageRowAction.all`): no
         // reactions, Reply or Download to answer a message the group never had.
         let isUndelivered = message.isUndeliveredSend(at: .now)
-        let download = isUndelivered ? nil : MessageMediaDownloadAction(message: message, workspace: workspace)
+        let download =
+            isUndelivered
+            ? nil : MessageMediaDownloadAction(message: message, workspace: workspace, notices: mediaDownloadNotices)
 
         Group {
             if message.canReact, !isUndelivered {

@@ -9,6 +9,18 @@ import OSLog
 /// promises to keep a file name out of it.
 private let mediaDownloadLogger = Logger(subsystem: "com.whitenoise.media", category: "MediaDownload")
 
+/// What one finished download gesture saved and how many of its attachments it could not.
+///
+/// The saved files themselves rather than a count, so the notice that reports them can reveal them
+/// in Finder.
+nonisolated struct MediaDownloadResult: Equatable {
+    let savedFileURLs: [URL]
+    let failedCount: Int
+
+    var savedCount: Int { savedFileURLs.count }
+    var hasFailures: Bool { failedCount > 0 }
+}
+
 @MainActor
 extension WorkspaceState {
     /// Bounded retry for the two gaps in which a load has published `.loading` but has registered
@@ -49,9 +61,9 @@ extension WorkspaceState {
 
     /// Download `attachments` to where the user says and report the outcome.
     ///
-    /// Returns whether every attachment was saved, for the control that started it to show; `nil`
-    /// when nothing ran — another gesture on this message is still going, or the user cancelled
-    /// the panel.
+    /// Returns the files it saved and how many attachments it could not, for the control that
+    /// started it and the download notice to show; `nil` when nothing ran — another gesture on this
+    /// message is still going, or the user cancelled the panel.
     ///
     /// Where is the default folder — Downloads, or the one picked in Storage settings (or by the
     /// panel when the default could not be opened) — unless the user has turned on "Always ask
@@ -63,18 +75,18 @@ extension WorkspaceState {
     /// serialized a level down, by `MediaDownloadWriter`.
     @discardableResult
     func downloadMediaAttachments(
-        _ attachments: [MessageMediaAttachment], for message: MessageItem,
-        onFailure: ((Int, Int) -> Void)? = nil
-    ) async -> Bool? {
+        _ attachments: [MessageMediaAttachment], for message: MessageItem
+    ) async -> MediaDownloadResult? {
         guard !attachments.isEmpty, !mediaDownloadingMessageIds.contains(message.id) else { return nil }
         mediaDownloadingMessageIds.insert(message.id)
         defer { mediaDownloadingMessageIds.remove(message.id) }
 
         // No destination means the user closed the panel without choosing. That is a cancelled
-        // gesture, not a failure — no toast, nothing written.
+        // gesture, not a failure — no notice, nothing written.
         guard let destination = resolveMediaDownloadDestination(for: attachments, of: message) else { return nil }
         defer { if case .folder(let access) = destination { access.release() } }
 
+        var savedFileURLs: [URL] = []
         var failedCount = 0
         for attachment in attachments {
             guard let download = await resolvedMediaDownload(attachment, for: message) else {
@@ -92,12 +104,14 @@ extension WorkspaceState {
                 switch destination {
                 case .file(let url):
                     try await MediaDownloadWriter.shared.replace(download.payload.data, at: url)
+                    savedFileURLs.append(url)
                 case .folder(let access):
                     // The core's own name for the file wins over the timeline's: it is what the
                     // sender uploaded, and the timeline reference can carry a blank one.
                     let fileName = download.fileName.nilIfBlank ?? attachment.fileName
-                    _ = try await MediaDownloadWriter.shared.write(
-                        download.payload.data, fileName: fileName, into: access.url)
+                    savedFileURLs.append(
+                        try await MediaDownloadWriter.shared.write(
+                            download.payload.data, fileName: fileName, into: access.url))
                 }
             } catch {
                 // Private for the same reason as the fetch reason above: a write error names the
@@ -110,8 +124,7 @@ extension WorkspaceState {
             }
         }
 
-        if failedCount > 0 { onFailure?(attachments.count - failedCount, failedCount) }
-        return failedCount == 0
+        return MediaDownloadResult(savedFileURLs: savedFileURLs, failedCount: failedCount)
     }
 
     /// Where one download gesture writes. `nil` means the user cancelled.
@@ -207,7 +220,7 @@ extension WorkspaceState {
             if let task = inFlightMediaAttachmentDownloadTask(attachment, for: message) {
                 // The task itself carries no deadline — every other waiter on it supplies one, and
                 // this one must too. An FFI download that never returns would otherwise hold
-                // `mediaDownloadingMessageIds` for the rest of the session: no toast, and the
+                // `mediaDownloadingMessageIds` for the rest of the session: no notice, and the
                 // download control disabled on a message the user can still see.
                 //
                 // A download that fails or runs out of time is reported rather than started again

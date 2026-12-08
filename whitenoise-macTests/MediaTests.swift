@@ -3578,7 +3578,10 @@ struct MediaTests: WorkspaceTestSupport {
         let saved = await fixture.state.downloadMediaAttachments(
             fixture.message.mediaAttachments, for: fixture.message)
 
-        #expect(saved == true)
+        // The files it wrote, for the toast's Show in Finder to reveal.
+        let result = try #require(saved)
+        #expect(!result.hasFailures)
+        #expect(result.savedFileURLs.map(\.lastPathComponent) == ["photo.jpg", "notes.pdf"])
         #expect(try Data(contentsOf: folder.appending(path: "photo.jpg")) == firstData)
         #expect(try Data(contentsOf: folder.appending(path: "notes.pdf")) == secondData)
         // An existing grant is used as-is: no panel, and nothing re-stored.
@@ -3635,7 +3638,8 @@ struct MediaTests: WorkspaceTestSupport {
             fixture.message.mediaAttachments, for: fixture.message)
 
         #expect(destination.pickCallCount == 1)
-        #expect(saved == true)
+        #expect(saved?.savedCount == 1)
+        #expect(saved?.hasFailures == false)
     }
 
     @MainActor
@@ -3686,7 +3690,8 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(try Data(contentsOf: chosen) == payload)
         #expect(try folderContents(of: remembered).isEmpty)
         #expect(destination.storeCallCount == 0)
-        #expect(saved == true)
+        // Show in Finder reveals the file where the panel put it, under the name the user gave it.
+        #expect(saved?.savedFileURLs == [chosen])
     }
 
     @MainActor
@@ -3780,7 +3785,7 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(destination.suggestedFileNames.isEmpty)
         #expect(destination.storeCallCount == 0)
         #expect(try folderContents(of: folder).sorted() == ["notes.pdf", "photo.jpg"])
-        #expect(saved == true)
+        #expect(saved?.savedFileURLs.map(\.lastPathComponent).sorted() == ["notes.pdf", "photo.jpg"])
 
         await fixture.state.downloadMediaAttachments(
             fixture.message.mediaAttachments, for: fixture.message)
@@ -3886,23 +3891,137 @@ struct MediaTests: WorkspaceTestSupport {
             destination: destination
         )
 
-        let action = try #require(MessageMediaDownloadAction(message: fixture.message, workspace: fixture.state))
+        let notices = MediaDownloadNoticesViewModel()
+        let action = try #require(
+            MessageMediaDownloadAction(message: fixture.message, workspace: fixture.state, notices: notices))
+        // The right-click menu's path: fire and forget, so the toast is the only feedback.
         action.perform()
-        let saved = L10n.plural("%lld files downloaded", Int64(1))
-        let failed = L10n.plural("%lld files couldn't be downloaded", Int64(1))
-        #expect(
-            await waitFor {
-                guard let feedback = fixture.state.chatActionAlert?.message else { return false }
-                return feedback.contains(saved) && feedback.contains(failed)
-            })
+        #expect(await waitFor { notices.notice != nil })
+        let notice = try #require(notices.notice)
+        #expect(notice.savedCount == 1)
+        #expect(notice.failedCount == 1)
+        #expect(notice.savedFileURLs == [folder.appending(path: "photo.jpg")])
+        #expect(notice.failedChat == .namedGroup("Test Group"))
         #expect(try Data(contentsOf: folder.appending(path: "photo.jpg")) == available)
         #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "gone.jpg").path))
 
-        let menuFeedback = try #require(fixture.state.chatActionAlert)
-        fixture.state.chatActionAlert = nil
+        // The hover strip awaits the same gesture for its cross, and the toast reports it too.
+        notices.dismissNotice(notice.id)
         let hoverResult = await action.run()
         #expect(hoverResult == false)
-        #expect(fixture.state.chatActionAlert == menuFeedback)
+        #expect(notices.notice?.failedCount == 1)
+    }
+
+    @MainActor
+    @Test func downloadFailureIsReportedAfterTheUserMovesToAnotherChat() async throws {
+        // A large download can outlast the chat it started in. The failure still reports, and
+        // names the chat, rather than being dropped because another chat is selected now.
+        let folder = try uniqueTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let destination = FakeMediaDownloadDestination(storedURL: folder)
+        let fixture = await mediaDownloadFixture(
+            attachments: [(fileName: "gone.jpg", mediaType: "image/jpeg", data: Data([0x33]), isAvailable: false)],
+            destination: destination
+        )
+        let notices = MediaDownloadNoticesViewModel()
+        let action = try #require(
+            MessageMediaDownloadAction(message: fixture.message, workspace: fixture.state, notices: notices))
+        fixture.state.selection = .chat("another-chat")
+
+        let saved = await action.run()
+
+        #expect(saved == false)
+        let notice = try #require(notices.notice)
+        #expect(notice.savedCount == 0)
+        #expect(notice.failedCount == 1)
+        #expect(notice.failedChat == .namedGroup("Test Group"))
+        #expect(
+            notice.failedChat?.downloadFailureLocation(locale: Locale(identifier: "en"))?.contains("Test Group") == true
+        )
+        // Nothing reports through the chat's alert any more.
+        #expect(fixture.state.chatActionAlert == nil)
+    }
+
+    @MainActor
+    @Test func cancelledDownloadLeavesNoNotice() async throws {
+        // A closed panel is a cancelled gesture, not a failure: no toast at all.
+        let destination = FakeMediaDownloadDestination(alwaysAsks: true)
+        destination.pickedFileURL = nil
+        let fixture = await mediaDownloadFixture(
+            attachments: [(fileName: "photo.jpg", mediaType: "image/jpeg", data: Data([0x01]), isAvailable: true)],
+            destination: destination
+        )
+        let notices = MediaDownloadNoticesViewModel()
+        let action = try #require(
+            MessageMediaDownloadAction(message: fixture.message, workspace: fixture.state, notices: notices))
+
+        let saved = await action.run()
+
+        #expect(saved == nil)
+        #expect(notices.notice == nil)
+    }
+
+    @MainActor
+    @Test func downloadNoticeAddsUpGesturesThatFinishWhileTheToastIsStillUp() throws {
+        // The per-message lock does not stop two messages downloading at once, so a second gesture
+        // can finish while the first one's toast is still on screen. Replacing the count there
+        // would report one file when two were saved.
+        let notices = MediaDownloadNoticesViewModel()
+        let first = URL(filePath: "/tmp/first.jpg")
+        let second = URL(filePath: "/tmp/second.jpg")
+        let third = URL(filePath: "/tmp/third.jpg")
+
+        notices.report(
+            MediaDownloadResult(savedFileURLs: [first], failedCount: 0), chatId: "a", chat: .namedGroup("A"))
+        let firstID = try #require(notices.notice?.id)
+        notices.report(
+            MediaDownloadResult(savedFileURLs: [second, third], failedCount: 1), chatId: "b",
+            chat: .directChat(peerName: "Bob"))
+
+        let notice = try #require(notices.notice)
+        #expect(notice.savedCount == 3)
+        #expect(notice.failedCount == 1)
+        // Show in Finder reveals every file the toast is counting, not just the latest gesture's.
+        #expect(notice.savedFileURLs == [first, second, third])
+        // Only the chat that failed is named, and the folded notice restarts the toast's timer.
+        #expect(notice.failedChat == .directChat(peerName: "Bob"))
+        #expect(notice.id != firstID)
+
+        // Failures from a second chat leave the toast unable to name one, so it names none.
+        notices.report(
+            MediaDownloadResult(savedFileURLs: [], failedCount: 1), chatId: "c", chat: .namedGroup("C"))
+        #expect(notices.notice?.failedCount == 2)
+        #expect(notices.notice?.failedChat == nil)
+
+        // A stale timer cannot dismiss a newer notice.
+        notices.dismissNotice(firstID)
+        #expect(notices.notice != nil)
+
+        // Once the toast is gone the next gesture starts a tally of its own, rather than inheriting
+        // counts for files the user has already been told about.
+        notices.dismissNotice(try #require(notices.notice?.id))
+        notices.report(MediaDownloadResult(savedFileURLs: [first], failedCount: 0), chatId: "a", chat: nil)
+        #expect(notices.notice?.savedFileURLs == [first])
+        #expect(notices.notice?.failedCount == 0)
+        #expect(notices.notice?.failedChat == nil)
+
+        // A gesture that saved and failed nothing has nothing to say.
+        let quiet = MediaDownloadNoticesViewModel()
+        quiet.report(MediaDownloadResult(savedFileURLs: [], failedCount: 0), chatId: "a", chat: nil)
+        #expect(quiet.notice == nil)
+    }
+
+    @Test func downloadFailureLocationNamesTheChatOrDropsTheLine() {
+        let english = Locale(identifier: "en")
+        #expect(
+            ChatConfirmationSubject.namedGroup("Weekend").downloadFailureLocation(locale: english)?
+                .contains("Weekend") == true)
+        #expect(
+            ChatConfirmationSubject.directChat(peerName: "Alice").downloadFailureLocation(locale: english)?
+                .contains("Alice") == true)
+        // A stand-in title reads as noise in a sentence, so an unnamed chat gets no line at all.
+        #expect(ChatConfirmationSubject.unnamedGroup.downloadFailureLocation(locale: english) == nil)
+        #expect(ChatConfirmationSubject.unnamedChat.downloadFailureLocation(locale: english) == nil)
     }
 
     @MainActor
@@ -3921,7 +4040,8 @@ struct MediaTests: WorkspaceTestSupport {
         let saved = await fixture.state.downloadMediaAttachments(
             fixture.message.mediaAttachments, for: fixture.message)
 
-        #expect(saved == false)
+        #expect(saved?.savedCount == 0)
+        #expect(saved?.failedCount == 1)
     }
 
     @MainActor
@@ -3992,14 +4112,16 @@ struct MediaTests: WorkspaceTestSupport {
         )
         let message = fixture.message
 
-        let everything = try #require(MessageMediaDownloadAction(message: message, workspace: fixture.state))
+        let everything = try #require(
+            MessageMediaDownloadAction(message: message, workspace: fixture.state, notices: nil))
         #expect(everything.title == L10n.string("Download attachments"))
         #expect(!everything.isInFlight)
 
         // The gallery's variant names the photo on screen, not the message's two files.
         let onScreen = try #require(message.mediaAttachments.first)
         let single = try #require(
-            MessageMediaDownloadAction(message: message, attachments: [onScreen], workspace: fixture.state))
+            MessageMediaDownloadAction(
+                message: message, attachments: [onScreen], workspace: fixture.state, notices: nil))
         #expect(single.title == L10n.string("Download"))
 
         // A message with nothing to download offers no action at all, so there is no control for
@@ -4012,13 +4134,15 @@ struct MediaTests: WorkspaceTestSupport {
             sentAt: Date(timeIntervalSince1970: 1_700_000_000),
             isOutgoing: false
         )
-        #expect(MessageMediaDownloadAction(message: textOnly, workspace: fixture.state) == nil)
-        #expect(MessageMediaDownloadAction(message: message, attachments: [], workspace: fixture.state) == nil)
+        #expect(MessageMediaDownloadAction(message: textOnly, workspace: fixture.state, notices: nil) == nil)
+        #expect(
+            MessageMediaDownloadAction(message: message, attachments: [], workspace: fixture.state, notices: nil)
+                == nil)
 
         // And the in-flight flag every entry point disables against is the per-message lock the
         // running gesture holds.
         fixture.state.mediaDownloadingMessageIds.insert(message.id)
-        let running = try #require(MessageMediaDownloadAction(message: message, workspace: fixture.state))
+        let running = try #require(MessageMediaDownloadAction(message: message, workspace: fixture.state, notices: nil))
         #expect(running.isInFlight)
         fixture.state.mediaDownloadingMessageIds.remove(message.id)
     }
@@ -4083,7 +4207,8 @@ struct MediaTests: WorkspaceTestSupport {
                 fixture.message.mediaAttachments, for: fixture.message)
         }
 
-        #expect(saved == false)
+        #expect(saved?.savedCount == 0)
+        #expect(saved?.failedCount == 1)
         #expect(!fixture.state.isDownloadingMediaAttachments(for: fixture.message))
     }
 

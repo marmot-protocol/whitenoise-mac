@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Transient outcome of a report or a Block and Report, pinned beside the download toast.
+/// Transient outcome of a report or a Block and Report, pinned beside the download toast
+/// (`MediaDownloadToast`).
 ///
 /// The sheet or dialog that started it has closed by the time MDK answers, so this is the only
 /// place the outcome can show. Non-interactive: it floats over the transcript and must never

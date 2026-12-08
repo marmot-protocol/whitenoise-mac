@@ -4,6 +4,7 @@ import SwiftUI
 struct MessageInlineActions: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(\.composerFocusRequester) private var composerFocusRequester
+    @Environment(\.mediaDownloadNotices) private var mediaDownloadNotices
     @State private var reactAnchor = ComposerControlAnchor(primaryClicksOnly: true)
     /// Owned by the bubble, so an open popover outlives this strip being rebuilt. See
     /// `MessageInlineActionPresentation`.
@@ -28,7 +29,8 @@ struct MessageInlineActions: View {
     }
 
     var body: some View {
-        let download = MessageMediaDownloadAction(message: message, workspace: workspace)
+        let download = MessageMediaDownloadAction(
+            message: message, workspace: workspace, notices: mediaDownloadNotices)
         HStack(spacing: Self.spacing) {
             if isUndeliveredSend {
                 if let onRetry {
@@ -170,8 +172,9 @@ struct MessageInlineActionIcon: View {
 
 /// The hover strip's Download, which reports in place (E06): a spinner while the files are
 /// fetched and written, then a checkmark — or a cross when any failed — for two seconds before it
-/// is Download again. There is no notice elsewhere, so this is the whole of the feedback; once the
-/// pointer leaves the row the strip goes, and with it any outcome still showing.
+/// is Download again. Once the pointer leaves the row the strip goes, and with it any outcome
+/// still showing; the download toast (`MediaDownloadToast`) reports the same gesture, with Show in
+/// Finder, for as long as it takes the user to reach it.
 struct MessageInlineDownloadButton: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let download: MessageMediaDownloadAction
