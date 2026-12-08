@@ -14,6 +14,11 @@ final class AvatarAssetStore {
 
     @ObservationIgnored private let accountRef: String
     @ObservationIgnored private let runtime: any MarmotRuntime
+    /// Bumped each time `clear()` completes a cache wipe. `load(assets:)` and `request(targets:)`
+    /// run in caller-owned tasks that `clear()` cannot cancel, so checking this epoch across every
+    /// suspension prevents pre-wipe work from repopulating `assetsByTarget`/`bytesByReference` or
+    /// issuing follow-up acquisition requests after a wipe.
+    @ObservationIgnored private var clearEpoch: UInt64 = 0
 
     init(accountRef: String, runtime: any MarmotRuntime) {
         self.accountRef = accountRef
@@ -24,18 +29,26 @@ final class AvatarAssetStore {
     /// Acquisition itself completes later, through a projection update that calls `load` again.
     func request(targets: [String]) async {
         guard !targets.isEmpty else { return }
+        await request(targets: targets, epoch: clearEpoch)
+    }
+
+    private func request(targets: [String], epoch: UInt64) async {
+        guard !targets.isEmpty, !Task.isCancelled else { return }
         do {
             var assets: [AvatarAssetFfi] = []
             for batch in AvatarAssetReads.batches(Array(Set(targets)).sorted()) {
                 assets += try await runtime.requestAvatarAssets(accountRef: accountRef, targets: batch)
                 try Task.checkCancellation()
+                guard clearEpoch == epoch else { return }
             }
-            for asset in assets { assetsByTarget[asset.target] = asset }
-            try await readMissingBytes(for: assets)
+            mergeAssets(assets)
+            try await readMissingBytes(for: assets, epoch: epoch)
+            guard !Task.isCancelled, clearEpoch == epoch else { return }
             error = nil
         } catch is CancellationError {
             return
         } catch {
+            guard !Task.isCancelled, clearEpoch == epoch else { return }
             self.error = UserFacingError.message(for: error)
         }
     }
@@ -44,46 +57,77 @@ final class AvatarAssetStore {
     /// because the core only acquires an identity avatar something on screen has asked for — the
     /// chat list's own rows get background demand, message senders do not.
     func load(assets: [AvatarAssetFfi]) async {
-        guard !assets.isEmpty else { return }
-        for asset in assets { assetsByTarget[asset.target] = asset }
+        guard !assets.isEmpty, !Task.isCancelled else { return }
+        let epoch = clearEpoch
+        mergeAssets(assets)
         let unrequested = assets.filter { asset in
             (asset.availability == .missing || asset.availability == .stale)
                 && (asset.acquisition == nil || asset.acquisition == .idle)
         }
         do {
-            try await readMissingBytes(for: assets)
+            try await readMissingBytes(for: assets, epoch: epoch)
+            guard !Task.isCancelled, clearEpoch == epoch else { return }
             error = nil
         } catch is CancellationError {
             return
         } catch {
+            guard !Task.isCancelled, clearEpoch == epoch else { return }
             self.error = UserFacingError.message(for: error)
         }
+        guard !Task.isCancelled, clearEpoch == epoch else { return }
         if !unrequested.isEmpty {
-            await request(targets: unrequested.map(\.target))
+            await request(targets: unrequested.map(\.target), epoch: epoch)
         }
     }
 
-    private func readMissingBytes(for assets: [AvatarAssetFfi]) async throws {
+    private func mergeAssets(_ assets: [AvatarAssetFfi]) {
+        for asset in assets {
+            if let existing = assetsByTarget[asset.target],
+                existing.reference == asset.reference,
+                existing.contentRevision > asset.contentRevision
+            {
+                continue
+            }
+            assetsByTarget[asset.target] = asset
+        }
+    }
+
+    private func readMissingBytes(for assets: [AvatarAssetFfi], epoch: UInt64) async throws {
         let references = AvatarAssetReads.readableReferences(
             assets.filter { asset in
                 guard let reference = asset.reference else { return false }
-                return bytesByReference[reference]?.contentRevision != asset.contentRevision
+                guard let cached = bytesByReference[reference] else { return true }
+                return cached.contentRevision < asset.contentRevision
             }
         )
         guard !references.isEmpty else { return }
         let payloads = try await AvatarAssetReads.read(
             runtime: runtime, accountRef: accountRef, references: references
         )
-        bytesByReference.merge(payloads) { _, latest in latest }
+        guard !Task.isCancelled, clearEpoch == epoch else { return }
+        bytesByReference.merge(payloads) { existing, candidate in
+            candidate.contentRevision > existing.contentRevision ? candidate : existing
+        }
+    }
+
+    /// Clears the account's MDK avatar cache and drops this store's in-memory state. Rethrows
+    /// runtime failures without bumping `clearEpoch` or clearing cached entries so callers (such
+    /// as Settings) can surface the error while preserving existing avatars.
+    func clearCache() async throws {
+        try await runtime.clearAvatarCache(accountRef: accountRef)
+        clearEpoch &+= 1
+        assetsByTarget.removeAll()
+        bytesByReference.removeAll()
+        error = nil
     }
 
     func clear() async {
         do {
-            try await runtime.clearAvatarCache(accountRef: accountRef)
-            assetsByTarget.removeAll()
-            bytesByReference.removeAll()
-            error = nil
+            try await clearCache()
+        } catch is CancellationError {
+            return
         } catch {
+            guard !Task.isCancelled else { return }
             self.error = UserFacingError.message(for: error)
         }
     }

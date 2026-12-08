@@ -140,6 +140,21 @@
             set { recordedStateLock.withLock { _openChatListWindowGate = newValue } }
         }
         private var _openChatListWindowGate = AsyncFfiGate()
+        var requestAvatarAssetsHandler: (@Sendable ([String]) async throws -> [AvatarAssetFfi])? {
+            get { recordedStateLock.withLock { _requestAvatarAssetsHandler } }
+            set { recordedStateLock.withLock { _requestAvatarAssetsHandler = newValue } }
+        }
+        private var _requestAvatarAssetsHandler: (@Sendable ([String]) async throws -> [AvatarAssetFfi])?
+        var clearAvatarCacheGate: AsyncFfiGate {
+            get { recordedStateLock.withLock { _clearAvatarCacheGate } }
+            set { recordedStateLock.withLock { _clearAvatarCacheGate = newValue } }
+        }
+        private var _clearAvatarCacheGate = AsyncFfiGate()
+        var clearAvatarCacheError: Error? {
+            get { recordedStateLock.withLock { _clearAvatarCacheError } }
+            set { recordedStateLock.withLock { _clearAvatarCacheError = newValue } }
+        }
+        private var _clearAvatarCacheError: Error?
         var didClearAvatarCache = false
         /// Bytes `downloadProfileImage` serves, by URL. Any other URL fails like an unreachable host.
         var profileImageBytesByURL: [String: Data] = [:]

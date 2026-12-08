@@ -136,6 +136,9 @@
                 throw MarmotKitError.InvalidMediaReference(details: "avatar batch exceeds 16 items")
             }
             requestedAvatarTargetBatches.append(targets)
+            if let requestAvatarAssetsHandler {
+                return try await requestAvatarAssetsHandler(targets)
+            }
             return avatarAssets.filter { targets.contains($0.target) }
         }
         func readAvatarAssets(accountRef: String, references: [String], maxBytes: UInt64) async throws
@@ -155,6 +158,10 @@
             return avatarBytes.filter { references.contains($0.reference) }
         }
         func clearAvatarCache(accountRef: String) async throws {
+            await clearAvatarCacheGate.passIfArmed()
+            if let clearAvatarCacheError {
+                throw clearAvatarCacheError
+            }
             didClearAvatarCache = true
             avatarAssets.removeAll()
             avatarBytes.removeAll()

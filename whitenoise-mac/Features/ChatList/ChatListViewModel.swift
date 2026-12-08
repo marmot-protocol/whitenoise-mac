@@ -33,6 +33,11 @@ final class ChatListViewModel {
     @ObservationIgnored private var activePagingCommandID: UUID?
     @ObservationIgnored private var windowSubscription: ChatListWindowSubscription?
     @ObservationIgnored private var latestSnapshot: PresentedChatListSnapshotFfi?
+    /// Bumped when Settings clears the account's avatar cache. Live chat-list subscriptions keep
+    /// running across a cache wipe, so cancelling `subscriptionTask`/`windowTask` cannot fence an
+    /// in-flight `AvatarAssetReads.read` started before the wipe from returning stale bytes into
+    /// `avatarBytesByReference`.
+    @ObservationIgnored private var avatarCacheClearEpoch: UInt64 = 0
     @ObservationIgnored private var snapshotObserver: (@MainActor (PresentedChatListSnapshotFfi) async -> Void)?
     /// Group id → the peer a direct chat this account left was with. MDK presents such a chat
     /// with no `peerId` and titles it `.unnamedGroup`, so `chatItems(for:nicknames:)` names it from this
@@ -450,6 +455,13 @@ final class ChatListViewModel {
         avatarBytesByReference = avatarBytesByReference.filter { liveReferences.contains($0.key) }
     }
 
+    /// Drops cached avatar bytes after Settings clears MDK's durable avatar cache and fences any
+    /// in-flight avatar reads that started before the wipe.
+    func clearAvatarCacheBytes() {
+        avatarCacheClearEpoch &+= 1
+        avatarBytesByReference.removeAll()
+    }
+
     private func installWindow(
         _ replacement: ChatListWindowSnapshotFfi,
         for subscription: ChatListWindowSubscription,
@@ -464,12 +476,16 @@ final class ChatListViewModel {
         let missingReferences = missingAvatarReferences(for: replacement.rows)
         var fetchedPayloads: [String: AvatarBytesFfi] = [:]
         if !missingReferences.isEmpty {
+            let cacheEpoch = avatarCacheClearEpoch
             do {
-                fetchedPayloads = try await AvatarAssetReads.read(
+                let readPayloads = try await AvatarAssetReads.read(
                     runtime: runtime,
                     accountRef: account.accountRef,
                     references: missingReferences
                 )
+                if avatarCacheClearEpoch == cacheEpoch {
+                    fetchedPayloads = readPayloads
+                }
             } catch is CancellationError {
                 return
             } catch {
@@ -496,12 +512,14 @@ final class ChatListViewModel {
         if missingReferences.isEmpty {
             payloads = [:]
         } else {
+            let cacheEpoch = avatarCacheClearEpoch
             do {
-                payloads = try await AvatarAssetReads.read(
+                let readPayloads = try await AvatarAssetReads.read(
                     runtime: runtime,
                     accountRef: account.accountRef,
                     references: missingReferences
                 )
+                payloads = avatarCacheClearEpoch == cacheEpoch ? readPayloads : [:]
             } catch is CancellationError {
                 return
             } catch {
