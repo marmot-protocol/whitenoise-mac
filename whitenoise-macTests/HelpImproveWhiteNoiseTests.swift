@@ -304,12 +304,7 @@ import Vision
     private static func center(ofLineContaining word: String, below top: CGFloat, in rep: NSBitmapImageRep)
         -> CGPoint?
     {
-        guard let image = rep.cgImage else { return nil }
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = false
-        try? VNImageRequestHandler(cgImage: image).perform([request])
-        let points = (request.results ?? []).compactMap { observation -> CGPoint? in
+        let points = DrawnText.observations(in: rep).compactMap { observation -> CGPoint? in
             guard let text = observation.topCandidates(1).first?.string,
                 text.lowercased().contains(word)
             else { return nil }

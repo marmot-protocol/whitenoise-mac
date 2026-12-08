@@ -1,4 +1,5 @@
 import AppKit
+import CoreML
 import SwiftUI
 import Vision
 
@@ -333,13 +334,25 @@ enum DrawnText {
         return nil
     }
 
-    private static func observations(in rep: NSBitmapImageRep, level: VNRequestTextRecognitionLevel)
-        -> [VNRecognizedTextObservation]
-    {
+    static func observations(
+        in rep: NSBitmapImageRep, level: VNRequestTextRecognitionLevel = .accurate
+    ) -> [VNRecognizedTextObservation] {
         guard let image = rep.cgImage else { return [] }
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = level
         request.usesLanguageCorrection = false
+        // Virtualized macOS 27 runners expose no Apple Neural Engine; pinning compute stages to CPU
+        // avoids Vision's E5RT text detector failing with CRImageReaderError 1.
+        if let stageDevices = try? request.supportedComputeStageDevices {
+            for (stage, devices) in stageDevices {
+                if let cpu = devices.first(where: {
+                    if case .cpu = $0 { return true }
+                    return false
+                }) {
+                    request.setComputeDevice(cpu, for: stage)
+                }
+            }
+        }
         try? VNImageRequestHandler(cgImage: image).perform([request])
         return request.results ?? []
     }

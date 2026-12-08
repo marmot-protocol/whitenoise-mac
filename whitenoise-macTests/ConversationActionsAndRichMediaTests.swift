@@ -606,19 +606,14 @@ struct ConversationActionsAndRichMediaTests {
     }
 
     private static func centerOfText(_ phrase: String, in rep: NSBitmapImageRep) -> CGPoint? {
-        guard let image = rep.cgImage else { return nil }
         let target = phrase.lowercased()
         for level in [VNRequestTextRecognitionLevel.accurate, .fast] {
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = level
-            request.usesLanguageCorrection = false
-            try? VNImageRequestHandler(cgImage: image).perform([request])
-            for observation in request.results ?? [] {
+            for observation in DrawnText.observations(in: rep, level: level) {
                 guard observation.topCandidates(1).first?.string.lowercased().contains(target) == true else { continue }
                 let box = observation.boundingBox
                 return CGPoint(
-                    x: box.midX * CGFloat(image.width) / HostedViewWindow.scale,
-                    y: (1 - box.midY) * CGFloat(image.height) / HostedViewWindow.scale)
+                    x: box.midX * CGFloat(rep.pixelsWide) / HostedViewWindow.scale,
+                    y: (1 - box.midY) * CGFloat(rep.pixelsHigh) / HostedViewWindow.scale)
             }
         }
         return nil

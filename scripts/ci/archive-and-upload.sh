@@ -87,14 +87,16 @@ fi
 
 xcodebuild archive "${ARCHIVE_ARGS[@]}"
 
-EXPORT_PLIST="$WORK_TMP/ExportOptions.plist"
-cat > "$EXPORT_PLIST" <<EOF
+write_export_options_plist() {
+  local plist_path="$1"
+  local destination="$2"
+  cat > "$plist_path" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>destination</key>
-  <string>export</string>
+  <string>${destination}</string>
   <key>manageAppVersionAndBuildNumber</key>
   <false/>
   <key>method</key>
@@ -108,6 +110,10 @@ cat > "$EXPORT_PLIST" <<EOF
 </dict>
 </plist>
 EOF
+}
+
+EXPORT_PLIST="$WORK_TMP/ExportOptions.plist"
+write_export_options_plist "$EXPORT_PLIST" "export"
 
 xcodebuild -exportArchive \
   -archivePath "$ARCHIVE_PATH" \
@@ -141,8 +147,28 @@ fi
 echo "✓ Verified com.apple.security.app-sandbox entitlement on $(basename "$EXPORTED_APP")"
 
 echo "==> Uploading verified PKG to TestFlight"
-xcrun altool --upload-app \
-  -f "$PKG_PATH" \
-  -t macos \
-  --apiKey "$ASC_API_KEY_ID" \
+ALTOOL_ARGS=(
+  --upload-app
+  -f "$PKG_PATH"
+  -t macos
+  --apiKey "$ASC_API_KEY_ID"
   --apiIssuer "$ASC_API_ISSUER_ID"
+)
+# Passing --apple-id skips altool's list-apps lookup, which intermittently fails with HTTP 500 on macOS.
+if [[ -n "${ASC_APP_ID:-}" ]]; then
+  ALTOOL_ARGS+=(--apple-id "$ASC_APP_ID")
+fi
+
+if ! xcrun altool "${ALTOOL_ARGS[@]}"; then
+  echo "warning: altool upload failed; falling back to xcodebuild -exportArchive upload for verified archive" >&2
+  UPLOAD_PLIST="$WORK_TMP/UploadOptions.plist"
+  write_export_options_plist "$UPLOAD_PLIST" "upload"
+  xcodebuild -exportArchive \
+    -archivePath "$ARCHIVE_PATH" \
+    -exportPath "$WORK_TMP/upload" \
+    -exportOptionsPlist "$UPLOAD_PLIST" \
+    -allowProvisioningUpdates \
+    -authenticationKeyPath "$KEY_PATH" \
+    -authenticationKeyID "$ASC_API_KEY_ID" \
+    -authenticationKeyIssuerID "$ASC_API_ISSUER_ID"
+fi
