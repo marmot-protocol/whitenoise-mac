@@ -10,6 +10,7 @@ import Foundation
 import MarmotKit
 import SwiftUI
 import Testing
+import os
 
 @testable import whitenoise_mac
 
@@ -517,6 +518,270 @@ struct ChatListSearchTests {
         #expect(search.model.rows.map(\.row.groupIdHex) == ["a", "b"])
     }
 
+    @MainActor
+    @Test func cancellingASearchCancelsAllQueuedWindowCommandsNotOnlyTheLast() async throws {
+        let runtime = searchRuntime(groupIds: ["a", "b", "c"])
+        let query = try #require(ChatListSearchQuery.matches(text: "chat", view: .chats))
+        runtime.chatListQueryIdsByQuery[query] = ["a", "b", "c"]
+
+        let anchorGate = AsyncFfiGate()
+        anchorGate.isEnabled = true
+        defer { anchorGate.release() }
+        let anchorCancelled = OSAllocatedUnfairLock(initialState: false)
+        let window = FakeChatListWindowSubscription(
+            initial: pagedSnapshot(sequence: 1, rows: ["a", "b"], hasMoreBefore: false, hasMoreAfter: true),
+            advancesSequence: true,
+            anchorGate: anchorGate,
+            onAnchorCancelled: { anchorCancelled.withLock { $0 = true } }
+        )
+        runtime.scriptedChatListQueryWindows = [window]
+
+        let model = ChatListSearchViewModel(accountRef: "account", runtime: runtime, debounce: .zero, retryDelay: .zero)
+        model.search("chat", view: .chats)
+        await model.loadTask?.value
+
+        // Queue an anchor command (which parks) followed by a page command chained behind it.
+        model.setVisibleAnchor(groupIdHex: "b")
+        #expect(await waitUntil { anchorGate.didReach })
+        model.pageForward()
+        let queuedTail = try #require(model.windowCommandTask)
+
+        model.stop()
+        anchorGate.release()
+        await queuedTail.value
+
+        #expect(anchorCancelled.withLock { $0 })
+        #expect(window.commands == [.anchor("b", sequence: 1)])
+        #expect(model.phase == .inactive)
+    }
+
+    @MainActor
+    @Test func cancelledEarlierPageCommandCannotClearNewerQueryPagingLock() async throws {
+        let runtime = searchRuntime(groupIds: ["a", "b", "c"])
+        let firstQuery = try #require(ChatListSearchQuery.matches(text: "first", view: .chats))
+        let secondQuery = try #require(ChatListSearchQuery.matches(text: "second", view: .chats))
+        runtime.chatListQueryIdsByQuery[firstQuery] = ["a", "b", "c"]
+        runtime.chatListQueryIdsByQuery[secondQuery] = ["a", "b", "c"]
+
+        let firstPageGate = AsyncFfiGate()
+        firstPageGate.isEnabled = true
+        let secondPageGate = AsyncFfiGate()
+        secondPageGate.isEnabled = true
+        defer {
+            firstPageGate.release()
+            secondPageGate.release()
+        }
+
+        let firstWindow = FakeChatListWindowSubscription(
+            initial: pagedSnapshot(
+                generation: "query-1", sequence: 1, rows: ["a", "b"], hasMoreBefore: false, hasMoreAfter: true),
+            pages: [
+                pagedSnapshot(
+                    generation: "query-1", sequence: 2, rows: ["b", "c"], hasMoreBefore: true, hasMoreAfter: false)
+            ],
+            pageGate: firstPageGate
+        )
+        let secondWindow = FakeChatListWindowSubscription(
+            initial: pagedSnapshot(
+                generation: "query-2", sequence: 1, rows: ["a", "b"], hasMoreBefore: false, hasMoreAfter: true),
+            pages: [
+                pagedSnapshot(
+                    generation: "query-2", sequence: 2, rows: ["b", "c"], hasMoreBefore: true, hasMoreAfter: false)
+            ],
+            pageGate: secondPageGate
+        )
+        runtime.scriptedChatListQueryWindows = [firstWindow, secondWindow]
+
+        let model = ChatListSearchViewModel(accountRef: "account", runtime: runtime, debounce: .zero, retryDelay: .zero)
+        model.search("first", view: .chats)
+        await model.loadTask?.value
+        model.pageForward()
+        let firstCommand = try #require(model.windowCommandTask)
+        #expect(await waitUntil { firstPageGate.didReach })
+
+        // Switch to a second query and start paging forward on its window while the first page is still parked.
+        model.search("second", view: .chats)
+        await model.loadTask?.value
+        model.pageForward()
+        let secondCommand = try #require(model.windowCommandTask)
+        #expect(await waitUntil { secondPageGate.didReach })
+
+        // Let the cancelled first query's page command unwind completely; it must not clear the
+        // second query's forward-paging lock.
+        firstPageGate.release()
+        await firstCommand.value
+
+        model.pageForward()
+        secondPageGate.release()
+        await secondCommand.value
+        await model.windowCommandTask?.value
+
+        #expect(secondWindow.commands == [.page(.forward, sequence: 1)])
+        #expect(model.rows.map(\.row.groupIdHex) == ["b", "c"])
+        model.stop()
+    }
+
+    @MainActor
+    @Test func equalSequenceAndWrongGenerationSnapshotsAreIgnored() async throws {
+        let runtime = searchRuntime(groupIds: ["a", "b", "c"])
+        let query = try #require(ChatListSearchQuery.matches(text: "chat", view: .chats))
+        runtime.chatListQueryIdsByQuery[query] = ["a", "b", "c"]
+
+        let nextGate = AsyncFfiGate()
+        nextGate.isEnabled = true
+        defer { nextGate.release() }
+        let window = FakeChatListWindowSubscription(
+            initial: pagedSnapshot(
+                generation: "gen-1", sequence: 1, rows: ["a", "b"], hasMoreBefore: false, hasMoreAfter: true),
+            updates: [
+                // Equal-sequence stream echo with stale rows arriving after `pageForward` installed seq 2.
+                pagedSnapshot(
+                    generation: "gen-1", sequence: 2, rows: ["a"], hasMoreBefore: false, hasMoreAfter: true),
+                // Mismatched generation snapshot with higher sequence.
+                pagedSnapshot(
+                    generation: "gen-2", sequence: 99, rows: ["c"], hasMoreBefore: false, hasMoreAfter: false),
+            ],
+            pages: [
+                pagedSnapshot(
+                    generation: "gen-1", sequence: 2, rows: ["b", "c"], hasMoreBefore: true, hasMoreAfter: false)
+            ],
+            endsWhenExhausted: true,
+            nextGate: nextGate
+        )
+        runtime.scriptedChatListQueryWindows = [window]
+
+        let model = ChatListSearchViewModel(accountRef: "account", runtime: runtime, debounce: .zero, retryDelay: .zero)
+        model.search("chat", view: .chats)
+        await model.loadTask?.value
+        #expect(await waitUntil { nextGate.didReach })
+
+        model.pageForward()
+        await model.windowCommandTask?.value
+        #expect(model.rows.map(\.row.groupIdHex) == ["b", "c"])
+
+        nextGate.release()
+        await model.windowTask?.value
+
+        #expect(model.rows.map(\.row.groupIdHex) == ["b", "c"])
+        #expect(!model.hasMoreRows)
+        #expect(model.hasEarlierRows)
+        model.stop()
+    }
+
+    @MainActor
+    @Test func reopeningAWindowCancelsOldCommandsAndAllowsFreshPaging() async throws {
+        let runtime = searchRuntime(groupIds: ["a", "b", "c"])
+        let query = try #require(ChatListSearchQuery.matches(text: "chat", view: .chats))
+        runtime.chatListQueryIdsByQuery[query] = ["a", "b", "c"]
+
+        let firstPageGate = AsyncFfiGate()
+        firstPageGate.isEnabled = true
+        let nextErrorGate = AsyncFfiGate()
+        nextErrorGate.isEnabled = true
+        defer {
+            firstPageGate.release()
+            nextErrorGate.release()
+        }
+
+        let firstWindow = FakeChatListWindowSubscription(
+            initial: pagedSnapshot(
+                generation: "gen-1", sequence: 1, rows: ["a", "b"], hasMoreBefore: false, hasMoreAfter: true),
+            pages: [
+                pagedSnapshot(
+                    generation: "gen-1", sequence: 2, rows: ["a"], hasMoreBefore: false, hasMoreAfter: true)
+            ],
+            nextErrors: [MarmotKitError.Io(details: "disk")],
+            nextGate: nextErrorGate,
+            pageGate: firstPageGate
+        )
+        let reopenedWindow = FakeChatListWindowSubscription(
+            initial: pagedSnapshot(
+                generation: "gen-2", sequence: 1, rows: ["a", "b"], hasMoreBefore: false, hasMoreAfter: true),
+            pages: [
+                pagedSnapshot(
+                    generation: "gen-2", sequence: 2, rows: ["b", "c"], hasMoreBefore: true, hasMoreAfter: false)
+            ],
+            endsWhenExhausted: true
+        )
+        runtime.scriptedChatListQueryWindows = [firstWindow, reopenedWindow]
+
+        let model = ChatListSearchViewModel(accountRef: "account", runtime: runtime, debounce: .zero, retryDelay: .zero)
+        model.search("chat", view: .chats)
+        await model.loadTask?.value
+        #expect(await waitUntil { nextErrorGate.didReach })
+
+        // Park a forward page on the first window, then trigger a retryable read error so
+        // `observeWindow` reopens `reopenedWindow` while the old page is still in flight.
+        model.pageForward()
+        let stalePageCommand = try #require(model.windowCommandTask)
+        #expect(await waitUntil { firstPageGate.didReach })
+
+        nextErrorGate.release()
+        await model.windowTask?.value
+        #expect(runtime.openChatListQueryWindowCalls.count == 2)
+
+        // The reopened window must accept a fresh forward page immediately, even before the dead
+        // window's page call unwinds.
+        model.pageForward()
+        await model.windowCommandTask?.value
+        #expect(reopenedWindow.commands == [.page(.forward, sequence: 1)])
+        #expect(model.rows.map(\.row.groupIdHex) == ["b", "c"])
+
+        firstPageGate.release()
+        await stalePageCommand.value
+        #expect(model.rows.map(\.row.groupIdHex) == ["b", "c"])
+        model.stop()
+    }
+
+    @MainActor
+    @Test func newerQueryWinsOverOutOfOrderEarlierQueryAndNilSnapshotFailsCleanly() async throws {
+        let runtime = searchRuntime(groupIds: ["a", "b"])
+        let firstQuery = try #require(ChatListSearchQuery.matches(text: "first", view: .chats))
+        let secondQuery = try #require(ChatListSearchQuery.matches(text: "second", view: .chats))
+        let thirdQuery = try #require(ChatListSearchQuery.matches(text: "third", view: .chats))
+
+        let firstQueryGate = AsyncFfiGate()
+        firstQueryGate.isEnabled = true
+        defer { firstQueryGate.release() }
+        runtime.chatListQueryIdsHandler = { query in
+            if query == firstQuery {
+                await firstQueryGate.passIfArmed()
+                return ["a"]
+            }
+            if query == secondQuery {
+                return ["b"]
+            }
+            return ["a"]
+        }
+
+        let model = ChatListSearchViewModel(accountRef: "account", runtime: runtime, debounce: .zero, retryDelay: .zero)
+        model.search("first", view: .chats)
+        let firstLoad = try #require(model.loadTask)
+        #expect(await waitUntil { firstQueryGate.didReach })
+
+        model.search("second", view: .chats)
+        await model.loadTask?.value
+        #expect(model.phase == .ready)
+        #expect(model.matchesQuery == secondQuery)
+        #expect(model.rows.map(\.row.groupIdHex) == ["b"])
+
+        firstQueryGate.release()
+        await firstLoad.value
+        #expect(model.phase == .ready)
+        #expect(model.matchesQuery == secondQuery)
+        #expect(model.rows.map(\.row.groupIdHex) == ["b"])
+
+        // A window whose initial snapshot is nil must transition to `.failed` rather than stranding
+        // the search in `.searching`.
+        runtime.scriptedChatListQueryWindows = [FakeChatListWindowSubscription(initial: nil)]
+        model.search("third", view: .chats)
+        await model.loadTask?.value
+        #expect(model.matchesQuery == thirdQuery)
+        #expect(model.phase == .failed)
+        #expect(model.matchIds.isEmpty)
+        model.stop()
+    }
+
     // MARK: - Selection during a search
 
     @MainActor
@@ -746,13 +1011,14 @@ private func pagedSearch(
 /// A results-window snapshot drawing `rows` from the fixture groups.
 @MainActor
 private func pagedSnapshot(
+    generation: String = "query-window-1",
     sequence: UInt64,
     rows ids: [String],
     hasMoreBefore: Bool,
     hasMoreAfter: Bool
 ) -> ChatListWindowSnapshotFfi {
     ChatListWindowSnapshotFfi(
-        subscriptionGeneration: "query-window-1",
+        subscriptionGeneration: generation,
         sequence: sequence,
         view: .chats,
         rows: searchRuntime(groupIds: ids).presentedChatRows(groupIds: ids),
@@ -760,6 +1026,19 @@ private func pagedSnapshot(
         hasMoreAfter: hasMoreAfter,
         anchor: .top
     )
+}
+
+@MainActor
+private func waitUntil(
+    timeout: Duration = .seconds(2),
+    condition: @MainActor () -> Bool
+) async -> Bool {
+    let deadline = ContinuousClock.now + timeout
+    while !condition() {
+        if ContinuousClock.now >= deadline { return false }
+        try? await Task.sleep(for: .milliseconds(5))
+    }
+    return true
 }
 
 /// Groups titled "Chat <id>" the fake lists in every view they belong to.
