@@ -11,7 +11,6 @@ import MarmotKit
 import SwiftUI
 import Testing
 import UniformTypeIdentifiers
-import Vision
 
 @testable import whitenoise_mac
 
@@ -175,8 +174,8 @@ struct ConversationActionsAndRichMediaTests {
         defer { host.close() }
 
         let drawn = try #require(await host.steadyDrawing())
-        let museumCenter = try #require(Self.centerOfText("Museum", in: drawn))
-        let libraryCenter = try #require(Self.centerOfText("Library", in: drawn))
+        let museumCenter = try #require(DrawnText.center(of: "Museum", in: drawn))
+        let libraryCenter = try #require(DrawnText.center(of: "Library", in: drawn))
 
         // Sample the leading icon column to the left of each label (same horizontal band,
         // centered vertically on each row's text baseline). A filled checkmark.circle.fill inks
@@ -557,7 +556,7 @@ struct ConversationActionsAndRichMediaTests {
 
         // Activate Retry via a real click on the rendered button and Done via Return (its default
         // action).
-        let retryPoint = try #require(Self.centerOfText(L10n.string("Retry"), in: drawn))
+        let retryPoint = try #require(DrawnText.center(of: L10n.string("Retry"), in: drawn))
         host.click(at: retryPoint)
         #expect(await host.settle { retried })
 
@@ -603,20 +602,6 @@ struct ConversationActionsAndRichMediaTests {
         #expect(MessageEditHistoryVersionKind.kind(at: 1, count: 2, hasMore: true) == .previous)
         #expect(MessageEditHistoryVersionKind.kind(at: 1, count: 3, hasMore: false) == .previous)
         #expect(MessageEditHistoryVersionKind.kind(at: 2, count: 3, hasMore: false) == .original)
-    }
-
-    private static func centerOfText(_ phrase: String, in rep: NSBitmapImageRep) -> CGPoint? {
-        let target = phrase.lowercased()
-        for level in [VNRequestTextRecognitionLevel.accurate, .fast] {
-            for observation in DrawnText.observations(in: rep, level: level) {
-                guard observation.topCandidates(1).first?.string.lowercased().contains(target) == true else { continue }
-                let box = observation.boundingBox
-                return CGPoint(
-                    x: box.midX * CGFloat(rep.pixelsWide) / HostedViewWindow.scale,
-                    y: (1 - box.midY) * CGFloat(rep.pixelsHigh) / HostedViewWindow.scale)
-            }
-        }
-        return nil
     }
 
     private static func darkPixelCount(in rep: NSBitmapImageRep, rectInPoints: CGRect) -> Int {

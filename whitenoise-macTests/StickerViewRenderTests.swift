@@ -2,7 +2,6 @@ import AppKit
 import MarmotKit
 import SwiftUI
 import Testing
-import Vision
 import os
 
 @testable import whitenoise_mac
@@ -375,25 +374,9 @@ import os
         // Found by its drawn title and clicked there: a capsule push button (C15) is drawn by
         // SwiftUI rather than hosted as an `NSButton`, so the view tree has none to press.
         let title = L10n.string("Browse Sticker Packs")
-        let point = host.snapshot().flatMap { centerOfText(title, in: $0) }
+        let point = host.snapshot().flatMap { DrawnText.center(of: title, in: $0) }
         #expect(point != nil, "the empty picker offers Browse Sticker Packs")
         if let point { host.click(at: point) }
-    }
-
-    /// The centre, in points from the window's top-left corner, of the first recognized line that
-    /// contains `phrase`.
-    private static func centerOfText(_ phrase: String, in rep: NSBitmapImageRep) -> CGPoint? {
-        let target = phrase.lowercased()
-        for level in [VNRequestTextRecognitionLevel.accurate, .fast] {
-            for observation in DrawnText.observations(in: rep, level: level) {
-                guard observation.topCandidates(1).first?.string.lowercased().contains(target) == true else { continue }
-                let box = observation.boundingBox
-                return CGPoint(
-                    x: box.midX * CGFloat(rep.pixelsWide) / HostedViewWindow.scale,
-                    y: (1 - box.midY) * CGFloat(rep.pixelsHigh) / HostedViewWindow.scale)
-            }
-        }
-        return nil
     }
 
     /// The pack browser, reached the way a person reaches it — the picker's Sticker Packs button —

@@ -87,16 +87,14 @@ fi
 
 xcodebuild archive "${ARCHIVE_ARGS[@]}"
 
-write_export_options_plist() {
-  local plist_path="$1"
-  local destination="$2"
-  cat > "$plist_path" <<EOF
+EXPORT_PLIST="$WORK_TMP/ExportOptions.plist"
+cat > "$EXPORT_PLIST" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>destination</key>
-  <string>${destination}</string>
+  <string>export</string>
   <key>manageAppVersionAndBuildNumber</key>
   <false/>
   <key>method</key>
@@ -110,10 +108,6 @@ write_export_options_plist() {
 </dict>
 </plist>
 EOF
-}
-
-EXPORT_PLIST="$WORK_TMP/ExportOptions.plist"
-write_export_options_plist "$EXPORT_PLIST" "export"
 
 xcodebuild -exportArchive \
   -archivePath "$ARCHIVE_PATH" \
@@ -159,16 +153,4 @@ if [[ -n "${ASC_APP_ID:-}" ]]; then
   ALTOOL_ARGS+=(--apple-id "$ASC_APP_ID")
 fi
 
-if ! xcrun altool "${ALTOOL_ARGS[@]}"; then
-  echo "warning: altool upload failed; falling back to xcodebuild -exportArchive upload for verified archive" >&2
-  UPLOAD_PLIST="$WORK_TMP/UploadOptions.plist"
-  write_export_options_plist "$UPLOAD_PLIST" "upload"
-  xcodebuild -exportArchive \
-    -archivePath "$ARCHIVE_PATH" \
-    -exportPath "$WORK_TMP/upload" \
-    -exportOptionsPlist "$UPLOAD_PLIST" \
-    -allowProvisioningUpdates \
-    -authenticationKeyPath "$KEY_PATH" \
-    -authenticationKeyID "$ASC_API_KEY_ID" \
-    -authenticationKeyIssuerID "$ASC_API_ISSUER_ID"
-fi
+xcrun altool "${ALTOOL_ARGS[@]}"
