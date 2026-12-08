@@ -74,6 +74,36 @@ import Testing
         #expect(!didCancel)
     }
 
+    /// The red microphone is the mouse path to stopping a take for review: it must work even when
+    /// the composer does not own Escape (Find bar open, a reply attached).
+    @Test func voiceRecordingMicButtonStopsTheTakeWhenClicked() async throws {
+        var stops = 0
+        var didCancel = false
+        var didSend = false
+        let size = CGSize(width: 440, height: 56)
+        let host = HostedViewWindow(
+            VoiceRecordingComposerView(
+                samples: [0.3, 0.7, 0.5],
+                durationSeconds: 3.0,
+                claimsEscape: false,
+                onStop: { stops += 1 },
+                onCancel: { didCancel = true },
+                onSend: { didSend = true }
+            )
+            .frame(width: size.width),
+            size: size
+        )
+        defer { host.close() }
+
+        _ = try #require(await host.steadyDrawing())
+        // The 20 pt microphone sits at the field's text column, the same leading edge as the
+        // text field's first character.
+        host.click(at: CGPoint(x: ComposerFieldLayout.textColumn + 10, y: size.height / 2))
+        #expect(await host.settle { stops == 1 })
+        #expect(!didCancel)
+        #expect(!didSend)
+    }
+
     @Test func voiceRecordingEscapeMonitorStopsRecordingOnBareEscapeOnly() async throws {
         var stops = 0
         let host = HostedViewWindow(

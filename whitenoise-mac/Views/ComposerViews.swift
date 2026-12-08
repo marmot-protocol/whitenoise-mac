@@ -1929,16 +1929,17 @@ nonisolated enum PendingMediaDraftThumbnailDecoder {
 /// softly blinking red microphone, the elapsed time and the take, which grows across the field,
 /// then two text buttons inside the field's trailing end, 4 pt from its edge like the Send disc:
 /// **Cancel** (throws the take away), a flat gray capsule, and **Send** (sends it as it is), the
-/// black one (M-193). Escape stops the take into the voice-draft bar, where it can be played
-/// back before sending, unless the in-chat search strip's field binds Escape
-/// or a reply above the bar takes it first (the reply ends before the take, as in the field's
-/// Escape order).
+/// black one (M-193). Clicking the red microphone ("Finish recording") stops the take into the
+/// voice-draft bar, where it can be played back before sending. Escape does the same, unless the
+/// in-chat search strip's field binds Escape or a reply above the bar takes it first (the reply
+/// ends before the take, as in the field's Escape order), so the mouse path never depends on who
+/// owns Escape.
 struct VoiceRecordingComposerView: View {
     /// The visible tail of the recording, oldest first.
     let samples: [CGFloat]
     let durationSeconds: Double
     var claimsEscape = true
-    /// Stops the take into the voice-draft bar (Escape).
+    /// Stops the take into the voice-draft bar (the microphone button, or Escape).
     var onStop: () -> Void = {}
     let onCancel: () -> Void
     let onSend: () -> Void
@@ -1946,8 +1947,15 @@ struct VoiceRecordingComposerView: View {
     var body: some View {
         HStack(spacing: ComposerFieldLayout.columnSpacing) {
             HStack(spacing: VoiceComposerFieldMetrics.timerSpacing) {
-                VoiceRecordingMicIndicator()
-                    .accessibilityAction(named: Text(L10n.string("Finish recording")), onStop)
+                Button(action: onStop) {
+                    VoiceRecordingMicIndicator()
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(L10n.string("Finish recording"))
+                .accessibilityLabel(L10n.string("Finish recording"))
+                .accessibilityValue(L10n.string("Recording"))
+                .accessibilityIdentifier("composer.voiceRecording.finish")
                 VoiceComposerDurationLabel(seconds: durationSeconds)
                 VoiceRecordingWaveformView(
                     levels: samples,
