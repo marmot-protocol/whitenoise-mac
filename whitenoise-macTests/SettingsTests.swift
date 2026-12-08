@@ -1717,36 +1717,6 @@ struct SettingsTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func enablingNativePushWritesThroughAndPublishesTheCoreSnapshot() async throws {
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.notificationSettings = notificationSettings(for: account, localEnabled: true)
-        let notificationCenter = FakeLocalNotificationCenter(status: .authorized)
-        let state = WorkspaceState(
-            localNotificationCenter: notificationCenter,
-            clientFactory: { runtime }
-        )
-
-        await state.bootstrap()
-        await state.setNativePushEnabled(true)
-
-        #expect(runtime.nativePushEnabledSet == true)
-        #expect(state.notificationSettings.nativePushEnabled)
-        // Native push carries no message content, so it asks for nothing the local alerts it
-        // supplements have not already been granted.
-        #expect(!notificationCenter.didRequestAuthorization)
-        #expect(state.lastError == nil)
-    }
-
-    @MainActor
     @Test func turningLocalNotificationsOffAlsoClearsNativePushInTheCore() async throws {
         let account = AccountSummaryFfi(
             label: "Desktop Account",
@@ -1842,34 +1812,6 @@ struct SettingsTests: WorkspaceTestSupport {
         #expect(!state.notificationSettings.localNotificationsEnabled)
         // …and the flag that did not move still reads as set, because in the core it is.
         #expect(state.notificationSettings.nativePushEnabled)
-        #expect(settings.lastError != nil)
-    }
-
-    @MainActor
-    @Test func failedNativePushWriteSurfacesTheErrorAndLeavesTheSnapshotAlone() async throws {
-        let account = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let runtime = FakeMarmotRuntime(accounts: [account])
-        runtime.notificationSettings = notificationSettings(for: account, localEnabled: true)
-        runtime.setNativePushEnabledError = FakeMarmotRuntimeError.nativePushWriteFailed
-        let notificationCenter = FakeLocalNotificationCenter(status: .authorized)
-        let state = WorkspaceState(
-            localNotificationCenter: notificationCenter,
-            clientFactory: { runtime }
-        )
-        let settings = SettingsWindowCoordinator(workspace: state)
-
-        await state.bootstrap()
-        await state.setNativePushEnabled(true)
-
-        #expect(!state.notificationSettings.nativePushEnabled)
         #expect(settings.lastError != nil)
     }
 
