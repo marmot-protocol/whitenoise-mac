@@ -28,11 +28,12 @@ git push -u origin fix/composer-paste   # then open a pull request into develop
 
 - **Target `develop`.** A pull request into `master` that pins a Release Candidate fails CI's
   "MarmotKit release channel" check; that is on purpose.
-- **Run `just precommit` before you push.** It runs what CI runs, cheapest first: lint,
-  localizations, project sanity, MarmotKit channel, unit tests, a Release build, static analysis
-  and coverage. `just checks` alone takes seconds and catches most slips.
-- **"PR Checks" must be green.** It is the one required status. Coverage may not drop more than
-  0.10 points against master's last green run.
+- **Run `just precommit` before you push.** Pull requests into `develop` run only fast static
+  checks on CI (`just checks`), while the full suite runs post-merge in a single lane on `develop`
+  (and on PRs into `master`). Running `just precommit` locally — lint, localizations, project
+  sanity, MarmotKit channel, full unit tests, Release build, and static analysis — is the
+  pre-merge gate. While iterating, use `just test-only <Suite...>` for fast targeted runs.
+- **"PR Checks" must be green.** It is the one required status.
 - **Describe the problem and the fix** in a few plain sentences: what was wrong for a person
   using the app, and why this change fixes it.
 - Every user-facing string needs all ten languages (`just locales`); every new view needs a
