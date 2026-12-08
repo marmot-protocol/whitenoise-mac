@@ -153,6 +153,3 @@ upload the verified `.pkg` with `xcrun altool`.
   - `Protect release and staging tags` (`staging/*`, `v*`): blocks deletion and force-update.
   - `Restrict v* release tag creation` (`v*`): restricts creation to release maintainers
     (org admins, repo admins, repo maintainers).
-
-CI's coverage gate compares every pull request, including those into `develop`, with `master`'s
-last green run.

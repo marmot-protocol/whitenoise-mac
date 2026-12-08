@@ -13,35 +13,38 @@ on:
 permissions:
   contents: read
 
+# Serialize per ref so develop never consumes more than one macOS runner at a
+# time (rapid merges coalesce). Keep master pushes running to completion.
 concurrency:
   group: mac-ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
 
 env:
   PROJECT: whitenoise-mac.xcodeproj
   SCHEME: "whitenoise-mac (Production)"
   DESTINATION: platform=macOS
 
-# The first four jobs below are independent by construction, so they run in
-# parallel and the PR's wall clock is the slowest one rather than their sum.
-# Nothing is shared between them to lose: `test` compiles Debug, `build`
-# compiles Release and `analyze` compiles Debug under the analyzer, so even when
-# these steps sat in one job they never reused a single object file.
+# Two-lane design to conserve macOS runners:
 #
-# `coverage` is the one job that waits on another. It is deliberately thin: the
-# number is measured inside `test`, where the result bundle already sits on a
-# machine that has Xcode, and only the comparison against master runs here --
-# on a Linux runner, in seconds. Re-measuring in its own job would mean either
-# a second 20-minute test run or shipping a multi-gigabyte .xcresult between
-# runners, and both buy nothing.
+# 1. `checks` (PRs targeting non-master branches, e.g. develop): runs only the
+#    lightweight static checks (lint, localizations, channel, sanity) on a
+#    single macOS runner (~1-2 min). Heavy verification (unit tests, Release
+#    build, static analysis) happens locally via `just precommit` before PRs
+#    are opened/merged.
+#
+# 2. `full` (PRs targeting master, pushes to develop/master, daily schedule,
+#    manual dispatch): runs the entire verification pipeline serially in a
+#    single lane on ONE macOS runner so post-merge develop CI catches any
+#    environment-specific issues without fanning out across multiple runners.
 #
 # `PR Checks` at the bottom is the aggregate gate. Keep that name: it is what
 # branch protection requires, and it is the only status that has to be green.
 jobs:
   checks:
     name: Static checks
+    if: ${{ github.event_name == 'pull_request' && github.base_ref != 'master' }}
     runs-on: macos-26
-    timeout-minutes: 15
+    timeout-minutes: 10
 
     steps:
       - name: Check out
@@ -49,10 +52,9 @@ jobs:
         with:
           persist-credentials: false
 
-      # Ordered cheapest-first, and each one runs even when an earlier one
-      # failed. These three checks are seconds of work apiece, so splitting them
-      # across runners would buy no wall clock -- but letting a formatting slip
-      # hide a missing translation would cost a whole extra round trip.
+      # Ordered cheapest-first, and each static check runs even when an earlier
+      # one failed so a formatting slip never hides a missing translation or
+      # sanity issue.
       - name: Swift format lint
         run: |
           xcrun swift-format lint \
@@ -93,10 +95,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: scripts/ci/macos-sanity-checks.sh
 
-  test:
-    name: Unit tests
+  full:
+    name: Full CI
+    if: ${{ github.event_name != 'pull_request' || github.base_ref == 'master' }}
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 60
 
     steps:
       - name: Check out
@@ -104,9 +107,44 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Swift format lint
+        run: |
+          xcrun swift-format lint \
+            --configuration .swift-format \
+            --recursive \
+            --parallel \
+            --strict \
+            whitenoise-mac \
+            whitenoise-macTests \
+            whitenoise-macUITests
+
+      - name: Localization coverage
+        if: ${{ !cancelled() }}
+        run: scripts/ci/check-localizations.sh
+
+      - name: MarmotKit release channel
+        if: ${{ !cancelled() }}
+        run: scripts/ci/check-marmotkit-channel.sh
+
       - name: Cache MarmotKit binary artifact
+        if: ${{ !cancelled() }}
         uses: ./.github/actions/marmotkit-cache
 
+      - name: Show Xcode environment
+        if: ${{ !cancelled() }}
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcodebuild -showsdks
+          xcodebuild -list -project "$PROJECT"
+          xcodebuild -showTestPlans -project "$PROJECT" -scheme "$SCHEME"
+
+      - name: macOS project sanity checks
+        if: ${{ !cancelled() }}
+        run: scripts/ci/macos-sanity-checks.sh
+
+      # Heavy steps below use the default `success()` condition so a static
+      # check failure fails fast without spending runner time compiling.
       - name: Unit tests
         run: |
           set -o pipefail
@@ -117,28 +155,8 @@ jobs:
             -testPlan PR \
             -destination "$DESTINATION" \
             -resultBundlePath TestResults.xcresult \
-            -enableCodeCoverage YES \
+            -enableCodeCoverage NO \
             CODE_SIGNING_ALLOWED=NO
-
-      # No `if:` on purpose. Coverage from a run whose tests failed measures a
-      # partial suite, and publishing that number would quietly lower the
-      # baseline for every PR that follows.
-      - name: Measure code coverage
-        run: |
-          scripts/ci/coverage.sh \
-            --output coverage/coverage.txt \
-            --warnings-file coverage/uncovered-files.txt
-
-      # This artifact is read twice: by the `coverage` job of this same run, and
-      # -- when this run is a green push to master -- by the `coverage` job of
-      # every later pull request, as the baseline. Retention is therefore the
-      # window in which master is still comparable, not a debugging window.
-      - name: Upload coverage
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: mac-coverage
-          path: coverage/
-          retention-days: 90
 
       - name: Upload unit test results
         if: always()
@@ -148,20 +166,6 @@ jobs:
           path: TestResults.xcresult
           if-no-files-found: ignore
           retention-days: 7
-
-  build:
-    name: Release build
-    runs-on: macos-26
-    timeout-minutes: 30
-
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Cache MarmotKit binary artifact
-        uses: ./.github/actions/marmotkit-cache
 
       - name: Release build smoke (arm64)
         run: |
@@ -175,20 +179,6 @@ jobs:
             ONLY_ACTIVE_ARCH=NO \
             CODE_SIGNING_ALLOWED=NO
 
-  analyze:
-    name: Static analysis
-    runs-on: macos-26
-    timeout-minutes: 30
-
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Cache MarmotKit binary artifact
-        uses: ./.github/actions/marmotkit-cache
-
       - name: Analyze Debug build
         run: |
           set -o pipefail
@@ -199,100 +189,24 @@ jobs:
             -destination "$DESTINATION" \
             CODE_SIGNING_ALLOWED=NO
 
-  coverage:
-    name: Coverage
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    needs: test
-
-    permissions:
-      contents: read
-      # `gh run download` reads another workflow run's artifacts.
-      actions: read
-
-    steps:
-      - name: Check out
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Download this run's coverage
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: mac-coverage
-          path: pr-coverage
-
-      # Every green run publishes its own coverage, so master's most recent one
-      # is already the baseline -- there is no separate "save baseline" step to
-      # keep in sync, and no third-party coverage service in the loop. A missing
-      # artifact is an ordinary state (the first run after this check lands, or
-      # a master run older than the retention window above), so the download is
-      # allowed to fail and the comparison reports the bare number instead.
-      #
-      # `--event push` is not redundant with `--branch master`: a pull request
-      # opened from a fork's own `master` also reports `master` as its head
-      # branch, and that fork's coverage is not this repository's baseline.
-      - name: Download master's coverage baseline
-        if: github.event_name == 'pull_request'
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          run_id="$(gh run list \
-            --repo "$GITHUB_REPOSITORY" \
-            --workflow mac-ci.yml \
-            --branch master \
-            --event push \
-            --status success \
-            --limit 1 \
-            --json databaseId \
-            --jq '.[0].databaseId // empty')"
-          if [ -z "$run_id" ]; then
-            echo "No successful master run to take a baseline from."
-            exit 0
-          fi
-          gh run download "$run_id" \
-            --repo "$GITHUB_REPOSITORY" \
-            --name mac-coverage \
-            --dir master-coverage
-
-      # On a push to master there is no `master-coverage/` directory and none is
-      # wanted: that run is the baseline, so this reports the number and passes.
-      - name: Compare against master
-        run: |
-          scripts/ci/compare-coverage.sh \
-            --current pr-coverage/coverage.txt \
-            --baseline master-coverage/coverage.txt \
-            --uncovered-file pr-coverage/uncovered-files.txt
-
-  # Single required status for branch protection. Without this, splitting the
-  # old `PR Checks` job would leave the branch gated on a check that no longer
-  # reports, which reads as "waiting" forever rather than as a failure.
+  # Single required status for branch protection on both develop and master.
   pr-checks:
     name: PR Checks
     runs-on: ubuntu-latest
     timeout-minutes: 5
     if: ${{ always() }}
-    needs: [checks, test, build, analyze, coverage]
+    needs: [checks, full]
 
     steps:
       - name: Report job results
         run: |
-          printf 'static checks   : %s\n' "${{ needs.checks.result }}"
-          printf 'unit tests      : %s\n' "${{ needs.test.result }}"
-          printf 'release build   : %s\n' "${{ needs.build.result }}"
-          printf 'static analysis : %s\n' "${{ needs.analyze.result }}"
-          printf 'coverage        : %s\n' "${{ needs.coverage.result }}"
+          printf 'static checks : %s\n' "${{ needs.checks.result }}"
+          printf 'full ci       : %s\n' "${{ needs.full.result }}"
 
-      # `success()` is not enough on its own: with `if: always()` a skipped or
-      # cancelled dependency would otherwise let the gate pass.
-      - name: Fail if any job did not succeed
+      - name: Fail if required lane did not succeed
         if: >-
-          ${{ needs.checks.result != 'success'
-           || needs.test.result != 'success'
-           || needs.build.result != 'success'
-           || needs.analyze.result != 'success'
-           || needs.coverage.result != 'success' }}
+          ${{ ((github.event_name == 'pull_request' && github.base_ref != 'master') && needs.checks.result != 'success')
+           || (!(github.event_name == 'pull_request' && github.base_ref != 'master') && needs.full.result != 'success') }}
         run: |
-          echo "::error::One or more Mac CI jobs did not succeed."
+          echo "::error::Required Mac CI job did not succeed."
           exit 1

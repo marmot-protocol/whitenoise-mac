@@ -1,24 +1,20 @@
-# Local mirror of .github/workflows/mac-ci.yml.
+# Local verification mirror of .github/workflows/mac-ci.yml.
 # Keep the recipes below in sync with that workflow so `just precommit`
-# stays a faithful predictor of the GitHub Actions result.
+# stays a faithful predictor of the full CI lane.
 #
-# CI runs these as four independent jobs in parallel; `just precommit` runs the
-# same work serially, cheapest-first, so a formatting slip fails in seconds
-# instead of after a Release build. The recipes map one-to-one:
+# Pull requests into `develop` run only `Static checks` (`just checks`) on CI
+# so macOS runners stay unblocked; the full single-lane pipeline runs on
+# `develop` / `master` pushes and PRs targeting `master`. That makes local
+# `just precommit` the real pre-merge gate:
 #
-#   CI job "Static checks"   -> just checks   (lint, locales, sanity, channel-check)
-#   CI job "Unit tests"      -> just test
-#   CI job "Release build"   -> just build-release
-#   CI job "Static analysis" -> just analyze
-#   CI job "Coverage"        -> just coverage
+#   CI job "Static checks" -> just checks        (lint, locales, sanity, channel-check)
+#   CI job "Full CI"       -> just precommit     (checks, test, build-release, analyze)
 #
-# `just coverage` mirrors only the measuring half of that job. CI additionally
-# compares the number against master's, which needs a baseline that lives in a
-# GitHub Actions artifact -- so a green `just precommit` predicts the coverage
-# figure CI will print, not the verdict it will reach on the delta.
+# While iterating, run `just checks` and `just test-only <Suite...>` for the
+# changed area and its dependent suites, then run `just precommit` once reviews
+# are done and right before opening or merging a PR.
 #
-# CI's "PR Checks" is only an aggregate gate over the five; it has no local
-# counterpart beyond `just precommit` itself.
+# CI's "PR Checks" is only an aggregate gate over the active lane.
 
 PROJECT := "whitenoise-mac.xcodeproj"
 # Production's scheme also runs and tests the development app: its Debug is `White Noise Dev`.
@@ -46,10 +42,10 @@ default: precommit
 help:
     @just --list
 
-# Run everything CI runs on a PR — all five jobs, serially
-precommit: checks test build-release analyze coverage
+# Run the full verification gate locally (mirrors CI's Full CI lane, cheapest-first)
+precommit: checks test build-release analyze
     @echo ""
-    @echo "✅ precommit passed — mac-ci.yml should be green."
+    @echo "✅ precommit passed — ready for PR / merge."
 
 # CI job: Static checks — the checks that need no compile of their own
 checks: lint locales sanity channel-check
@@ -82,7 +78,47 @@ locales *ARGS:
 sanity:
     scripts/ci/macos-sanity-checks.sh
 
-# CI step: Unit tests (PR test plan, with code coverage)
+# Build the unit-test target once (useful before iterating with `just test-only`)
+build-tests:
+    xcodebuild build-for-testing \
+        -project "{{PROJECT}}" \
+        -scheme "{{SCHEME}}" \
+        -testPlan PR \
+        -destination "{{DESTINATION}}" \
+        {{LOCAL_SIGNING}}
+
+# Fails loudly if the filter matches 0 tests (functions need trailing '()').
+# Example: just test-only TimelineTests TranscriptTableViewTests
+#          just test-only 'TimelineTests/someTestName()'
+# Run targeted test suite(s) or function(s) during local iteration
+[positional-arguments]
+test-only +TARGETS:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    args=()
+    for target in "$@"; do
+        if [[ "$target" == whitenoise-macTests/* ]]; then
+            args+=("-only-testing:$target")
+        else
+            args+=("-only-testing:whitenoise-macTests/$target")
+        fi
+    done
+    log="$(mktemp)"
+    trap 'rm -f "$log"' EXIT
+    set -o pipefail
+    xcodebuild test \
+        -project "{{PROJECT}}" \
+        -scheme "{{SCHEME}}" \
+        -testPlan PR \
+        -destination "{{DESTINATION}}" \
+        {{LOCAL_SIGNING}} \
+        "${args[@]}" 2>&1 | tee "$log"
+    if ! grep -Eq 'Executed [1-9][0-9]* tests?|Test run with [1-9][0-9]* tests?' "$log"; then
+        echo "error: filter matched 0 tests — check suite/function names (functions need trailing '()')." >&2
+        exit 1
+    fi
+
+# CI step: Unit tests (PR test plan, full suite)
 test:
     rm -rf TestResults.xcresult
     xcodebuild test \
@@ -114,10 +150,9 @@ analyze:
         -destination "{{DESTINATION}}" \
         CODE_SIGNING_ALLOWED=NO
 
-# Reads the TestResults.xcresult bundle `just test` leaves behind, so run that
-# first. Pass --min N to gate on an absolute floor locally; CI gates on the
-# delta against master instead.
-# CI job: Coverage — line coverage of the app target
+# Optional local diagnostic (not part of precommit or CI): reads the
+# TestResults.xcresult bundle `just test` leaves behind.
+# Report line coverage of the app target
 coverage *ARGS:
     scripts/ci/coverage.sh {{ARGS}}
 

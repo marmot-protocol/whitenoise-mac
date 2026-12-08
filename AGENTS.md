@@ -32,9 +32,25 @@ should start with [CONTRIBUTING.md](CONTRIBUTING.md); everything below applies t
   the place to fix call sites a `minor` RC breaks: read `rc/integration-notes.md` and the PR's
   list of breaking UniFFI changes, push fixes to that branch. The workflow stops replacing the
   branch once it holds commits by anyone else.
-- **Before handing work off**, run `just precommit` (or at least `just checks` and `just test`)
-  and report what failed rather than calling it done. CI's required status is "PR Checks"
-  (`mac-ci.yml` stays credential-free).
+- **Local-first verification and CI split.** GitHub Actions macOS runner capacity is limited, so
+  `mac-ci.yml` (credential-free) runs two lanes behind the single required `"PR Checks"` status:
+  - **PRs targeting `develop`**: lightweight `Static checks` only (`just checks`: lint,
+    localizations, MarmotKit channel, project sanity) on 1 macOS runner (~1–2 min). **PR CI on
+    `develop` does not run unit tests, Release builds, or `xcodebuild analyze`.**
+  - **Post-merge `develop`/`master` pushes, PRs targeting `master`, daily schedule, and manual
+    dispatch**: single-lane `Full CI` on 1 macOS runner (serial: static checks → unit tests →
+    Release build → static analysis; `develop` coalesces concurrent pushes so it never takes more
+    than one runner at a time).
+- **Verification workflow (mandatory for agents and developers):**
+  1. **While iterating — targeted + dependent tests:** Run `just checks` and use
+     `just test-only <Suite...>` to run the test suites for the files you changed *plus* the
+     dependent suites that cover your change's blast radius (see the blast-radius table in
+     [Building and testing](#building-and-testing)).
+  2. **Pre-PR verification gate:** After reviews / merge verdicts are in and right before opening
+     (or merging) a PR, run the full local gate `just precommit` (`just checks`, full `just test`,
+     `just build-release`, `just analyze`) and report anything that failed rather than calling it
+     done. Because `develop` PR CI is static-only, local `just precommit` is the real pre-merge
+     gate.
 - The whole flow, GitHub Environments, secrets, and hotfixes:
   [docs/release-flow.md](docs/release-flow.md).
 
@@ -126,17 +142,38 @@ xcodebuild test -scheme "whitenoise-mac (Production)" -configuration Debug -test
 Unit tests live in `whitenoise-macTests/`, split by domain across `TimelineTests`,
 `ChatListTests`, `GroupsTests`, `MediaTests`, `SettingsTests`, `AccountTests` and
 smaller focused suites, with shared fakes and helpers in
-`whitenoise-macTests/Support/`. `-only-testing:` **does** select an individual
-test function, which is how you iterate without paying for the full suite:
+`whitenoise-macTests/Support/`.
+
+During iteration, run targeted + dependent suites with `just test-only` (it prepends
+`whitenoise-macTests/` automatically and fails loudly if the filter matches 0 tests):
 
 ```sh
-xcodebuild test-without-building -scheme "whitenoise-mac (Production)" -configuration Debug \
-  -destination 'platform=macOS,arch=arm64' -testPlan PR CODE_SIGNING_ALLOWED=NO \
-  -only-testing:'whitenoise-macTests/TimelineTests/someTestName()'
+just test-only TimelineTests TranscriptTableViewTests
+just test-only 'TimelineTests/someTestName()'
 ```
 
-Three details decide whether that filter matches anything, and only one of them
-is loud when it is wrong:
+Expand from your direct unit tests to dependent suites based on change blast radius:
+
+| Changed area | Direct & dependent suites to run during iteration |
+| --- | --- |
+| `Core/` (workspace, runtime, stores, migrations, notifications) | Direct `*Tests` for the edited type + `AccountTests`, `ChatListTests`, `TimelineTests`, `StorageRootIsolationTests` |
+| `Features/Conversation/` (transcript, composer, reactions, polls, search) | `TimelineTests`, `TranscriptTableViewTests`, `ConversationActionsAndRichMediaTests`, `ConversationSearchTests`, `MessageReactionsTests`, `PollTests` |
+| `Features/ChatList/` & `Features/NewChat/` | `ChatListTests`, `ChatListSearchTests`, `ChatListSelectionTests`, `DirectChatChooserTests`, `MemberResolutionReportTests` |
+| `Features/Groups*`, `GroupChangeAdvisory/`, `GroupDisband/`, `GroupInfoEdit/`, `GroupImage/` | `GroupsTests`, `GroupChangeAdvisoryFlowTests`, `GroupDisbandTests`, `GroupInfoEditTests`, `GroupDetailsPresentationTests`, `ChatListTests` |
+| `Features/Attachments/`, `Stickers/`, `CustomEmoji/`, `EmojiSets/`, `WebImageSearch/`, media caches | `MediaTests`, `LargeAttachmentTests`, `AttachmentHandoffTests`, `OutgoingMediaAttachmentPolicyTests`, `StickerTests`, `CustomEmojiTests`, `TimelineTests` |
+| `Features/Settings/`, `Features/Devices/` | `SettingsTests`, `SettingsProfileTests`, `DeviceLinkingTests`, `ManageStorageTests`, `RelayConfigurationTests`, `AccountTests` |
+| `Features/Onboarding/`, `Session/`, account/profile | `OnboardingTests`, `OnboardingCoordinatorTests`, `AccountTests`, `AccountScopeTests`, `ProfileKeysAndSignOutTests` |
+| `Features/Safety/` | `ModerationReportTests`, `BlockedLeaveTests`, `GroupsTests`, `TimelineTests` |
+| `Features/Agents/`, `Features/Dictation/`, `Features/Forwarding/` | `AgentItemTests`, `DictationControllerTests`, `ForwardingTests`, `TimelineTests` |
+| Shared `Views/`, `Models/`, `Localizable.xcstrings`, `Config/` | Affected feature suites + `just checks` (`just locales`, `just sanity`) |
+
+Before opening or merging a PR (after reviews / merge verdicts), always run the full local gate
+`just precommit` (`just checks`, full `just test`, `just build-release`, `just analyze`). The
+remaining serialized tests share global state, and order-dependent or cross-domain breakage only
+shows up in a full pass.
+
+If you invoke `xcodebuild test-without-building` directly with `-only-testing:`, three details
+decide whether the filter matches anything, and only one of them is loud when it is wrong:
 
 - The **target** is hyphenated — `whitenoise-macTests`. The underscored spelling
   fails the build outright.
@@ -147,10 +184,8 @@ is loud when it is wrong:
   glob it. Without the parentheses the filter selects nothing, silently.
 
 `-testPlan PR` is required: the scheme's default plan does not contain the test
-target. Never trust the exit code of a filtered run — grep the log for
-`Executed [0-9]* test` and confirm the count is what you asked for. Run the whole
-suite once before handing work off; the remaining serialized tests share global
-state, and order-dependent breakage only shows up in a full pass.
+target. Never trust the exit code of a raw filtered run — grep the log for
+`Executed [0-9]* test` (or use `just test-only`, which enforces this automatically).
 
 UI performance tests live in `whitenoise-macUITests/`, are isolated in the
 `UIPerformance` test plan, and launch the app with the DEBUG-only
@@ -224,27 +259,17 @@ you add it.
 
 ## Test coverage
 
-`just coverage` (CI job "Coverage", part of `just precommit`) reports Swift line
-coverage for the app target, read out of the `TestResults.xcresult` bundle that
-`just test` leaves behind. Only first-party source under `whitenoise-mac/`
-counts; the MarmotKit bindings and the test bundle are separate targets and are
-filtered out. A file whose header carries `// coverage:ignore-file` is excluded
-entirely — reach for that only when a file genuinely cannot be exercised from a
-test, not to make a number go up.
+`just coverage` is an optional local diagnostic (not part of `just precommit` or CI) that reports
+Swift line coverage for the app target from the `TestResults.xcresult` bundle `just test` leaves
+behind. Only first-party source under `whitenoise-mac/` counts; the MarmotKit bindings and the
+test bundle are separate targets and are filtered out. A file whose header carries
+`// coverage:ignore-file` is excluded entirely — reach for that only when a file genuinely cannot
+be exercised from a test.
 
-CI does one thing more than the local recipe: it compares the run's coverage
-against the number from master's most recent green run and **fails the PR when
-coverage drops by more than 0.10 percentage points**. There is no baseline file
-in the repo to update — every green run publishes its own coverage as the
-`mac-coverage` artifact, and pull requests read master's. When no baseline is
-reachable (nothing green on master inside the 90-day retention window) the
-check reports the bare number and passes.
-
-Two things the number will not tell you. Files xccov never reports are *not*
-counted as 0%: they are compiled into no instrumented target, which is a target
-membership problem rather than a testing one, so `just coverage` warns about
-them separately. And coverage says nothing about whether a test asserts on
-behavior — see the note on source-scraping tests above.
+Two things the number will not tell you. Files xccov never reports are *not* counted as 0%: they
+are compiled into no instrumented target, which is a target membership problem rather than a
+testing one, so `just coverage` warns about them separately. And coverage says nothing about
+whether a test asserts on behavior — see the note on source-scraping tests above.
 
 ## Project structure is filesystem-synchronized
 
