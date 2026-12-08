@@ -248,6 +248,7 @@ struct StorageRootIsolationTests {
         let second = WorkspaceState()
 
         #expect(first.preferences.defaults !== standard)
+        #expect(first.preferences.defaults is EphemeralUserDefaults)
         #expect(first.preferences.defaults !== second.preferences.defaults)
         #expect(first.appearancePreference == .system)
 
@@ -263,11 +264,8 @@ struct StorageRootIsolationTests {
     }
 
     @MainActor
-    @Test func anInjectedPreferencesStoreRoundTripsAcrossRelaunches() throws {
-        let suiteName = "whitenoise.tests.preferencesRoundTrip.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defaults.removePersistentDomain(forName: suiteName)
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+    @Test func anInjectedPreferencesStoreRoundTripsAcrossRelaunches() {
+        let defaults = EphemeralUserDefaults()
 
         let first = WorkspaceState(preferences: AppPreferencesStore(defaults: defaults))
         first.appearancePreference = .dark
@@ -280,6 +278,10 @@ struct StorageRootIsolationTests {
         first.setRestoreLastSelectedChat(true)
         first.replaceQuickReaction(at: 0, with: "🔥")
         first.mediaDownloadDestinationStore.alwaysAsksWhereToSave = true
+        first.preferences.remoteGIFLoading.setAutomaticallyLoads(true)
+        first.preferences.stickerLoading.setAutomaticallyLoads(true)
+        first.preferences.dictation.setEnabled(false)
+        first.preferences.linkPreview.setShowsPreviews(true)
 
         let relaunched = WorkspaceState(preferences: AppPreferencesStore(defaults: defaults))
         #expect(relaunched.appearancePreference == .dark)
@@ -292,6 +294,10 @@ struct StorageRootIsolationTests {
         #expect(relaunched.restoreLastSelectedChat == true)
         #expect(relaunched.quickReactions.first == "🔥")
         #expect(relaunched.mediaDownloadDestinationStore.alwaysAsksWhereToSave == true)
+        #expect(relaunched.preferences.remoteGIFLoading.automaticallyLoads == true)
+        #expect(relaunched.preferences.stickerLoading.automaticallyLoads == true)
+        #expect(relaunched.preferences.dictation.isEnabled == false)
+        #expect(relaunched.preferences.linkPreview.showsPreviews == true)
     }
 
     @MainActor

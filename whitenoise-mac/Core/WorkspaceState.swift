@@ -1166,7 +1166,7 @@ final class WorkspaceState {
                 AccountItem.samples[2].id: [ChatItem.samples[2]],
             ],
             messagesByChat: MessageItem.samples,
-            preferences: AppPreferencesStore.makeEphemeral(suitePrefix: "dev.ipf.whitenoise.mac.preview"),
+            preferences: AppPreferencesStore.makeEphemeral(),
             clientFactory: { throw PreviewRuntimeError() }
         )
         state.activeAccountId = AccountItem.samples[0].id

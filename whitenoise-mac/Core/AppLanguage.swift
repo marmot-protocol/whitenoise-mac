@@ -153,6 +153,11 @@ nonisolated enum AppLanguage: String, CaseIterable, Identifiable {
 
     /// Replaces the `UserDefaults` domain that `currentLocale` reads the saved language from,
     /// and refreshes the cached locale and localized bundle. Returns the previous domain.
+    ///
+    /// Installed once at launch by `AppLaunchConfiguration.makeWorkspace()` (so `-uiFixture`
+    /// launches and the unit-test host never read `UserDefaults.standard`). Tests that swap this
+    /// domain mutate the same process-wide locale cache as `refreshCachedLocale()`, so they stay
+    /// inside the serialized `whitenoise_macTests` suite and restore the previous domain on exit.
     @discardableResult
     static func setDefaults(_ defaults: UserDefaults) -> UserDefaults {
         let previous = cachedLocale.withLock { cache -> UserDefaults in

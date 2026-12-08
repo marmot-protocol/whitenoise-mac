@@ -142,6 +142,7 @@ final class ConversationViewModel {
         stickers: StickerLibrary? = nil,
         emojiSets: EmojiSetLibrary? = nil,
         isBlocked: @escaping @MainActor (_ accountIdHex: String) -> Bool = { _ in false },
+        mayFetchLinkPreviews: @escaping @MainActor () -> Bool = { LinkPreviewPreference.shared.showsPreviews },
         agentRequests: AgentRequestLedger? = nil,
         dictationEngine: DictationEngine = .live
     ) {
@@ -159,7 +160,11 @@ final class ConversationViewModel {
         )
         self.customEmojiImages = customEmojiImages
         self.nostrEventPreviews = NostrEventPreviewStore(
-            accountRef: account.accountRef, runtime: runtime, isBlocked: isBlocked)
+            accountRef: account.accountRef,
+            runtime: runtime,
+            mayFetch: mayFetchLinkPreviews,
+            isBlocked: isBlocked
+        )
         self.customEmojiSender = ConversationCustomEmojiSender(
             accountRef: account.accountRef, groupIdHex: groupIdHex, runtime: runtime, images: customEmojiImages)
         self.search = ConversationSearchViewModel(

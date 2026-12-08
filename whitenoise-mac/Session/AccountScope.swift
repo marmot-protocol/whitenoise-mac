@@ -56,10 +56,12 @@ final class AccountScope {
     @ObservationIgnored private var groupAccountDevices: [String: GroupAccountDevicesViewModel] = [:]
     @ObservationIgnored private let linkedDevicesNotices: LinkedDevicesNoticeFileStore
     @ObservationIgnored private let groupDisbandHooks: GroupDisbandHooks
+    @ObservationIgnored private let preferences: AppPreferencesStore
 
     init(
         account: AccountItem,
         runtime: any MarmotRuntime,
+        preferences: AppPreferencesStore? = nil,
         linkedDevicesNotices: LinkedDevicesNoticeFileStore? = nil,
         relayListsDidChange: @escaping @MainActor () -> Void = {},
         attachmentsDidChange: @escaping @MainActor () async -> Void = {},
@@ -69,6 +71,8 @@ final class AccountScope {
         globalMessageSearchScopes: @escaping @MainActor () -> [GlobalMessageSearchScope] = { [] },
         globalMessageSearchNicknames: @escaping @MainActor () -> ContactNicknames = { .none }
     ) {
+        let resolvedPreferences = preferences ?? AppPreferencesStore.makeDefaultForCurrentProcess()
+        self.preferences = resolvedPreferences
         let attachmentPolicy = AttachmentPolicyController(accountRef: account.accountRef, runtime: runtime)
         let blockedUsers = BlockedUsersViewModel(accountRef: account.accountRef, runtime: runtime)
         let productAnalytics = ProductAnalyticsRecorder()
@@ -158,7 +162,11 @@ final class AccountScope {
             runtime: runtime,
             blockedUsers: blockedUsers
         )
-        self.stickers = StickerLibrary(accountRef: account.accountRef, runtime: runtime)
+        self.stickers = StickerLibrary(
+            accountRef: account.accountRef,
+            runtime: runtime,
+            defaultPackLedger: StickerDefaultPackLedger(defaults: resolvedPreferences.defaults)
+        )
         self.emojiSets = EmojiSetLibrary(accountRef: account.accountRef, runtime: runtime)
         self.agentRequests = AgentRequestLedger(
             accountRef: account.accountRef,
@@ -257,6 +265,7 @@ final class AccountScope {
             stickers: stickers,
             emojiSets: emojiSets,
             isBlocked: { [blockedUsers = self.blockedUsers] in blockedUsers.isBlocked(accountID: $0) },
+            mayFetchLinkPreviews: { [preferences = self.preferences] in preferences.linkPreview.showsPreviews },
             agentRequests: agentRequests
         )
         let cancellation = addCancellation { [model] in model.stop() }

@@ -9,6 +9,43 @@ import CoreGraphics
 import Foundation
 import Observation
 import SwiftUI
+import os
+
+/// An in-memory `UserDefaults` subclass that never talks to `cfprefsd` or creates `.plist` files
+/// in `~/Library/Preferences`. Used by `-uiFixture` launches, previews, and unit tests.
+nonisolated final class EphemeralUserDefaults: UserDefaults, @unchecked Sendable {
+    private let storage = OSAllocatedUnfairLock<[String: Any]>(initialState: [:])
+
+    override init?(suiteName suitename: String?) {
+        super.init(suiteName: suitename)
+    }
+
+    override func object(forKey defaultName: String) -> Any? {
+        storage.withLock { $0[defaultName] }
+    }
+
+    override func set(_ value: Any?, forKey defaultName: String) {
+        storage.withLock { state in
+            if let value {
+                state[defaultName] = value
+            } else {
+                _ = state.removeValue(forKey: defaultName)
+            }
+        }
+    }
+
+    override func removeObject(forKey defaultName: String) {
+        storage.withLock { _ = $0.removeValue(forKey: defaultName) }
+    }
+
+    override func dictionaryRepresentation() -> [String: Any] {
+        storage.withLock { $0 }
+    }
+
+    override func synchronize() -> Bool {
+        true
+    }
+}
 
 @MainActor
 @Observable
@@ -25,7 +62,10 @@ final class AppPreferencesStore {
     }
 
     @ObservationIgnored let defaults: UserDefaults
-    @ObservationIgnored private let ephemeralSuiteName: String?
+    let remoteGIFLoading: RemoteGIFLoadingPreference
+    let stickerLoading: StickerLoadingPreference
+    let dictation: DictationPreference
+    let linkPreview: LinkPreviewPreference
 
     var chatListWidth: CGFloat {
         didSet {
@@ -70,9 +110,12 @@ final class AppPreferencesStore {
     var observedSystemLocaleIdentifier = AppLanguage.currentSystemLocaleIdentifier()
     var systemLocaleRefreshRevision = 0
 
-    init(defaults: UserDefaults = .standard, ephemeralSuiteName: String? = nil) {
+    init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        self.ephemeralSuiteName = ephemeralSuiteName
+        self.remoteGIFLoading = RemoteGIFLoadingPreference(defaults: defaults)
+        self.stickerLoading = StickerLoadingPreference(defaults: defaults)
+        self.dictation = DictationPreference(defaults: defaults)
+        self.linkPreview = LinkPreviewPreference(defaults: defaults)
         self.developerMode = defaults.bool(forKey: Key.developerMode)
         self.streamingDebugMode = defaults.bool(forKey: Key.streamingDebugMode)
         self.chatListWidth = ChatListWidthPolicy.restored(
@@ -86,43 +129,20 @@ final class AppPreferencesStore {
         self.languagePreference = AppLanguage.resolved(rawValue: storedLanguage)
     }
 
-    deinit {
-        if let ephemeralSuiteName {
-            UserDefaults(suiteName: ephemeralSuiteName)?.removePersistentDomain(forName: ephemeralSuiteName)
-        }
+    /// An in-memory throwaway store for `-uiFixture` launches, previews, and isolated tests.
+    static func makeEphemeral() -> AppPreferencesStore {
+        AppPreferencesStore(defaults: EphemeralUserDefaults())
     }
 
-    /// A fresh throwaway `UserDefaults` suite, cleared at creation and removed on deallocation,
-    /// for `-uiFixture` launches, previews, and isolated tests.
-    static func makeEphemeral(suitePrefix: String = "dev.ipf.whitenoise.mac.ephemeral") -> AppPreferencesStore {
-        let suiteName = "\(suitePrefix).\(ProcessInfo.processInfo.processIdentifier).\(UUID().uuidString)"
-        if let defaults = UserDefaults(suiteName: suiteName) {
-            defaults.removePersistentDomain(forName: suiteName)
-            return AppPreferencesStore(defaults: defaults, ephemeralSuiteName: suiteName)
+    /// Under a unit-test host, a workspace that does not inject preferences gets a throwaway
+    /// in-memory store rather than `UserDefaults.standard`, matching `MessageMediaDiskCache.shared`
+    /// so tests cannot pollute the developer's dev app or race with each other.
+    static func makeDefaultForCurrentProcess() -> AppPreferencesStore {
+        if AppLaunchConfiguration.isRunningUnderTest {
+            return makeEphemeral()
         }
-        return AppPreferencesStore(defaults: UserDefaults())
+        return AppPreferencesStore(defaults: .standard)
     }
-
-    #if DEBUG
-        /// Under a unit-test host, a workspace that does not inject preferences gets a throwaway
-        /// suite rather than `UserDefaults.standard`, matching `MessageMediaDiskCache.shared` so
-        /// tests cannot pollute the developer's dev app or race with each other.
-        static func makeDefaultForCurrentProcess() -> AppPreferencesStore {
-            if isRunningUnderTest {
-                return makeEphemeral()
-            }
-            return AppPreferencesStore(defaults: .standard)
-        }
-
-        private static var isRunningUnderTest: Bool {
-            NSClassFromString("XCTestCase") != nil
-                || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
-        }
-    #else
-        static func makeDefaultForCurrentProcess() -> AppPreferencesStore {
-            AppPreferencesStore(defaults: .standard)
-        }
-    #endif
 
     var preferredColorScheme: ColorScheme? {
         switch appearancePreference {
@@ -177,5 +197,14 @@ final class AppPreferencesStore {
 
     func clearLegacyImprovementsPromptOffered() {
         defaults.removeObject(forKey: Key.legacyImprovementsPromptOffered)
+    }
+
+    /// Resets per-feature preferences and ledgers owned by this domain, for Erase App Data.
+    func resetFeaturePreferences() {
+        remoteGIFLoading.reset()
+        stickerLoading.reset()
+        dictation.reset()
+        StickerDefaultPackLedger(defaults: defaults).reset()
+        linkPreview.reset()
     }
 }

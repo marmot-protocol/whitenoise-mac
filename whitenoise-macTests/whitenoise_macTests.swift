@@ -34,17 +34,15 @@ import UserNotifications
 
 @Suite(.serialized)
 struct whitenoise_macTests: WorkspaceTestSupport {
-    /// Installs a throwaway `UserDefaults` domain as `AppLanguage`'s active source for the body
-    /// and restores the previous domain on exit, keeping these tests off `UserDefaults.standard`.
+    /// Installs an in-memory `EphemeralUserDefaults` as `AppLanguage`'s active source for the body
+    /// and restores the previous domain on exit, keeping these tests off `UserDefaults.standard`
+    /// and leaving no `.plist` files on disk.
     @MainActor
     private static func withIsolatedAppLanguageDefaults(_ body: (UserDefaults) throws -> Void) throws {
-        let suiteName = "whitenoise.tests.appLanguage.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defaults.removePersistentDomain(forName: suiteName)
+        let defaults = EphemeralUserDefaults()
         let previous = AppLanguage.setDefaults(defaults)
         defer {
             AppLanguage.setDefaults(previous)
-            defaults.removePersistentDomain(forName: suiteName)
         }
         try body(defaults)
     }
@@ -239,6 +237,31 @@ struct whitenoise_macTests: WorkspaceTestSupport {
 
                 #expect(state.languagePreference == .spanish)
                 #expect(L10n.string("Save") == "Guardar")
+            }
+        }
+    }
+
+    /// Launching `-uiFixture` through `AppLaunchConfiguration.makeWorkspace()` switches
+    /// `AppLanguage` onto the fixture's throwaway defaults so `L10n.string(_:)` and
+    /// `state.preferredLocale` never inherit a non-English language from the prior app domain,
+    /// and changing the language inside the fixture leaves the prior domain untouched (issue #1029).
+    @MainActor
+    @Test func uiFixtureLaunchDoesNotInheritLanguageFromPriorAppDefaults() throws {
+        try Self.withIsolatedAppLanguageDefaults { priorAppDefaults in
+            priorAppDefaults.set(AppLanguage.spanish.rawValue, forKey: AppLanguage.storageKey)
+            AppLanguage.refreshCachedLocale()
+            #expect(L10n.string("Save") == "Guardar")
+
+            AppLanguage.$systemLocaleOverride.withValue(Locale(identifier: AppLanguage.english.rawValue)) {
+                let state = AppLaunchConfiguration(uiFixtureName: "heavy-chat", isUnitTestHost: false).makeWorkspace()
+
+                #expect(state.languagePreference == .system)
+                #expect(state.preferredLocale.identifier == AppLanguage.english.rawValue)
+                #expect(L10n.string("Save") == "Save")
+
+                state.languagePreference = .german
+                #expect(L10n.string("Save") == "Speichern")
+                #expect(priorAppDefaults.string(forKey: AppLanguage.storageKey) == AppLanguage.spanish.rawValue)
             }
         }
     }

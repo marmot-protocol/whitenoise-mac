@@ -968,11 +968,8 @@ struct ShellCommandTests: WorkspaceTestSupport {
         #expect(!workspace.isProfileImagePickerPresented)
     }
 
-    @Test func adoptNativeSidebarWidthPersistsExpandedDragAndPreservesCollapsedPreference() throws {
-        let suiteName = "whitenoise.tests.sidebarWidth.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defaults.removePersistentDomain(forName: suiteName)
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+    @Test func adoptNativeSidebarWidthPersistsExpandedDragAndPreservesCollapsedPreference() {
+        let defaults = EphemeralUserDefaults()
 
         let targetWidth = ChatListWidthPolicy.minimumExpandedWidth + 22
         let first = WorkspaceState(preferences: AppPreferencesStore(defaults: defaults))

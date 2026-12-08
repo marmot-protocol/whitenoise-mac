@@ -54,7 +54,12 @@ struct SettingsPanelView: View {
             case .appearance:
                 AppearanceSettingsView()
             case .privacySecurity:
-                PrivacySecuritySettingsView(model: model.diagnostics)
+                PrivacySecuritySettingsView(
+                    model: model.diagnostics,
+                    gifPreference: workspace.preferences.remoteGIFLoading,
+                    stickerPreference: workspace.preferences.stickerLoading,
+                    linkPreviewPreference: workspace.preferences.linkPreview
+                )
             case .blockedUsers:
                 BlockedUsersSettingsView(model: model.blockedUsersModel)
             case .notifications:

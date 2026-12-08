@@ -76,7 +76,7 @@
                 keyProvider: { mediaCacheKey },
                 keyDeleter: {}
             )
-            let preferences = AppPreferencesStore.makeEphemeral(suitePrefix: "dev.ipf.whitenoise.mac.ui-fixture")
+            let preferences = AppPreferencesStore.makeEphemeral()
             let state = WorkspaceState(
                 appActivityProvider: { true },
                 conversationWindowVisibilityProvider: { true },

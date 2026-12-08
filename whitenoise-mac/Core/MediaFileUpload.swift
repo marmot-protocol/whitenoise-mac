@@ -254,11 +254,7 @@ nonisolated enum MediaFileUploadRunner {
 /// Delete All Local Data is a crash's leftover.
 nonisolated enum MediaUploadScratch {
     #if DEBUG
-        /// XCTest is only linked into the host process when the host is running tests, the same
-        /// signal `MessageMediaDiskCache.shared` uses.
-        static let isRunningUnderTest =
-            NSClassFromString("XCTestCase") != nil
-            || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        static var isRunningUnderTest: Bool { AppLaunchConfiguration.isRunningUnderTest }
 
         /// Under a test run the scratch lives in a temporary root no other process can name, never in
         /// the host's Application Support directory.

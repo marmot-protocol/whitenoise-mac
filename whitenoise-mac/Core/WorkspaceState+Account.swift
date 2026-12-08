@@ -1188,11 +1188,7 @@ extension WorkspaceState {
         // peer `picture` URLs and would otherwise survive the wipe in memory. See #177.
         RemoteImageCaches.clearAll()
         GiphyPlaybackCache.shared.removeAll()
-        RemoteGIFLoadingPreference.shared.reset()
-        StickerLoadingPreference.shared.reset()
-        DictationPreference.shared.reset()
-        StickerDefaultPackLedger(defaults: preferences.defaults).reset()
-        LinkPreviewPreference.shared.reset()
+        preferences.resetFeaturePreferences()
         LinkPreviewLoader.shared.clearCache()
         settingsLoadTask?.cancel()
         settingsLoadTask = nil

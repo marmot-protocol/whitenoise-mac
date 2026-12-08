@@ -1974,7 +1974,10 @@ struct ConversationComposerControls: View {
                             .help(L10n.string("Emoji"))
                             .accessibilityLabel(L10n.string("Emoji"))
                             .popover(isPresented: $isComposerEmojiPickerPresented, arrowEdge: .bottom) {
-                                ChatEmojiPicker(custom: .conversation(model)) { emoji in
+                                ChatEmojiPicker(
+                                    custom: .conversation(model),
+                                    defaults: workspace.preferences.defaults
+                                ) { emoji in
                                     composerEmojiInsertion = ComposerEmojiInsertion(emoji: emoji)
                                     isComposerEmojiPickerPresented = false
                                 }
@@ -1992,7 +1995,7 @@ struct ConversationComposerControls: View {
 
                     if workspace.editingMessageContext != nil {
                         HStack(spacing: 0) {
-                            if DictationSupport.isSupportedOS, DictationPreference.shared.isEnabled {
+                            if DictationSupport.isSupportedOS, workspace.preferences.dictation.isEnabled {
                                 ComposerDictationButton(
                                     isDisabled: workspace.isSending || workspace.isRecordingVoiceMessage
                                         || workspace.isPreparingVoiceRecording,
@@ -2019,7 +2022,7 @@ struct ConversationComposerControls: View {
                         .wnFloatingGlass(in: Capsule(), interactive: true)
                     } else {
                         HStack(spacing: 0) {
-                            if DictationSupport.isSupportedOS, DictationPreference.shared.isEnabled {
+                            if DictationSupport.isSupportedOS, workspace.preferences.dictation.isEnabled {
                                 ComposerDictationButton(
                                     isDisabled: workspace.isSending || workspace.isRecordingVoiceMessage
                                         || workspace.isPreparingVoiceRecording,

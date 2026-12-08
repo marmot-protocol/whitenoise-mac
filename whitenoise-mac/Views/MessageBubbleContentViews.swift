@@ -140,6 +140,7 @@ struct MessageBubbleStandardContent<InlineActions: View>: View {
     let collapsedBody: MessageBodyCollapse.Excerpt?
     let linkPreviewURL: URL?
     let nostrEventReference: String?
+    let remoteGIFLoadingPreference: RemoteGIFLoadingPreference
     let showsInlineMetadata: Bool
     let showsReservedMetadataRow: Bool
     let showsBubbleMetadata: Bool
@@ -190,7 +191,7 @@ struct MessageBubbleStandardContent<InlineActions: View>: View {
                     RemoteGiphyMediaView(
                         media: giphyMedia,
                         mayLoadAutomatically: message.isOutgoing,
-                        loadingPreference: .shared
+                        loadingPreference: remoteGIFLoadingPreference
                     )
                 } else if !message.trimmedBody.isEmpty {
                     if let linkPreviewURL {

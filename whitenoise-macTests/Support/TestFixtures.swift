@@ -1401,17 +1401,3 @@ func mediaDownloadFixture(
     state.replaceMessages([message], groupIdHex: "group")
     return (state, message, runtime)
 }
-
-func restoreDefault(_ value: Any?, forKey key: String) {
-    if let value {
-        UserDefaults.standard.set(value, forKey: key)
-    } else {
-        UserDefaults.standard.removeObject(forKey: key)
-    }
-    // Tests mutate `UserDefaults` directly (bypassing `WorkspaceState`), so the
-    // in-memory locale cache must be invalidated when the language key is
-    // restored — otherwise a stale cached locale leaks into later tests.
-    if key == AppLanguage.storageKey {
-        AppLanguage.refreshCachedLocale()
-    }
-}

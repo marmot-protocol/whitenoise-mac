@@ -17,6 +17,17 @@ struct AppLaunchConfiguration {
         #endif
     }
 
+    #if DEBUG
+        /// XCTest is only linked into the host process when the host is running tests, and
+        /// Swift Testing runs inside that same host here.
+        nonisolated static var isRunningUnderTest: Bool {
+            NSClassFromString("XCTestCase") != nil
+                || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        }
+    #else
+        nonisolated static let isRunningUnderTest = false
+    #endif
+
     static var current: AppLaunchConfiguration {
         AppLaunchConfiguration(
             uiFixtureName: fixtureName(
