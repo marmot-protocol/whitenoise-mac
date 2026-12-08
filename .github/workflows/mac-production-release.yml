@@ -36,7 +36,7 @@ jobs:
     name: Build & upload Production TestFlight
     needs: verify-channel
     if: github.ref == 'refs/heads/master'
-    runs-on: macos-26
+    runs-on: xcode-27
     environment: apple-production-signing
     timeout-minutes: 65
 
@@ -45,6 +45,12 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+
+      - name: Select Xcode
+        id: xcode
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: "27"
 
       - name: Cache MarmotKit binary artifact
         uses: ./.github/actions/marmotkit-cache

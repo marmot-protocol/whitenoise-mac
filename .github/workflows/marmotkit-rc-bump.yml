@@ -30,7 +30,7 @@ jobs:
   bump:
     name: Pin the latest MarmotKit RC
     # sync-bindings.sh needs SwiftPM, plutil and BSD sed.
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 20
     permissions:
       contents: write
@@ -48,6 +48,12 @@ jobs:
           # History, to tell the bot's commits on the bump branch from people's.
           fetch-depth: 0
           token: ${{ secrets.MARMOTKIT_BUMP_TOKEN || github.token }}
+
+      - name: Select Xcode
+        id: xcode
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: "27"
 
       - name: Pin the latest verified RC
         id: sync

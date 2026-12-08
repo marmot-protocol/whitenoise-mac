@@ -22,7 +22,7 @@ jobs:
   build-and-upload:
     name: Build & upload Staging TestFlight
     if: github.ref == 'refs/heads/develop'
-    runs-on: macos-26
+    runs-on: xcode-27
     environment: apple-staging-signing
     timeout-minutes: 65
     permissions:
@@ -46,6 +46,13 @@ jobs:
           else
             echo "should_build=true" >> "$GITHUB_OUTPUT"
           fi
+
+      - name: Select Xcode
+        if: steps.check.outputs.should_build == 'true'
+        id: xcode
+        uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1.7.0
+        with:
+          xcode-version: "27"
 
       - name: Verify MarmotKit release channel
         if: steps.check.outputs.should_build == 'true'
