@@ -1976,8 +1976,9 @@ struct GroupsTests: WorkspaceTestSupport {
         let clock = MutableClock(now: Date(timeIntervalSince1970: 1_000_000))
         let state = WorkspaceState(nowProvider: { clock.now }, clientFactory: { runtime })
         await state.bootstrap()
-        // Advance past any cached peer profile from bootstrap so Bob's picture comes from the
-        // fill pass's own `userProfile` lookup, which the gate can hold.
+        // Wait for bootstrap's background enrichment to finish before advancing past the cache
+        // TTL, so Bob's picture always comes from the fill pass's gated `userProfile` lookup.
+        await state.chatListEnrichmentTask?.value
         clock.now = clock.now.addingTimeInterval(WorkspaceState.peerProfileCacheTTL + 1)
         runtime.userProfileGateEnabled = true
         let refresh = Task { await state.refreshComposeContacts() }

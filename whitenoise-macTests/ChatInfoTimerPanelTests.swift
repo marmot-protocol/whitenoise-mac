@@ -208,6 +208,9 @@ struct ChatInfoTimerPanelTests {
         child.beginSheet(sheet, completionHandler: nil)
         defer { if child.attachedSheet === sheet { child.endSheet(sheet) } }
         try #require(await host.settle { child.attachedSheet === sheet })
+        NotificationCenter.default.post(name: NSWindow.didBecomeKeyNotification, object: sheet)
+        #expect(panel.isOpen)
+        #expect(child.attachedSheet === sheet)
 
         #expect(!ChatInfoFloatingPanel.shouldDismissOnMouseDown(target: nil, panel: child))
         #expect(!ChatInfoFloatingPanel.shouldDismissOnMouseDown(target: child, panel: child))

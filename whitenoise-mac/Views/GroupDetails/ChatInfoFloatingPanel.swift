@@ -91,7 +91,7 @@ final class ChatInfoFloatingPanel {
             ) { [weak self] notification in
                 MainActor.assumeIsolated {
                     guard let self, let panel = self.panel, let window = notification.object as? NSWindow,
-                        window !== panel, window !== panel.parent,
+                        !Self.isDescendantOrSelf(window, of: panel), window !== panel.parent,
                         window.canBecomeMain || window.isSheet || window.styleMask.contains(.titled)
                     else { return }
                     // A menu tracking the unit or amount is transient and belongs to the editor.
@@ -129,12 +129,17 @@ final class ChatInfoFloatingPanel {
     /// dismiss the panel when the user clicks one of its items.
     static func shouldDismissOnMouseDown(target: NSWindow?, panel: NSWindow) -> Bool {
         guard let target else { return false }
-        var current: NSWindow? = target
+        if isDescendantOrSelf(target, of: panel) { return false }
+        return target.level.rawValue < NSWindow.Level.popUpMenu.rawValue
+    }
+
+    private static func isDescendantOrSelf(_ candidate: NSWindow, of panel: NSWindow) -> Bool {
+        var current: NSWindow? = candidate
         while let window = current {
-            if window === panel { return false }
+            if window === panel { return true }
             current = window.sheetParent ?? window.parent
         }
-        return target.level.rawValue < NSWindow.Level.popUpMenu.rawValue
+        return false
     }
 
     func close(restoreParentKey: Bool = true) {
