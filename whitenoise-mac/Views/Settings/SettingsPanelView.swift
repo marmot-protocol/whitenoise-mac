@@ -39,8 +39,7 @@ struct SettingsPanelView: View {
                     model: deviceLinking,
                     // An unnamed account has no profile caption in the device sheet.
                     profileName: workspace.activeAccount.flatMap { account in
-                        let name = AccountWipeConfirmation.challenge(
-                            displayName: account.displayName, accountRef: account.accountRef, fallback: "")
+                        let name = AccountWipeConfirmation.challenge(for: account, fallback: "")
                         return name.isEmpty ? nil : name
                     },
                     otherProfileRequests: session.linkRequests.requests(

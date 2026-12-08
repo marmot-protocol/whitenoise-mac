@@ -25,11 +25,7 @@ struct DeleteProfileSettingsView: View {
     var handsOffToLinkedDevices = false
 
     private var challenge: String {
-        AccountWipeConfirmation.challenge(
-            displayName: account.displayName,
-            accountRef: account.accountRef,
-            fallback: L10n.string("WIPE")
-        )
+        AccountWipeConfirmation.challenge(for: account, fallback: L10n.string("WIPE"))
     }
 
     @State private var isConfirming = false
