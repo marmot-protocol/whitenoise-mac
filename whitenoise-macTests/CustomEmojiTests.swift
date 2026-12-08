@@ -522,12 +522,12 @@ struct CustomEmojiTests {
         let store = Self.store(runtime: runtime)
 
         store.load(reference)
-        await firstGate.waitUntilReached()
+        #expect(await waitFor { firstGate.didReach })
 
         store.cancelAll()
         runtime.mediaDownloadGate = secondGate
         store.load(reference)
-        await secondGate.waitUntilReached()
+        #expect(await waitFor { secondGate.didReach })
 
         // Release the stale cancelled first download so its fetch unwinds while the replacement is
         // still parked on `secondGate`.
@@ -543,6 +543,74 @@ struct CustomEmojiTests {
         secondGate.release()
         #expect(await waitFor { store.image(for: reference) != nil })
         #expect(runtime.downloadMediaCallCount == 2)
+    }
+
+    /// Cancelling a load before it admits a download must not register a detached download task
+    /// after `cancelAll()`.
+    @MainActor
+    @Test func cancelledLoadBeforeDownloadNeverStartsDownloadAfterCancelAll() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let reference = mediaAttachmentReference(
+            mediaType: "image/png", fileName: "party.png", plaintextSha256: "sha-party-early-cancel")
+        runtime.installMediaRecord(
+            Self.record(messageIdHex: "m1", index: 0, reference: reference), download: try Self.pngDownload())
+        let store = Self.store(runtime: runtime)
+
+        store.load(reference)
+        store.cancelAll()
+        try await Task.sleep(for: .milliseconds(50))
+
+        #expect(runtime.downloadMediaCallCount == 0)
+        #expect(store.image(for: reference) == nil)
+        #expect(!store.isUnavailable(reference))
+
+        // A fresh load after cancellation still succeeds with a single download.
+        store.load(reference)
+        #expect(await waitFor { store.image(for: reference) != nil })
+        #expect(runtime.downloadMediaCallCount == 1)
+    }
+
+    /// A cancelled reaction lookup unwinding after `cancelAll()` and a fresh `loadReactions` must
+    /// not clear the replacement lookup or write stale reaction state.
+    @MainActor
+    @Test func cancelledReactionLookupDoesNotClearReplacementLookup() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let reference = mediaAttachmentReference(
+            mediaType: "image/png", fileName: "party.png", plaintextSha256: "sha-party-reaction")
+        try Self.installReactionArtwork(runtime, reactionMessageIdHex: "kind7-r1", reference: reference)
+        let firstGate = AsyncFfiGate()
+        firstGate.isEnabled = true
+        let secondGate = AsyncFfiGate()
+        secondGate.isEnabled = true
+        defer {
+            firstGate.release()
+            secondGate.release()
+        }
+        runtime.reactionAttachmentGate = firstGate
+        let store = Self.store(runtime: runtime)
+        let reaction = MessageReaction(emoji: ":party:", count: 1, isOwn: false, reactionMessageIdHex: "kind7-r1")
+
+        store.loadReactions([reaction])
+        #expect(await waitFor { firstGate.didReach })
+
+        store.cancelAll()
+        runtime.reactionAttachmentGate = secondGate
+        store.loadReactions([reaction])
+        #expect(await waitFor { secondGate.didReach })
+
+        // Let the cancelled first lookup unwind while the replacement lookup is still parked.
+        firstGate.release()
+        await Task.yield()
+        await Task.yield()
+
+        // A redundant `loadReactions` must still see the replacement lookup in flight.
+        store.loadReactions([reaction])
+        #expect(runtime.reactionAttachmentRequests.count == 2)
+        #expect(store.reactionImage(for: reaction) == nil)
+
+        secondGate.release()
+        #expect(await waitFor { store.reactionImage(for: reaction) != nil })
+        #expect(runtime.reactionAttachmentRequests.count == 2)
     }
 
     // MARK: - Helpers

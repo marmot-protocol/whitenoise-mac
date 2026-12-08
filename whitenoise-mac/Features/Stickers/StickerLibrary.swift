@@ -236,6 +236,12 @@ final class StickerAssetStore {
     @ObservationIgnored private let accountRef: String
     @ObservationIgnored private let runtime: (any MarmotRuntime)?
     @ObservationIgnored private var order: [StickerKey] = []
+    /// Monotonic ownership tokens for `tasks`. Cancelling a task in `cancelAll()` is asynchronous:
+    /// `cancelAll()` clears `tasks` and `loading` immediately so a fresh `load(_:)` can register a
+    /// replacement before the cancelled task unwinds its `defer` block or resumes past an `await`.
+    /// Cancellation alone cannot prevent the unwinding task from removing the replacement's entry
+    /// and `loading` indicator; each fetch checks its token before decoding, mutating, or cleaning
+    /// up.
     @ObservationIgnored private var nextTaskToken: UInt64 = 0
     @ObservationIgnored private var tasks: [StickerKey: (token: UInt64, task: Task<Void, Never>)] = [:]
 
@@ -296,6 +302,7 @@ final class StickerAssetStore {
             guard let runtime else { throw CancellationError() }
             let asset = try await runtime.fetchStickerAsset(accountRef: accountRef, stickerRef: sticker.ref)
             try Task.checkCancellation()
+            guard tasks[sticker]?.token == token else { return }
             let payload = DownloadedMediaPayload(id: "sticker-\(UUID().uuidString)", data: asset.bytes)
             loaded = await RemoteImageLoader.shared.image(for: payload, maxPixelSize: Self.pixelSize)
                 .map { Loaded(image: $0.nsImage, sticker: asset.sticker) }

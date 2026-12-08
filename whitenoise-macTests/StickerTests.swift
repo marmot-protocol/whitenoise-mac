@@ -358,12 +358,12 @@ struct StickerTests {
         let key = StickerKey(Self.sticker())
 
         store.load(key)
-        await firstGate.waitUntilReached()
+        #expect(await waitFor { firstGate.didReach })
 
         store.cancelAll()
         runtime.fetchStickerAssetGate = secondGate
         store.load(key)
-        await secondGate.waitUntilReached()
+        #expect(await waitFor { secondGate.didReach })
 
         firstGate.release()
         await Task.yield()

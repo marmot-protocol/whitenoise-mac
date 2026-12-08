@@ -338,12 +338,12 @@ struct NostrEventPreviewTests {
         let store = NostrEventPreviewStore(accountRef: "account", runtime: runtime, mayFetch: { true })
 
         store.load(Self.note)
-        await firstGate.waitUntilReached()
+        #expect(await waitFor { firstGate.didReach })
 
         store.cancelAll()
         runtime.resolvePublicEventGate = secondGate
         store.load(Self.note)
-        await secondGate.waitUntilReached()
+        #expect(await waitFor { secondGate.didReach })
 
         firstGate.release()
         await Task.yield()

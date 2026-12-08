@@ -346,6 +346,12 @@ final class EmojiSetImageStore {
     @ObservationIgnored private let accountRef: String
     @ObservationIgnored private let runtime: (any MarmotRuntime)?
     @ObservationIgnored private var order: [Source] = []
+    /// Monotonic ownership tokens for `tasks`. Cancelling a task in `cancelAll()` or
+    /// `forget(setCoordinate:)` is asynchronous: the store drops the entry from `tasks`
+    /// immediately so a fresh `load(_:)` can register a replacement before the cancelled task
+    /// unwinds or resumes past an `await`. Cancellation alone cannot prevent a stale task from
+    /// evicting the replacement's entry or writing stale pixels; each load checks its token before
+    /// decoding, mutating, or cleaning up.
     @ObservationIgnored private var nextTaskToken: UInt64 = 0
     @ObservationIgnored private var tasks: [Source: (token: UInt64, task: Task<Void, Never>)] = [:]
 
@@ -364,40 +370,48 @@ final class EmojiSetImageStore {
 
     /// Loads the image unless it is loaded, loading, or already failed.
     func load(_ source: Source) {
-        guard let runtime, images[source] == nil, !failures.contains(source), tasks[source] == nil else { return }
-        let accountRef = accountRef
+        guard runtime != nil, images[source] == nil, !failures.contains(source), tasks[source] == nil else { return }
         nextTaskToken &+= 1
         let token = nextTaskToken
         tasks[source] = (
             token: token,
             task: Task { [weak self] in
-                let data: Data?
-                do {
-                    switch source {
-                    case .installed(let coordinate, let shortcode, _):
-                        data = try await runtime.readInstalledCustomEmoji(
-                            accountRef: accountRef, coordinate: coordinate, shortcode: shortcode
-                        ).bytes
-                    case .preview(let coordinate, let eventIdHex, let shortcode):
-                        data = try await runtime.fetchEmojiSetAsset(
-                            accountRef: accountRef, coordinate: coordinate, expectedEventIdHex: eventIdHex,
-                            shortcode: shortcode
-                        ).bytes
-                    }
-                } catch {
-                    data = nil
-                }
-                guard !Task.isCancelled else { return }
-                let image: NSImage? =
-                    if let data {
-                        await RemoteImageLoader.shared.image(
-                            for: DownloadedMediaPayload(id: "emoji-set-\(UUID().uuidString)", data: data),
-                            maxPixelSize: Self.pixelSize
-                        )?.nsImage
-                    } else { nil }
-                self?.finish(source, token: token, image: image)
+                await self?.fetch(source, token: token)
             }
         )
+    }
+
+    private func fetch(_ source: Source, token: UInt64) async {
+        defer {
+            if tasks[source]?.token == token { tasks[source] = nil }
+        }
+        guard let runtime, !Task.isCancelled, tasks[source]?.token == token else { return }
+        let accountRef = accountRef
+        let data: Data?
+        do {
+            switch source {
+            case .installed(let coordinate, let shortcode, _):
+                data = try await runtime.readInstalledCustomEmoji(
+                    accountRef: accountRef, coordinate: coordinate, shortcode: shortcode
+                ).bytes
+            case .preview(let coordinate, let eventIdHex, let shortcode):
+                data = try await runtime.fetchEmojiSetAsset(
+                    accountRef: accountRef, coordinate: coordinate, expectedEventIdHex: eventIdHex,
+                    shortcode: shortcode
+                ).bytes
+            }
+        } catch {
+            data = nil
+        }
+        guard !Task.isCancelled, tasks[source]?.token == token else { return }
+        let image: NSImage? =
+            if let data {
+                await RemoteImageLoader.shared.image(
+                    for: DownloadedMediaPayload(id: "emoji-set-\(UUID().uuidString)", data: data),
+                    maxPixelSize: Self.pixelSize
+                )?.nsImage
+            } else { nil }
+        finish(source, token: token, image: image)
     }
 
     /// Clears an earlier failure and loads again, for an explicit click.

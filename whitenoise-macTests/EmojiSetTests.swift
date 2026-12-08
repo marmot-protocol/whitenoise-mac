@@ -207,7 +207,7 @@ struct EmojiSetTests {
             coordinate: Self.coordinate, eventIdHex: Self.eventId, shortcode: "blob")
 
         store.load(source)
-        await gate.waitUntilReached()
+        #expect(await waitFor { gate.didReach })
 
         store.forget(setCoordinate: Self.coordinate)
         gate.release()
@@ -238,19 +238,24 @@ struct EmojiSetTests {
             coordinate: Self.coordinate, eventIdHex: Self.eventId, shortcode: "blob")
 
         store.load(source)
-        await firstGate.waitUntilReached()
+        #expect(await waitFor { firstGate.didReach })
 
         store.cancelAll()
         runtime.fetchEmojiSetAssetGate = secondGate
         store.load(source)
-        await secondGate.waitUntilReached()
+        #expect(await waitFor { secondGate.didReach })
 
         firstGate.release()
         await Task.yield()
         await Task.yield()
 
+        // A redundant `load` must still see the replacement in flight (no 3rd fetch).
+        store.load(source)
+        #expect(runtime.fetchEmojiSetAssetRequests.count == 2)
+
         secondGate.release()
         #expect(await waitFor { store.image(for: source) != nil })
         #expect(!store.hasFailed(source))
+        #expect(runtime.fetchEmojiSetAssetRequests.count == 2)
     }
 }

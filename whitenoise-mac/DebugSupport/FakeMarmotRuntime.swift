@@ -181,6 +181,11 @@
         /// `reactionAttachment`, keyed by reaction message id.
         var reactionAttachments: [String: AttachmentEntryFfi] = [:]
         private(set) var reactionAttachmentRequests: [String] = []
+        var reactionAttachmentGate: AsyncFfiGate {
+            get { recordedStateLock.withLock { _reactionAttachmentGate } }
+            set { recordedStateLock.withLock { _reactionAttachmentGate = newValue } }
+        }
+        private var _reactionAttachmentGate = AsyncFfiGate()
         /// `cachedPublicEventPreviews`: what MDK already holds, keyed by reference. Under the
         /// recorder lock, like the other event-preview state: the FFI queue reads it while a test
         /// may be changing it.
@@ -250,6 +255,10 @@
         let syncEmojiSetsGate = AsyncFfiGate()
         /// Bytes for every emoji, keyed by shortcode, served for previews and installs.
         var emojiSetAssetBytes: [String: Data] = [:]
+        var fetchEmojiSetAssetRequests: [String] {
+            recordedStateLock.withLock { _fetchEmojiSetAssetRequests }
+        }
+        private var _fetchEmojiSetAssetRequests: [String] = []
         var fetchEmojiSetAssetGate: AsyncFfiGate {
             get { recordedStateLock.withLock { _fetchEmojiSetAssetGate } }
             set { recordedStateLock.withLock { _fetchEmojiSetAssetGate = newValue } }
@@ -2162,6 +2171,7 @@
             accountRef: String, groupIdHex: String, reactionMessageIdHex: String
         ) async throws -> AttachmentEntryFfi? {
             reactionAttachmentRequests.append(reactionMessageIdHex)
+            await reactionAttachmentGate.passIfArmed()
             return reactionAttachments[reactionMessageIdHex]
         }
 
@@ -2308,6 +2318,7 @@
         func fetchEmojiSetAsset(
             accountRef: String, coordinate: String, expectedEventIdHex: String, shortcode: String
         ) async throws -> EmojiSetAssetFfi {
+            recordedStateLock.withLock { _fetchEmojiSetAssetRequests.append(shortcode) }
             await fetchEmojiSetAssetGate.passIfArmed()
             guard let set = emojiSetStore.first(where: { $0.coordinate == coordinate }) else {
                 throw MarmotKitError.EmojiSetNotFound

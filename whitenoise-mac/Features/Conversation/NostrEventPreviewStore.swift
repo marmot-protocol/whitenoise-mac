@@ -27,6 +27,12 @@ final class NostrEventPreviewStore {
     @ObservationIgnored private let runtime: any MarmotRuntime
     @ObservationIgnored private let mayFetch: @MainActor () -> Bool
     @ObservationIgnored private let isBlocked: @MainActor (_ accountIdHex: String) -> Bool
+    /// Monotonic ownership tokens for `loads`. Cancelling a task in `cancelAll()` is asynchronous:
+    /// `cancelAll()` clears `loads` immediately so a fresh `load(_:)` can register a replacement
+    /// before the cancelled task unwinds its `defer` block or resumes past an `await`. Checking
+    /// `Task.isCancelled` alone cannot keep the unwinding task from clearing the replacement entry
+    /// or writing stale preview/author state; each load checks its token before mutating or
+    /// cleaning up.
     @ObservationIgnored private var nextTaskToken: UInt64 = 0
     @ObservationIgnored private var loads: [String: (token: UInt64, task: Task<Void, Never>)] = [:]
 
@@ -84,21 +90,22 @@ final class NostrEventPreviewStore {
         let cached = try? await FFIExecutor.run {
             try runtime.cachedPublicEventPreviews(accountRef: accountRef, references: [reference]).first
         }
-        guard !Task.isCancelled else { return }
-        if let cached { await apply(cached, for: reference) }
+        guard !Task.isCancelled, loads[reference]?.token == token else { return }
+        if let cached { await apply(cached, for: reference, token: token) }
 
         // A thrown fetch keeps the card: MDK's cache is unchanged by it.
-        guard mayFetch(), !Task.isCancelled,
+        guard mayFetch(), !Task.isCancelled, loads[reference]?.token == token,
             let resolved = try? await runtime.resolvePublicEventPreview(accountRef: accountRef, reference: reference),
-            !Task.isCancelled
+            !Task.isCancelled, loads[reference]?.token == token
         else { return }
-        await apply(resolved, for: reference)
+        await apply(resolved, for: reference, token: token)
     }
 
     /// Either result is MDK's local state for the reference, so it decides the card outright: a
     /// present event draws, and anything else (deleted, no longer held, not an event) draws none.
     /// MDK keeps prior content when a fetch comes back empty, so a miss here is not a relay hiccup.
-    private func apply(_ result: PublicEventPreviewFfi, for reference: String) async {
+    private func apply(_ result: PublicEventPreviewFfi, for reference: String, token: UInt64) async {
+        guard !Task.isCancelled, loads[reference]?.token == token else { return }
         guard result.state == .present, let json = result.eventJson,
             let preview = NostrEventPreview.parse(eventJson: json)
         else {
@@ -107,15 +114,15 @@ final class NostrEventPreviewStore {
         }
         if previews[reference] != preview { previews[reference] = preview }
         guard !isBlocked(preview.authorIdHex) else { return }
-        await loadAuthor(preview.authorIdHex)
+        await loadAuthor(preview.authorIdHex, for: reference, token: token)
     }
 
-    private func loadAuthor(_ accountIdHex: String) async {
+    private func loadAuthor(_ accountIdHex: String, for reference: String, token: UInt64) async {
         guard authors[accountIdHex] == nil else { return }
         let runtime = runtime
         // Not remembered while MDK has no profile, so one its directory learns later still shows.
         guard let profile = try? await FFIExecutor.run({ try runtime.userProfile(accountIdHex: accountIdHex) }),
-            !Task.isCancelled, authors[accountIdHex] == nil
+            !Task.isCancelled, loads[reference]?.token == token, authors[accountIdHex] == nil
         else { return }
         authors[accountIdHex] = Self.author(from: profile)
     }
