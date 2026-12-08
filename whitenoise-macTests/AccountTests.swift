@@ -514,8 +514,8 @@ struct AccountTests: WorkspaceTestSupport {
 
         #expect(state.lastError == nil)
         #expect(runtime.publishUserProfileCallCount == 1)
+        #expect(runtime.lastPublishedProfileAccountRef == state.activeAccount?.accountRef)
         #expect(runtime.lastPublishedProfile?.displayName == "Pepi")
-        #expect(runtime.lastPublishedProfileDefaultRelays == MarmotClient.accountRelays)
     }
 
     /// A retry after `start()` failed skips identity creation, so it never sees the profile MDK
@@ -848,8 +848,8 @@ struct AccountTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func loadSettingsDataRunsSynchronousRuntimeReadsOffMainThread() async throws {
-        // The legacy aggregate pulls profile, relay, and notification
-        // snapshots. Those are synchronous FFI reads and must not block the run loop.
+        // The legacy aggregate pulls profile and notification snapshots.
+        // Those are synchronous FFI reads and must not block the run loop.
         let account = AccountSummaryFfi(
             label: "Desktop Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -868,8 +868,6 @@ struct AccountTests: WorkspaceTestSupport {
 
         #expect(runtime.syncCallThreadRecord("userProfile").contains(false))
         #expect(runtime.syncCallThreadRecord("userProfile").allSatisfy { !$0 })
-        #expect(runtime.syncCallThreadRecord("accountRelayLists").contains(false))
-        #expect(runtime.syncCallThreadRecord("accountRelayLists").allSatisfy { !$0 })
         #expect(runtime.syncCallThreadRecord("notificationSettings").contains(false))
         #expect(runtime.syncCallThreadRecord("notificationSettings").allSatisfy { !$0 })
     }

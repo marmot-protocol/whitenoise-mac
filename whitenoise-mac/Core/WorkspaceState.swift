@@ -357,7 +357,6 @@ final class WorkspaceState {
     var profileNostrAddressCheckTask: Task<Void, Never>?
     /// Bumped per check so a slow fetch resuming after a newer one cannot write a stale verdict.
     var profileNostrAddressCheckGeneration = 0
-    var relaySettings = RelaySettingsSnapshot.defaults
     var notificationSettings = NotificationSettingsSnapshot.defaults
     var notificationAuthorizationStatus: LocalNotificationAuthorizationStatus = .notDetermined
     var developerMode: Bool {

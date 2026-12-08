@@ -676,10 +676,9 @@
         var disbandGroupUpdatesState = true
         private(set) var removeMembersDetailedCallCount = 0
         private(set) var lastPackageFetchBootstrapRelays: [String] = []
-        private(set) var lastPublishedProfileDefaultRelays: [String] = []
-        private(set) var lastPublishedProfileBootstrapRelays: [String] = []
+        private(set) var lastPublishedProfileAccountRef: String?
         /// How many times the profile was actually pushed at the network. A deterministic witness for
-        /// "Cancel published nothing", which the relay arrays cannot be: they start empty.
+        /// "Cancel published nothing".
         private(set) var publishUserProfileCallCount = 0
         private(set) var lastPublishedProfile: UserProfileMetadataFfi?
         private(set) var uploadedProfileImageData: Data?
@@ -975,17 +974,7 @@
         var didReachUserProfileGate: Bool {
             userProfileGate.didReach
         }
-        /// Issue #283 equivalent gate for the synchronous `accountRelayLists` FFI read, holding
-        /// `performSettingsLoad`'s relay fetch in-flight across an account switch.
-        private let accountRelayListsGate = BlockingFfiGate()
-        var accountRelayListsGateEnabled: Bool {
-            get { accountRelayListsGate.isEnabled }
-            set { accountRelayListsGate.isEnabled = newValue }
-        }
-        var didReachAccountRelayListsGate: Bool {
-            accountRelayListsGate.didReach
-        }
-        /// Issue #287 stale-account-test support: when armed, the first `publishUserProfile` FFI call
+        /// Issue #287 stale-account-test support: when armed, the first `publishUserProfileUsingAccountRelays` FFI call
         /// suspends until `releasePublishUserProfileGate()` is invoked, holding `saveProfile()` in-flight
         /// so a test can switch the active account before the publish resolves and assert the just-saved
         /// profile is not misattributed to the switched-to account.
@@ -1051,9 +1040,9 @@
         var productAnalyticsRuntimeConfigError: Error?
         private(set) var removedAccountRefs: [String] = []
         var removeAccountError: Error?
-        /// Fails `accountRelayLists` for these accounts only, so a settings load can fail for one
+        /// Fails `notificationSettings` for these accounts only, so a settings load can fail for one
         /// identity while another loads cleanly.
-        var accountRelayListsErrorByAccountRef: [String: Error] = [:]
+        var notificationSettingsErrorByAccountRef: [String: Error] = [:]
         private(set) var didDeleteAllLocalData = false
         var deleteAllLocalDataError: Error?
         var signOutError: Error?
@@ -1479,12 +1468,11 @@
             }
         }
 
-        func publishUserProfile(
-            accountRef: String, profile: UserProfileMetadataFfi, defaultRelays: [String], bootstrapRelays: [String]
+        func publishUserProfileUsingAccountRelays(
+            accountRef: String, profile: UserProfileMetadataFfi
         ) async throws -> UserProfileMetadataFfi {
             publishUserProfileCallCount += 1
-            lastPublishedProfileDefaultRelays = defaultRelays
-            lastPublishedProfileBootstrapRelays = bootstrapRelays
+            lastPublishedProfileAccountRef = accountRef
             if let publishUserProfileError {
                 throw publishUserProfileError
             }
@@ -1510,16 +1498,7 @@
         func accountRelayLists(accountRef: String) throws -> AccountRelayListsFfi {
             accountRelayListsCallCount += 1
             recordSyncCall("accountRelayLists")
-            // Snapshot the result *before* the gate so a held older load returns its account's relays
-            // and a later switch/reinstall cannot retroactively change them (issue #283).
-            let result = relayLists
-            accountRelayListsGate.passIfArmed()
-            if let error = accountRelayListsErrorByAccountRef[accountRef] { throw error }
-            return result
-        }
-
-        func releaseAccountRelayListsGate() {
-            accountRelayListsGate.release()
+            return relayLists
         }
 
         func localAccountKeyPackages(accountRef: String) throws -> [AccountKeyPackageInventoryEntryFfi] {
@@ -1672,6 +1651,7 @@
 
         func notificationSettings(accountRef: String) throws -> NotificationSettingsFfi {
             recordSyncCall("notificationSettings")
+            if let error = notificationSettingsErrorByAccountRef[accountRef] { throw error }
             let result = notificationSettingsByAccountRef[accountRef] ?? notificationSettings
             passNotificationSettingsGateIfArmed()
             return result

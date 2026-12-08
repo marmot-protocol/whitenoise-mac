@@ -156,11 +156,9 @@ extension WorkspaceState {
                     // drawing it once the account rail switches to the published URL.
                     primeUploadedProfileImage(url: draft.picture, data: image.data)
                 }
-                published = try await client.publishUserProfile(
+                published = try await client.publishUserProfileUsingAccountRelays(
                     accountRef: accountRef,
-                    profile: draft.metadata,
-                    defaultRelays: relaySettings.publishRelays,
-                    bootstrapRelays: relaySettings.networkBootstrapRelays
+                    profile: draft.metadata
                 )
             }
 

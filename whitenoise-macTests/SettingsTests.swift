@@ -886,7 +886,6 @@ struct SettingsTests: WorkspaceTestSupport {
 
         await state.bootstrap()
         let baselineProfileCalls = runtime.userProfileCallCount
-        let baselineRelayCalls = runtime.accountRelayListsCallCount
 
         // Two concurrent loads for the same active account. The first to run installs the
         // in-flight task before suspending; the second observes it and awaits the same task.
@@ -894,9 +893,8 @@ struct SettingsTests: WorkspaceTestSupport {
         async let second: Void = state.loadSettingsData()
         _ = await (first, second)
 
-        // Exactly one additional profile + relay fetch despite two concurrent callers.
+        // Exactly one additional profile fetch despite two concurrent callers.
         #expect(runtime.userProfileCallCount == baselineProfileCalls + 1)
-        #expect(runtime.accountRelayListsCallCount == baselineRelayCalls + 1)
         #expect(state.isLoadingSettings == false)
     }
 
@@ -2821,7 +2819,7 @@ struct SettingsTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func savingProfileUsesAccountRelayLists() async throws {
+    @Test func savingProfileDelegatesRelaySelectionToMDKWithoutCachingRelaysOnWorkspace() async throws {
         let account = AccountSummaryFfi(
             label: "Desktop Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
@@ -2831,24 +2829,30 @@ struct SettingsTests: WorkspaceTestSupport {
             running: true,
             unlinked: false
         )
-        let publishRelays = ["wss://published.example"]
-        let bootstrapRelays = ["wss://bootstrap.example"]
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.installRelayLists(
-            defaultRelays: publishRelays,
-            bootstrapRelays: bootstrapRelays,
-            nip65: ["wss://nip65.example"],
+            defaultRelays: ["wss://initial.example"],
+            bootstrapRelays: ["wss://bootstrap.example"],
+            nip65: ["wss://initial.example"],
             inbox: ["wss://inbox.example"]
         )
         let state = WorkspaceState(clientFactory: { runtime })
-
         await state.bootstrap()
+        let baselineRelayCalls = runtime.accountRelayListsCallCount
         await state.loadSettingsData()
+        #expect(runtime.accountRelayListsCallCount == baselineRelayCalls)
+
+        let relays = RelaySettingsViewModel(accountRef: account.label, runtime: runtime)
+        await relays.load()
+        await relays.addRelay("wss://updated.example", roles: [.profile])
+        await relays.removeRelay("wss://initial.example")
+
         state.profileDraft.displayName = "Desktop Renamed"
         await state.saveProfile()
 
-        #expect(runtime.lastPublishedProfileDefaultRelays == publishRelays)
-        #expect(runtime.lastPublishedProfileBootstrapRelays == bootstrapRelays)
+        #expect(runtime.publishUserProfileCallCount == 1)
+        #expect(runtime.lastPublishedProfileAccountRef == account.label)
+        #expect(runtime.lastPublishedProfile?.displayName == "Desktop Renamed")
         #expect(state.profileDraft.displayName == "Desktop Renamed")
     }
 
@@ -3518,69 +3522,6 @@ struct SettingsTests: WorkspaceTestSupport {
         let backupEntry = try #require(state.accounts.first { $0.id == "Backup Account" })
         #expect(backupEntry.displayName == "Backup Original")
         #expect(backupEntry.pictureURL == "https://example.com/backup.png")
-    }
-
-    @MainActor
-    @Test func staleSettingsRelayLoadDoesNotClobberSwitchedAccount() async throws {
-        // Issue #283: `performSettingsLoad` reads `accountRelayLists` over the non-cancellation-aware
-        // FFI boundary, then writes `relaySettings`. On an A→B switch while account A's
-        // read is in flight, A's relays must not overwrite B's freshly-loaded relay state.
-        let accountA = AccountSummaryFfi(
-            label: "Desktop Account",
-            accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let accountB = AccountSummaryFfi(
-            label: "Backup Account",
-            accountIdHex: "1111111111111111111111111111111111111111111111111111111111111111",
-            localSigning: true,
-            externalSigning: false,
-            signedOut: false,
-            running: true,
-            unlinked: false
-        )
-        let runtime = FakeMarmotRuntime(accounts: [accountA, accountB])
-        runtime.installRelayLists(
-            defaultRelays: ["wss://published.example"],
-            bootstrapRelays: ["wss://bootstrap.example"],
-            nip65: ["wss://nip65.example"],
-            inbox: ["wss://inbox-a.example"]
-        )
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
-        let state = WorkspaceState(clientFactory: { runtime })
-
-        await state.bootstrap()
-        #expect(state.activeAccountId == "Desktop Account")
-
-        // Arm the gate so account A's relay read suspends in-flight.
-        runtime.accountRelayListsGateEnabled = true
-        async let staleLoad: Void = state.loadSettingsData()
-        while !runtime.didReachAccountRelayListsGate {
-            await Task.yield()
-        }
-
-        // Switch to account B and load its (distinct) inbox to completion.
-        let backupAccount = try #require(state.accounts.first { $0.id == "Backup Account" })
-        state.selectAccountFromSettings(backupAccount)
-        #expect(state.activeAccountId == "Backup Account")
-        runtime.installRelayLists(
-            defaultRelays: ["wss://published.example"],
-            bootstrapRelays: ["wss://bootstrap.example"],
-            nip65: ["wss://nip65.example"],
-            inbox: ["wss://inbox-b.example"]
-        )
-        await state.loadSettingsData()
-        #expect(state.relaySettings.inbox == ["wss://inbox-b.example"])
-
-        // Release account A's stale read; its post-await writes must not touch account B's state.
-        runtime.releaseAccountRelayListsGate()
-        _ = await staleLoad
-
-        #expect(state.relaySettings.inbox == ["wss://inbox-b.example"])
     }
 
     // MARK: - Relay editing (issues #18, #287; prototype Relays flows)
