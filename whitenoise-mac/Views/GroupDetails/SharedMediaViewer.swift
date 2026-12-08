@@ -94,6 +94,7 @@ struct SharedMediaViewerOverlay: View {
         .onDisappear {
             saveTask?.cancel()
             saveTask = nil
+            isSaving = false
         }
         .retainedAttachmentErrorAlert($saveError)
     }

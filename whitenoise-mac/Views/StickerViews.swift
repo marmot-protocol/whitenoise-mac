@@ -262,6 +262,7 @@ private struct StickerPickerPage: View {
         .onDisappear {
             sendTask?.cancel()
             sendTask = nil
+            sending = nil
         }
     }
 
@@ -751,6 +752,7 @@ struct StickerPackDetailPage: View {
             copyResetTask = nil
             installTask?.cancel()
             installTask = nil
+            isWorking = false
         }
     }
 

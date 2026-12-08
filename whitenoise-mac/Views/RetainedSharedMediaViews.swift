@@ -495,6 +495,7 @@ private struct RetainedFileRow: View {
         .onDisappear {
             saveTask?.cancel()
             saveTask = nil
+            isWorking = false
         }
         .retainedAttachmentErrorAlert($actionError)
     }

@@ -553,6 +553,7 @@ struct EmojiSetDetailPage: View {
         .onDisappear {
             actionTask?.cancel()
             actionTask = nil
+            isWorking = false
         }
     }
 
