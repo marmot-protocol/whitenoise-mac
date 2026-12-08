@@ -1178,8 +1178,8 @@ struct MessageBubble: View {
                 if showsFooterTime || MessageRetentionCountdown(message: message) != nil {
                     Text(verbatim: "·")
                 }
-                // The timeline counts the accepted versions held on this Mac, including the current one.
-                MessageEditedLabel(hasEarlierVersions: message.editCount > 1) {
+                // `editCount` counts edits, so a message edited once (count 1) has an original to show.
+                MessageEditedLabel(hasEarlierVersions: message.offersEditHistory) {
                     workspace.messagePendingEditHistory = message
                 }
                 .id(message.id)
