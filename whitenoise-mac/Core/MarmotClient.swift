@@ -429,8 +429,6 @@ nonisolated protocol MarmotRuntime: Sendable {
         beforeMessageIdHex: String?,
         limit: UInt32
     ) throws -> TimelineEditHistoryPageFfi
-    func subscribeTimelineMessages(accountRef: String, groupIdHex: String?, limit: UInt32?) async throws
-        -> TimelineMessagesSubscription
     func openConversationWindow(
         accountRef: String,
         groupIdHex: String,
@@ -443,7 +441,6 @@ nonisolated protocol MarmotRuntime: Sendable {
     func nextConversationWindowSnapshot(subscription: ConversationWindowSubscription) async throws
         -> ConversationWindowSnapshotFfi?
     func cancelConversationWindow(subscription: ConversationWindowSubscription) async
-    func initializeChatReadState(accountRef: String, groupIdHex: String) throws -> ChatListRowFfi?
     func markTimelineMessageRead(accountRef: String, groupIdHex: String, messageIdHex: String) throws -> ChatListRowFfi?
     func messageDrafts(accountRef: String) throws -> [MessageDraftSummaryFfi]
     func messageDraft(accountRef: String, groupIdHex: String) throws -> MessageDraftFfi?
@@ -1806,16 +1803,6 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
         )
     }
 
-    func subscribeTimelineMessages(accountRef: String, groupIdHex: String?, limit: UInt32?) async throws
-        -> TimelineMessagesSubscription
-    {
-        try await marmot.subscribeTimelineMessages(
-            accountRef: accountRef,
-            groupIdHex: groupIdHex,
-            limit: limit
-        )
-    }
-
     func openConversationWindow(
         accountRef: String,
         groupIdHex: String,
@@ -1846,10 +1833,6 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
 
     func cancelConversationWindow(subscription: ConversationWindowSubscription) async {
         await subscription.cancel()
-    }
-
-    func initializeChatReadState(accountRef: String, groupIdHex: String) throws -> ChatListRowFfi? {
-        try marmot.initializeChatReadState(accountRef: accountRef, groupIdHex: groupIdHex)
     }
 
     func markTimelineMessageRead(accountRef: String, groupIdHex: String, messageIdHex: String) throws -> ChatListRowFfi?

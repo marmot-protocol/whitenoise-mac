@@ -1869,7 +1869,7 @@ struct AccountTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func failedActiveAccountMutationsRestartChatAndTimelineListeners() async throws {
+    @Test func failedActiveAccountMutationsReloadChatsAndPreserveSelection() async throws {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.installGroup(messageGroup())
@@ -1879,16 +1879,13 @@ struct AccountTests: WorkspaceTestSupport {
         let activeAccount = try #require(state.activeAccount)
         let chat = try #require(state.activeChats.first { $0.id == "group" })
         state.selectChat(chat)
-        #expect(await waitFor { runtime.timelineSubscriptionCount == 1 })
 
         runtime.signOutError = FakeMarmotRuntimeError.unused
         var chatListBaseline = runtime.chatListSubscriptionCount
-        var timelineBaseline = runtime.timelineSubscriptionCount
         await state.signOutAccount(activeAccount)
         #expect(
             await waitFor {
                 runtime.chatListSubscriptionCount >= chatListBaseline + 1
-                    && runtime.timelineSubscriptionCount >= timelineBaseline + 1
             })
         #expect(state.activeAccountId == account.label)
         #expect(state.selection == .chat("group"))
@@ -1897,12 +1894,10 @@ struct AccountTests: WorkspaceTestSupport {
         runtime.removeAccountError = FakeMarmotRuntimeError.unused
         let settings = SettingsWindowCoordinator(workspace: state)
         chatListBaseline = runtime.chatListSubscriptionCount
-        timelineBaseline = runtime.timelineSubscriptionCount
         await state.removeAccount(activeAccount)
         #expect(
             await waitFor {
                 runtime.chatListSubscriptionCount >= chatListBaseline + 1
-                    && runtime.timelineSubscriptionCount >= timelineBaseline + 1
             })
         #expect(state.activeAccountId == account.label)
         #expect(state.selection == .chat("group"))
@@ -2636,14 +2631,9 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(didStartNotifications)
         let chat = try #require(state.activeChats.first { $0.id == "group" })
         state.selectChat(chat)
-        let didStartTimeline = await waitFor {
-            runtime.timelineSubscriptionCount == 1
-        }
-        #expect(didStartTimeline)
 
         let notificationSubscriptionBaseline = runtime.notificationSubscriptionCount
         let chatListSubscriptionBaseline = runtime.chatListSubscriptionCount
-        let timelineSubscriptionBaseline = runtime.timelineSubscriptionCount
         let settings = SettingsWindowCoordinator(workspace: state)
         runtime.deleteAllLocalDataError = FakeMarmotRuntimeError.unused
 
@@ -2658,7 +2648,6 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(state.selection == .chat("group"))
         #expect(state.activeChats.contains { $0.id == "group" })
         #expect(runtime.chatListSubscriptionCount >= chatListSubscriptionBaseline + 1)
-        #expect(runtime.timelineSubscriptionCount >= timelineSubscriptionBaseline + 1)
         #expect(settings.lastError == "Unused fake runtime error.")
     }
 
@@ -2678,7 +2667,6 @@ struct AccountTests: WorkspaceTestSupport {
         await state.bootstrap()
         let chat = try #require(state.activeChats.first { $0.id == "group" })
         state.selectChat(chat)
-        _ = await waitFor { invalidatedRuntime.timelineSubscriptionCount == 1 }
         invalidatedRuntime.deleteAllLocalDataError = MarmotLocalDataDeletionError.runtimeInvalidated(
             underlying: FakeMarmotRuntimeError.unused
         )
@@ -2690,7 +2678,6 @@ struct AccountTests: WorkspaceTestSupport {
         #expect((state.client as? FakeMarmotRuntime) === freshRuntime)
         #expect(state.notificationTask == nil)
         #expect(state.reloadChatsTask == nil)
-        #expect(state.timelineTask == nil)
         #expect(state.lastError == "Unused fake runtime error.")
     }
 
@@ -3427,12 +3414,18 @@ struct AccountTests: WorkspaceTestSupport {
 
         await state.bootstrap()
         let chat = try #require(state.activeChats.first { $0.id == "group" })
+        let active = try #require(state.activeAccount)
         state.selectChat(chat)
-        #expect(await waitFor { state.cachedMessageChatIds.contains("group") })
+        await state.applyTimelineWindow(
+            TimelinePageFfi(messages: [], hasMoreBefore: false, hasMoreAfter: false),
+            groupIdHex: chat.id,
+            account: active,
+            client: runtime
+        )
+        #expect(state.cachedMessageChatIds.contains("group"))
         let chatListReadsBefore = runtime.chatListSubscriptionCount
 
         let reloadGenerationBefore = state.reloadChatsGeneration
-        let active = try #require(state.activeAccount)
 
         state.selectAccount(active)
 
@@ -3520,7 +3513,13 @@ struct AccountTests: WorkspaceTestSupport {
         let state = WorkspaceState(clientFactory: { runtime })
 
         await state.bootstrap()
-        #expect(state.messagesByChat["direct-group"]?.first?.senderName == "Primary Alias")
+        let primaryAccount = try #require(state.activeAccount)
+        let primaryResolved = await state.resolvedPeerFFI(
+            accountIdHex: senderId,
+            activeAccount: primaryAccount,
+            client: runtime
+        )
+        #expect(primaryResolved?.profileDisplayName == "Primary Alias")
         let baselineProfileCalls = runtime.userProfileCallCount
 
         runtime.installProfile(
@@ -3540,11 +3539,19 @@ struct AccountTests: WorkspaceTestSupport {
             "accountIdHex": secondary.accountIdHex,
             "accountRef": secondary.label,
         ])
-        let didResolveWithSecondaryProfile = await waitFor {
-            state.messagesByChat["direct-group"]?.first?.senderName == "Secondary Alias"
+        let didSwitchToSecondary = await waitFor {
+            state.activeAccountId == secondary.label
         }
+        #expect(didSwitchToSecondary)
+        #expect(state.peerProfileFFICache[senderId] == nil)
 
-        #expect(didResolveWithSecondaryProfile)
+        let secondaryAccount = try #require(state.activeAccount)
+        let secondaryResolved = await state.resolvedPeerFFI(
+            accountIdHex: senderId,
+            activeAccount: secondaryAccount,
+            client: runtime
+        )
+        #expect(secondaryResolved?.profileDisplayName == "Secondary Alias")
         #expect(runtime.userProfileCallCount > baselineProfileCalls)
     }
 

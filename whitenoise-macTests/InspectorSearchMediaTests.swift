@@ -407,7 +407,6 @@ struct InspectorSearchMediaTests: WorkspaceTestSupport {
 
         let chat = try #require(workspace.activeChats.first)
         workspace.selectChat(chat)
-        workspace.timelineTaskGroupId = chat.id
         let present = GlobalMessageSearchResult(
             messageId: String(repeating: "b", count: 64),
             groupId: chat.id,

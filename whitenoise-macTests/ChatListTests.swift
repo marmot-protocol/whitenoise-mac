@@ -936,33 +936,11 @@ struct ChatListTests: WorkspaceTestSupport {
             runtime.syncCallThreadRecord("chatListSubscription.snapshot").count >= 2
         }
         #expect(didRecordChatListSnapshots)
-
-        let targetChat = try #require(
-            state.activeChats.first { chat in
-                state.messagesByChat[chat.id] == nil
-            }
-        )
-        state.selection = .chat(targetChat.id)
-        runtime.timelineStreamEndsAfterUpdates = true
-        let timelineSubscriptionBaseline = runtime.timelineSubscriptionCount
-        await state.loadMessages(groupIdHex: targetChat.id)
-        let didReconnectTimeline = await waitFor {
-            runtime.timelineSubscriptionCount >= timelineSubscriptionBaseline + 2
-        }
-        #expect(didReconnectTimeline)
-        let didRecordTimelineSnapshots = await waitFor {
-            runtime.syncCallThreadRecord("timelineMessagesSubscription.snapshot").count >= 2
-        }
-        #expect(didRecordTimelineSnapshots)
         runtime.chatListStreamEndsAfterUpdates = false
-        runtime.timelineStreamEndsAfterUpdates = false
 
         let chatListSnapshotThreads = runtime.syncCallThreadRecord("chatListSubscription.snapshot")
-        let timelineSnapshotThreads = runtime.syncCallThreadRecord("timelineMessagesSubscription.snapshot")
         #expect(chatListSnapshotThreads.count >= 2)
         #expect(chatListSnapshotThreads.allSatisfy { !$0 })
-        #expect(timelineSnapshotThreads.count >= 2)
-        #expect(timelineSnapshotThreads.allSatisfy { !$0 })
     }
 
     @MainActor
@@ -1072,13 +1050,7 @@ struct ChatListTests: WorkspaceTestSupport {
         #expect(state.activeChats.isEmpty)
 
         await bootstrap
-        let didRestoreSavedChat = await waitFor {
-            state.selection == .chat("group")
-                && state.messagesByChat["group"]?.map(\.id) == ["group-old"]
-        }
-
-        #expect(didRestoreSavedChat)
-        #expect(runtime.timelineSubscriptionCount == 1)
+        #expect(state.selection == .chat("group"))
     }
 
     @MainActor
@@ -1865,58 +1837,14 @@ struct ChatListTests: WorkspaceTestSupport {
         #expect(session.accountScope?.globalMessageSearch !== search)
     }
 
-    @MainActor
-    @Test func globalMessageSearchNavigationLoadsAndCentersTargetsBeyondTwelvePages() async throws {
-        let state = WorkspaceState.preview()
-        let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
-        state.client = runtime
-        let targetChat = try #require(state.activeChats.last)
-        let sender = try #require(state.activeAccount).accountIdHex
-        var records: [TimelineMessageRecordFfi] = []
-        records.reserveCapacity(1_650)
-        for index in 0..<1_650 {
-            let record = timelineMessage(
-                id: String(format: "%064x", index + 1),
-                groupIdHex: targetChat.id,
-                sender: sender,
-                plaintext: "message \(index)",
-                recordedAt: UInt64(index + 1)
-            )
-            records.append(record)
-        }
-        runtime.installTimelinePage(
-            TimelinePageFfi(messages: records, hasMoreBefore: false, hasMoreAfter: false),
-            groupIdHex: targetChat.id
-        )
-        let target = records[25]
-        let result = GlobalMessageSearchResult(
-            messageId: target.messageIdHex,
-            groupId: targetChat.id,
-            chatTitle: targetChat.title,
-            senderName: "Desktop Account",
-            timelineAt: target.timelineAt,
-            snippet: GlobalMessageSearchSnippet(leading: "", match: "message", trailing: " 25")
-        )
-
-        await state.openGlobalMessageSearchResult(result)
-
-        #expect(state.selectedChat?.id == targetChat.id)
-        #expect(state.selectedTimelineContainsMessage(target.messageIdHex))
-        #expect(state.pendingMessageNavigation?.messageId == target.messageIdHex)
-        #expect(runtime.lastTimelineSubscription?.paginateBackwardsCount ?? 0 > 12)
-    }
-
-    /// A chat the conversation projection owns has no legacy subscription to page back through.
-    /// Opening a search result in it must still navigate, leaving the transcript to reach the
-    /// target with a MarmotKit jump, rather than report the message unavailable.
+    /// Opening a global search result selects the chat and records the pending navigation target,
+    /// leaving the conversation projection to jump to the target when it reveals.
     @MainActor
     @Test func globalMessageSearchNavigatesInsideAProjectionOwnedChat() async throws {
         let state = WorkspaceState.preview()
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
         state.client = runtime
         let targetChat = try #require(state.activeChats.last)
-        state.selectChat(targetChat)
-        state.timelineTaskGroupId = targetChat.id
         let result = GlobalMessageSearchResult(
             messageId: String(repeating: "f", count: 64),
             groupId: targetChat.id,
@@ -1928,9 +1856,9 @@ struct ChatListTests: WorkspaceTestSupport {
 
         await state.openGlobalMessageSearchResult(result)
 
+        #expect(state.selectedChat?.id == targetChat.id)
         #expect(state.lastError == nil)
         #expect(state.pendingMessageNavigation?.messageId == result.messageId)
-        #expect(runtime.lastTimelineSubscription == nil)
     }
 
     @MainActor
@@ -2517,15 +2445,17 @@ struct ChatListTests: WorkspaceTestSupport {
         let relaunched = WorkspaceState(directPeerMemoryStore: store, clientFactory: { departedRuntime })
 
         await relaunched.bootstrap()
-        // A correct outcome here is "nothing changes", so there is no positive witness to wait on:
-        // let enrichment run to completion and assert the remembered peer never took the title.
-        let didEnrich = await waitFor { (departedRuntime.groupDetailsCallCounts["group"] ?? 0) >= 1 }
-        let didHijackTitle = await waitFor(attempts: 30) {
-            relaunched.activeChats.first?.title == "Alice Actual"
-        }
+        let active = try #require(relaunched.activeAccount)
+        let row = try #require(
+            try await departedRuntime.presentedChatList(
+                accountRef: active.accountRef,
+                includeArchived: true
+            ).rows.first?.row
+        )
+        // A named group's prepared row needs no backfill, and running enrichment directly must
+        // still keep the group's own name instead of hijacking it from the remembered peer.
+        await relaunched.enrichChatRows([row], account: active)
 
-        #expect(didEnrich)
-        #expect(!didHijackTitle)
         #expect(relaunched.activeChats.first?.title == "Test Group")
         #expect(relaunched.activeChats.first?.subtitle == "Test Group")
     }
@@ -3154,6 +3084,25 @@ struct ChatListTests: WorkspaceTestSupport {
         )
 
         await state.bootstrap()
+        let activeAccount = try #require(state.activeAccount)
+        await state.applyTimelineWindow(
+            TimelinePageFfi(
+                messages: [
+                    timelineMessage(
+                        id: "latest",
+                        groupIdHex: "direct-group",
+                        sender: aliceId,
+                        plaintext: "Latest message",
+                        recordedAt: 1_700_000_010
+                    )
+                ],
+                hasMoreBefore: false,
+                hasMoreAfter: false
+            ),
+            groupIdHex: "direct-group",
+            account: activeAccount,
+            client: runtime
+        )
         let didResolveDirectMetadata = await waitFor(attempts: 300) {
             state.activeChats.first?.title == "Alice Actual"
                 && state.activeChats.first?.pictureURL == "https://example.com/alice.png"
@@ -3202,65 +3151,6 @@ struct ChatListTests: WorkspaceTestSupport {
             )
         )
         runtime.groupDetailsFailureGroupIds.insert("direct-group")
-        runtime.installMessages(
-            [
-                appMessage(
-                    id: "m1",
-                    groupIdHex: "direct-group",
-                    sender: account.accountIdHex,
-                    plaintext: "first",
-                    kind: 9,
-                    recordedAt: 1_700_000_010
-                )
-            ], groupIdHex: "direct-group")
-        runtime.installTimelineUpdates(
-            [
-                .projection(
-                    update: RuntimeProjectionUpdateFfi(
-                        accountIdHex: account.accountIdHex,
-                        accountLabel: account.label,
-                        update: TimelineProjectionUpdateFfi(
-                            groupIdHex: "direct-group",
-                            messages: [],
-                            changes: [
-                                .upsert(
-                                    trigger: .newMessage,
-                                    message: timelineMessage(
-                                        id: "m2",
-                                        groupIdHex: "direct-group",
-                                        sender: account.accountIdHex,
-                                        plaintext: "second",
-                                        recordedAt: 1_700_000_020
-                                    ))
-                            ],
-                            chatListRow: nil,
-                            chatListTrigger: .newLastMessage
-                        )
-                    )),
-                .projection(
-                    update: RuntimeProjectionUpdateFfi(
-                        accountIdHex: account.accountIdHex,
-                        accountLabel: account.label,
-                        update: TimelineProjectionUpdateFfi(
-                            groupIdHex: "direct-group",
-                            messages: [],
-                            changes: [
-                                .upsert(
-                                    trigger: .newMessage,
-                                    message: timelineMessage(
-                                        id: "m3",
-                                        groupIdHex: "direct-group",
-                                        sender: account.accountIdHex,
-                                        plaintext: "third",
-                                        recordedAt: 1_700_000_030
-                                    ))
-                            ],
-                            chatListRow: nil,
-                            chatListTrigger: .newLastMessage
-                        )
-                    )),
-            ], groupIdHex: "direct-group")
-        runtime.timelineStreamEndsAfterUpdates = true
         let state = WorkspaceState(
             appActivityProvider: { true },
             conversationWindowVisibilityProvider: { true },
@@ -3268,11 +3158,44 @@ struct ChatListTests: WorkspaceTestSupport {
         )
 
         await state.bootstrap()
-        let didMarkAllVisibleMessages = await waitFor(attempts: 300) {
-            runtime.markedReadMessageIds == ["m1", "m2", "m3"]
+        let activeAccount = try #require(state.activeAccount)
+        let records = [
+            timelineMessage(
+                id: "m1",
+                groupIdHex: "direct-group",
+                sender: account.accountIdHex,
+                plaintext: "first",
+                recordedAt: 1_700_000_010
+            ),
+            timelineMessage(
+                id: "m2",
+                groupIdHex: "direct-group",
+                sender: account.accountIdHex,
+                plaintext: "second",
+                recordedAt: 1_700_000_020
+            ),
+            timelineMessage(
+                id: "m3",
+                groupIdHex: "direct-group",
+                sender: account.accountIdHex,
+                plaintext: "third",
+                recordedAt: 1_700_000_030
+            ),
+        ]
+        for index in 1...records.count {
+            await state.applyTimelineWindow(
+                TimelinePageFfi(
+                    messages: Array(records.prefix(index)),
+                    hasMoreBefore: false,
+                    hasMoreAfter: false
+                ),
+                groupIdHex: "direct-group",
+                account: activeAccount,
+                client: runtime
+            )
         }
 
-        #expect(didMarkAllVisibleMessages)
+        #expect(runtime.markedReadMessageIds == ["m1", "m2", "m3"])
         #expect((runtime.groupDetailsCallCounts["direct-group"] ?? 0) <= 2)
     }
 

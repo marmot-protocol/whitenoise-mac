@@ -176,9 +176,6 @@ extension WorkspaceState {
                 await selectInitialChatIfNeeded()
                 return
             }
-            if let selectedChat {
-                await loadMessages(groupIdHex: selectedChat.id)
-            }
         }
     }
 
@@ -191,10 +188,8 @@ extension WorkspaceState {
     ) {
         invalidateSidebarMessageSearch(clearQuery: true)
         leaveActiveConversation()
-        stopTimelineListener()
-        cancelTimelineLoad()
         cancelChatListReload()
-        stopChatListListener()
+        cancelChatListEnrichment()
         closeGroupDetails()
         clearEnteredLoginIdentity()
         activeAccountId = account.id
@@ -289,9 +284,6 @@ extension WorkspaceState {
         }
 
         await reloadChats(forceFreshSnapshot: true)
-        if let selectedChat, prunedGroupIds.contains(selectedChat.id) {
-            await loadMessages(groupIdHex: selectedChat.id)
-        }
     }
 
     func showLogin() {
@@ -691,10 +683,8 @@ extension WorkspaceState {
         var alreadyGone = false
         do {
             if wasActive {
-                stopTimelineListener()
-                cancelTimelineLoad()
                 cancelChatListReload()
-                stopChatListListener()
+                cancelChatListEnrichment()
             }
             // An account another device unlinked is signed out too, but MDK asks for its wipe: for an
             // unlinked device it skips the relay stages and clears what's left here, reporting what
@@ -849,10 +839,8 @@ extension WorkspaceState {
     /// timelines, caches, drafts, settings snapshots). Shared by account removal and sign-out.
     func resetActiveAccountUIState() {
         leaveActiveConversation()
-        stopTimelineListener()
-        cancelTimelineLoad()
         cancelChatListReload()
-        stopChatListListener()
+        cancelChatListEnrichment()
         cachedMessageChatIds.removeAll()
         for store in messageTimelineStores.values {
             store.clear()
@@ -921,10 +909,8 @@ extension WorkspaceState {
         do {
             await flushComposerDraftPersistence(forAccountId: account.id)
             if wasActive {
-                stopTimelineListener()
-                cancelTimelineLoad()
                 cancelChatListReload()
-                stopChatListListener()
+                cancelChatListEnrichment()
             }
             // Another device's unlink signs the account out in MDK before the app hears of it, so a
             // Sign Out racing that event has only the app's side left (`AccountExit`). MDK's own
@@ -999,8 +985,7 @@ extension WorkspaceState {
         leaveActiveConversation()
         stopNotificationListener()
         cancelChatListReload()
-        stopChatListListener()
-        stopTimelineListener()
+        cancelChatListEnrichment()
 
         // Marmot only owns its storage root; plaintext media scratch directories live
         // outside it, so purge those before the potentially throwing Marmot deletion.
@@ -1044,9 +1029,6 @@ extension WorkspaceState {
 
         startNotificationListener()
         await reloadChats(forceFreshSnapshot: true)
-        if let selectedGroupId, selectedChat?.id == selectedGroupId {
-            await loadMessages(groupIdHex: selectedGroupId)
-        }
     }
 
     private func transitionToPostDeletionOnboarding(storageRootPath: String) {
@@ -1181,9 +1163,7 @@ extension WorkspaceState {
         leaveActiveConversation()
         stopNotificationListener()
         cancelChatListReload()
-        stopChatListListener()
-        stopTimelineListener()
-        cancelTimelineLoad()
+        cancelChatListEnrichment()
         accountRoster.clear()
         resetChats()
         clearPendingChatDestructiveActions()

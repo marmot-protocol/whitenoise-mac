@@ -104,6 +104,7 @@ final class MessageTimelineStore {
         windowLimit: Int? = nil
     ) -> Bool {
         let priorLookup = lookup
+        let priorNewestKey = self.messages.last.map(TimelineSortKey.init)
         let bases = Self.deduplicatedMessages(messages)
         self.messages = bases
         baseMessagesById = Dictionary(bases.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
@@ -114,7 +115,11 @@ final class MessageTimelineStore {
         _ = recomputeAllRenderedMessages()
         rebuildDisplayItems()
         self.isLoaded = true
-        return consumeMediaAttachmentInvalidation(afterAuthoritativeReplace: bases, priorLookup: priorLookup)
+        return consumeMediaAttachmentInvalidation(
+            afterAuthoritativeReplace: bases,
+            priorLookup: priorLookup,
+            priorNewestKey: priorNewestKey
+        )
     }
 
     func clear() {
@@ -631,14 +636,21 @@ final class MessageTimelineStore {
 
     private func consumeMediaAttachmentInvalidation(
         afterAuthoritativeReplace bases: [MessageItem],
-        priorLookup: [String: MessageItem]
+        priorLookup: [String: MessageItem],
+        priorNewestKey: TimelineSortKey?
     ) -> Bool {
         let didChangeMediaAttachments = bases.contains { item in
-            guard let previous = priorLookup[item.id] else { return false }
-            let previousAttachments = previous.mediaAttachments
             let nextAttachments = item.mediaAttachments
-            guard !previousAttachments.isEmpty || !nextAttachments.isEmpty else { return false }
-            return previousAttachments != nextAttachments
+            if let previous = priorLookup[item.id] {
+                let previousAttachments = previous.mediaAttachments
+                guard !previousAttachments.isEmpty || !nextAttachments.isEmpty else { return false }
+                return previousAttachments != nextAttachments
+            }
+            // Newly materialized media beyond the prior window head (or into an empty window)
+            // may now have a matching `listMedia` record, so invalidate any cached miss. Older
+            // media paged into view below the prior head stays non-invalidating (#631).
+            guard !nextAttachments.isEmpty else { return false }
+            return priorNewestKey.map { TimelineSortKey(item) > $0 } ?? true
         }
         if didChangeMediaAttachments {
             pendingSuppressedMediaSortKey = nil

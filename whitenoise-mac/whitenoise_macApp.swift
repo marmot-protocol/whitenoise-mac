@@ -269,7 +269,6 @@ struct whitenoise_macApp: App {
                 // is gone, so it closes as a single-row delete closes it.
                 if case .chat(let open) = workspace.selection, changes.deletedGroupIds.contains(open) {
                     workspace.leaveActiveConversation()
-                    workspace.stopTimelineListener()
                     workspace.selection = nil
                     workspace.pruneMessageCache(keeping: nil)
                 }
@@ -293,10 +292,6 @@ struct whitenoise_macApp: App {
             await session.updateProductAnalyticsActivity(.foreground)
         }
 
-        // The workspace still owns the legacy selection/composer state during the staged
-        // migration, but it must not keep a second chat-list subscription alive. Hand that
-        // compatibility state complete prepared snapshots from the account-scoped model.
-        workspace.stopChatListListener()
         let account = scope.account
         let chatListModel = scope.chatListModel
         // MDK names no peer for a direct chat either side left; the sidebar names it after the
@@ -329,11 +324,6 @@ struct whitenoise_macApp: App {
         }
 
         let model = scope.selectConversation(groupIdHex: chat.id)
-        workspace.cancelTimelineLoad()
-        workspace.stopTimelineListener()
-        // Claim the chat's window for the projection, so legacy loads from any entry point
-        // (sidebar selection, search, notifications) stand down instead of replacing it.
-        workspace.timelineTaskGroupId = chat.id
         let account = scope.account
         let runtime = scope.runtime
         let avatarAssets = scope.avatarAssets
@@ -344,13 +334,6 @@ struct whitenoise_macApp: App {
                 workspace.activeAccountId == account.id,
                 workspace.selectedChat?.id == model.groupIdHex
             else { return }
-            // A legacy load that started before the claim above, or a listener it started, would
-            // replace this window with the latest page and mark it read. Re-assert ownership.
-            if workspace.timelineLoadTask != nil || workspace.timelineTask != nil {
-                workspace.cancelTimelineLoad()
-                workspace.stopTimelineListener()
-            }
-            workspace.timelineTaskGroupId = model.groupIdHex
             // The header's avatar too: a chat opened from search or a notification may have no
             // chat-list row whose retained asset the toolbar could draw.
             let avatarAssetsInView =
@@ -375,7 +358,6 @@ struct whitenoise_macApp: App {
                 groupIdHex: model.groupIdHex,
                 account: account,
                 client: runtime,
-                owner: nil,
                 preparedSenderProfiles: snapshot.senderProfiles(
                     activeAccount: account,
                     nicknames: workspace.activeContactNicknames,
@@ -392,6 +374,11 @@ struct whitenoise_macApp: App {
             guard let snapshot = model?.snapshot else { return }
             await installSnapshot(snapshot)
         }
+        guard !Task.isCancelled,
+            workspace.activeAccountId == account.id,
+            workspace.selectedChat?.id == chat.id
+        else { return }
+        await workspace.restoreComposerDraftIfNeeded(accountId: account.id, groupIdHex: chat.id)
     }
 }
 

@@ -489,27 +489,8 @@ extension WorkspaceState {
         if selectedChat?.id != chat.id {
             selectChat(chat)
         }
-        await loadMessages(groupIdHex: chat.id)
-
-        // A projection-owned chat has no legacy subscription to page back through; the
-        // transcript reaches the target with a MarmotKit jump when it reveals the navigation.
-        let projectionOwnsTimeline = timelineTaskGroupId == chat.id && timelineTask == nil
-        while !projectionOwnsTimeline,
-            activeAccountId == account.id,
-            selectedChat?.id == chat.id,
-            !selectedTimelineContainsMessage(result.messageId),
-            selectedTimelinePaging.hasMoreBefore
-        {
-            let previousFirstId = selectedMessageIDs.first
-            await loadOlderMessages(groupIdHex: chat.id)
-            guard selectedMessageIDs.first != previousFirstId else { break }
-        }
 
         guard activeAccountId == account.id, selectedChat?.id == chat.id else { return nil }
-        guard projectionOwnsTimeline || selectedTimelineContainsMessage(result.messageId) else {
-            lastError = L10n.string("The selected message is no longer available.")
-            return nil
-        }
         let trimmedQuery = searchQuery?.trimmingCharacters(in: .whitespacesAndNewlines)
         let target = GlobalMessageNavigationTarget(
             requestId: UUID(),

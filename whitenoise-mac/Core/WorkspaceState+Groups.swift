@@ -1437,7 +1437,6 @@ extension WorkspaceState {
             }
             if case .chat(let selectedGroupId) = selection, selectedGroupId == groupIdHex {
                 leaveActiveConversation()
-                stopTimelineListener()
                 selection = nil
                 pruneMessageCache(keeping: nil)
             }
@@ -1568,7 +1567,6 @@ extension WorkspaceState {
             }
             if case .chat(let selectedGroupId) = selection, selectedGroupId == groupIdHex {
                 leaveActiveConversation()
-                stopTimelineListener()
                 selection = nil
                 pruneMessageCache(keeping: nil)
             }

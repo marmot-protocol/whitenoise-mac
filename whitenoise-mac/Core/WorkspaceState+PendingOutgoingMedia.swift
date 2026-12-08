@@ -198,11 +198,6 @@ extension WorkspaceState {
                         return
                     }
                     setPendingOutgoingMediaMessageState(.publishing, for: id, in: draftKey)
-                    await refreshSelectedTimelineAfterSend(
-                        groupIdHex: draftKey.chatId,
-                        account: account,
-                        client: client
-                    )
                     return
                 case .rejected:
                     break
@@ -231,17 +226,6 @@ extension WorkspaceState {
             return
         }
         setPendingOutgoingMediaMessageState(.publishing, for: id, in: draftKey)
-        // Re-window first, then drop the placeholder. Either order is safe on the delta path — the
-        // core commits an own send locally as part of publishing, so a subscription delta may
-        // already have put the real row on screen, where the digest match hides this bubble anyway.
-        // What the old order cost was the *other* path: dropping the placeholder before the window
-        // came back left a frame with neither row in it, so the transcript flashed where the
-        // message had been. Retiring it afterwards makes the swap seamless in both directions.
-        await refreshSelectedTimelineAfterSend(
-            groupIdHex: draftKey.chatId,
-            account: account,
-            client: client
-        )
         // Durable local admission is success, but only a projected row carrying this exact token
         // can retire the pending bubble while this chat stays selected. If the user switches away
         // before the snapshot arrives, `retireAdmittedPendingOutgoingMediaMessages(for:)` retires it.

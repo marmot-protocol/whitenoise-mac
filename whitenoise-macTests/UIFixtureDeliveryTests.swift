@@ -23,7 +23,11 @@ struct UIFixtureDeliveryTests {
                 groupIdHex: model.groupIdHex,
                 account: account,
                 client: client,
-                owner: nil,
+                preparedSenderProfiles: snapshot.senderProfiles(
+                    activeAccount: account,
+                    nicknames: state.activeContactNicknames,
+                    avatarBytesByReference: [:]
+                ),
                 marksLatestRowRead: false
             )
             let messages = state.messagesByChat["ui-fixture-heavy-chat"] ?? []

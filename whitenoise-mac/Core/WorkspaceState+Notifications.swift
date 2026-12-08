@@ -187,7 +187,6 @@ extension WorkspaceState {
 
         Task {
             await reloadChats()
-            await loadMessages(groupIdHex: groupIdHex)
         }
     }
 

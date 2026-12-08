@@ -683,11 +683,11 @@ final class WorkspaceState {
     var reloadChatsGeneration: UInt64 = 0
     var chatListEnrichmentTask: Task<Void, Never>?
     /// Incremental, per-row chat-list enrichment task ownership (issue #40). Single-row updates
-    /// (the chat-list subscription delta path) spawn one enrichment task per group; this tracker
-    /// lets `stopChatListListener` cancel them on listener teardown / account switch and lets a
-    /// newer update for the same group supersede (coalesce) an in-flight one. Ownership tokens
-    /// are process-monotonic and never reused, so a stale canceled task can never match a future
-    /// task's token and drop its tracking slot. See `ChatListRowEnrichmentTracker`.
+    /// spawn one enrichment task per group; this tracker lets `cancelChatListEnrichment` cancel
+    /// them on reload / account switch and lets a newer update for the same group supersede
+    /// (coalesce) an in-flight one. Ownership tokens are process-monotonic and never reused, so a
+    /// stale canceled task can never match a future task's token and drop its tracking slot.
+    /// See `ChatListRowEnrichmentTracker`.
     var chatListRowEnrichment = ChatListRowEnrichmentTracker()
     /// Single-owner coalescing for the aggregate settings load (issue #4). `loadSettingsData()`
     /// is invoked from more than one entry point — the settings view's `.task(id: activeAccountId)`
@@ -711,32 +711,6 @@ final class WorkspaceState {
     /// bumps on every active-account transition, so an older A request cannot commit after a rapid
     /// A→B→A re-entry or after a newer notification load/toggle for the same account.
     var notificationSettingsGeneration: UInt64 = 0
-    var timelineTask: Task<Void, Never>?
-    /// The group whose live timeline owner is running. Set with `timelineTask` by the legacy
-    /// listener, or alone (no `timelineTask`) by the conversation-projection host, which owns the
-    /// selected chat's window from then on: legacy loads and search paging stand down for it.
-    var timelineTaskGroupId: String?
-    /// Single-owner coalescing for initial timeline loads (issue #332). `loadMessages` can be
-    /// reached from overlapping unstructured navigation tasks; concurrent requests for the same
-    /// account+group should await the in-flight subscription/snapshot pass instead of opening a
-    /// duplicate live subscription and immediately orphaning the first listener handle. Requests for
-    /// a different account or group supersede the stale owner; the generation token prevents a stale
-    /// task from applying rows, starting a listener, or clearing newer load state if it resumes later.
-    var timelineLoadTask: Task<Void, Never>?
-    var timelineLoadGroupId: String?
-    var timelineLoadAccountId: String?
-    var timelineLoadGeneration: UInt64 = 0
-    /// Last-request-wins owner for point-in-time post-send timeline refreshes. A newer refresh or
-    /// listener teardown invalidates older windows before they can replace the selected transcript.
-    var timelinePostSendRefreshGeneration: UInt64 = 0
-    /// The live timeline subscription for the open conversation. It owns the
-    /// authoritative, bounded, materialized window; scroll-back/forward pagination and
-    /// live updates all flow through it (`paginateBackwards` / `paginateForwards` / `next`).
-    /// Kept alive for pagination independent of the listener task. The listener replaces
-    /// it after a recoverable stream end/reconnect, and it is cleared only when the
-    /// conversation is torn down.
-    var activeTimelineSubscription: TimelineMessagesSubscription?
-    var activeTimelineGroupId: String?
     var lastMarkedReadMarkers: [String: ReadMarker] = [:]
     var lastConfirmedReadMarkers: [String: ReadMarker] = [:]
     var deliveredNotificationKeys = Set<String>()
@@ -792,9 +766,6 @@ final class WorkspaceState {
     /// Bumped by every `schedulePeerProfileReprojection` call. The debounce compares it across
     /// its sleep to detect "more resolutions landed", without needing a clock it can trust.
     @ObservationIgnored var peerProfileReprojectionArrivals: UInt64 = 0
-    /// The `senderIds` set the last timeline projection of each group resolved labels for.
-    /// Lets a resolution skip replaying a window that shows none of the affected identities.
-    @ObservationIgnored var timelineProjectedSenderIds: [String: Set<String>] = [:]
     /// Bumped when a refresh actually made a peer's profile resolvable. Views that read a
     /// baked projection (rather than `peerProfileFFICache` directly) can observe this to
     /// invalidate. The re-projection itself is driven by `schedulePeerProfileReprojection`,
@@ -849,12 +820,6 @@ final class WorkspaceState {
         /// per-row rebuild would put a map reduction on the chat-list hot path.
         @ObservationIgnored var contactNicknameSnapshotBuildCount = 0
 
-        /// Test-only instrumentation: the number of times `messageSenderProfiles` had to fetch the
-        /// group member list to build the sender-name fallback map. In the all-resolved steady
-        /// state this must stay flat across timeline windows (whitenoise-mac#171). Not read by
-        /// production code.
-        var timelineSenderMemberFallbackFetchCount = 0
-
         /// Test-only instrumentation: ids admitted by `peerProfileRefreshGate` for a relay
         /// refresh. In the all-resolved steady state this must stay flat across timeline
         /// windows and live deltas — the render paths call `requestPeerProfileRefresh`
@@ -892,28 +857,6 @@ final class WorkspaceState {
                 ownsGroupDetailsLoad(generation: generation)
             )
         }
-
-        /// Timeline ownership regression support: when armed, the first window or projection
-        /// map pass suspends until `releaseTimelineApplyMapGate()` is invoked.
-        var timelineApplyMapGateEnabled = false
-        private(set) var didReachTimelineApplyMapGate = false
-        private var timelineApplyMapGateContinuation: CheckedContinuation<Void, Never>?
-
-        func releaseTimelineApplyMapGate() {
-            timelineApplyMapGateContinuation?.resume()
-            timelineApplyMapGateContinuation = nil
-        }
-
-        func passTimelineApplyMapGateIfArmed() async {
-            guard timelineApplyMapGateEnabled,
-                timelineApplyMapGateContinuation == nil,
-                !didReachTimelineApplyMapGate
-            else { return }
-            didReachTimelineApplyMapGate = true
-            await withCheckedContinuation { continuation in
-                timelineApplyMapGateContinuation = continuation
-            }
-        }
     #endif
 
     /// How long a *complete* peer-profile lookup is trusted before it is re-resolved
@@ -927,7 +870,6 @@ final class WorkspaceState {
     static let notificationPreviewModeKey = "whitenoise.mac.notificationPreviewMode"
     static let chatListWidthKey = "whitenoise.mac.chatListWidth"
     static let deliveredNotificationKeyLimit = 256
-    static let timelinePageLimit: UInt32 = 100
     /// Upper bound on the materialized live window, matching the runtime's
     /// `TIMELINE_WINDOW_LIMIT`. Live projection deltas grow the window up to this cap
     /// before the oldest rows are trimmed (and `hasMoreBefore` is re-flagged), mirroring

@@ -236,6 +236,7 @@ extension WorkspaceState {
                     senderName: L10n.string("Reply"),
                     body: DisplayText.short(targetMessageId, head: 12, tail: 8)
                 )
+                hydrateRestoredReplyContext(accountId: account.id, groupIdHex: groupIdHex)
             }
             // A restored recording only keeps its voice-draft identity when it *is* the whole
             // draft. If the stored draft also holds text or other files — a draft written before
@@ -271,11 +272,13 @@ extension WorkspaceState {
         guard let context = replyDraftContextByConversation[key],
             let message = timelineMessage(groupIdHex: groupIdHex, messageId: context.targetMessageId)
         else { return }
-        replyDraftContextByConversation[key] = MessageReplyContext(
+        let hydrated = MessageReplyContext(
             targetMessageId: context.targetMessageId,
             senderName: message.senderName,
             body: message.replyPreviewText
         )
+        guard hydrated != context else { return }
+        replyDraftContextByConversation[key] = hydrated
     }
 
     /// A successful send must win over any debounced or already-queued save for the same key.

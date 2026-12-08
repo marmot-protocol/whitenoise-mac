@@ -220,7 +220,6 @@ extension WorkspaceState {
                 selection = .chat(existing.chat.id)
                 closeNewChatComposer()
                 beginTimelineInitialLoadIfNeeded(groupIdHex: existing.chat.id)
-                await loadMessages(groupIdHex: existing.chat.id)
                 return
             }
 
@@ -258,7 +257,6 @@ extension WorkspaceState {
             selection = .chat(groupIdHex)
             closeNewChatComposer()
             beginTimelineInitialLoadIfNeeded(groupIdHex: groupIdHex)
-            await loadMessages(groupIdHex: groupIdHex)
         } catch {
             guard activeAccountId == accountId else { return }
             applyChatCreationFailure(error, recipients: recipients, surface: isDirect ? .directChat : .groupDraft)
@@ -772,7 +770,6 @@ extension WorkspaceState {
             selection = .chat(groupIdHex)
             closeNewChatComposer()
             beginTimelineInitialLoadIfNeeded(groupIdHex: groupIdHex)
-            await loadMessages(groupIdHex: groupIdHex)
         } catch {
             guard activeAccountId == accountId else { return }
             applyChatCreationFailure(error, recipients: [recipient], surface: .directChat)
@@ -878,7 +875,6 @@ extension WorkspaceState {
         selection = .chat(groupIdHex)
         closeNewChatComposer()
         beginTimelineInitialLoadIfNeeded(groupIdHex: groupIdHex)
-        await loadMessages(groupIdHex: groupIdHex)
     }
 
     /// Answer a create that added nobody: a nonempty roster where MDK found no one available, so
