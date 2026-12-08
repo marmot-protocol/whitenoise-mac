@@ -436,6 +436,10 @@ nonisolated struct AgentRequest: Hashable, Sendable {
     let action: Action
     /// The plain rendering: "Allow once", "Stop".
     let content: String
+    /// Whether this request carries an answer to a secret question. Kept local so the ledger
+    /// verifies the live two-party direct-chat audience before sending; never serialized on the
+    /// wire.
+    var containsSecret: Bool = false
 
     var detailsJSON: String {
         var details: [String: Any]

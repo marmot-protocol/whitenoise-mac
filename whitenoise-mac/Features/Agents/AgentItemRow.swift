@@ -631,7 +631,8 @@ private struct AgentQuestionForm: View {
             targetEventIdHex: item.firstEventIdHex,
             action: .questions(replies),
             // Never the answer itself: a secret one would reach every member.
-            content: L10n.string("Answered")
+            content: L10n.string("Answered"),
+            containsSecret: question.asksSecret
         )
     }
 
