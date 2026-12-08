@@ -671,11 +671,140 @@ struct AgentItemTests {
         #expect(transcript.mainItems.map(\.id) == [F.eventId(1)])
     }
 
-    @Test func aSecretIsAnsweredFromTheChatOnlyWhereTwoAreInIt() {
+    @Test func aSecretIsAnsweredFromTheChatOnlyInATwoMemberDirectChat() {
         let model = AgentChatModel(groupIdHex: F.groupIdHex, ledger: nil)
-        #expect(model.actions(memberCount: 2, isDirect: false, copyText: { _ in }).canAnswerSecret)
+        #expect(model.actions(memberCount: 2, isDirect: true, copyText: { _ in }).canAnswerSecret)
+        // Two-member groups and unknown membership both fail closed.
+        #expect(!model.actions(memberCount: 2, isDirect: false, copyText: { _ in }).canAnswerSecret)
+        #expect(!model.actions(memberCount: nil, isDirect: true, copyText: { _ in }).canAnswerSecret)
+        #expect(!model.actions(memberCount: nil, isDirect: false, copyText: { _ in }).canAnswerSecret)
+        #expect(!model.actions(memberCount: 1, isDirect: true, copyText: { _ in }).canAnswerSecret)
         #expect(!model.actions(memberCount: 3, isDirect: false, copyText: { _ in }).canAnswerSecret)
         #expect(!model.actions(memberCount: 3, isDirect: true, copyText: { _ in }).canAnswerSecret)
+    }
+
+    private static func secretDetails(
+        groupIdHex: String = F.groupIdHex,
+        name: String = "",
+        memberIds: [String]
+    ) -> GroupDetailsFfi {
+        var group = messageGroup()
+        group.groupIdHex = groupIdHex
+        group.name = name
+        let members = memberIds.map { id in
+            GroupMemberDetailsFfi(
+                memberIdHex: id,
+                account: nil,
+                local: id.lowercased() == F.person.lowercased(),
+                isAdmin: false,
+                isSelf: id.lowercased() == F.person.lowercased(),
+                npub: "npub1\(id.prefix(8))",
+                displayName: nil
+            )
+        }
+        return GroupDetailsFfi(group: group, members: members)
+    }
+
+    /// Secret answers verify the live roster before sending: an unnamed direct chat with only this
+    /// account and the asking agent succeeds, and `containsSecret` stays local (never on the wire).
+    @Test func secretAnswerSendsInDirectChatWithAskingAgentWithoutChangingWireFormat() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.installGroupDetails(Self.secretDetails(memberIds: [F.person, F.agent]))
+        let ledger = AgentRequestLedger(accountRef: "me", accountIdHex: F.person, runtime: runtime)
+        let plain = AgentRequest(
+            agentAccountIdHex: F.agent,
+            targetEventIdHex: F.eventId(5),
+            action: .questions([AgentQuestionReply(question: "q0", options: [], text: "top-secret")]),
+            content: "Answered"
+        )
+        let secret = AgentRequest(
+            agentAccountIdHex: F.agent,
+            targetEventIdHex: F.eventId(5),
+            action: .questions([AgentQuestionReply(question: "q0", options: [], text: "top-secret")]),
+            content: "Answered",
+            containsSecret: true
+        )
+        #expect(secret.tags == plain.tags)
+        #expect(secret.detailsJSON == plain.detailsJSON)
+
+        let sent = try #require(await ledger.send(secret, groupIdHex: F.groupIdHex))
+        #expect(sent.targetEventIdHex == F.eventId(5))
+        #expect(runtime.groupDetailsCallCounts[F.groupIdHex] == 1)
+        #expect(runtime.sentCustomEvents.count == 1)
+        #expect(ledger.failures[F.groupIdHex] == nil)
+
+        // Non-secret requests do not pay for an extra group-details read.
+        let plainRuntime = FakeMarmotRuntime(accounts: [])
+        let plainLedger = AgentRequestLedger(accountRef: "me", accountIdHex: F.person, runtime: plainRuntime)
+        _ = try #require(await plainLedger.send(plain, groupIdHex: F.groupIdHex))
+        #expect(plainRuntime.groupDetailsCallCounts[F.groupIdHex] == nil)
+    }
+
+    /// Secret answers refuse to send if the asking agent was replaced by another peer (still two
+    /// members), a third member joined, the chat is a named group, or live membership cannot be
+    /// verified.
+    @Test func secretAnswerRefusesWrongAudienceOrUnknownMembership() async {
+        let secret = AgentRequest(
+            agentAccountIdHex: F.agent,
+            targetEventIdHex: F.eventId(5),
+            action: .questions([AgentQuestionReply(question: "q0", options: [], text: "top-secret")]),
+            content: "Answered",
+            containsSecret: true
+        )
+        let bystander = String(repeating: "c", count: 64)
+        let cases: [GroupDetailsFfi?] = [
+            // Agent left and another person joined (count is still 2).
+            Self.secretDetails(memberIds: [F.person, bystander]),
+            // Third member joined between UI render and send.
+            Self.secretDetails(memberIds: [F.person, F.agent, bystander]),
+            // Named two-member group chat.
+            Self.secretDetails(name: "Ops", memberIds: [F.person, F.agent]),
+            // Unknown membership (groupDetails fails).
+            nil,
+        ]
+        for details in cases {
+            let runtime = FakeMarmotRuntime(accounts: [])
+            if let details {
+                runtime.installGroupDetails(details)
+            } else {
+                runtime.groupDetailsFailureGroupIds.insert(F.groupIdHex)
+            }
+            let ledger = AgentRequestLedger(accountRef: "me", accountIdHex: F.person, runtime: runtime)
+
+            let sent = await ledger.send(secret, groupIdHex: F.groupIdHex)
+
+            #expect(sent == nil)
+            #expect(runtime.sentCustomEvents.isEmpty)
+            #expect(
+                ledger.failures[F.groupIdHex]
+                    == L10n.string("This asks for a secret, and others read this chat. Answer it at the terminal."))
+        }
+    }
+
+    /// Cancelling a secret send while the live membership check is in flight sends nothing and
+    /// does not surface a spurious failure.
+    @Test func cancellingSecretAnswerDuringAudienceCheckSendsNothingAndRecordsNoFailure() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.installGroupDetails(Self.secretDetails(memberIds: [F.person, F.agent]))
+        runtime.groupDetailsGateEnabled = true
+        defer { runtime.releaseGroupDetailsGate() }
+        let ledger = AgentRequestLedger(accountRef: "me", accountIdHex: F.person, runtime: runtime)
+        let secret = AgentRequest(
+            agentAccountIdHex: F.agent,
+            targetEventIdHex: F.eventId(5),
+            action: .questions([AgentQuestionReply(question: "q0", options: [], text: "top-secret")]),
+            content: "Answered",
+            containsSecret: true
+        )
+
+        let task = Task { await ledger.send(secret, groupIdHex: F.groupIdHex) }
+        #expect(await waitFor { runtime.didReachGroupDetailsGate })
+        task.cancel()
+        runtime.releaseGroupDetailsGate()
+
+        #expect(await task.value == nil)
+        #expect(runtime.sentCustomEvents.isEmpty)
+        #expect(ledger.failures[F.groupIdHex] == nil)
     }
 
     /// The pane's view and its scroll request change together, so the table made for a new view

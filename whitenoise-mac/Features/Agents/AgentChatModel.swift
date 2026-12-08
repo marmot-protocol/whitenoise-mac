@@ -58,8 +58,9 @@ final class AgentChatModel {
         let groupIdHex = groupIdHex
         let ledger = ledger
         return AgentRowActions(
-            // A secret is answered from the chat only where the person and the agent are alone.
-            canAnswerSecret: memberCount.map { $0 == 2 } ?? isDirect,
+            // A secret is answered from the chat only in a direct chat confirmed to have two
+            // members. Unknown membership (`memberCount == nil`) and 2-member groups fail closed.
+            canAnswerSecret: isDirect && memberCount == 2,
             isDirectChat: isDirect,
             send: { request in
                 guard let ledger else { return }
