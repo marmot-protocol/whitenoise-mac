@@ -147,6 +147,32 @@ final class AgentRequestLedger {
             inFlight.remove(key)
             if let target { inFlightTargets.remove(target) }
         }
+        if request.containsSecret {
+            do {
+                let details = try await runtime.groupDetails(accountRef: accountRef, groupIdHex: groupIdHex)
+                guard !Task.isCancelled else { return nil }
+                guard
+                    Self.canSendSecret(
+                        in: details,
+                        selfAccountIdHex: accountIdHex,
+                        agentAccountIdHex: request.agentAccountIdHex
+                    )
+                else {
+                    failures[groupIdHex] = L10n.string(
+                        "This asks for a secret, and others read this chat. Answer it at the terminal."
+                    )
+                    return nil
+                }
+            } catch is CancellationError {
+                return nil
+            } catch {
+                guard !Task.isCancelled else { return nil }
+                failures[groupIdHex] = L10n.string(
+                    "This asks for a secret, and others read this chat. Answer it at the terminal."
+                )
+                return nil
+            }
+        }
         let slot = target ?? key
         let clientToken = unconfirmed[slot]?.clientToken ?? makeClientToken()
         let messageIdHex: String
@@ -222,5 +248,22 @@ final class AgentRequestLedger {
 
     func dismissFailure(groupIdHex: String) {
         failures[groupIdHex] = nil
+    }
+
+    /// Confirms the chat is an unnamed two-member direct chat containing only this account and the
+    /// asking agent. Fails closed for named groups, expanded rosters, or chats where the asking
+    /// agent is no longer the other member.
+    nonisolated static func canSendSecret(
+        in details: GroupDetailsFfi,
+        selfAccountIdHex: String,
+        agentAccountIdHex: String
+    ) -> Bool {
+        guard PeerDisplayText.sanitize(details.group.name) == nil else { return false }
+        let selfId = selfAccountIdHex.lowercased()
+        let agentId = agentAccountIdHex.lowercased()
+        guard !selfId.isEmpty, !agentId.isEmpty, selfId != agentId else { return false }
+        guard details.members.count == 2 else { return false }
+        let memberIds = Set(details.members.map { $0.memberIdHex.lowercased() })
+        return memberIds == [selfId, agentId]
     }
 }

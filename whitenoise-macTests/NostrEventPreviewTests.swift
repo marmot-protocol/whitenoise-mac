@@ -319,4 +319,41 @@ struct NostrEventPreviewTests {
         blocked = []
         #expect(Self.noteText(store, Self.note) == "hidden")
     }
+
+    /// A fetch cancelled by `cancelAll()` unwinding after a replacement load has already started
+    /// must not wipe out the replacement's `loads` entry and allow a duplicate concurrent fetch.
+    @MainActor
+    @Test func cancelledFetchDoesNotClearReplacementLoadTracking() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.resolvablePublicEvents[Self.note] = Self.present(Self.note, content: "fresh")
+        let firstGate = AsyncFfiGate()
+        firstGate.isEnabled = true
+        let secondGate = AsyncFfiGate()
+        secondGate.isEnabled = true
+        defer {
+            firstGate.release()
+            secondGate.release()
+        }
+        runtime.resolvePublicEventGate = firstGate
+        let store = NostrEventPreviewStore(accountRef: "account", runtime: runtime, mayFetch: { true })
+
+        store.load(Self.note)
+        #expect(await waitFor { firstGate.didReach })
+
+        store.cancelAll()
+        runtime.resolvePublicEventGate = secondGate
+        store.load(Self.note)
+        #expect(await waitFor { secondGate.didReach })
+
+        firstGate.release()
+        await Task.yield()
+        await Task.yield()
+
+        store.load(Self.note)
+        #expect(runtime.resolvedPublicEventReferences.count == 2)
+
+        secondGate.release()
+        #expect(await waitFor { Self.noteText(store, Self.note) == "fresh" })
+        #expect(runtime.resolvedPublicEventReferences.count == 2)
+    }
 }

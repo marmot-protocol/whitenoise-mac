@@ -21,9 +21,9 @@ nonisolated struct LoadedImage: @unchecked Sendable {
 /// (a tracking-pixel vector) and, for `http://` URLs, exposes the request to network observers.
 /// This policy is the single place that decides whether a remote image URL is allowed to be
 /// fetched at all: it requires `https`, a non-empty host, and a host that is not an
-/// internal/private/loopback/link-local address (SSRF protection). Profile pictures have no
-/// opt-in switch — MDK fetches peer avatars itself regardless — so this policy is the check
-/// every avatar URL passes before the app fetches it.
+/// internal/private/loopback/link-local address (SSRF protection). Profile pictures are fetched
+/// by MDK (`ProfileImageLoader`), not by the app; this policy still screens their URLs before
+/// they are handed over, and is the whole check for the images the app does fetch itself.
 ///
 /// SSRF context: profile/avatar `picture` URLs are attacker-controlled (untrusted peer Nostr
 /// metadata). Without the address check below, a peer could put `https://192.168.1.1/x.png`,
@@ -453,6 +453,9 @@ nonisolated enum DownsampledImageGate {
     }
 }
 
+/// Not for profile pictures: those go through MDK (`ProfilePictureImage`, `ProfileImageLoader`).
+/// This is for the remote images that keep the app's own loader — group image search results.
+///
 /// Drop-in replacement for `AsyncImage` that loads a remote image once, downsamples it
 /// to the size it is actually displayed at (off the main thread), and caches the decoded
 /// result. Bare `AsyncImage` re-fetches and decodes the full-resolution image on the main
@@ -650,14 +653,16 @@ private nonisolated final class RemoteImageLoadRegistry<Value: Sendable>: @unche
     }
 
     func cancelAll(forKeyPrefix prefix: String) {
-        let tasksToCancel: [Task<Value?, Never>]
+        removeTasks { $0.hasPrefix(prefix) }.forEach { $0.cancel() }
+    }
 
+    /// Detach matching tasks under the owning cache-generation lock, then cancel outside both locks.
+    func removeTasks(matching predicate: (String) -> Bool) -> [Task<Value?, Never>] {
         lock.lock()
-        let matchingKeys = tasks.keys.filter { $0.hasPrefix(prefix) }
-        tasksToCancel = matchingKeys.compactMap { tasks.removeValue(forKey: $0)?.task }
+        let matchingKeys = tasks.keys.filter(predicate)
+        let tasksToCancel = matchingKeys.compactMap { tasks.removeValue(forKey: $0)?.task }
         lock.unlock()
-
-        tasksToCancel.forEach { $0.cancel() }
+        return tasksToCancel
     }
 
     #if DEBUG
@@ -700,17 +705,11 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
         case local
     }
 
-    /// Source bytes the app itself established at a remote URL, held so the first display of
-    /// that URL does not have to fetch what the process already has. See `primeRemoteImage`.
-    private struct PrimedSource {
-        let url: String
-        let data: Data
-    }
-
     /// Strict byte-bounded LRU cache for fetched remote source payloads, always accessed under
-    /// `cacheStateLock`. Unlike `NSCache.totalCostLimit`, this enforces `totalBytes <= totalCostLimit`
-    /// in aggregate. Only bodies that decoded as an image are stored.
-    private struct BoundedSourceByteCache {
+    /// the owner's lock. Unlike `NSCache.totalCostLimit`, this enforces `totalBytes <= totalCostLimit`
+    /// in aggregate. Only bodies that decoded as an image are stored. `ProfileImageLoader` keeps
+    /// its MDK-fetched profile pictures in one too.
+    struct BoundedSourceByteCache {
         let totalCostLimit: Int
         private var entries: [String: Data] = [:]
         private var lruKeys: [String] = []
@@ -770,11 +769,6 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
     static let defaultDecodedCacheTotalCostLimit = 64 * 1024 * 1024
     static let defaultSourceCacheTotalCostLimit = 16 * 1024 * 1024
 
-    /// How many primed images to keep source bytes for, oldest evicted first. A handful covers
-    /// setting a picture on more than one account in a sitting; the point of the bound is that a
-    /// long session cannot accumulate them.
-    static let primedSourceLimit = 4
-
     private let cache = NSCache<NSString, NSImage>()
     private var sourceCache: BoundedSourceByteCache
     private let inFlight = RemoteImageLoadRegistry<LoadedImage>()
@@ -782,7 +776,6 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
     private let cacheStateLock = NSLock()
     private var cacheGenerations: [CacheScope: Int] = [.remote: 0, .local: 0]
     private var localCacheKeys = Set<String>()
-    private var primedSources: [PrimedSource] = []
     /// The only way this loader reaches the network. There is no URLSession path.
     private let transport: RemoteMediaTransport
 
@@ -896,36 +889,6 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
         return (fetched.body, response)
     }
 
-    /// Registers source bytes the app already holds for `url`, so the first load of that URL
-    /// decodes from memory instead of fetching it.
-    ///
-    /// This exists for one narrow case: the profile picture the user just chose. The app uploaded
-    /// those exact bytes to a Blossom server, took the URL the upload returned, and put it on the
-    /// account — at which point every avatar on screen asked the network for an image the process
-    /// was still holding, and drew initials for the length of a round trip (longer while the
-    /// server is still making a freshly uploaded blob available). This is not a general
-    /// cache-warming hook: prime only bytes whose identity at `url` the app itself established,
-    /// because a wrong pairing here shows one image under another's URL for the whole session.
-    ///
-    /// Priming widens neither what may be fetched nor what may be drawn. `image(for:)` still
-    /// applies `RemoteImageURLPolicy` before it looks here, so a disallowed URL stays unloadable.
-    /// Oversized bodies are rejected so `primedSourceLimit` bounds memory and not just a
-    /// count, and `clearCache()` drops these bytes along with the decoded images.
-    func primeRemoteImage(url: URL, data: Data) {
-        guard RemoteImageURLPolicy.isAllowed(url), !data.isEmpty,
-            Int64(data.count) <= RemoteImageURLPolicy.maxResponseBytes
-        else { return }
-
-        cacheStateLock.lock()
-        defer { cacheStateLock.unlock() }
-        sourceCache.remove(forKey: Self.sourceCacheKey(for: url))
-        primedSources.removeAll { $0.url == url.absoluteString }
-        primedSources.append(PrimedSource(url: url.absoluteString, data: data))
-        if primedSources.count > Self.primedSourceLimit {
-            primedSources.removeFirst(primedSources.count - Self.primedSourceLimit)
-        }
-    }
-
     /// The decoded image for `url` at `maxPixelSize` if the cache is already holding one.
     ///
     /// Synchronous, so a view can draw a warm entry on its first frame rather than flashing its
@@ -933,6 +896,14 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
     func decodedImage(for url: URL, maxPixelSize: CGFloat) -> LoadedImage? {
         guard RemoteImageURLPolicy.isAllowed(url),
             let cached = cachedImage(for: Self.cacheKey(for: url, maxPixelSize: maxPixelSize))
+        else { return nil }
+        return LoadedImage(nsImage: cached)
+    }
+
+    /// The decoded image `image(for:cacheKey:maxPixelSize:)` left for `cacheKey` at `maxPixelSize`,
+    /// if the cache is still holding one. Synchronous and network-free, like `decodedImage(for:)`.
+    func decodedImage(forLocalImageID cacheKey: String, maxPixelSize: CGFloat) -> LoadedImage? {
+        guard let cached = cachedImage(for: Self.cacheKey(forLocalImageID: cacheKey, maxPixelSize: maxPixelSize))
         else { return nil }
         return LoadedImage(nsImage: cached)
     }
@@ -1036,10 +1007,6 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
         cache.removeAllObjects()
         sourceCache.removeAll()
         localCacheKeys.removeAll(keepingCapacity: true)
-        // The privacy wipes this serves must not leave the user's own uploaded picture behind
-        // in the process either, and a primed URL that outlived its account would go on serving
-        // bytes no fetch could have produced.
-        primedSources.removeAll()
         cacheStateLock.unlock()
         imageTasks.forEach { $0.cancel() }
         rawTasks.forEach { $0.cancel() }
@@ -1060,15 +1027,28 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
         cacheStateLock.unlock()
     }
 
+    /// Drops decoded local images whose local cache id starts with `prefix` and cancels any
+    /// in-flight decodes for them. Used by `ProfileImageLoader` to evict stale decoded bitmaps on
+    /// `prime(url:data:)` and privacy wipes without disturbing unrelated local attachment decodes.
+    func removeLocalDecodedImages(forLocalImageIDPrefix prefix: String) {
+        let keyPrefix = "\(CacheScope.local.rawValue)|\(prefix)"
+        let inFlightMarker = "|\(keyPrefix)"
+        cacheStateLock.lock()
+        let tasksToCancel = inFlight.removeTasks { $0.contains(inFlightMarker) }
+        let matchingKeys = localCacheKeys.filter { $0.hasPrefix(keyPrefix) }
+        for key in matchingKeys {
+            cache.removeObject(forKey: key as NSString)
+            localCacheKeys.remove(key)
+        }
+        cacheStateLock.unlock()
+        tasksToCancel.forEach { $0.cancel() }
+    }
+
     #if DEBUG
         var sourceCacheByteCount: Int {
             cacheStateLock.lock()
             defer { cacheStateLock.unlock() }
             return sourceCache.totalBytes
-        }
-
-        func primedSourceByteCount(for url: URL) -> Int? {
-            primedSource(for: url)?.count
         }
 
         func rawInFlightWaiterCount(for url: URL) -> Int {
@@ -1117,8 +1097,8 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
     ) async -> LoadedImage? {
         let downloaded: Bool
         let source: Data
-        if let primed = primedSource(for: url) ?? cachedSourceData(for: url) {
-            source = primed
+        if let cached = cachedSourceData(for: url) {
+            source = cached
             downloaded = false
         } else {
             // Share one fetch of the source bytes across every pixel size of this URL that is
@@ -1168,12 +1148,6 @@ nonisolated final class RemoteImageLoader: @unchecked Sendable {
             return nil
         }
         return loaded
-    }
-
-    private func primedSource(for url: URL) -> Data? {
-        cacheStateLock.lock()
-        defer { cacheStateLock.unlock() }
-        return primedSources.last { $0.url == url.absoluteString }?.data
     }
 
     private func cachedImage(for key: String) -> NSImage? {

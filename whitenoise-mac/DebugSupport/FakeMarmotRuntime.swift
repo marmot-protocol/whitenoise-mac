@@ -126,6 +126,9 @@
         private(set) var requestedAvatarTargetBatches: [[String]] = []
         private(set) var readAvatarReferenceBatches: [[String]] = []
         private(set) var didClearAvatarCache = false
+        /// Bytes `downloadProfileImage` serves, by URL. Any other URL fails like an unreachable host.
+        var profileImageBytesByURL: [String: Data] = [:]
+        private(set) var downloadedProfileImageRequests: [String] = []
         // Manage Storage. Pages are served once each, in order; cursors are opaque handles the fake
         // cannot mint, so every served page ends its listing.
         var attachmentStorageUsageResult = AttachmentStorageUsageFfi(
@@ -178,6 +181,11 @@
         /// `reactionAttachment`, keyed by reaction message id.
         var reactionAttachments: [String: AttachmentEntryFfi] = [:]
         private(set) var reactionAttachmentRequests: [String] = []
+        var reactionAttachmentGate: AsyncFfiGate {
+            get { recordedStateLock.withLock { _reactionAttachmentGate } }
+            set { recordedStateLock.withLock { _reactionAttachmentGate = newValue } }
+        }
+        private var _reactionAttachmentGate = AsyncFfiGate()
         /// `cachedPublicEventPreviews`: what MDK already holds, keyed by reference. Under the
         /// recorder lock, like the other event-preview state: the FFI queue reads it while a test
         /// may be changing it.
@@ -220,6 +228,11 @@
         private(set) var installStickerPackInputs: [String] = []
         var stickerAssets: [String: Data] = [:]
         var fetchStickerAssetError: Error?
+        var fetchStickerAssetGate: AsyncFfiGate {
+            get { recordedStateLock.withLock { _fetchStickerAssetGate } }
+            set { recordedStateLock.withLock { _fetchStickerAssetGate = newValue } }
+        }
+        private var _fetchStickerAssetGate = AsyncFfiGate()
         private(set) var fetchStickerAssetRequests: [StickerRefFfi] = []
         var sendStickerError: Error?
         private(set) var sentStickers: [(groupIdHex: String, ref: StickerRefFfi, tags: [[String]])] = []
@@ -242,6 +255,15 @@
         let syncEmojiSetsGate = AsyncFfiGate()
         /// Bytes for every emoji, keyed by shortcode, served for previews and installs.
         var emojiSetAssetBytes: [String: Data] = [:]
+        var fetchEmojiSetAssetRequests: [String] {
+            recordedStateLock.withLock { _fetchEmojiSetAssetRequests }
+        }
+        private var _fetchEmojiSetAssetRequests: [String] = []
+        var fetchEmojiSetAssetGate: AsyncFfiGate {
+            get { recordedStateLock.withLock { _fetchEmojiSetAssetGate } }
+            set { recordedStateLock.withLock { _fetchEmojiSetAssetGate = newValue } }
+        }
+        private var _fetchEmojiSetAssetGate = AsyncFfiGate()
         /// Held installs wait here until released, so a test can observe progress and cancel.
         let installEmojiSetGate = AsyncFfiGate()
         private(set) var installEmojiSetControls: [EmojiSetInstallControlFfi] = []
@@ -797,9 +819,14 @@
         var didReachMessageActionGate: Bool {
             messageActionGate.didReach
         }
-        /// Issue #230 media-cache teardown-test support: when armed, the first `downloadMedia`
-        /// call suspends after capturing the download bytes so a purge can complete before it returns.
-        private let mediaDownloadGate = AsyncFfiGate()
+        /// Issue #230 media-cache teardown-test support: when armed, the next `downloadMedia`
+        /// call suspends after capturing the download bytes so a purge or cancel can complete
+        /// before it returns. Assign a fresh gate to hold a later call.
+        var mediaDownloadGate: AsyncFfiGate {
+            get { recordedStateLock.withLock { _mediaDownloadGate } }
+            set { recordedStateLock.withLock { _mediaDownloadGate = newValue } }
+        }
+        private var _mediaDownloadGate = AsyncFfiGate()
         var mediaDownloadGateEnabled: Bool {
             get { mediaDownloadGate.isEnabled }
             set { mediaDownloadGate.isEnabled = newValue }
@@ -1976,6 +2003,17 @@
             avatarBytes.removeAll()
         }
 
+        func downloadProfileImage(url: String, maxBytes: UInt64) async throws -> Data {
+            downloadedProfileImageRequests.append(url)
+            guard let data = profileImageBytesByURL[url] else {
+                throw MarmotKitError.MediaDownloadFailed(details: "no profile image at \(url)")
+            }
+            guard UInt64(data.count) <= maxBytes else {
+                throw MarmotKitError.MediaDownloadFailed(details: "profile image exceeds \(maxBytes) bytes")
+            }
+            return data
+        }
+
         func attachmentStorageUsage(accountRef: String) async throws -> AttachmentStorageUsageFfi {
             attachmentStorageUsageReadCount += 1
             if let attachmentStorageUsageError { throw attachmentStorageUsageError }
@@ -2133,6 +2171,7 @@
             accountRef: String, groupIdHex: String, reactionMessageIdHex: String
         ) async throws -> AttachmentEntryFfi? {
             reactionAttachmentRequests.append(reactionMessageIdHex)
+            await reactionAttachmentGate.passIfArmed()
             return reactionAttachments[reactionMessageIdHex]
         }
 
@@ -2214,6 +2253,7 @@
 
         func fetchStickerAsset(accountRef: String, stickerRef: StickerRefFfi) async throws -> StickerAssetFfi {
             fetchStickerAssetRequests.append(stickerRef)
+            await fetchStickerAssetGate.passIfArmed()
             if let fetchStickerAssetError { throw fetchStickerAssetError }
             guard let bytes = stickerAssets[stickerRef.plaintextSha256],
                 let sticker = stickerPackStore.lazy.flatMap(\.stickers).first(where: {
@@ -2278,6 +2318,8 @@
         func fetchEmojiSetAsset(
             accountRef: String, coordinate: String, expectedEventIdHex: String, shortcode: String
         ) async throws -> EmojiSetAssetFfi {
+            recordedStateLock.withLock { _fetchEmojiSetAssetRequests.append(shortcode) }
+            await fetchEmojiSetAssetGate.passIfArmed()
             guard let set = emojiSetStore.first(where: { $0.coordinate == coordinate }) else {
                 throw MarmotKitError.EmojiSetNotFound
             }
@@ -2725,8 +2767,8 @@
             return GroupCreationResultFfi(groupIdHex: "created-group", memberOutcomes: outcomes)
         }
 
-        /// Mirrors MDK: the timer and picture are written into the founding state, so the created
-        /// group already carries them and no `updateMessageRetention` / `updateGroupImage` follows.
+        /// Mirrors MDK: the timer, picture and founding admins are written into the founding state,
+        /// so the created group already carries them and no follow-up commit follows.
         func createGroupWithOptions(
             accountRef: String,
             name: String,

@@ -149,7 +149,7 @@ struct TranscriptClusterRowTests {
     private static let start = Date()
     private static let context = TranscriptRowContext(
         canVoteInPolls: true, showsDebugMetadata: false, isSelectionMode: false, localeIdentifier: "en",
-        referenceDay: 0)
+        referenceDay: 0, isDirect: false)
 
     private static func item(
         _ id: String, from sender: String?, at seconds: TimeInterval, importSource: MessageImportSource? = nil

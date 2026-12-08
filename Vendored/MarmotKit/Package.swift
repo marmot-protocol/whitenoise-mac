@@ -4,9 +4,9 @@ import PackageDescription
 // Keep the release identifier, immutable tag, checksum, and generated Swift
 // source synchronized. `scripts/sync-bindings.sh` updates them together from a
 // published MarmotKit release.
-let marmotKitReleaseID = "0.21.0-rc.2"
-let marmotKitReleaseTag = "marmotkit-v0.21.0-rc.2"
-let marmotKitChecksum = "e22077ecebc486b80ad1e53818f05c9ead1ae09ef0239c0557b8fb55e223c788"
+let marmotKitReleaseID = "0.22.0-rc.1"
+let marmotKitReleaseTag = "marmotkit-v0.22.0-rc.1"
+let marmotKitChecksum = "10b762e70df2693582140019cd188b06ba6ac1e153c6fb27e7d4aa0d8bc4622d"
 let marmotKitBinaryURL =
     "https://github.com/marmot-protocol/mdk/releases/download/\(marmotKitReleaseTag)/MarmotKitFFI-macos-\(marmotKitReleaseID).xcframework.zip"
 
