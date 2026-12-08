@@ -17,6 +17,9 @@
     import MarmotKit
 
     nonisolated final class FakeMarmotRuntime: MarmotRuntime, @unchecked Sendable {
+        // `_`-prefixed storage below is module-internal only so sibling `FakeMarmotRuntime+*.swift`
+        // extensions can access it; it is guarded by `recordedStateLock`, and tests should use the
+        // unprefixed accessors.
         var storedAccounts: [AccountSummaryFfi]
         /// The account that `login` / `createIdentityWithProfile` will materialise. `var` so a
         /// test can point the next add at a different account (multi-account flows).

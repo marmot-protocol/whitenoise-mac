@@ -15,6 +15,7 @@ import MarmotKit
 import SwiftUI
 import Testing
 import UniformTypeIdentifiers
+import os
 
 @testable import whitenoise_mac
 
@@ -56,6 +57,10 @@ struct GiphyTests: WorkspaceTestSupport {
                 cache: cache,
                 prepare: { _ in
                     await calls.increment()
+                    // Keep `prepare` suspended across the SwiftUI re-render that `state = .loading`
+                    // triggers: if the task ID ever keys on `state`, SwiftUI cancels this sleep
+                    // before playback can cache, catching the reload loop deterministically.
+                    try await Task.sleep(for: .milliseconds(20))
                     return playback
                 }
             )
@@ -73,6 +78,8 @@ struct GiphyTests: WorkspaceTestSupport {
         defer { window.orderOut(nil) }
 
         #expect(await Self.waitUntil { cache.playback(for: media.url) != nil })
+        // Give the view one more render pass after transitioning to `.playing` to confirm no
+        // follow-up reload task fires.
         window.contentView?.layoutSubtreeIfNeeded()
         try await Task.sleep(for: .milliseconds(50))
 
@@ -88,7 +95,7 @@ struct GiphyTests: WorkspaceTestSupport {
     @Test func bubbleReloadsWhenVisibilityReturnsBeforeACancelledLoadUnwinds() async throws {
         let calls = PrepareCallCounter()
         let gate = PrepareGate()
-        let firstCancelled = PrepareGate()
+        let firstCancelled = OSAllocatedUnfairLock(initialState: false)
         let visibility = TranscriptCellVisibility()
         let media = RemoteGiphyMedia(url: Self.gifURL, width: 480, height: 270, attribution: nil)
         let playback = GiphyRemoteMediaLoader.PreparedPlayback(data: Data([0x47, 0x49, 0x46]), aspectRatio: 16 / 9)
@@ -104,7 +111,7 @@ struct GiphyTests: WorkspaceTestSupport {
                         await gate.wait()
                     } onCancel: {
                         if attempt == 1 {
-                            Task { await firstCancelled.open() }
+                            firstCancelled.withLock { $0 = true }
                         }
                     }
                     try Task.checkCancellation()
@@ -113,13 +120,19 @@ struct GiphyTests: WorkspaceTestSupport {
             )
             .environment(\.transcriptCellVisibility, visibility)
         )
-        defer { window.orderOut(nil) }
+        defer {
+            Task { await gate.open() }
+            window.orderOut(nil)
+        }
 
         visibility.isVisible = true
         #expect(await Self.waitForPrepareCount(1, in: calls))
 
         visibility.isVisible = false
-        await firstCancelled.wait()
+        try #require(
+            await Self.waitUntil { firstCancelled.withLock { $0 } },
+            "hiding the bubble should cancel the in-flight prepare task"
+        )
         visibility.isVisible = true
 
         let reloaded = await Self.waitForPrepareCount(2, in: calls)

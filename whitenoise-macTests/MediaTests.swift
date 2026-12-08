@@ -4100,7 +4100,10 @@ struct MediaTests: WorkspaceTestSupport {
             runtime.mediaDownloadGateEnabled = false
             automaticLoad.cancel()
         }
-        await runtime.mediaDownloadGate.waitUntilReached()
+        try #require(
+            await waitFor(attempts: 200) { runtime.didReachMediaDownloadGate },
+            "Expected the automatic attachment load to reach the fake download gate"
+        )
 
         // Shortened only now, so the load already in flight keeps the default ceiling and stays
         // `.loading` — the state the download path has to wait out.
@@ -5380,6 +5383,7 @@ struct MediaTests: WorkspaceTestSupport {
 
     @Test func messageAudioMetadataCacheCoalescesAndCachesPayloadAnalysis() async throws {
         let analysisCount = AtomicCounter()
+        let secondAndThirdStarted = AtomicCounter()
         let gate = BlockingFfiGate()
         gate.isEnabled = true
         defer { gate.release() }
@@ -5395,12 +5399,24 @@ struct MediaTests: WorkspaceTestSupport {
         let payload = DownloadedMediaPayload(id: "audio-payload", data: Data(repeating: 0x7f, count: 1024))
 
         let first = Task { await cache.metadata(for: payload, mediaType: "audio/mp4") }
-        #expect(await waitFor { gate.didReach })
-        async let second = cache.metadata(for: payload, mediaType: "audio/mp4")
-        async let third = cache.metadata(for: payload, mediaType: "audio/mp4")
+        try #require(await waitFor(attempts: 200) { gate.didReach })
+        let second = Task {
+            secondAndThirdStarted.increment()
+            return await cache.metadata(for: payload, mediaType: "audio/mp4")
+        }
+        let third = Task {
+            secondAndThirdStarted.increment()
+            return await cache.metadata(for: payload, mediaType: "audio/mp4")
+        }
+        // Let both overlapping callers enter `cache.metadata` (its lock-protected lookup runs
+        // synchronously before the first suspension point) while `first` is still parked on `gate`.
+        try #require(await waitFor(attempts: 200) { secondAndThirdStarted.value == 2 })
+        await Task.yield()
+        await Task.yield()
+        #expect(analysisCount.value == 1)
         gate.release()
 
-        let values = await [first.value, second, third]
+        let values = await [first.value, second.value, third.value]
 
         #expect(values == [expected, expected, expected])
         #expect(analysisCount.value == 1)
@@ -6345,7 +6361,15 @@ struct MediaTests: WorkspaceTestSupport {
 
         runtime.mediaDownloadGateEnabled = true
         let stalledLoad = Task { await state.loadMediaAttachment(stalledAttachment, for: stalledMessage) }
-        await runtime.mediaDownloadGate.waitUntilReached()
+        defer {
+            stalledLoad.cancel()
+            runtime.releaseMediaDownloadGate()
+            runtime.mediaDownloadGateEnabled = false
+        }
+        try #require(
+            await waitFor(attempts: 200) { runtime.didReachMediaDownloadGate },
+            "Expected stalled attachment download to reach the fake download gate"
+        )
         let didFail = await waitFor(attempts: 200) {
             if case .failed = stalledStore.state { return true }
             return false

@@ -20,8 +20,8 @@ struct RealCoreStartupTests {
     @Test func freshInstallBootstrapsRealCoreToOnboardingWithoutNetworkOrError() async throws {
         // The test host must be the development flavor so `MarmotClient`'s `AppFlavor.current
         // .marmotDeployment()` stays inside the development keychain service and never touches
-        // production or staging data.
-        #expect(AppFlavor.current == .development)
+        // production or staging data. Abort immediately if a non-development host ever runs this.
+        try #require(AppFlavor.current == .development)
 
         let tempBase = FileManager.default.temporaryDirectory
             .appendingPathComponent("whitenoise-real-core-startup-\(UUID().uuidString)", isDirectory: true)
@@ -64,6 +64,7 @@ struct RealCoreStartupTests {
             }
         )
 
+        var testError: (any Error)?
         do {
             await state.bootstrap()
 
@@ -79,14 +80,18 @@ struct RealCoreStartupTests {
             #expect(state.observabilityRuntimeConfiguration != nil)
             #expect(try client.listAccounts().isEmpty)
         } catch {
-            if let client = createdClient {
-                try? await client.marmot.shutdownAndClose()
-            }
-            throw error
+            testError = error
         }
 
         if let client = createdClient {
-            try await client.marmot.shutdownAndClose()
+            if testError != nil {
+                try? await client.marmot.shutdownAndClose()
+            } else {
+                try await client.marmot.shutdownAndClose()
+            }
+        }
+        if let testError {
+            throw testError
         }
     }
 }

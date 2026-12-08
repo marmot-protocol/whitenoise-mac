@@ -4143,7 +4143,7 @@ struct TimelineTests: WorkspaceTestSupport {
 
         let startingAccountId = try #require(state.activeAccountId)
         state.requestPeerProfileRefresh([bobId])
-        await refreshGate.waitUntilReached()
+        try #require(await waitFor(attempts: 200) { refreshGate.didReach })
         #expect(state.peerProfileRefreshGate.inFlightCountForTesting == 1)
 
         // Exactly what `restoreOrSelectFirstAccount` does — move the active account without

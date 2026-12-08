@@ -21,6 +21,7 @@ import SwiftUI
 import Testing
 import UniformTypeIdentifiers
 import UserNotifications
+import os
 
 @testable import whitenoise_mac
 
@@ -6686,7 +6687,7 @@ struct GroupsTests: WorkspaceTestSupport {
 
         state.newChatQuery = "al"
         state.scheduleUserDiscovery()
-        await secondUpdateGate.waitUntilReached()
+        try #require(await pollUserDiscovery(until: { secondUpdateGate.didReach }))
         #expect(state.discoveredPeople.count == 1)
 
         // Edit the query mid-stream *without* resubmitting, exactly as typing another character
@@ -6707,30 +6708,26 @@ struct GroupsTests: WorkspaceTestSupport {
         let runtime = FakeMarmotRuntime(accounts: [discoverySearcherAccount])
         let secondUpdateGate = AsyncFfiGate()
         secondUpdateGate.isEnabled = true
-        let subscriptionReleased = AsyncFfiGate()
-        subscriptionReleased.isEnabled = true
-        defer {
-            secondUpdateGate.release()
-            subscriptionReleased.release()
-        }
+        let subscriptionReleased = OSAllocatedUnfairLock(initialState: false)
+        defer { secondUpdateGate.release() }
         runtime.userSearchUpdates = [
             userSearchUpdate(.resultsFound(radius: 1), [searchResult(hex: "b", radius: 1)]),
             userSearchUpdate(.resultsFound(radius: 2), [searchResult(hex: "c", radius: 2)]),
             userSearchUpdate(.searchCompleted, []),
         ]
         runtime.userSearchUpdateGates = [1: secondUpdateGate]
-        runtime.onUserSearchSubscriptionDeinit = { subscriptionReleased.release() }
+        runtime.onUserSearchSubscriptionDeinit = { subscriptionReleased.withLock { $0 = true } }
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
 
         state.newChatQuery = "al"
         state.scheduleUserDiscovery()
-        await secondUpdateGate.waitUntilReached()
+        try #require(await pollUserDiscovery(until: { secondUpdateGate.didReach }))
         #expect(state.discoveredPeople.count == 1)
 
         state.invalidateUserDiscovery()
         secondUpdateGate.release()
-        await subscriptionReleased.passIfArmed()
+        #expect(await pollUserDiscovery(until: { subscriptionReleased.withLock { $0 } }))
 
         // Dropping the subscription is what cancels the relay traversal. Looping on to
         // `searchCompleted` instead would keep a traversal alive for a query nobody is looking at,
@@ -6759,28 +6756,24 @@ struct GroupsTests: WorkspaceTestSupport {
         let runtime = FakeMarmotRuntime(accounts: [discoverySearcherAccount, secondary])
         let firstUpdateGate = AsyncFfiGate()
         firstUpdateGate.isEnabled = true
-        let subscriptionReleased = AsyncFfiGate()
-        subscriptionReleased.isEnabled = true
-        defer {
-            firstUpdateGate.release()
-            subscriptionReleased.release()
-        }
+        let subscriptionReleased = OSAllocatedUnfairLock(initialState: false)
+        defer { firstUpdateGate.release() }
         runtime.userSearchUpdates = [
             userSearchUpdate(.resultsFound(radius: 1), [searchResult(hex: "b", radius: 1)]),
             userSearchUpdate(.searchCompleted, []),
         ]
         runtime.userSearchUpdateGates = [0: firstUpdateGate]
-        runtime.onUserSearchSubscriptionDeinit = { subscriptionReleased.release() }
+        runtime.onUserSearchSubscriptionDeinit = { subscriptionReleased.withLock { $0 = true } }
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
 
         state.newChatQuery = "al"
         state.scheduleUserDiscovery()
-        await firstUpdateGate.waitUntilReached()
+        try #require(await pollUserDiscovery(until: { firstUpdateGate.didReach }))
         let target = try #require(state.accounts.first { $0.accountIdHex == secondary.accountIdHex })
         state.selectAccount(target)
         firstUpdateGate.release()
-        await subscriptionReleased.passIfArmed()
+        #expect(await pollUserDiscovery(until: { subscriptionReleased.withLock { $0 } }))
 
         #expect(state.activeAccountId == target.id)
         #expect(state.discoveredPeople.isEmpty)
