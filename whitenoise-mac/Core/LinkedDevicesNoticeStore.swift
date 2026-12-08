@@ -7,6 +7,12 @@
 //
 
 import Foundation
+import OSLog
+
+private nonisolated let linkedDevicesNoticeLogger = Logger(
+    subsystem: "com.whitenoise.storage",
+    category: "LinkedDevicesNotices"
+)
 
 nonisolated final class LinkedDevicesNoticeFileStore: @unchecked Sendable {
     private struct Record: Codable {
@@ -178,7 +184,13 @@ nonisolated final class LinkedDevicesNoticeFileStore: @unchecked Sendable {
         let account = accountIdHex.lowercased()
         lock.withLock {
             cache.removeValue(forKey: account)
-            try? records.remove(forKey: account)
+            do {
+                try records.remove(forKey: account)
+            } catch {
+                linkedDevicesNoticeLogger.error(
+                    "Failed to remove linked-devices notice state: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+                )
+            }
         }
     }
 
@@ -193,7 +205,15 @@ nonisolated final class LinkedDevicesNoticeFileStore: @unchecked Sendable {
 
     private func loadIfNeededLocked() -> Bool {
         if loaded { return true }
-        guard let all = try? records.loadAll() else { return false }
+        let all: [Record]
+        do {
+            all = try records.loadAll()
+        } catch {
+            linkedDevicesNoticeLogger.error(
+                "Failed to load linked-devices notice state: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+            )
+            return false
+        }
         for record in all where record.version == 1 {
             cache[record.accountIdHex.lowercased()] = record
         }
@@ -204,6 +224,12 @@ nonisolated final class LinkedDevicesNoticeFileStore: @unchecked Sendable {
     private func saveLocked(_ record: Record) {
         let key = record.accountIdHex.lowercased()
         cache[key] = record
-        try? records.write(record, forKey: key)
+        do {
+            try records.write(record, forKey: key)
+        } catch {
+            linkedDevicesNoticeLogger.error(
+                "Failed to persist linked-devices notice state: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+            )
+        }
     }
 }

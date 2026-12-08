@@ -379,6 +379,32 @@ struct StickerTests {
         #expect(runtime.fetchStickerAssetRequests.count == 2)
     }
 
+    /// Leaving `StickerPackDetailPage` cancels its `installTask`, which must not strand
+    /// `StickerLibrary.installed` after the core commit succeeds.
+    @MainActor
+    @Test func cancelledCallerTaskAfterInstallCommitStillReconcilesInstalledPacks() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let pack = Self.pack(installed: false)
+        runtime.stickerPackStore = [pack]
+        let library = StickerLibrary(accountRef: "account", runtime: runtime)
+        await library.loadInstalledIfNeeded()
+        #expect(library.hasLoadedInstalled)
+        #expect(!library.isInstalled(pack.coordinate))
+
+        runtime.installStickerPackGate.isEnabled = true
+        defer { runtime.installStickerPackGate.release() }
+
+        let callerTask = Task { try? await library.install(pack) }
+        #expect(await waitFor { runtime.installStickerPackGate.didReach })
+
+        callerTask.cancel()
+        runtime.installStickerPackGate.release()
+        await callerTask.value
+
+        #expect(await waitFor { library.isInstalled(pack.coordinate) })
+        #expect(library.installed.map(\.coordinate) == [pack.coordinate])
+    }
+
     // MARK: - Mapping
 
     @Test func aStickerMessageCarriesItsStickerInsteadOfReadingAsUnsupported() throws {

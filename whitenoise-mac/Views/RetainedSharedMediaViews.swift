@@ -417,6 +417,7 @@ private struct RetainedFileRow: View {
     let model: AttachmentViewModel
     @State private var isWorking = false
     @State private var actionError: String?
+    @State private var saveTask: Task<Void, Never>?
 
     var body: some View {
         HStack(spacing: 10) {
@@ -474,7 +475,10 @@ private struct RetainedFileRow: View {
                 }
                 if item.target != nil {
                     Button {
-                        Task { await saveOrDownload() }
+                        guard !isWorking else { return }
+                        isWorking = true
+                        saveTask?.cancel()
+                        saveTask = Task { await saveOrDownload() }
                     } label: {
                         Image(systemName: localAsset?.reference == nil ? "arrow.down.circle" : "square.and.arrow.down")
                     }
@@ -488,6 +492,11 @@ private struct RetainedFileRow: View {
             RetainedAttachmentControlMenu(model: model, status: transferStatus, includeTransferControls: false)
         }
         .padding(.vertical, 2)
+        .onDisappear {
+            saveTask?.cancel()
+            saveTask = nil
+            isWorking = false
+        }
         .retainedAttachmentErrorAlert($actionError)
     }
 
@@ -514,11 +523,18 @@ private struct RetainedFileRow: View {
     }
 
     private func saveOrDownload() async {
-        isWorking = true
-        defer { isWorking = false }
+        defer {
+            if !Task.isCancelled {
+                isWorking = false
+                saveTask = nil
+            }
+        }
         do {
             try await saveRetainedAttachment(item, model: model)
+        } catch is CancellationError {
+            return
         } catch {
+            guard !Task.isCancelled else { return }
             actionError = UserFacingError.message(for: error)
         }
     }

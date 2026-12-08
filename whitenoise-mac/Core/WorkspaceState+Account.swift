@@ -1201,7 +1201,6 @@ extension WorkspaceState {
         settingsLoadTask?.cancel()
         settingsLoadTask = nil
         settingsLoadAccountId = nil
-        settingsLoadGeneration &+= 1
         observabilityRuntimeGeneration &+= 1
         observabilityRuntimeConfiguration = nil
         activeAccountId = nil

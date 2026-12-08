@@ -2829,9 +2829,9 @@ struct GroupsTests: WorkspaceTestSupport {
         let state = try await openInstalledGroupDetails(runtime: runtime)
         let staged = [Self.aliceDraftRecipient(), Self.bobDraftRecipient(), Self.carolDraftRecipient()]
 
-        let invited = await state.inviteMembers(staged)
+        let outcome = await state.inviteMembers(staged)
 
-        #expect(invited)
+        #expect(outcome == .invited)
         #expect(runtime.inviteMemberRefAttempts == [["npub1alyce", "npub1p0p", "npub1carol"]])
         #expect(runtime.invitedMemberRefs == ["npub1alyce"])
         #expect(state.lastError == nil)
@@ -2856,9 +2856,9 @@ struct GroupsTests: WorkspaceTestSupport {
         runtime.inviteMembersFailureAfterCommit = MarmotKitError.StorageBusy(details: "busy")
         let state = try await openInstalledGroupDetails(runtime: runtime)
 
-        let invited = await state.inviteMembers([Self.carolDraftRecipient(), Self.bobDraftRecipient()])
+        let outcome = await state.inviteMembers([Self.carolDraftRecipient(), Self.bobDraftRecipient()])
 
-        #expect(invited)
+        #expect(outcome == .invited)
         #expect(state.lastError == nil)
         #expect(state.backgroundStatus == String(format: L10n.string("Couldn’t add %@ to the group."), "Bob"))
     }
@@ -2874,9 +2874,9 @@ struct GroupsTests: WorkspaceTestSupport {
         let state = try await openInstalledGroupDetails(runtime: runtime)
         let staged = [Self.bobDraftRecipient(), Self.carolDraftRecipient()]
 
-        let invited = await state.inviteMembers(staged)
+        let outcome = await state.inviteMembers(staged)
 
-        #expect(!invited)
+        #expect(outcome == .unreachable)
         #expect(
             state.unreachableInviteRecipients(staged).map(\.accountIdHex)
                 == [Self.bobAccountIdHex, Self.carolAccountIdHex])
@@ -2885,29 +2885,31 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(runtime.invitedMemberRefs.isEmpty)
 
         // Everyone staged is marked, so another press has nobody to send.
-        #expect(!(await state.inviteMembers(staged)))
+        #expect(await state.inviteMembers(staged) == .ignored)
         #expect(runtime.inviteMembersDetailedCallCount == 1)
     }
 
     @MainActor
     @Test func anInviteeWhoseRelaysDidNotAnswerIsNotMarkedUnreachable() async throws {
         // `incomplete` is MDK saying its relay reads did not finish, not a verdict on the person, so
-        // the sheet leaves them staged for another try and says why on the error line.
+        // the sheet leaves them staged for another try and gets the error directly without touching
+        // global `lastError` on the Group Details pane behind it.
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
         runtime.memberResolutionOutcomeByMemberRef["npub1carol"] = MemberResolutionOutcomeFfi(
             accountIdHex: Self.carolAccountIdHex, status: .incomplete, selectedDeviceCount: 0)
         let state = try await openInstalledGroupDetails(runtime: runtime)
+        state.lastError = "existing pane error"
         let staged = [Self.carolDraftRecipient()]
 
-        let invited = await state.inviteMembers(staged)
+        let outcome = await state.inviteMembers(staged)
 
-        #expect(!invited)
-        #expect(state.unreachableInviteRecipients(staged).isEmpty)
         #expect(
-            state.lastError
-                == String(format: L10n.string("Couldn’t add %@. Try again in a moment."), "Carol"))
+            outcome
+                == .failed(String(format: L10n.string("Couldn’t add %@. Try again in a moment."), "Carol")))
+        #expect(state.unreachableInviteRecipients(staged).isEmpty)
+        #expect(state.lastError == "existing pane error")
     }
     @MainActor
     @Test func anUnreachableOutcomeNoStagedRecipientMatchesSaysSomeone() async throws {
@@ -2921,9 +2923,9 @@ struct GroupsTests: WorkspaceTestSupport {
         let state = try await openInstalledGroupDetails(runtime: runtime)
         let staged = [Self.carolDraftRecipient()]
 
-        let invited = await state.inviteMembers(staged)
+        let outcome = await state.inviteMembers(staged)
 
-        #expect(!invited)
+        #expect(outcome == .unreachable)
         #expect(state.hasUnnamedInviteRefusal)
         #expect(state.unreachableInviteRecipients(staged).isEmpty)
         #expect(state.lastError == nil)
@@ -2941,9 +2943,9 @@ struct GroupsTests: WorkspaceTestSupport {
             accountIdHex: Self.daveAccountIdHex, npub: "", displayName: "Dave", pictureURL: nil,
             lastActivity: nil)
 
-        let invited = await state.inviteMembers([Self.aliceDraftRecipient(), contact.recipient])
+        let outcome = await state.inviteMembers([Self.aliceDraftRecipient(), contact.recipient])
 
-        #expect(invited)
+        #expect(outcome == .invited)
         #expect(runtime.inviteMemberRefAttempts.last == ["npub1alyce", Self.daveAccountIdHex])
         #expect(runtime.invitedMemberRefs == ["npub1alyce", Self.daveAccountIdHex])
     }
@@ -2963,9 +2965,9 @@ struct GroupsTests: WorkspaceTestSupport {
         ).recipient
         let staged = [dave]
 
-        let invited = await state.inviteMembers(staged)
+        let outcome = await state.inviteMembers(staged)
 
-        #expect(!invited)
+        #expect(outcome == .unreachable)
         #expect(state.unreachableInviteRecipients(staged).map(\.accountIdHex) == [Self.daveAccountIdHex])
         #expect(!state.hasUnnamedInviteRefusal)
         #expect(state.lastError == nil)
@@ -3004,8 +3006,8 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(resolvedQueries == ["npub1carol"])
         #expect(roster.map(\.accountIdHex) == [Self.aliceAccountIdHex, Self.carolAccountIdHex])
 
-        let invited = await state.inviteMembers(roster)
-        #expect(invited)
+        let inviteOutcome = await state.inviteMembers(roster)
+        #expect(inviteOutcome == .invited)
         #expect(runtime.invitedMemberRefs == ["npub1alyce", "npub1carol"])
     }
 
@@ -3168,10 +3170,13 @@ struct GroupsTests: WorkspaceTestSupport {
         await state.showGroupDetails(for: try #require(state.activeChats.first))
         state.lastError = "x"
 
-        state.clearComposeSearch(preservingLastError: true)
+        state.clearComposeSearch()
         state.newChatQuery = "nobody@example.com"
         #expect(state.looksLikeMemberRef(state.newChatQuery))
-        await state.resolveNewChatQueryIfReady(reportingErrors: false)
+        let resolution = await state.resolveNewChatQueryIfReady()
+        #expect(
+            resolution
+                == .invalid(L10n.string("Enter a valid NIP-05, npub, profile link, or hex public key.")))
         #expect(state.resolvedNewChatRecipient == nil)
         #expect(state.lastError == "x")
 
@@ -3187,14 +3192,80 @@ struct GroupsTests: WorkspaceTestSupport {
         #expect(outcome == .invalidIdentifier)
         #expect(state.lastError == "x")
 
-        state.clearComposeSearch(preservingLastError: true)
+        state.clearComposeSearch()
         #expect(state.newChatQuery.isEmpty)
         #expect(state.lastError == "x")
+    }
 
-        // Control: the compose flow's own field still reports the same failure.
-        state.newChatQuery = "nobody@example.com"
-        await state.resolveNewChatQueryIfReady()
-        #expect(state.lastError == L10n.string("Enter a valid NIP-05, npub, profile link, or hex public key."))
+    @MainActor
+    @Test func clearGroupImageReturnsSheetLocalErrorWithoutOverwritingWorkspaceLastError() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        var group = messageGroup()
+        group.imageHashHex = "existing-encrypted-image-hash"
+        runtime.installGroup(group)
+        runtime.groupImageChangeError = MarmotKitError.Publish(details: "relay refused")
+        let state = WorkspaceState(clientFactory: { runtime })
+
+        await state.bootstrap()
+        let groupChat = try #require(state.activeChats.first)
+        state.lastError = "unrelated shell error"
+        state.showGroupImagePicker(for: groupChat)
+        #expect(state.lastError == "unrelated shell error")
+
+        let clearError = await state.clearGroupImage()
+        #expect(clearError == UserFacingError.message(for: MarmotKitError.Publish(details: "relay refused")))
+        #expect(state.lastError == "unrelated shell error")
+    }
+
+    @MainActor
+    @Test func composeNavigationClearsComposeLastErrorWhileClearComposeSearchPreservesIt() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        state.showNewChat()
+
+        // Going back from Name Group or Choose Members clears a stale compose error.
+        state.newChatRecipients = [Self.aliceDraftRecipient()]
+        state.composeShowNameGroup()
+        state.lastError = "group create failed"
+        state.composeGoBack()
+        #expect(state.lastError == nil)
+
+        // Escape-to-clear in the compose flow clears a stale compose error too.
+        state.newChatQuery = "invalid"
+        state.lastError = "invalid link"
+        NewChatPanelView.handleEscape(in: state)
+        #expect(state.newChatQuery.isEmpty)
+        #expect(state.lastError == nil)
+
+        // Meanwhile `clearComposeSearch()` alone preserves an unrelated pane error (used by Add Members).
+        state.newChatQuery = "alice"
+        state.lastError = "group details pane error"
+        state.clearComposeSearch()
+        #expect(state.newChatQuery.isEmpty)
+        #expect(state.lastError == "group details pane error")
+    }
+
+    @Test func storageErrorDiagnosticsOmitsFilenamesAndDigestsFromPublicSummary() {
+        let digest = String(repeating: "a", count: 64)
+        let url = URL(fileURLWithPath: "/tmp/\(digest).json")
+        let error = NSError(
+            domain: NSCocoaErrorDomain,
+            code: NSFileReadNoPermissionError,
+            userInfo: [
+                NSFilePathErrorKey: url.path,
+                NSLocalizedDescriptionKey: "The file “\(digest).json” couldn’t be opened.",
+            ]
+        )
+        let summary = StorageErrorDiagnostics.publicSummary(for: error)
+        #expect(summary == "\(NSCocoaErrorDomain) (\(NSFileReadNoPermissionError))")
+        #expect(!summary.contains(digest))
+        #expect(!StorageErrorDiagnostics.isNotFound(error))
+
+        let missing = NSError(domain: NSCocoaErrorDomain, code: NSFileReadNoSuchFileError)
+        #expect(StorageErrorDiagnostics.isNotFound(missing))
     }
 
     @MainActor

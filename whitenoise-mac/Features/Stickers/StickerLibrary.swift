@@ -25,6 +25,7 @@ final class StickerLibrary {
     @ObservationIgnored private var loadingInstalled: Task<Void, Never>?
     @ObservationIgnored private var syncing: Task<Void, Error>?
     @ObservationIgnored private var hasSynced = false
+    @ObservationIgnored private var isStopped = false
     @ObservationIgnored private let defaultPackLedger: StickerDefaultPackLedger
     @ObservationIgnored private var installingDefaults: Task<Void, Never>?
 
@@ -55,10 +56,7 @@ final class StickerLibrary {
     func loadInstalledIfNeeded() async {
         if hasLoadedInstalled { return }
         if let loadingInstalled { return await loadingInstalled.value }
-        let task = Task { await reloadInstalled() }
-        loadingInstalled = task
-        await task.value
-        loadingInstalled = nil
+        await reconcileInstalled()
     }
 
     func reloadInstalled() async {
@@ -66,6 +64,21 @@ final class StickerLibrary {
         installed = packs
         installedCoordinates = Set(packs.map(\.coordinate))
         hasLoadedInstalled = true
+    }
+
+    /// Re-reads the installed list on a library-owned task that survives view-navigation
+    /// cancellation and is cancelled only when `stop()` tears down the account scope.
+    private func reconcileInstalled() async {
+        guard !isStopped else { return }
+        loadingInstalled?.cancel()
+        let task = Task<Void, Never> { [weak self] in
+            await self?.reloadInstalled()
+        }
+        loadingInstalled = task
+        await task.value
+        if loadingInstalled == task {
+            loadingInstalled = nil
+        }
     }
 
     /// Refreshes discovery and the installed list from relays: once per account unless `force`.
@@ -146,7 +159,7 @@ final class StickerLibrary {
 
     func install(_ pack: StickerPackFfi) async throws {
         _ = try await requireRuntime().installStickerPack(accountRef: accountRef, input: pack.coordinate)
-        await reloadInstalled()
+        await reconcileInstalled()
     }
 
     func uninstall(_ pack: StickerPackFfi) async throws {
@@ -155,7 +168,7 @@ final class StickerLibrary {
         if StickerDefaultPacks.coordinates.contains(pack.coordinate) {
             defaultPackLedger.record([pack.coordinate], accountRef: accountRef)
         }
-        await reloadInstalled()
+        await reconcileInstalled()
     }
 
     /// Sends `sticker` to the group as its own kind-9 message.
@@ -186,6 +199,7 @@ final class StickerLibrary {
     }
 
     func stop() {
+        isStopped = true
         loadingInstalled?.cancel()
         loadingInstalled = nil
         syncing?.cancel()

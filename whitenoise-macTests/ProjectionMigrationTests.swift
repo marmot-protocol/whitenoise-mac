@@ -2248,6 +2248,141 @@ struct ProjectionMigrationTests {
     }
 
     @MainActor
+    @Test func conversationProjectionCoordinatorInvalidatesPreviousPresenterAcrossXYXSwitch() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        var chatX = messageGroup()
+        chatX.groupIdHex = "group-x"
+        chatX.name = "Chat X"
+        var chatY = messageGroup()
+        chatY.groupIdHex = "group-y"
+        chatY.name = "Chat Y"
+        runtime.installGroups([chatX, chatY])
+
+        let avatarBytes = Data([0x89, 0x50, 0x4e, 0x47])
+        let avatarAsset = AvatarAssetFfi(
+            target: "group-x",
+            reference: "avatar-x-ref",
+            availability: .ready,
+            acquisition: nil,
+            contentRevision: 1,
+            byteCount: UInt64(avatarBytes.count)
+        )
+        runtime.avatarBytes = [
+            AvatarBytesFfi(
+                reference: "avatar-x-ref",
+                availability: .ready,
+                contentRevision: 1,
+                byteCount: UInt64(avatarBytes.count),
+                deferred: false,
+                bytes: avatarBytes,
+                mediaType: "image/png",
+                width: 1,
+                height: 1
+            )
+        ]
+
+        var olderX = Self.conversationSnapshot(sequence: 1, title: "Chat X", hasMoreAfter: true)
+        olderX.hasMoreBefore = false
+        olderX.header.avatarAsset = avatarAsset
+        olderX.messages = [
+            Self.conversationMessage(
+                timelineMessage(
+                    id: "stale-coord-x",
+                    groupIdHex: "group-x",
+                    sender: account.accountIdHex,
+                    plaintext: "Older X",
+                    recordedAt: 100
+                )
+            )
+        ]
+        var snapshotY = Self.conversationSnapshot(sequence: 1, title: "Chat Y", hasMoreAfter: false)
+        snapshotY.messages = [
+            Self.conversationMessage(
+                timelineMessage(
+                    id: "msg-y",
+                    groupIdHex: "group-y",
+                    sender: account.accountIdHex,
+                    plaintext: "Chat Y",
+                    recordedAt: 150
+                )
+            )
+        ]
+        var newerX = Self.conversationSnapshot(sequence: 2, title: "Chat X", hasMoreAfter: false)
+        newerX.hasMoreBefore = true
+        newerX.messages = [
+            Self.conversationMessage(
+                timelineMessage(
+                    id: "fresh-coord-x",
+                    groupIdHex: "group-x",
+                    sender: account.accountIdHex,
+                    plaintext: "Newer X",
+                    recordedAt: 200
+                )
+            )
+        ]
+
+        runtime.conversationWindowInitialSnapshots["group-x"] = olderX
+        runtime.conversationWindowInitialSnapshots["group-y"] = snapshotY
+        runtime.readAvatarAssetsGate.isEnabled = true
+        defer { runtime.readAvatarAssetsGate.release() }
+
+        let workspace = WorkspaceState(clientFactory: { runtime })
+        await workspace.bootstrap()
+        let activeAccount = try #require(workspace.activeAccount)
+        let scope = AccountScope(account: activeAccount, runtime: runtime)
+        scope.start(connectivityAvailable: true)
+
+        let coordinator = ConversationProjectionCoordinator()
+        // Pre-warm X's window snapshot so `firstSync` synchronously enters P1's `install(olderX)`
+        // via `setSnapshotObserver` replay on an uncancelled task, parking P1 in `avatarAssets.load`.
+        let initialModelX = scope.selectConversation(groupIdHex: "group-x")
+        let initialSnapshotReady = await waitFor(attempts: 200) { initialModelX.snapshot != nil }
+        #expect(initialSnapshotReady)
+
+        workspace.selection = .chat("group-x")
+        let firstSync = Task { await coordinator.synchronize(scope: scope, workspace: workspace) }
+
+        let avatarReadSuspended = await waitFor(attempts: 200) {
+            runtime.readAvatarReferenceBatches.contains(["avatar-x-ref"])
+        }
+        #expect(avatarReadSuspended)
+
+        // Switch X -> Y -> X while P1 is still parked in `avatarAssets.load` for X.
+        workspace.selection = .chat("group-y")
+        await coordinator.synchronize(scope: scope, workspace: workspace)
+        let yLoaded = await waitFor(attempts: 200) {
+            workspace.selectedMessages.map(\.id) == ["msg-y"]
+        }
+        #expect(yLoaded)
+
+        runtime.conversationWindowInitialSnapshots["group-x"] = newerX
+        workspace.selection = .chat("group-x")
+        await coordinator.synchronize(scope: scope, workspace: workspace)
+        let freshXLoaded = await waitFor(attempts: 200) {
+            workspace.selectedMessages.map(\.id) == ["fresh-coord-x"]
+        }
+        #expect(freshXLoaded)
+
+        // Release P1's parked avatar read; the invalidated P1 must not overwrite P2's newer X window.
+        runtime.readAvatarAssetsGate.release()
+        await firstSync.value
+        let avatarLoadCompleted = await waitFor(attempts: 200) {
+            scope.avatarAssets.bytesByReference["avatar-x-ref"] != nil
+        }
+        #expect(avatarLoadCompleted)
+        #expect(workspace.selectedMessages.map(\.id) == ["fresh-coord-x"])
+        #expect(workspace.timelinePagingByChat["group-x"]?.hasMoreBefore == true)
+        #expect(workspace.timelinePagingByChat["group-x"]?.hasMoreAfter == false)
+
+        // Clearing selection releases the selected conversation and invalidates the active presenter.
+        workspace.selection = nil
+        await coordinator.synchronize(scope: scope, workspace: workspace)
+        #expect(scope.selectedConversationModel == nil)
+        await scope.cancelAll()
+    }
+
+    @MainActor
     @Test func conversationSnapshotPresenterStillCommitsAfterNonPresentingAnchorRevisionBump() async throws {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])

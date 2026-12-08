@@ -41,6 +41,7 @@ struct whitenoise_macApp: App {
     @State private var session: SessionState
     @State private var settings: SettingsWindowCoordinator
     @State private var dockBadge = DockBadgeController()
+    @State private var conversationProjection = ConversationProjectionCoordinator()
     @State private var accountUpdate: Task<Void, Never>?
     @State private var linkRequestsObservation: Task<Void, Never>?
     @State private var unlinksObservation: Task<Void, Never>?
@@ -245,6 +246,7 @@ struct whitenoise_macApp: App {
 
     @MainActor
     private func synchronizeAccountScope() async {
+        conversationProjection.invalidate()
         let activatingAccountID = workspace.activeAccountId
         await session.activate(
             account: workspace.activeAccount,
@@ -337,11 +339,30 @@ struct whitenoise_macApp: App {
 
     @MainActor
     private func synchronizeConversationProjection() async {
-        guard let scope = session.accountScope,
+        await conversationProjection.synchronize(scope: session.accountScope, workspace: workspace)
+    }
+}
+
+/// Tracks the single active `ConversationSnapshotPresenter` so switching chats (including
+/// X → Y → X), clearing selection, or switching accounts invalidates the previous presenter
+/// before a replacement can commit.
+@MainActor
+final class ConversationProjectionCoordinator {
+    private var activePresenter: ConversationSnapshotPresenter?
+
+    func invalidate() {
+        activePresenter?.invalidate()
+        activePresenter = nil
+    }
+
+    func synchronize(scope: AccountScope?, workspace: WorkspaceState) async {
+        invalidate()
+        guard let scope,
             let chat = workspace.selectedChat,
             workspace.activeAccountId == scope.account.id
         else {
-            session.accountScope?.releaseSelectedConversation()
+            scope?.releaseSelectedConversation()
+            await scope?.blockedUsers.setChangeObserver(nil)
             return
         }
 
@@ -365,17 +386,34 @@ struct whitenoise_macApp: App {
                 blockedUsers?.blockedAccountIDs ?? []
             }
         )
+        activePresenter = presenter
         await model.setSnapshotObserver { snapshot in
             await presenter.install(snapshot)
+        }
+        guard !presenter.isInvalidated,
+            !Task.isCancelled,
+            workspace.activeAccountId == account.id,
+            workspace.selectedChat?.id == chat.id
+        else {
+            if activePresenter === presenter {
+                invalidate()
+            }
+            return
         }
         await blockedUsers.setChangeObserver { [weak model] _ in
             guard let snapshot = model?.snapshot else { return }
             await presenter.install(snapshot)
         }
-        guard !Task.isCancelled,
+        guard !presenter.isInvalidated,
+            !Task.isCancelled,
             workspace.activeAccountId == account.id,
             workspace.selectedChat?.id == chat.id
-        else { return }
+        else {
+            if activePresenter === presenter {
+                invalidate()
+            }
+            return
+        }
         // `MessengerShellView` restores drafts on `.task(id: chat.id)` alone; calling the
         // idempotent/coalesced restore here also covers same-group account switches.
         await workspace.restoreComposerDraftIfNeeded(accountId: account.id, groupIdHex: chat.id)
@@ -408,6 +446,7 @@ final class ConversationSnapshotPresenter {
     private let avatarBytesByReference: @MainActor () -> [String: AvatarBytesFfi]
     private let blockedAccountIDs: @MainActor () -> Set<String>
     private var latestInstallGeneration: UInt64 = 0
+    private(set) var isInvalidated = false
 
     init(
         account: AccountItem,
@@ -427,11 +466,17 @@ final class ConversationSnapshotPresenter {
         self.blockedAccountIDs = blockedAccountIDs
     }
 
+    func invalidate() {
+        isInvalidated = true
+        latestInstallGeneration &+= 1
+    }
+
     func install(_ snapshot: ConversationWindowSnapshotFfi) async {
+        guard !isInvalidated else { return }
         latestInstallGeneration &+= 1
         let generation = latestInstallGeneration
         let isCurrent: @MainActor () -> Bool = { [weak self] in
-            guard let self, let workspace = self.workspace else { return false }
+            guard let self, !self.isInvalidated, let workspace = self.workspace else { return false }
             return self.latestInstallGeneration == generation
                 && workspace.activeAccountId == self.account.id
                 && workspace.selectedChat?.id == self.groupIdHex

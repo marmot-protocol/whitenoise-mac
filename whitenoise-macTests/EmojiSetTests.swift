@@ -258,4 +258,30 @@ struct EmojiSetTests {
         #expect(!store.hasFailed(source))
         #expect(runtime.fetchEmojiSetAssetRequests.count == 2)
     }
+
+    /// Leaving `EmojiSetDetailPage` cancels its `actionTask`, which must not strand
+    /// `EmojiSetLibrary.installedSets` after the core install commits.
+    @MainActor
+    @Test func cancelledCallerTaskAfterInstallCommitStillReconcilesInstalledSets() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let set = Self.set(installed: false)
+        runtime.emojiSetStore = [set]
+        let library = EmojiSetLibrary(accountRef: "account", runtime: runtime)
+        await library.loadInstalledIfNeeded()
+        #expect(library.hasLoadedInstalled)
+        #expect(!library.isInstalled(set.coordinate))
+
+        runtime.installEmojiSetGate.isEnabled = true
+        defer { runtime.installEmojiSetGate.release() }
+
+        let callerTask = Task { _ = try? await library.install(set) }
+        #expect(await waitFor { runtime.installEmojiSetGate.didReach })
+
+        callerTask.cancel()
+        runtime.installEmojiSetGate.release()
+        await callerTask.value
+
+        #expect(await waitFor { library.isInstalled(set.coordinate) })
+        #expect(library.installedSets.map(\.coordinate) == [set.coordinate])
+    }
 }

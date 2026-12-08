@@ -9,6 +9,9 @@
 
 import Foundation
 import MarmotKit
+import OSLog
+
+private let accountExitLogger = Logger(subsystem: "com.whitenoise.storage", category: "AccountExit")
 
 @MainActor
 enum AccountExit {
@@ -139,7 +142,11 @@ enum AccountExit {
         workspace.clearMediaReferenceResolutionCache(forAccountId: accountId)
         do {
             try await workspace.accountRoster.reload(from: client)
-        } catch  where !(error is CancellationError) {}
+        } catch  where !(error is CancellationError) {
+            accountExitLogger.error(
+                "Failed to reload account roster while finishing sign-out: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
+            )
+        }
         workspace.removeChats(forAccountId: accountId)
 
         // `activeAccountId` may have changed during the awaits above — e.g. the user

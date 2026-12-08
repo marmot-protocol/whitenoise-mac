@@ -38,6 +38,22 @@ nonisolated enum GroupImageSelectionError: LocalizedError {
     }
 }
 
+enum GroupInviteOutcome: Equatable {
+    case invited
+    case unreachable
+    case failed(String)
+    case ignored
+
+    var didInvite: Bool {
+        self == .invited
+    }
+
+    var errorMessage: String? {
+        if case .failed(let message) = self { return message }
+        return nil
+    }
+}
+
 @MainActor
 extension WorkspaceState {
     func refreshConversationMetadata(for chat: ChatItem) async {
@@ -574,24 +590,27 @@ extension WorkspaceState {
     /// from the identifier resolver, a contact, or a discovered person — the last two can carry no
     /// npub — so each is sent by its member ref (falling back to the account id hex, as the compose
     /// draft does), never by `npub` alone, which silently dropped npub-less people from the invite.
-    /// Returns `true` when the commit succeeded so the caller can dismiss only on success.
+    /// Returns a typed outcome so the add-members sheet shows its own errors without touching
+    /// global `lastError` on the Group Details pane behind it.
     @discardableResult
-    func inviteMembers(_ recipients: [NewChatRecipient], advisory: GroupChangeAdvisoryPrompter? = nil) async -> Bool {
+    func inviteMembers(
+        _ recipients: [NewChatRecipient],
+        advisory: GroupChangeAdvisoryPrompter? = nil
+    ) async -> GroupInviteOutcome {
         guard let client,
             let activeAccount,
             let snapshot = groupDetailsSnapshot,
             !hasInFlightGroupCommit
-        else { return false }
+        else { return .ignored }
         // Members MDK has already found unreachable are left out, exactly as the compose draft
         // leaves them out of the next create: the sheet dims them and says why, so the invite being
         // sent is the one the user is looking at.
         let candidates = reachableInviteRecipients(recipients)
-        guard !candidates.isEmpty else { return false }
+        guard !candidates.isEmpty else { return .ignored }
         let accountId = activeAccount.id
         let groupIdHex = snapshot.groupIdHex
         let generation = beginGroupDetailsMutation()
 
-        lastError = nil
         hasUnnamedInviteRefusal = false
         isInvitingGroupMember = true
         defer { isInvitingGroupMember = false }
@@ -609,7 +628,7 @@ extension WorkspaceState {
             }
             guard
                 isCurrentGroupDetailsMutation(generation: generation, accountId: accountId, groupIdHex: groupIdHex)
-            else { return false }
+            else { return .ignored }
             // Since MarmotKit 0.17 an invite goes ahead with the members MDK can reach and names the
             // rest in `memberOutcomes`, so one press answers for everyone staged.
             let report = MemberResolutionReport(outcomes: result.invite.memberOutcomes, recipients: candidates)
@@ -620,9 +639,9 @@ extension WorkspaceState {
                     hasUnnamedInviteRefusal = true
                 }
                 if let message = report.nothingAddedMessage {
-                    lastError = message
+                    return .failed(message)
                 }
-                return false
+                return .unreachable
             }
             // The invite went out to the members MDK selected. The sheet closes with it, so the
             // people left out are named on the banner instead.
@@ -631,15 +650,14 @@ extension WorkspaceState {
                 backgroundStatus = notice
             }
             await reloadChats(forceFreshSnapshot: true)
-            return true
+            return .invited
         } catch {
             guard
                 isCurrentGroupDetailsMutation(generation: generation, accountId: accountId, groupIdHex: groupIdHex)
-            else { return false }
+            else { return .ignored }
             if error is GroupChangeAdvisoryDeclined || GroupChangeAdvisory(error: error) != nil {
                 // Nothing was committed: the group itself is what the core held back.
-                lastError = UserFacingError.message(for: error)
-                return false
+                return .failed(UserFacingError.message(for: error))
             }
             return await reconcileInviteFailure(
                 error,
@@ -655,26 +673,26 @@ extension WorkspaceState {
     /// already published. Refresh the roster and reconcile: if anyone from this attempt is now in
     /// the group, the invite went out despite the read error — report success so the sheet
     /// dismisses and a retry doesn't hit "already a member", and name whoever MDK left out, since
-    /// the outcomes that would have said so were lost with the read. Otherwise the error goes on
-    /// the line.
+    /// the outcomes that would have said so were lost with the read. Otherwise return the failure
+    /// for the sheet's own error line.
     private func reconcileInviteFailure(
         _ error: Error,
         attempted: [NewChatRecipient],
         recipients: [NewChatRecipient],
         groupIdHex: String,
         accountId: String
-    ) async -> Bool {
+    ) async -> GroupInviteOutcome {
         await reloadChats(forceFreshSnapshot: true)
         // Every await here suspends the actor, so re-validate the full presentation context
         // after each one — not just the snapshot: a switch to another chat leaves the old
         // snapshot temporarily intact (`loadGroupDetails` early-returns for a deselected
         // group), and this error must not land in whatever the user is looking at now.
         guard isInviteReconciliationTargetCurrent(accountId: accountId, groupIdHex: groupIdHex) else {
-            return false
+            return .ignored
         }
         await loadGroupDetails(groupIdHex: groupIdHex)
         guard isInviteReconciliationTargetCurrent(accountId: accountId, groupIdHex: groupIdHex) else {
-            return false
+            return .ignored
         }
         let currentMemberIds = Set(groupDetailsSnapshot?.members.map { $0.id.lowercased() } ?? [])
         let leftOut = attempted.filter { !currentMemberIds.contains($0.accountIdHex.lowercased()) }
@@ -684,10 +702,9 @@ extension WorkspaceState {
                     format: L10n.string("Couldn’t add %@ to the group."),
                     ListFormatter.localizedString(byJoining: leftOut.map(\.title)))
             }
-            return true
+            return .invited
         }
-        lastError = ChatCreationFailure.message(for: error, candidates: recipients)
-        return false
+        return .failed(ChatCreationFailure.message(for: error, candidates: recipients))
     }
 
     func acceptGroupInvite(for chat: ChatItem) async {
@@ -1231,7 +1248,6 @@ extension WorkspaceState {
 
     func showGroupImagePicker(for chat: ChatItem) {
         guard !chat.isDirect else { return }
-        lastError = nil
         closeGroupDetails()
         isGroupImagePickerPresented = true
     }
@@ -1266,12 +1282,15 @@ extension WorkspaceState {
         }
     }
 
-    func clearGroupImage(advisory: GroupChangeAdvisoryPrompter? = nil) async {
-        guard let context = beginGroupImageUpdate(advisory: advisory) else { return }
+    /// Clears the selected group's picture. Returns a user-facing error for the sheet when the
+    /// removal fails for the still-selected group, or `nil` on success / cancellation / switch.
+    @discardableResult
+    func clearGroupImage(advisory: GroupChangeAdvisoryPrompter? = nil) async -> String? {
+        guard let context = beginGroupImageUpdate(advisory: advisory) else { return nil }
         defer { isSavingGroupImage = false }
 
         do {
-            guard groupImageUpdateStillTargetsSelection(context) else { return }
+            guard groupImageUpdateStillTargetsSelection(context) else { return nil }
             if context.hadLegacyURLAvatar {
                 _ = try await GroupChangeAdvisoryRetry.perform(
                     prompter: context.advisory, consents: context.consents, runtime: context.client,
@@ -1298,8 +1317,12 @@ extension WorkspaceState {
                 }
             }
             await finishGroupImageUpdate(context)
+            return nil
+        } catch is CancellationError {
+            return nil
         } catch {
-            lastError = UserFacingError.message(for: error)
+            guard groupImageUpdateStillTargetsSelection(context) else { return nil }
+            return UserFacingError.message(for: error)
         }
     }
 
@@ -1310,7 +1333,6 @@ extension WorkspaceState {
             !selectedChat.isDirect,
             !hasInFlightGroupCommit
         else { return nil }
-        lastError = nil
         isSavingGroupImage = true
         return GroupImageUpdateContext(
             client: client,

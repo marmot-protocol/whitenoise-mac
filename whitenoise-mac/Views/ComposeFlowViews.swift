@@ -15,6 +15,7 @@ struct NewChatPanelView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(SessionState.self) private var session
     @State private var directChatChooser = DirectChatChooserViewModel()
+    @State private var lookupError: String?
 
     private var chooserSource: DirectChatChooserSource { .workspace(workspace) }
 
@@ -38,7 +39,10 @@ struct NewChatPanelView: View {
             )
             .padding(.horizontal, 12)
             .padding(.bottom, 12)
-            .debouncedNewChatQueryResolution(for: workspace.newChatQuery)
+            .debouncedNewChatQueryResolution(for: workspace.newChatQuery) { error in
+                lookupError = error
+                workspace.lastError = nil
+            }
             .userDiscovery(for: workspace.newChatQuery)
 
             // Above the list, not inside it: the row that failed can be anywhere in a long
@@ -97,8 +101,8 @@ struct NewChatPanelView: View {
                         ComposeDiscoveryStatusRow()
                     }
 
-                    if let lastError = workspace.lastError {
-                        Text(lastError)
+                    if let composeError = lookupError ?? workspace.lastError {
+                        Text(composeError)
                             .font(.subheadline)
                             .foregroundStyle(WNColor.intentionErrorContent)
                             .padding(.horizontal, 12)
@@ -109,6 +113,10 @@ struct NewChatPanelView: View {
                 .padding(.vertical, 8)
             }
             .accessibilityIdentifier("compose.list")
+        }
+        .onChange(of: workspace.newChatQuery) {
+            lookupError = nil
+            workspace.lastError = nil
         }
         .onExitCommand {
             Self.handleEscape(in: workspace)
@@ -133,6 +141,7 @@ struct NewChatPanelView: View {
     static func handleEscape(in workspace: WorkspaceState) {
         guard !workspace.isCreatingChat else { return }
         if !workspace.newChatQuery.isEmpty {
+            workspace.lastError = nil
             workspace.clearComposeSearch()
         } else {
             workspace.composeGoBack()
@@ -266,9 +275,6 @@ struct ChooseMembersPanelView: View {
 struct MemberSearchField: View {
     @Environment(WorkspaceState.self) private var workspace
     let accessibilityIdentifier: String
-    /// Whether a failed lookup is reported through `lastError`. Off where the field sits over a
-    /// pane that renders `lastError` for its own actions.
-    var reportsErrors = true
 
     var body: some View {
         @Bindable var workspace = workspace
@@ -279,7 +285,7 @@ struct MemberSearchField: View {
             placeholder: L10n.string("Name or npub"),
             autofocus: true
         )
-        .debouncedNewChatQueryResolution(for: workspace.newChatQuery, reportingErrors: reportsErrors)
+        .debouncedNewChatQueryResolution(for: workspace.newChatQuery)
         .userDiscovery(for: workspace.newChatQuery)
     }
 }
@@ -747,8 +753,11 @@ private func shortKey(npub: String, hex: String) -> String {
 }
 
 private extension View {
-    func debouncedNewChatQueryResolution(for query: String, reportingErrors: Bool = true) -> some View {
-        modifier(NewChatQueryResolutionModifier(query: query, reportingErrors: reportingErrors))
+    func debouncedNewChatQueryResolution(
+        for query: String,
+        onError: @escaping @MainActor (String?) -> Void = { _ in }
+    ) -> some View {
+        modifier(NewChatQueryResolutionModifier(query: query, onError: onError))
     }
 
     func userDiscovery(for query: String) -> some View {
@@ -763,13 +772,22 @@ private extension View {
 private struct NewChatQueryResolutionModifier: ViewModifier {
     @Environment(WorkspaceState.self) private var workspace
     let query: String
-    let reportingErrors: Bool
+    let onError: @MainActor (String?) -> Void
 
     func body(content: Content) -> some View {
         content.task(id: query) {
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled else { return }
-            await workspace.resolveNewChatQueryIfReady(reportingErrors: reportingErrors)
+            switch await workspace.resolveNewChatQueryIfReady() {
+            case .resolved:
+                onError(nil)
+            case .invalid(let message):
+                onError(message)
+            case .ignored:
+                if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    onError(nil)
+                }
+            }
         }
     }
 }

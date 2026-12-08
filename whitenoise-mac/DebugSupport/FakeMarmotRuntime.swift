@@ -125,6 +125,7 @@
         var avatarBytes: [AvatarBytesFfi] = []
         private(set) var requestedAvatarTargetBatches: [[String]] = []
         private(set) var readAvatarReferenceBatches: [[String]] = []
+        let readAvatarAssetsGate = AsyncFfiGate()
         private(set) var didClearAvatarCache = false
         /// Bytes `downloadProfileImage` serves, by URL. Any other URL fails like an unreachable host.
         var profileImageBytesByURL: [String: Data] = [:]
@@ -226,6 +227,7 @@
         var failingStickerInstalls: Set<String> = []
         /// Every `installStickerPack` input, as passed.
         private(set) var installStickerPackInputs: [String] = []
+        let installStickerPackGate = AsyncFfiGate()
         var stickerAssets: [String: Data] = [:]
         var fetchStickerAssetError: Error?
         var fetchStickerAssetGate: AsyncFfiGate {
@@ -1953,6 +1955,7 @@
                 throw MarmotKitError.InvalidMediaReference(details: "invalid avatar byte budget")
             }
             readAvatarReferenceBatches.append(references)
+            await readAvatarAssetsGate.passIfArmed()
             return avatarBytes.filter { references.contains($0.reference) }
         }
 
@@ -2190,6 +2193,7 @@
 
         func installStickerPack(accountRef: String, input: String) async throws -> StickerPackFfi {
             installStickerPackInputs.append(input)
+            await installStickerPackGate.passIfArmed()
             if let stickerPackActionError { throw stickerPackActionError }
             // A Sonar link names its pack in `a`; anything else is the coordinate itself.
             let coordinate =

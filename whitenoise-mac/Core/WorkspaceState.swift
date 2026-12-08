@@ -130,8 +130,7 @@ final class WorkspaceState {
     /// Holds the one folder grant the user gave for downloads, so the panel appears once.
     @ObservationIgnored let mediaDownloadDestinationStore: any MediaDownloadDestinationStoring
     @ObservationIgnored var mediaReferenceIndexes: [MediaReferenceCacheKey: MediaReferenceIndex] = [:]
-    @ObservationIgnored var mediaReferenceIndexTasks: [MediaReferenceCacheKey: MediaReferenceIndexTask] = [:]
-    @ObservationIgnored var mediaReferenceIndexGeneration: UInt64 = 0
+    @ObservationIgnored var mediaReferenceIndexTasks: [MediaReferenceCacheKey: Task<MediaReferenceIndex, Error>] = [:]
     @ObservationIgnored var mediaDiskStoreTasks: [String: MediaDiskStoreTask] = [:]
     @ObservationIgnored var mediaAttachmentDownloadTasks: [String: MediaAttachmentDownloadTask] = [:]
     @ObservationIgnored var nextMediaAttachmentDownloadTaskToken: UInt64 = 0
@@ -215,7 +214,6 @@ final class WorkspaceState {
     var sidebarMessageSearchResultQuery = ""
     var isSearchingSidebarMessages = false
     @ObservationIgnored var sidebarMessageSearchTask: Task<Void, Never>?
-    @ObservationIgnored var sidebarMessageSearchGeneration: UInt64 = 0
     /// Whether the one-time data-sharing prompt is up over Chats. See `WorkspaceState+ImprovementsPrompt`.
     var isImprovementsPromptPresented = false
     var pendingMessageNavigation: GlobalMessageNavigationTarget?
@@ -355,8 +353,6 @@ final class WorkspaceState {
     /// The in-flight well-known fetch, held so a test can await it rather than poll for it, and so
     /// an account switch can drop it.
     var profileNostrAddressCheckTask: Task<Void, Never>?
-    /// Bumped per check so a slow fetch resuming after a newer one cannot write a stale verdict.
-    var profileNostrAddressCheckGeneration = 0
     var notificationSettings = NotificationSettingsSnapshot.defaults
     var notificationAuthorizationStatus: LocalNotificationAuthorizationStatus = .notDetermined
     var developerMode: Bool {
@@ -455,7 +451,6 @@ final class WorkspaceState {
     /// A radius timed out or hit its candidate cap. Partial, not failed — results stay on screen.
     var discoveryIsPartial = false
     var discoveryDidFail = false
-    @ObservationIgnored var discoveryGeneration: UInt64 = 0
     @ObservationIgnored var discoveryTask: Task<Void, Never>?
     /// The query `discoveredPeople` belongs to, so results are never rendered under a newer query.
     @ObservationIgnored var discoveryResultsQuery = ""
@@ -697,15 +692,6 @@ final class WorkspaceState {
     /// request for a different account cancels the now-stale load so it cannot clobber fresher state.
     var settingsLoadTask: Task<Void, Never>?
     var settingsLoadAccountId: String?
-    /// Monotonic token identifying the most recently started settings load. `performSettingsLoad`
-    /// captures the value at launch and only clears `isLoadingSettings` in its `defer` if it is
-    /// still the current generation — i.e. no newer load has superseded it. This distinguishes
-    /// "superseded by a newer load" (must NOT dismiss the spinner the newer load owns) from
-    /// "cancelled with no replacement" (the active account was cleared, so the spinner MUST be
-    /// dismissed instead of left stuck). The token wraps with `&+=`: equality ownership tolerates
-    /// wraparound, and wrapping avoids overflow traps (issue #182). See `loadSettingsData` /
-    /// issue #4.
-    var settingsLoadGeneration: UInt64 = 0
     /// Monotonic token for notification-settings reads/writes. Unlike `activeAccountId`, this
     /// bumps on every active-account transition, so an older A request cannot commit after a rapid
     /// A→B→A re-entry or after a newer notification load/toggle for the same account.
@@ -1025,11 +1011,6 @@ final class WorkspaceState {
                 return nil
             }
         }
-    }
-
-    struct MediaReferenceIndexTask {
-        var generation: UInt64
-        var task: Task<MediaReferenceIndex, Error>
     }
 
     struct MediaDiskStoreTask {
