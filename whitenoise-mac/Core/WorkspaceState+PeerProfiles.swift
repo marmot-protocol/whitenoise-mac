@@ -361,7 +361,7 @@ extension WorkspaceState {
         for chats in [chatsByAccount[account.id] ?? [], archivedChatsByAccount[account.id] ?? []] {
             for chat in chats {
                 guard !Task.isCancelled, activeAccountId == account.id else { return }
-                let resolvedPeer: ChatPeerProfile?
+                let peerTarget: (id: String, fallbackDisplayName: String?)
                 if let members = groupMemberDetailsCache[chat.id] {
                     // The roster check also catches a row whose first enrichment ran before the
                     // roster was cached.
@@ -373,7 +373,8 @@ extension WorkspaceState {
                     // `forgetDirectPeer`, and it resolves the peer over FFI before it can answer. A
                     // profile refresh has no business dropping remembered-peer state, and paying an
                     // FFI resolve per group row on every pass is the cost this guard removes.
-                    guard Self.otherMembers(in: members, activeAccount: account).count == 1 else { continue }
+                    let otherMembers = Self.otherMembers(in: members, activeAccount: account)
+                    guard otherMembers.count == 1, let otherMember = otherMembers.first else { continue }
 
                     // A named two-person conversation is a group (MDK's `conversation_kind`), and its
                     // title is the name its members gave it — projecting a peer profile onto it would
@@ -382,39 +383,33 @@ extension WorkspaceState {
                     // roster-enriched ones this pass exists for.
                     guard chat.isDirect || !chat.hasAuthoritativeConversationKind else { continue }
 
-                    // `readStateMetadataEnrichmentAttempts` is a permanent per-group "tried once"
-                    // flag, so a group whose single enrichment pass ran before this peer's
-                    // metadata landed could never re-enrich from the read-state path. Clearing it
-                    // here re-arms that one retry now that the underlying data changed.
-                    readStateMetadataEnrichmentAttempts.remove(chat.id)
-
-                    // `directPeerProfile` already folds in any private nickname, so `displayName`
-                    // is nickname-first and `publishedDisplayName` carries what the peer actually
-                    // published. Re-projecting from it therefore refreshes the published name
-                    // behind a nickname without ever overwriting the nickname itself.
-                    resolvedPeer = await directPeerProfile(
-                        from: members,
-                        groupIdHex: chat.id,
-                        activeAccount: account,
-                        client: client
-                    )
+                    peerTarget = (otherMember.memberIdHex, otherMember.displayName)
                 } else if chat.isDirect, let peerId = chat.directPeerAccountIdHex, ids.contains(peerId) {
                     // Prepared direct-chat rows intentionally skip fetching `groupDetails`, so the
                     // roster cache is absent even though MDK already identified the peer.
-                    readStateMetadataEnrichmentAttempts.remove(chat.id)
-                    resolvedPeer = await directPeerProfile(
-                        forMemberId: peerId,
-                        fallbackDisplayName: nil,
-                        groupIdHex: chat.id,
-                        activeAccount: account,
-                        client: client
-                    )
+                    peerTarget = (peerId, nil)
                 } else {
                     continue
                 }
 
+                // `readStateMetadataEnrichmentAttempts` is a permanent per-group "tried once"
+                // flag, so a group whose single enrichment pass ran before this peer's
+                // metadata landed could never re-enrich from the read-state path. Clearing it
+                // here re-arms that one retry now that the underlying data changed.
+                readStateMetadataEnrichmentAttempts.remove(chat.id)
+
+                // `directPeerProfile` already folds in any private nickname, so `displayName`
+                // is nickname-first and `publishedDisplayName` carries what the peer actually
+                // published. Re-projecting from it therefore refreshes the published name
+                // behind a nickname without ever overwriting the nickname itself.
+                let peer = await directPeerProfile(
+                    forMemberId: peerTarget.id,
+                    fallbackDisplayName: peerTarget.fallbackDisplayName,
+                    groupIdHex: chat.id,
+                    activeAccount: account,
+                    client: client
+                )
                 guard
-                    let peer = resolvedPeer,
                     let name = PeerDisplayText.sanitize(peer.displayName),
                     !name.isEmpty
                 else { continue }

@@ -4516,9 +4516,9 @@ struct MediaTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func timelineMediaProjectionDefersMediaReferenceCacheInvalidationUntilRetained() async throws {
-        // Regression for whitenoise-mac#631: inbound media newer than a detached window head is
-        // suppressed without invalidating the cache, then invalidates once the row is retained.
+    @Test func timelineWindowInvalidatesMediaReferenceMissCacheOnlyOnceMediaArrives() async throws {
+        // Regression for whitenoise-mac#631: replacing a window without the new media row keeps
+        // the cached miss, then invalidates it once a window retains the newer media row.
         let account = AccountSummaryFfi(
             label: "Desktop Account",
             accountIdHex: "abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",

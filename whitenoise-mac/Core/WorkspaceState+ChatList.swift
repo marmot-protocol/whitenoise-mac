@@ -423,7 +423,6 @@ extension WorkspaceState {
     func applyChatRow(
         _ row: ChatListRowFfi,
         account: AccountItem,
-        skippingStaleRow: Bool = false,
         shouldEnrich: Bool = true
     ) async {
         guard activeAccountId == account.id else { return }
@@ -441,12 +440,6 @@ extension WorkspaceState {
 
         var chat = baseChatItem(from: row, account: account)
         let current = chatItem(accountId: account.id, chatId: chat.id)
-        if skippingStaleRow,
-            let current,
-            isOlderChatRow(chat, than: current)
-        {
-            return
-        }
         if !shouldEnrich, let current {
             // Read-state-only rows do not change the metadata resolved by enrichment
             // (direct-chat title/avatar/isDirect). Preserve it while applying the row's
@@ -502,10 +495,6 @@ extension WorkspaceState {
 
         transitionAfterSelectedActiveChatBecameUnavailable(
             remainingActiveChats: chatsByAccount[account.id] ?? [])
-    }
-
-    func isOlderChatRow(_ candidate: ChatItem, than current: ChatItem) -> Bool {
-        ChatListOrdering.isOlder(candidate, than: current)
     }
 
     func readStateRowNeedsMetadataEnrichment(_ row: ChatListRowFfi, current: ChatItem?) -> Bool {

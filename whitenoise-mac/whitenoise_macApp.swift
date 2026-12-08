@@ -378,6 +378,8 @@ struct whitenoise_macApp: App {
             workspace.activeAccountId == account.id,
             workspace.selectedChat?.id == chat.id
         else { return }
+        // `MessengerShellView` restores drafts on `.task(id: chat.id)` alone; calling the
+        // idempotent/coalesced restore here also covers same-group account switches.
         await workspace.restoreComposerDraftIfNeeded(accountId: account.id, groupIdHex: chat.id)
     }
 }
