@@ -1208,9 +1208,9 @@ extension WorkspaceState {
         clearAllRememberedDirectPeers()
         clearChatRestorationTargets()
         dismissImprovementsPrompt()
-        // The per-identity "offered" list shipped through v2026.11.16 and is no longer read; MarmotKit's
-        // receipt replaced it. An erased Mac keeps none of it.
-        preferences.clearLegacyImprovementsPromptOffered()
+        // Keys shipped releases wrote and nothing reads any more (the per-identity improvements
+        // "offered" list, the pre-redesign sidebar width). An erased Mac keeps none of them.
+        preferences.removeRetiredPreferences()
         isRefreshing = false
         isSending = false
         authenticationMode = .landing

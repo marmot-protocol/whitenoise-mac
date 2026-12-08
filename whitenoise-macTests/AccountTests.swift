@@ -599,19 +599,23 @@ struct AccountTests: WorkspaceTestSupport {
         #expect(runtime.usageSettings.decision == decision)
     }
 
-    /// "Erase App Data" takes down a prompt that is up, and removes the per-identity "offered"
-    /// list that shipped releases kept in UserDefaults before MarmotKit's receipt replaced it.
+    /// "Erase App Data" takes down a prompt that is up, and removes every retired key shipped
+    /// releases kept in UserDefaults: the per-identity "offered" list MarmotKit's receipt replaced,
+    /// and the sidebar width the split-view redesign stopped reading.
     @MainActor
-    @Test func resettingToANewInstallClosesTheImprovementsPrompt() async throws {
+    @Test func resettingToANewInstallClosesTheImprovementsPromptAndRemovesRetiredKeys() async throws {
         let (state, _) = Self.improvementsPromptWorkspace()
-        let legacyKey = AppPreferencesStore.Key.legacyImprovementsPromptOffered
-        state.preferences.defaults.set(["abc"], forKey: legacyKey)
+        let defaults = state.preferences.defaults
+        defaults.set(["abc"], forKey: AppPreferencesStore.Key.legacyImprovementsPromptOffered)
+        defaults.set(Double(312), forKey: AppPreferencesStore.Key.legacyChatListWidth)
 
         state.isImprovementsPromptPresented = true
         state.resetToNewInstallState(storageRootPath: TestStorageRoot.isolated.resolvedPath())
 
         #expect(!state.isImprovementsPromptPresented)
-        #expect(state.preferences.defaults.object(forKey: legacyKey) == nil)
+        for key in AppPreferencesStore.Key.retired {
+            #expect(defaults.object(forKey: key) == nil, "\(key) survived Erase App Data")
+        }
     }
 
     /// The prompt belongs to the identity that *entered* the session, not to whoever is active by
