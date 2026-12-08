@@ -1015,7 +1015,7 @@ private struct ConversationView: View {
 
     /// Opens Settings → Preferences, where the Quick Reactions the emoji panel offers are edited.
     /// Set with `onOpenPreferences(_:)`, so it rides along whichever initializer builds the view.
-    private var openPreferences: () -> Void = {}
+    fileprivate var openPreferences: () -> Void = {}
     /// The selection the open Delete confirmation describes: asked for by the selection bar,
     /// shown by the toolbar, which stays when the bar leaves with selection mode (M-1).
     @State private var pendingSelectionDeletion: SelectedMessagesDeletion?
