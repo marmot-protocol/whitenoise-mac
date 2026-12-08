@@ -36,6 +36,7 @@ final class SessionState {
         account: AccountItem?,
         runtime: (any MarmotRuntime)?,
         connectivityAvailable: Bool,
+        preferences: AppPreferencesStore? = nil,
         relayListsDidChange: @escaping @MainActor () -> Void = {},
         attachmentsDidChange: @escaping @MainActor () async -> Void = {},
         removeAccount: DeleteProfileViewModel.RemoveAccount? = nil,
@@ -59,6 +60,7 @@ final class SessionState {
         let scope = AccountScope(
             account: account,
             runtime: runtime,
+            preferences: preferences,
             linkedDevicesNotices: linkedDevicesNoticeStore(for: runtime),
             relayListsDidChange: relayListsDidChange,
             attachmentsDidChange: attachmentsDidChange,

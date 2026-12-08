@@ -58,7 +58,7 @@ struct PreferencesSettingsView: View {
             QuickReactionsSettingsSection()
 
             if #available(macOS 26.0, *) {
-                DictationSettingsSection(preference: .shared, installer: .shared)
+                DictationSettingsSection(preference: workspace.preferences.dictation, installer: .shared)
             }
         }
         .onAppear {
@@ -140,7 +140,10 @@ struct QuickReactionsSettingsSection: View {
                         )
                     )
                     .popover(isPresented: replacementPopoverBinding(for: index), arrowEdge: .leading) {
-                        ChatEmojiPicker(disabledEmoji: unavailableReplacementEmoji(for: index)) { replacement in
+                        ChatEmojiPicker(
+                            disabledEmoji: unavailableReplacementEmoji(for: index),
+                            defaults: workspace.preferences.defaults
+                        ) { replacement in
                             guard workspace.replaceQuickReaction(at: index, with: replacement) else { return }
                             quickReactionBeingReplaced = nil
                         }

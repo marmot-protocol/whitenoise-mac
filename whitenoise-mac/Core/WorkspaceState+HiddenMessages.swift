@@ -14,7 +14,7 @@ private let hiddenMessageLogger = Logger(subsystem: "com.whitenoise.storage", ca
 
 @MainActor
 extension WorkspaceState {
-    static let hiddenMessagesDefaultsKey = "hiddenMessageIdsByChat"
+    static let hiddenMessagesDefaultsKey = AppPreferencesStore.Key.legacyHiddenMessages
 
     private func hiddenMessagesScope(accountId: String, groupIdHex: String) -> HiddenMessageScope {
         HiddenMessageScope(accountId: accountId, groupIdHex: groupIdHex)
@@ -29,10 +29,7 @@ extension WorkspaceState {
                 "Failed to load protected hidden-message state: \(error.localizedDescription, privacy: .public)")
         }
 
-        guard
-            let legacy = UserDefaults.standard.dictionary(forKey: Self.hiddenMessagesDefaultsKey)
-                as? [String: [String]]
-        else { return }
+        guard let legacy = preferences.legacyHiddenMessages else { return }
 
         var migrationSucceeded = true
         for (key, messageIds) in legacy {
@@ -53,7 +50,7 @@ extension WorkspaceState {
             }
         }
         if migrationSucceeded {
-            UserDefaults.standard.removeObject(forKey: Self.hiddenMessagesDefaultsKey)
+            preferences.clearLegacyHiddenMessages()
         }
     }
 
@@ -126,7 +123,7 @@ extension WorkspaceState {
         hiddenMessageIdsByChat = [:]
         do {
             try hiddenMessageStore?.removeAll()
-            UserDefaults.standard.removeObject(forKey: Self.hiddenMessagesDefaultsKey)
+            preferences.clearLegacyHiddenMessages()
         } catch {
             hiddenMessageLogger.error(
                 "Failed to clear hidden-message state: \(error.localizedDescription, privacy: .public)"

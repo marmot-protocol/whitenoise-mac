@@ -969,12 +969,10 @@ struct ShellCommandTests: WorkspaceTestSupport {
     }
 
     @Test func adoptNativeSidebarWidthPersistsExpandedDragAndPreservesCollapsedPreference() {
-        let previousWidth = UserDefaults.standard.object(forKey: WorkspaceState.chatListWidthKey)
-        defer { restoreDefault(previousWidth, forKey: WorkspaceState.chatListWidthKey) }
-        UserDefaults.standard.removeObject(forKey: WorkspaceState.chatListWidthKey)
+        let defaults = EphemeralUserDefaults()
 
         let targetWidth = ChatListWidthPolicy.minimumExpandedWidth + 22
-        let first = WorkspaceState()
+        let first = WorkspaceState(preferences: AppPreferencesStore(defaults: defaults))
         if let adopted = ChatListWidthPolicy.adoptedNativeSidebarWidth(
             proposedWidth: targetWidth,
             storedWidth: first.chatListWidth
@@ -983,7 +981,7 @@ struct ShellCommandTests: WorkspaceTestSupport {
         }
         #expect(first.chatListWidth == targetWidth)
 
-        let recreated = WorkspaceState()
+        let recreated = WorkspaceState(preferences: AppPreferencesStore(defaults: defaults))
         #expect(recreated.chatListWidth == targetWidth)
 
         // A previously saved collapsed preference must not be overwritten when the split view
@@ -1020,15 +1018,11 @@ struct ShellCommandTests: WorkspaceTestSupport {
         #expect(recreated.chatListWidth == draggedWidth)
         #expect(!recreated.isChatListCollapsed)
 
-        let relaunched = WorkspaceState()
+        let relaunched = WorkspaceState(preferences: AppPreferencesStore(defaults: defaults))
         #expect(relaunched.chatListWidth == draggedWidth)
     }
 
     @Test func removingActiveProfileWhileSwitchedToAnotherProfilePreservesNewActiveSession() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: WorkspaceState.activeAccountKey)
-        defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
-        UserDefaults.standard.set("First", forKey: WorkspaceState.activeAccountKey)
-
         let first = AccountSummaryFfi(
             label: "First",
             accountIdHex: String(repeating: "4", count: 64),

@@ -285,6 +285,7 @@ struct MessageReactionDetailsDependencies {
     var quickReactions: [String] = []
     /// The chat's custom emoji, offered in the React control's full picker. Nil offers Unicode only.
     var customEmoji: CustomEmojiPickerContent?
+    var emojiRecentsDefaults: UserDefaults = .standard
     /// Sends a React-control pick, already resolved against the complete list the popover shows:
     /// an emoji the viewer holds is a removal. Nil where the viewer cannot react, which hides the
     /// React control. The picker's selection marks come from the same list, never from the caller.
@@ -336,7 +337,8 @@ struct MessageReactionDetailsView: View {
                         MessageReactionAddButton(
                             quickReactions: dependencies.quickReactions,
                             selectedEmojis: details.selectedEmojis,
-                            customEmoji: dependencies.customEmoji
+                            customEmoji: dependencies.customEmoji,
+                            emojiRecentsDefaults: dependencies.emojiRecentsDefaults
                         ) { emoji in
                             react(details.pick(emoji))
                         }
@@ -452,6 +454,7 @@ private struct MessageReactionAddButton: View {
     let quickReactions: [String]
     let selectedEmojis: Set<String>
     let customEmoji: CustomEmojiPickerContent?
+    var emojiRecentsDefaults: UserDefaults = .standard
     let onPick: (String) -> Void
 
     var body: some View {
@@ -473,7 +476,10 @@ private struct MessageReactionAddButton: View {
         .help(L10n.string("React"))
         .popover(isPresented: $isPickerPresented, arrowEdge: .bottom) {
             QuickReactionPicker(
-                emojis: quickReactions, selectedEmojis: selectedEmojis, customEmoji: customEmoji
+                emojis: quickReactions,
+                selectedEmojis: selectedEmojis,
+                customEmoji: customEmoji,
+                emojiRecentsDefaults: emojiRecentsDefaults
             ) { emoji in
                 isPickerPresented = false
                 onPick(emoji)

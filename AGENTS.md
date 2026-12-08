@@ -216,6 +216,12 @@ per test and per process by default — see `whitenoise-macTests/Support/TestSto
   directory and a fixed in-memory key under a test run, never to the user's real
   Application Support directory or Keychain. A test that asserts on cache contents
   should still build its own with `MessageMediaDiskCache.makeIsolated()`.
+- `AppPreferencesStore.makeDefaultForCurrentProcess()` — the default for `WorkspaceState`'s and
+  `AccountScope`'s `preferences` parameter — returns an in-memory `EphemeralUserDefaults`-backed
+  store under a test run (and for `-uiFixture` launches and previews), never touching
+  `UserDefaults.standard` or creating `.plist` files in `~/Library/Preferences`. Pass an explicit
+  `AppPreferencesStore(defaults: EphemeralUserDefaults())` to share preferences across a relaunch
+  test.
 - The outgoing-attachment scratch (`PickedMediaFile`, `MediaUploadSourceFiles`) likewise resolves
   to a per-process temporary root under a test run, and `MediaUploadScratch.purge()` — which every
   `bootstrap()` calls — does nothing there, since parallel suites stage into it. Test the purge

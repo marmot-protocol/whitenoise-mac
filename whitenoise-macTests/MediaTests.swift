@@ -4985,9 +4985,6 @@ struct MediaTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func workspaceDisplaysLateMediaDownloadAfterFailedDeleteAllData() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: "whitenoise.mac.activeAccountId")
-        defer { restoreDefault(previousActiveAccount, forKey: "whitenoise.mac.activeAccountId") }
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
 
         let fileManager = FileManager.default
         let root = fileManager.temporaryDirectory
@@ -5098,9 +5095,6 @@ struct MediaTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func mediaDownloadCoalescesAcrossChatSwitchBeforeFirstFetchCompletes() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: "whitenoise.mac.activeAccountId")
-        defer { restoreDefault(previousActiveAccount, forKey: "whitenoise.mac.activeAccountId") }
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
 
         let fileManager = FileManager.default
         let root = fileManager.temporaryDirectory
@@ -5257,9 +5251,6 @@ struct MediaTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func mediaDownloadFinishingAfterDeleteAllDataDoesNotRecreateDiskCache() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: "whitenoise.mac.activeAccountId")
-        defer { restoreDefault(previousActiveAccount, forKey: "whitenoise.mac.activeAccountId") }
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
 
         let fileManager = FileManager.default
         let root = fileManager.temporaryDirectory
@@ -5982,9 +5973,6 @@ struct MediaTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func mediaReferenceResolutionDoesNotConsumeDownloadLimiterSlot() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: "whitenoise.mac.activeAccountId")
-        defer { restoreDefault(previousActiveAccount, forKey: "whitenoise.mac.activeAccountId") }
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
 
         let account = AccountSummaryFfi(
             label: "Desktop Account",
@@ -6088,9 +6076,6 @@ struct MediaTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func cancelledMediaReferenceResolutionAllowsAttachmentRetry() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: "whitenoise.mac.activeAccountId")
-        defer { restoreDefault(previousActiveAccount, forKey: "whitenoise.mac.activeAccountId") }
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
 
         let account = AccountSummaryFfi(
             label: "Desktop Account",
@@ -6248,9 +6233,6 @@ struct MediaTests: WorkspaceTestSupport {
 
     @MainActor
     private func mediaAttachmentDownloadTimeoutReleasesLimiterAfterUnderlyingCallReturnsBody() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: "whitenoise.mac.activeAccountId")
-        defer { restoreDefault(previousActiveAccount, forKey: "whitenoise.mac.activeAccountId") }
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
 
         let account = AccountSummaryFfi(
             label: "Desktop Account",
@@ -6445,9 +6427,6 @@ struct MediaTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func mediaDownloadStateStoresDoNotInvalidateWorkspaceObservationForUnrelatedDownloads() async throws {
-        let previousActiveAccount = UserDefaults.standard.object(forKey: "whitenoise.mac.activeAccountId")
-        defer { restoreDefault(previousActiveAccount, forKey: "whitenoise.mac.activeAccountId") }
-        UserDefaults.standard.set("Desktop Account", forKey: "whitenoise.mac.activeAccountId")
 
         let account = AccountSummaryFfi(
             label: "Desktop Account",

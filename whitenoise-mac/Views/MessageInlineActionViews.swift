@@ -207,7 +207,7 @@ struct MessageEmojiPickerPopover: View {
     var body: some View {
         QuickReactionPicker(
             emojis: workspace.quickReactions, selectedEmojis: selectedEmojis,
-            customEmoji: customEmoji, onPick: onPick)
+            customEmoji: customEmoji, emojiRecentsDefaults: workspace.preferences.defaults, onPick: onPick)
     }
 }
 
@@ -223,6 +223,7 @@ struct QuickReactionPicker: View {
     let selectedEmojis: Set<String>
     /// The conversation's custom emoji, offered in the full picker.
     var customEmoji: CustomEmojiPickerContent?
+    var emojiRecentsDefaults: UserDefaults = .standard
     let onPick: (String) -> Void
 
     var body: some View {
@@ -248,7 +249,7 @@ struct QuickReactionPicker: View {
             .help(L10n.string("More emoji"))
             .accessibilityLabel(L10n.string("More emoji"))
             .popover(isPresented: $isFullPickerPresented, arrowEdge: .bottom) {
-                ChatEmojiPicker(custom: customEmoji) { emoji in
+                ChatEmojiPicker(custom: customEmoji, defaults: emojiRecentsDefaults) { emoji in
                     isFullPickerPresented = false
                     onPick(emoji)
                 }

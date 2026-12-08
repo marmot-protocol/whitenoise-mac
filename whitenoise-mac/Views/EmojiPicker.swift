@@ -205,6 +205,7 @@ struct ChatEmojiPicker: View {
     /// Custom emoji and emoji sets, offered where a pick can send one: a conversation's composer and
     /// reactions. A custom pick reaches `onPick` as its `:shortcode:` token.
     let custom: CustomEmojiPickerContent?
+    let defaults: UserDefaults
     let onPick: (String) -> Void
 
     @StateObject private var model = ChatEmojiPickerModel()
@@ -217,10 +218,12 @@ struct ChatEmojiPicker: View {
     init(
         disabledEmoji: Set<String> = [],
         custom: CustomEmojiPickerContent? = nil,
+        defaults: UserDefaults = .standard,
         onPick: @escaping (String) -> Void
     ) {
         self.disabledEmoji = disabledEmoji
         self.custom = custom
+        self.defaults = defaults
         self.onPick = onPick
     }
 
@@ -246,7 +249,7 @@ struct ChatEmojiPicker: View {
                             disabledEmoji: disabledEmoji,
                             custom: custom,
                             onPickStandard: { emoji in
-                                recentEmoji = ChatEmojiRecents.record(emoji)
+                                recentEmoji = ChatEmojiRecents.record(emoji, defaults: defaults)
                                 onPick(emoji)
                             },
                             onPickCustom: { onPick($0.token) },
@@ -271,7 +274,7 @@ struct ChatEmojiPicker: View {
         }
         .frame(width: 420, height: 430)
         .task {
-            recentEmoji = ChatEmojiRecents.values()
+            recentEmoji = ChatEmojiRecents.values(defaults: defaults)
         }
         .task {
             await custom?.emojiSets?.loadInstalledIfNeeded()

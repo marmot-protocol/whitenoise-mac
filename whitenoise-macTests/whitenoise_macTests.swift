@@ -9,12 +9,12 @@
 //  `AccountTests`, one non-serialised suite per domain, with the fakes and fixtures they share
 //  in `Support/`.
 //
-//  This suite keeps `.serialized`, and keeps two things. First, the tests that cannot run beside
-//  a sibling because they read or write a process-global preference — the selected app language,
-//  the drawing appearance, the notification preview mode — that `UserDefaults.standard` hands to
-//  whatever else is running at the time. Second, the background-listener restarts, which belong
-//  to no one domain: they are about the session's streams coming back, not about the chat list,
-//  the timeline or notifications in particular.
+//  `whitenoise_macTests` keeps `.serialized` only for tests that mutate the process-global
+//  `AppLanguage.cachedLocale` and `L10n.cachedLocalizedBundle` caches (each backed by an isolated
+//  `UserDefaults` domain via `AppLanguage.setDefaults(_:)`, never `UserDefaults.standard`).
+//  Preferences that moved onto injectable `AppPreferencesStore` (such as `notificationPreviewMode`),
+//  pure formatting tests, background-listener restarts, and `MarmotKit0104IntegrationTests` live in
+//  un-serialized suites below.
 //
 
 import AppKit
@@ -34,42 +34,240 @@ import UserNotifications
 
 @Suite(.serialized)
 struct whitenoise_macTests: WorkspaceTestSupport {
+    /// Installs an in-memory `EphemeralUserDefaults` as `AppLanguage`'s active source for the body
+    /// and restores the previous domain on exit, keeping these tests off `UserDefaults.standard`
+    /// and leaving no `.plist` files on disk.
     @MainActor
-    @Test func chatListRelativeTimestampUsesSelectedAppLanguage() async throws {
-        let previousLanguage = UserDefaults.standard.object(forKey: AppLanguage.storageKey)
-        defer { restoreDefault(previousLanguage, forKey: AppLanguage.storageKey) }
-        UserDefaults.standard.set(AppLanguage.spanish.rawValue, forKey: AppLanguage.storageKey)
-        AppLanguage.refreshCachedLocale()
-
-        let messageDate = Date(timeIntervalSince1970: 1_700_000_000)
-        let sameWeekNow = messageDate.addingTimeInterval(86_400)
-        let expected = messageDate.formatted(
-            Date.FormatStyle.dateTime.weekday(.abbreviated)
-                .locale(Locale(identifier: AppLanguage.spanish.rawValue))
-        )
-
-        #expect(DisplayText.relativeTimestamp(for: messageDate, now: sameWeekNow) == expected)
+    private static func withIsolatedAppLanguageDefaults(_ body: (UserDefaults) throws -> Void) throws {
+        let defaults = EphemeralUserDefaults()
+        let previous = AppLanguage.setDefaults(defaults)
+        defer {
+            AppLanguage.setDefaults(previous)
+        }
+        try body(defaults)
     }
 
     @MainActor
-    @Test func messageTimestampUsesSelectedAppLanguage() async throws {
-        let previousLanguage = UserDefaults.standard.object(forKey: AppLanguage.storageKey)
-        defer { restoreDefault(previousLanguage, forKey: AppLanguage.storageKey) }
-        UserDefaults.standard.set(AppLanguage.spanish.rawValue, forKey: AppLanguage.storageKey)
-        AppLanguage.refreshCachedLocale()
+    @Test func chatListRelativeTimestampUsesSelectedAppLanguage() throws {
+        try Self.withIsolatedAppLanguageDefaults { defaults in
+            defaults.set(AppLanguage.spanish.rawValue, forKey: AppLanguage.storageKey)
+            AppLanguage.refreshCachedLocale()
 
-        let messageDate = Date(timeIntervalSince1970: 1_700_000_000)
-        // Message times follow the selected language on the Mac's own 12- or 24-hour clock, so the
-        // expected value puts the system's hour cycle on the Spanish locale.
-        var components = Locale.Components(locale: Locale(identifier: AppLanguage.spanish.rawValue))
-        components.hourCycle = Locale.autoupdatingCurrent.hourCycle
-        let expected = messageDate.formatted(
-            Date.FormatStyle(date: .omitted, time: .shortened).locale(Locale(components: components))
-        )
+            let messageDate = Date(timeIntervalSince1970: 1_700_000_000)
+            let sameWeekNow = messageDate.addingTimeInterval(86_400)
+            let expected = messageDate.formatted(
+                Date.FormatStyle.dateTime.weekday(.abbreviated)
+                    .locale(Locale(identifier: AppLanguage.spanish.rawValue))
+            )
 
-        #expect(DisplayText.messageTimestamp(for: messageDate, now: messageDate) == expected)
+            #expect(DisplayText.relativeTimestamp(for: messageDate, now: sameWeekNow) == expected)
+        }
     }
 
+    @MainActor
+    @Test func messageTimestampUsesSelectedAppLanguage() throws {
+        try Self.withIsolatedAppLanguageDefaults { defaults in
+            defaults.set(AppLanguage.spanish.rawValue, forKey: AppLanguage.storageKey)
+            AppLanguage.refreshCachedLocale()
+
+            let messageDate = Date(timeIntervalSince1970: 1_700_000_000)
+            // Message times follow the selected language on the Mac's own 12- or 24-hour clock, so the
+            // expected value puts the system's hour cycle on the Spanish locale.
+            var components = Locale.Components(locale: Locale(identifier: AppLanguage.spanish.rawValue))
+            components.hourCycle = Locale.autoupdatingCurrent.hourCycle
+            let expected = messageDate.formatted(
+                Date.FormatStyle(date: .omitted, time: .shortened).locale(Locale(components: components))
+            )
+
+            #expect(DisplayText.messageTimestamp(for: messageDate, now: messageDate) == expected)
+        }
+    }
+
+    @MainActor
+    @Test func twelveHourLocaleCacheInvalidatesWithSelectedLanguage() throws {
+        try Self.withIsolatedAppLanguageDefaults { defaults in
+            defaults.set(AppLanguage.spanish.rawValue, forKey: AppLanguage.storageKey)
+            AppLanguage.refreshCachedLocale()
+            let spanish = AppLanguage.currentTwelveHourLocale
+
+            defaults.set(AppLanguage.german.rawValue, forKey: AppLanguage.storageKey)
+            AppLanguage.refreshCachedLocale()
+            let german = AppLanguage.currentTwelveHourLocale
+
+            #expect(spanish.identifier != german.identifier)
+            #expect(Locale.Components(locale: spanish).hourCycle == .oneToTwelve)
+            #expect(Locale.Components(locale: german).hourCycle == .oneToTwelve)
+            #expect(AppLanguage.twelveHourLocale(for: AppLanguage.currentLocale) == german)
+        }
+    }
+
+    @MainActor
+    @Test func longDateTimeTimestampUsesSelectedAppLanguage() throws {
+        try Self.withIsolatedAppLanguageDefaults { defaults in
+            defaults.set(AppLanguage.spanish.rawValue, forKey: AppLanguage.storageKey)
+            AppLanguage.refreshCachedLocale()
+
+            let messageDate = Date(timeIntervalSince1970: 1_700_000_000)
+            let expected = messageDate.formatted(
+                Date.FormatStyle(date: .long, time: .shortened)
+                    .locale(Locale(identifier: AppLanguage.spanish.rawValue))
+            )
+
+            #expect(DisplayText.longDateTimeTimestamp(for: messageDate) == expected)
+        }
+    }
+
+    @MainActor
+    @Test func localizedStringUsesSelectedAppLanguage() throws {
+        try Self.withIsolatedAppLanguageDefaults { defaults in
+            defaults.set(AppLanguage.spanish.rawValue, forKey: AppLanguage.storageKey)
+            AppLanguage.refreshCachedLocale()
+            #expect(L10n.string("Save") == "Guardar")
+        }
+    }
+
+    @MainActor
+    @Test func conversationMetadataSubtitleUsesMemberPluralRules() throws {
+        try Self.withIsolatedAppLanguageDefaults { defaults in
+            defaults.set(AppLanguage.english.rawValue, forKey: AppLanguage.storageKey)
+            AppLanguage.refreshCachedLocale()
+
+            let oneMember = ConversationMetadata(memberCount: 1, disappearingMessageSecs: 0, isSelfAdmin: false)
+            let twoMembers = ConversationMetadata(memberCount: 2, disappearingMessageSecs: 0, isSelfAdmin: false)
+            #expect(oneMember.subtitle == "1 member")
+            #expect(twoMembers.subtitle == "2 members")
+        }
+    }
+
+    @MainActor
+    @Test func memberCountLocalizationUsesSelectedAppLanguage() throws {
+        try Self.withIsolatedAppLanguageDefaults { defaults in
+            defaults.set(AppLanguage.russian.rawValue, forKey: AppLanguage.storageKey)
+            AppLanguage.refreshCachedLocale()
+            #expect(L10n.plural("%lld members", Int64(2)) == "2 участника")
+
+            defaults.set(AppLanguage.turkish.rawValue, forKey: AppLanguage.storageKey)
+            AppLanguage.refreshCachedLocale()
+            #expect(L10n.plural("%lld members", Int64(2)) == "2 üye")
+        }
+    }
+
+    @MainActor
+    @Test func localizedStringBundleCacheInvalidatesOnLanguageChange() throws {
+        // Regression for the residual half of #28 (#117): `L10n.string` caches the
+        // resolved `.lproj` bundle to avoid a per-call filesystem stat + `Bundle`
+        // allocation. The cache must be invalidated by `refreshCachedLocale()` when
+        // the language preference changes, otherwise a stale bundle keeps serving
+        // the previous language. Switch between two non-source languages and assert
+        // each read reflects the current preference.
+        try Self.withIsolatedAppLanguageDefaults { defaults in
+            defaults.set(AppLanguage.spanish.rawValue, forKey: AppLanguage.storageKey)
+            AppLanguage.refreshCachedLocale()
+            // Prime the cache while Spanish is selected.
+            #expect(L10n.string("Save") == "Guardar")
+
+            defaults.set(AppLanguage.german.rawValue, forKey: AppLanguage.storageKey)
+            AppLanguage.refreshCachedLocale()
+            // The cache must have been cleared, so this resolves the German bundle.
+            #expect(L10n.string("Save") == "Speichern")
+
+            // And back again, confirming the cache tracks the preference in both directions.
+            defaults.set(AppLanguage.spanish.rawValue, forKey: AppLanguage.storageKey)
+            AppLanguage.refreshCachedLocale()
+            #expect(L10n.string("Save") == "Guardar")
+        }
+    }
+
+    @MainActor
+    @Test func localizedStringWithExplicitLocaleIgnoresCachedPreference() throws {
+        // `L10n.string(_:locale:)` is what SwiftUI views localize through so the language is
+        // a tracked dependency of their body. It must resolve the locale it is handed, not
+        // the cached preference, and must still be correct when the two agree.
+        try Self.withIsolatedAppLanguageDefaults { defaults in
+            defaults.set(AppLanguage.spanish.rawValue, forKey: AppLanguage.storageKey)
+            AppLanguage.refreshCachedLocale()
+
+            let spanish = Locale(identifier: AppLanguage.spanish.rawValue)
+            let german = Locale(identifier: AppLanguage.german.rawValue)
+            #expect(L10n.string("Save", locale: spanish) == "Guardar")
+            #expect(L10n.string("Save", locale: german) == "Speichern")
+            // An unknown key falls back to itself, like `string(_:)` does.
+            #expect(L10n.string("whitenoise.not.a.key", locale: german) == "whitenoise.not.a.key")
+        }
+    }
+
+    @MainActor
+    @Test func systemLocaleChangeInvalidatesLocalizedStringCacheWhenPreferenceIsSystem() throws {
+        try Self.withIsolatedAppLanguageDefaults { defaults in
+            defaults.removeObject(forKey: AppLanguage.storageKey)
+            AppLanguage.$systemLocaleOverride.withValue(Locale(identifier: AppLanguage.spanish.rawValue)) {
+                AppLanguage.refreshCachedLocale()
+                let state = WorkspaceState(
+                    preferences: AppPreferencesStore(defaults: defaults),
+                    clientFactory: { FakeMarmotRuntime(accounts: []) }
+                )
+                // Prime the system-preference cache while the effective system language is Spanish.
+                #expect(L10n.string("Save") == "Guardar")
+
+                state.refreshSystemLanguageIfNeeded()
+                #expect(state.systemLocaleRefreshRevision == 0)
+
+                AppLanguage.$systemLocaleOverride.withValue(Locale(identifier: AppLanguage.german.rawValue)) {
+                    state.refreshSystemLanguageIfNeeded()
+
+                    #expect(L10n.string("Save") == "Speichern")
+                    #expect(state.systemLocaleRefreshRevision == 1)
+                }
+            }
+        }
+    }
+
+    @MainActor
+    @Test func systemLocaleChangeDoesNotOverrideSelectedAppLanguage() throws {
+        try Self.withIsolatedAppLanguageDefaults { defaults in
+            defaults.set(AppLanguage.spanish.rawValue, forKey: AppLanguage.storageKey)
+            AppLanguage.$systemLocaleOverride.withValue(Locale(identifier: AppLanguage.german.rawValue)) {
+                AppLanguage.refreshCachedLocale()
+                let state = WorkspaceState(
+                    preferences: AppPreferencesStore(defaults: defaults),
+                    clientFactory: { FakeMarmotRuntime(accounts: []) }
+                )
+
+                state.refreshSystemLanguageIfNeeded()
+
+                #expect(state.languagePreference == .spanish)
+                #expect(L10n.string("Save") == "Guardar")
+            }
+        }
+    }
+
+    /// Launching `-uiFixture` through `AppLaunchConfiguration.makeWorkspace()` switches
+    /// `AppLanguage` onto the fixture's throwaway defaults so `L10n.string(_:)` and
+    /// `state.preferredLocale` never inherit a non-English language from the prior app domain,
+    /// and changing the language inside the fixture leaves the prior domain untouched (issue #1029).
+    @MainActor
+    @Test func uiFixtureLaunchDoesNotInheritLanguageFromPriorAppDefaults() throws {
+        try Self.withIsolatedAppLanguageDefaults { priorAppDefaults in
+            priorAppDefaults.set(AppLanguage.spanish.rawValue, forKey: AppLanguage.storageKey)
+            AppLanguage.refreshCachedLocale()
+            #expect(L10n.string("Save") == "Guardar")
+
+            AppLanguage.$systemLocaleOverride.withValue(Locale(identifier: AppLanguage.english.rawValue)) {
+                let state = AppLaunchConfiguration(uiFixtureName: "heavy-chat", isUnitTestHost: false).makeWorkspace()
+
+                #expect(state.languagePreference == .system)
+                #expect(state.preferredLocale.identifier == AppLanguage.english.rawValue)
+                #expect(L10n.string("Save") == "Save")
+
+                state.languagePreference = .german
+                #expect(L10n.string("Save") == "Speichern")
+                #expect(priorAppDefaults.string(forKey: AppLanguage.storageKey) == AppLanguage.spanish.rawValue)
+            }
+        }
+    }
+}
+
+struct TimelineFormattingAndAppearanceTests: WorkspaceTestSupport {
     @MainActor
     @Test func messageTimestampFollowsTheSystemHourCycle() {
         let messageDate = Date(timeIntervalSince1970: 1_700_000_000)
@@ -87,41 +285,6 @@ struct whitenoise_macTests: WorkspaceTestSupport {
                         == messageDate.formatted(timeOnly.locale(Locale(components: expected))))
             }
         }
-    }
-
-    @MainActor
-    @Test func twelveHourLocaleCacheInvalidatesWithSelectedLanguage() {
-        let previousLanguage = UserDefaults.standard.object(forKey: AppLanguage.storageKey)
-        defer { restoreDefault(previousLanguage, forKey: AppLanguage.storageKey) }
-
-        UserDefaults.standard.set(AppLanguage.spanish.rawValue, forKey: AppLanguage.storageKey)
-        AppLanguage.refreshCachedLocale()
-        let spanish = AppLanguage.currentTwelveHourLocale
-
-        UserDefaults.standard.set(AppLanguage.german.rawValue, forKey: AppLanguage.storageKey)
-        AppLanguage.refreshCachedLocale()
-        let german = AppLanguage.currentTwelveHourLocale
-
-        #expect(spanish.identifier != german.identifier)
-        #expect(Locale.Components(locale: spanish).hourCycle == .oneToTwelve)
-        #expect(Locale.Components(locale: german).hourCycle == .oneToTwelve)
-        #expect(AppLanguage.twelveHourLocale(for: AppLanguage.currentLocale) == german)
-    }
-
-    @MainActor
-    @Test func longDateTimeTimestampUsesSelectedAppLanguage() async throws {
-        let previousLanguage = UserDefaults.standard.object(forKey: AppLanguage.storageKey)
-        defer { restoreDefault(previousLanguage, forKey: AppLanguage.storageKey) }
-        UserDefaults.standard.set(AppLanguage.spanish.rawValue, forKey: AppLanguage.storageKey)
-        AppLanguage.refreshCachedLocale()
-
-        let messageDate = Date(timeIntervalSince1970: 1_700_000_000)
-        let expected = messageDate.formatted(
-            Date.FormatStyle(date: .long, time: .shortened)
-                .locale(Locale(identifier: AppLanguage.spanish.rawValue))
-        )
-
-        #expect(DisplayText.longDateTimeTimestamp(for: messageDate) == expected)
     }
 
     @MainActor
@@ -245,16 +408,6 @@ struct whitenoise_macTests: WorkspaceTestSupport {
         )
     }
 
-    @MainActor
-    @Test func localizedStringUsesSelectedAppLanguage() async throws {
-        let previousLanguage = UserDefaults.standard.object(forKey: AppLanguage.storageKey)
-        defer { restoreDefault(previousLanguage, forKey: AppLanguage.storageKey) }
-
-        UserDefaults.standard.set(AppLanguage.spanish.rawValue, forKey: AppLanguage.storageKey)
-        AppLanguage.refreshCachedLocale()
-        #expect(L10n.string("Save") == "Guardar")
-    }
-
     @Test func memberCountLocalizationUsesLocalePluralRules() {
         let russian = Locale(identifier: "ru")
         #expect(L10n.plural("%lld members", Int64(1), locale: russian) == "1 участник")
@@ -262,127 +415,6 @@ struct whitenoise_macTests: WorkspaceTestSupport {
         #expect(L10n.plural("%lld members", Int64(5), locale: russian) == "5 участников")
         #expect(L10n.plural("%lld members", Int64(21), locale: russian) == "21 участник")
         #expect(L10n.plural("%lld members", Int64(2), locale: Locale(identifier: "tr")) == "2 üye")
-    }
-
-    @MainActor
-    @Test func conversationMetadataSubtitleUsesMemberPluralRules() async throws {
-        let previousLanguage = UserDefaults.standard.object(forKey: AppLanguage.storageKey)
-        defer { restoreDefault(previousLanguage, forKey: AppLanguage.storageKey) }
-
-        UserDefaults.standard.set(AppLanguage.english.rawValue, forKey: AppLanguage.storageKey)
-        AppLanguage.refreshCachedLocale()
-
-        let oneMember = ConversationMetadata(memberCount: 1, disappearingMessageSecs: 0, isSelfAdmin: false)
-        let twoMembers = ConversationMetadata(memberCount: 2, disappearingMessageSecs: 0, isSelfAdmin: false)
-        #expect(oneMember.subtitle == "1 member")
-        #expect(twoMembers.subtitle == "2 members")
-    }
-
-    @MainActor
-    @Test func memberCountLocalizationUsesSelectedAppLanguage() async throws {
-        let previousLanguage = UserDefaults.standard.object(forKey: AppLanguage.storageKey)
-        defer { restoreDefault(previousLanguage, forKey: AppLanguage.storageKey) }
-
-        UserDefaults.standard.set(AppLanguage.russian.rawValue, forKey: AppLanguage.storageKey)
-        AppLanguage.refreshCachedLocale()
-        #expect(L10n.plural("%lld members", Int64(2)) == "2 участника")
-
-        UserDefaults.standard.set(AppLanguage.turkish.rawValue, forKey: AppLanguage.storageKey)
-        AppLanguage.refreshCachedLocale()
-        #expect(L10n.plural("%lld members", Int64(2)) == "2 üye")
-    }
-
-    @MainActor
-    @Test func localizedStringBundleCacheInvalidatesOnLanguageChange() async throws {
-        // Regression for the residual half of #28 (#117): `L10n.string` caches the
-        // resolved `.lproj` bundle to avoid a per-call filesystem stat + `Bundle`
-        // allocation. The cache must be invalidated by `refreshCachedLocale()` when
-        // the language preference changes, otherwise a stale bundle keeps serving
-        // the previous language. Switch between two non-source languages and assert
-        // each read reflects the current preference.
-        let previousLanguage = UserDefaults.standard.object(forKey: AppLanguage.storageKey)
-        defer { restoreDefault(previousLanguage, forKey: AppLanguage.storageKey) }
-
-        UserDefaults.standard.set(AppLanguage.spanish.rawValue, forKey: AppLanguage.storageKey)
-        AppLanguage.refreshCachedLocale()
-        // Prime the cache while Spanish is selected.
-        #expect(L10n.string("Save") == "Guardar")
-
-        UserDefaults.standard.set(AppLanguage.german.rawValue, forKey: AppLanguage.storageKey)
-        AppLanguage.refreshCachedLocale()
-        // The cache must have been cleared, so this resolves the German bundle.
-        #expect(L10n.string("Save") == "Speichern")
-
-        // And back again, confirming the cache tracks the preference in both directions.
-        UserDefaults.standard.set(AppLanguage.spanish.rawValue, forKey: AppLanguage.storageKey)
-        AppLanguage.refreshCachedLocale()
-        #expect(L10n.string("Save") == "Guardar")
-    }
-
-    @MainActor
-    @Test func localizedStringWithExplicitLocaleIgnoresCachedPreference() async throws {
-        // `L10n.string(_:locale:)` is what SwiftUI views localize through so the language is
-        // a tracked dependency of their body. It must resolve the locale it is handed, not
-        // the cached preference, and must still be correct when the two agree.
-        let previousLanguage = UserDefaults.standard.object(forKey: AppLanguage.storageKey)
-        defer { restoreDefault(previousLanguage, forKey: AppLanguage.storageKey) }
-
-        UserDefaults.standard.set(AppLanguage.spanish.rawValue, forKey: AppLanguage.storageKey)
-        AppLanguage.refreshCachedLocale()
-
-        let spanish = Locale(identifier: AppLanguage.spanish.rawValue)
-        let german = Locale(identifier: AppLanguage.german.rawValue)
-        #expect(L10n.string("Save", locale: spanish) == "Guardar")
-        #expect(L10n.string("Save", locale: german) == "Speichern")
-        // An unknown key falls back to itself, like `string(_:)` does.
-        #expect(L10n.string("whitenoise.not.a.key", locale: german) == "whitenoise.not.a.key")
-    }
-
-    @MainActor
-    @Test func systemLocaleChangeInvalidatesLocalizedStringCacheWhenPreferenceIsSystem() async throws {
-        let previousLanguage = UserDefaults.standard.object(forKey: AppLanguage.storageKey)
-        defer {
-            restoreDefault(previousLanguage, forKey: AppLanguage.storageKey)
-            AppLanguage.refreshCachedLocale()
-        }
-
-        UserDefaults.standard.removeObject(forKey: AppLanguage.storageKey)
-        AppLanguage.$systemLocaleOverride.withValue(Locale(identifier: AppLanguage.spanish.rawValue)) {
-            AppLanguage.refreshCachedLocale()
-            let state = WorkspaceState(clientFactory: { FakeMarmotRuntime(accounts: []) })
-            // Prime the system-preference cache while the effective system language is Spanish.
-            #expect(L10n.string("Save") == "Guardar")
-
-            state.refreshSystemLanguageIfNeeded()
-            #expect(state.systemLocaleRefreshRevision == 0)
-
-            AppLanguage.$systemLocaleOverride.withValue(Locale(identifier: AppLanguage.german.rawValue)) {
-                state.refreshSystemLanguageIfNeeded()
-
-                #expect(L10n.string("Save") == "Speichern")
-                #expect(state.systemLocaleRefreshRevision == 1)
-            }
-        }
-    }
-
-    @MainActor
-    @Test func systemLocaleChangeDoesNotOverrideSelectedAppLanguage() async throws {
-        let previousLanguage = UserDefaults.standard.object(forKey: AppLanguage.storageKey)
-        defer {
-            restoreDefault(previousLanguage, forKey: AppLanguage.storageKey)
-            AppLanguage.refreshCachedLocale()
-        }
-
-        UserDefaults.standard.set(AppLanguage.spanish.rawValue, forKey: AppLanguage.storageKey)
-        AppLanguage.$systemLocaleOverride.withValue(Locale(identifier: AppLanguage.german.rawValue)) {
-            AppLanguage.refreshCachedLocale()
-            let state = WorkspaceState(clientFactory: { FakeMarmotRuntime(accounts: []) })
-
-            state.refreshSystemLanguageIfNeeded()
-
-            #expect(state.languagePreference == .spanish)
-            #expect(L10n.string("Save") == "Guardar")
-        }
     }
 
     /// The audio player, the download/failed status rows, and the document row draw white content
@@ -429,6 +461,9 @@ struct whitenoise_macTests: WorkspaceTestSupport {
             )
         }
     }
+}
+
+struct BackgroundListenerRestartTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func backgroundListenerFailureRoutesToBackgroundStatusNotLastError() async throws {
@@ -578,15 +613,9 @@ struct whitenoise_macTests: WorkspaceTestSupport {
         // The user-facing per-screen error field must remain untouched.
         #expect(state.lastError == nil)
     }
+}
 
-    // MARK: - Tests that share the process-global notification preview preference
-    //
-    // `notificationPreviewMode` is written straight through to `UserDefaults.standard`, so a test
-    // that sets `.hidden` sets it for every test running beside it, and the `defer` that puts the
-    // old value back lands long after a concurrent reader has already seen the wrong one. These
-    // are the only tests that read or write it, so they stay here, serialised against each other,
-    // rather than in the domain suites their subject matter would otherwise put them in.
-
+struct NotificationPreviewModeTests: WorkspaceTestSupport {
     @MainActor
     @Test func notificationTitlesUseTheTargetedAccountsNickname() async throws {
         let primary = desktopAccount()
@@ -606,18 +635,12 @@ struct whitenoise_macTests: WorkspaceTestSupport {
         let store = ContactNicknameFileStore(directoryURL: directory)
         try store.write([sender: "Mum"], forOwnerAccountIdHex: primary.accountIdHex)
 
-        let previousPreviewMode = UserDefaults.standard.object(forKey: WorkspaceState.notificationPreviewModeKey)
-        defer { restoreDefault(previousPreviewMode, forKey: WorkspaceState.notificationPreviewModeKey) }
-        UserDefaults.standard.set(
-            NotificationPreviewMode.full.rawValue,
-            forKey: WorkspaceState.notificationPreviewModeKey
-        )
-
         let state = WorkspaceState(
             accounts: [AccountItem(summary: primary), AccountItem(summary: secondary)],
             contactNicknameStore: store,
             clientFactory: { FakeMarmotRuntime(accounts: [primary, secondary]) }
         )
+        state.notificationPreviewMode = .full
         state.activeAccountId = primary.label
         state.loadContactNicknames()
 
@@ -702,9 +725,6 @@ struct whitenoise_macTests: WorkspaceTestSupport {
         // Issue #30: notification body must never leak decrypted plaintext when
         // the user opts into sender-only previews. DM => body is generic, group
         // => body is just the sender name; neither contains the message text.
-        let previousMode = UserDefaults.standard.object(forKey: "whitenoise.mac.notificationPreviewMode")
-        defer { restoreDefault(previousMode, forKey: "whitenoise.mac.notificationPreviewMode") }
-
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.notificationSettings = notificationSettings(for: account, localEnabled: true)
@@ -744,7 +764,7 @@ struct whitenoise_macTests: WorkspaceTestSupport {
         #expect(notificationCenter.postedRequests.count == 2)
         let dm = notificationCenter.postedRequests[0]
         #expect(dm.title == "Alice")
-        #expect(dm.body == "New message")
+        #expect(dm.body == L10n.string("New message"))
         #expect(!dm.body.contains("Top secret plaintext."))
 
         let group = notificationCenter.postedRequests[1]
@@ -756,9 +776,6 @@ struct whitenoise_macTests: WorkspaceTestSupport {
     @MainActor
     @Test func fullPreviewNamesMentionedMembersFromTheGroupRoster() async throws {
         // The core's preview text carries a mention as `@npub1…`; the banner names the member.
-        let previousMode = UserDefaults.standard.object(forKey: "whitenoise.mac.notificationPreviewMode")
-        defer { restoreDefault(previousMode, forKey: "whitenoise.mac.notificationPreviewMode") }
-
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.notificationSettings = notificationSettings(for: account, localEnabled: true)
@@ -801,9 +818,6 @@ struct whitenoise_macTests: WorkspaceTestSupport {
     @Test func hiddenPreviewModeRevealsNeitherSenderNorContents() async throws {
         // Issue #30: hidden mode must reveal nothing about who or what — generic
         // title and body for both DMs and groups.
-        let previousMode = UserDefaults.standard.object(forKey: "whitenoise.mac.notificationPreviewMode")
-        defer { restoreDefault(previousMode, forKey: "whitenoise.mac.notificationPreviewMode") }
-
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.notificationSettings = notificationSettings(for: account, localEnabled: true)
@@ -839,7 +853,7 @@ struct whitenoise_macTests: WorkspaceTestSupport {
         #expect(notificationCenter.postedRequests.count == 2)
         for request in notificationCenter.postedRequests {
             #expect(request.title == "White Noise")
-            #expect(request.body == "New message")
+            #expect(request.body == L10n.string("New message"))
             #expect(!request.body.contains("plaintext"))
             #expect(request.title != "Alice")
             #expect(request.title != "Engineering")
@@ -886,10 +900,6 @@ struct whitenoise_macTests: WorkspaceTestSupport {
     @Test func fullPreviewModeIsDefaultAndPreservesLegacyBody() async throws {
         // Backward-compatible default: full previews keep the prior behavior so
         // existing users see no change unless they opt into a stricter mode.
-        let previousMode = UserDefaults.standard.object(forKey: "whitenoise.mac.notificationPreviewMode")
-        UserDefaults.standard.removeObject(forKey: "whitenoise.mac.notificationPreviewMode")
-        defer { restoreDefault(previousMode, forKey: "whitenoise.mac.notificationPreviewMode") }
-
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.notificationSettings = notificationSettings(for: account, localEnabled: true)
@@ -926,7 +936,6 @@ struct whitenoise_macTests: WorkspaceTestSupport {
     }
 }
 
-@Suite(.serialized)
 struct MarmotKit0104IntegrationTests {
     @MainActor
     @Test func legacyMediaOnlyPreviewStillUsesAttachmentFallback() async throws {

@@ -15,7 +15,6 @@ import Testing
 
 @testable import whitenoise_mac
 
-@Suite(.serialized)
 struct ChatListWidthTests {
     @Test func resolveClampsToTheAllowedFullRange() {
         #expect(ChatListWidthPolicy.resolve(proposedWidth: 1_000) == ChatListWidthPolicy.maximumWidth)
@@ -137,8 +136,6 @@ struct ChatListWidthTests {
 
     @MainActor
     @Test func aDragCollapsesTheDrawerAndReleasesTheSidebarSearch() {
-        let restore = ChatListWidthTests.clearStoredWidth()
-        defer { restore() }
         let state = WorkspaceState()
 
         #expect(state.chatListDrawerWidth == ChatListWidthPolicy.defaultWidth)
@@ -163,8 +160,6 @@ struct ChatListWidthTests {
 
     @MainActor
     @Test func settingsFloorsTheRenderedWidthWithoutForgettingACollapsedChatList() {
-        let restore = ChatListWidthTests.clearStoredWidth()
-        defer { restore() }
         let state = WorkspaceState()
         state.resizeChatListDrawer(toProposedWidth: 90)
         #expect(state.chatListWidth == ChatListWidthPolicy.collapsedWidth)
@@ -183,8 +178,6 @@ struct ChatListWidthTests {
 
     @MainActor
     @Test func aPaneWithNoRailFormCannotBeDraggedShut() {
-        let restore = ChatListWidthTests.clearStoredWidth()
-        defer { restore() }
         let state = WorkspaceState()
         state.isNewChatComposerVisible = true
 
@@ -197,14 +190,12 @@ struct ChatListWidthTests {
 
     @MainActor
     @Test func steppingTheDrawerPersistsTheResolvedWidth() {
-        let restore = ChatListWidthTests.clearStoredWidth()
-        defer { restore() }
         let state = WorkspaceState()
 
         state.stepChatListDrawerWidth(.narrower)
         #expect(state.chatListWidth == ChatListWidthPolicy.maximumWidth - ChatListWidthPolicy.stepIncrement)
         #expect(
-            UserDefaults.standard.object(forKey: WorkspaceState.chatListWidthKey) as? Double
+            state.preferences.defaults.object(forKey: WorkspaceState.chatListWidthKey) as? Double
                 == Double(state.chatListWidth)
         )
 
@@ -215,21 +206,5 @@ struct ChatListWidthTests {
 
         state.stepChatListDrawerWidth(.wider)
         #expect(state.chatListWidth == ChatListWidthPolicy.minimumExpandedWidth)
-    }
-
-    /// `WorkspaceState` reads and writes `UserDefaults.standard` for this preference, so a test
-    /// that constructs one has to start from a known state and put the user's own width back.
-    @MainActor
-    private static func clearStoredWidth() -> () -> Void {
-        let defaults = UserDefaults.standard
-        let previous = defaults.object(forKey: WorkspaceState.chatListWidthKey) as? Double
-        defaults.removeObject(forKey: WorkspaceState.chatListWidthKey)
-        return {
-            if let previous {
-                defaults.set(previous, forKey: WorkspaceState.chatListWidthKey)
-            } else {
-                defaults.removeObject(forKey: WorkspaceState.chatListWidthKey)
-            }
-        }
     }
 }

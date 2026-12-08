@@ -115,6 +115,8 @@ final class WorkspaceState {
     }
     @ObservationIgnored var mediaDownloads: [String: MediaDownloadStateStore] = [:]
     @ObservationIgnored let mediaDiskCache: MessageMediaDiskCache
+    /// Single injectable owner of `UserDefaults`-backed app preferences.
+    let preferences: AppPreferencesStore
     @ObservationIgnored var hiddenMessageStore: (any HiddenMessageStoring)?
     @ObservationIgnored var pinnedChatStore: (any PinnedChatStoring)?
     @ObservationIgnored var contactNicknameStore: (any ContactNicknameStoring)?
@@ -252,9 +254,8 @@ final class WorkspaceState {
     /// avatar-only form is floored to the narrowest full width without overwriting the
     /// preference stored here.
     var chatListWidth: CGFloat {
-        didSet {
-            UserDefaults.standard.set(Double(chatListWidth), forKey: Self.chatListWidthKey)
-        }
+        get { preferences.chatListWidth }
+        set { preferences.chatListWidth = newValue }
     }
     var draftText: String {
         get {
@@ -356,11 +357,12 @@ final class WorkspaceState {
     var notificationSettings = NotificationSettingsSnapshot.defaults
     var notificationAuthorizationStatus: LocalNotificationAuthorizationStatus = .notDetermined
     var developerMode: Bool {
-        didSet {
-            UserDefaults.standard.set(developerMode, forKey: Self.developerModeKey)
+        get { preferences.developerMode }
+        set {
+            preferences.developerMode = newValue
             // Technical destinations hang off Developer mode and appear there only while this is
             // on, so turning it off from a second window must not strand their readers.
-            if !developerMode,
+            if !newValue,
                 selection == .settings(.keyPackages) || selection == .settings(.quarantinedGroups)
             {
                 selection = .settings(.developerMode)
@@ -368,35 +370,33 @@ final class WorkspaceState {
         }
     }
     var streamingDebugMode: Bool {
-        didSet {
-            UserDefaults.standard.set(streamingDebugMode, forKey: Self.streamingDebugModeKey)
-        }
+        get { preferences.streamingDebugMode }
+        set { preferences.streamingDebugMode = newValue }
     }
     var streamingDebugEnabled: Bool {
         developerMode && streamingDebugMode
     }
     var appearancePreference: AppearancePreference {
-        didSet {
-            UserDefaults.standard.set(appearancePreference.rawValue, forKey: Self.appearancePreferenceKey)
-        }
+        get { preferences.appearancePreference }
+        set { preferences.appearancePreference = newValue }
     }
     var quickReactions: [String]
     var notificationPreviewMode: NotificationPreviewMode {
-        didSet {
-            UserDefaults.standard.set(notificationPreviewMode.rawValue, forKey: Self.notificationPreviewModeKey)
-        }
+        get { preferences.notificationPreviewMode }
+        set { preferences.notificationPreviewMode = newValue }
     }
     var languagePreference: AppLanguage {
-        didSet {
-            UserDefaults.standard.set(languagePreference.rawValue, forKey: AppLanguage.storageKey)
-            if languagePreference == .system {
-                observedSystemLocaleIdentifier = AppLanguage.currentSystemLocaleIdentifier()
-            }
-            AppLanguage.refreshCachedLocale()
-        }
+        get { preferences.languagePreference }
+        set { preferences.languagePreference = newValue }
     }
-    var observedSystemLocaleIdentifier = AppLanguage.currentSystemLocaleIdentifier()
-    var systemLocaleRefreshRevision = 0
+    var observedSystemLocaleIdentifier: String {
+        get { preferences.observedSystemLocaleIdentifier }
+        set { preferences.observedSystemLocaleIdentifier = newValue }
+    }
+    var systemLocaleRefreshRevision: Int {
+        get { preferences.systemLocaleRefreshRevision }
+        set { preferences.systemLocaleRefreshRevision = newValue }
+    }
     var isLoadingSettings = false
     var isSavingProfile = false
     var isRemovingAccount = false
@@ -848,12 +848,12 @@ final class WorkspaceState {
     /// from the Rust store. Incomplete lookups ignore the TTL and re-resolve every pass.
     static let peerProfileCacheTTL: TimeInterval = 300
 
-    static let activeAccountKey = "whitenoise.mac.activeAccountId"
-    static let developerModeKey = "whitenoise.mac.developerMode"
-    static let streamingDebugModeKey = "whitenoise.mac.streamingDebugMode"
-    static let appearancePreferenceKey = "whitenoise.mac.appearancePreference"
-    static let notificationPreviewModeKey = "whitenoise.mac.notificationPreviewMode"
-    static let chatListWidthKey = "whitenoise.mac.chatListWidth"
+    static let activeAccountKey = AppPreferencesStore.Key.activeAccount
+    static let developerModeKey = AppPreferencesStore.Key.developerMode
+    static let streamingDebugModeKey = AppPreferencesStore.Key.streamingDebugMode
+    static let appearancePreferenceKey = AppPreferencesStore.Key.appearancePreference
+    static let notificationPreviewModeKey = AppPreferencesStore.Key.notificationPreviewMode
+    static let chatListWidthKey = AppPreferencesStore.Key.chatListWidth
     static let deliveredNotificationKeyLimit = 256
     /// Upper bound on the materialized live window, matching the runtime's
     /// `TIMELINE_WINDOW_LIMIT`. Live projection deltas grow the window up to this cap
@@ -1065,6 +1065,7 @@ final class WorkspaceState {
             await WorkspaceState.requestSystemMicrophoneAccess()
         },
         mediaDiskCache: MessageMediaDiskCache = .shared,
+        preferences: AppPreferencesStore? = nil,
         hiddenMessageStore: (any HiddenMessageStoring)? = nil,
         pinnedChatStore: (any PinnedChatStoring)? = nil,
         contactNicknameStore: (any ContactNicknameStoring)? = nil,
@@ -1099,40 +1100,32 @@ final class WorkspaceState {
         self.nowProvider = nowProvider
         self.microphoneAccessProvider = microphoneAccessProvider
         self.mediaDiskCache = mediaDiskCache
+        let resolvedPreferences = preferences ?? AppPreferencesStore.makeDefaultForCurrentProcess()
+        self.preferences = resolvedPreferences
         self.hiddenMessageStore = hiddenMessageStore
         self.pinnedChatStore = pinnedChatStore
         self.contactNicknameStore = contactNicknameStore
         self.directPeerMemoryStore = directPeerMemoryStore
         let resolvedChatRestorationStore =
-            chatRestorationStore ?? UserDefaultsChatRestorationStore()
+            chatRestorationStore ?? UserDefaultsChatRestorationStore(defaults: resolvedPreferences.defaults)
         self.chatRestorationStore = resolvedChatRestorationStore
         self.restoreLastSelectedChat = resolvedChatRestorationStore.isEnabled
         let resolvedQuickReactionStore =
-            quickReactionStore ?? UserDefaultsQuickReactionStore()
+            quickReactionStore ?? UserDefaultsQuickReactionStore(defaults: resolvedPreferences.defaults)
         self.quickReactionStore = resolvedQuickReactionStore
         self.quickReactions = QuickReactionSet.normalized(resolvedQuickReactionStore.load())
         self.mediaDownloadDestinationStore =
-            mediaDownloadDestinationStore ?? UserDefaultsMediaDownloadDestinationStore()
+            mediaDownloadDestinationStore
+            ?? UserDefaultsMediaDownloadDestinationStore(defaults: resolvedPreferences.defaults)
         self.clientFactory = clientFactory
         self.connectivityWatcher = ConnectivityWatcher(
             interfaceMonitor: networkInterfaceMonitor,
             probe: relayHostProbe,
             policy: connectivityPolicy
         )
-        self.developerMode = UserDefaults.standard.bool(forKey: Self.developerModeKey)
-        self.streamingDebugMode = UserDefaults.standard.bool(forKey: Self.streamingDebugModeKey)
-        self.chatListWidth = ChatListWidthPolicy.restored(
-            storedWidth: UserDefaults.standard.object(forKey: Self.chatListWidthKey) as? Double
-        )
-        let storedAppearance = UserDefaults.standard.string(forKey: Self.appearancePreferenceKey)
-        self.appearancePreference = storedAppearance.flatMap(AppearancePreference.init(rawValue:)) ?? .system
-        let storedPreviewMode = UserDefaults.standard.string(forKey: Self.notificationPreviewModeKey)
-        self.notificationPreviewMode = storedPreviewMode.flatMap(NotificationPreviewMode.init(rawValue:)) ?? .full
-        let storedLanguage = UserDefaults.standard.string(forKey: AppLanguage.storageKey)
-        self.languagePreference = AppLanguage.resolved(rawValue: storedLanguage)
         rebuildChatIndexes()
         self.activeAccountId =
-            UserDefaults.standard.string(forKey: Self.activeAccountKey)
+            resolvedPreferences.savedActiveAccountId
             ?? accounts.first?.id
         if let firstChat = activeChats.first {
             self.selection = .chat(firstChat.id)
@@ -1173,6 +1166,7 @@ final class WorkspaceState {
                 AccountItem.samples[2].id: [ChatItem.samples[2]],
             ],
             messagesByChat: MessageItem.samples,
+            preferences: AppPreferencesStore.makeEphemeral(),
             clientFactory: { throw PreviewRuntimeError() }
         )
         state.activeAccountId = AccountItem.samples[0].id
@@ -1609,35 +1603,15 @@ final class WorkspaceState {
     }
 
     var preferredColorScheme: ColorScheme? {
-        switch appearancePreference {
-        case .system:
-            nil
-        case .light:
-            .light
-        case .dark:
-            .dark
-        }
+        preferences.preferredColorScheme
     }
 
     var preferredLocale: Locale {
-        if let locale = languagePreference.locale {
-            return locale
-        }
-        _ = systemLocaleRefreshRevision
-        return AppLanguage.currentLocale
+        preferences.preferredLocale
     }
 
     func refreshSystemLanguageIfNeeded() {
-        guard languagePreference == .system else { return }
-        let systemLocaleIdentifier = AppLanguage.currentSystemLocaleIdentifier()
-        guard systemLocaleIdentifier != observedSystemLocaleIdentifier else { return }
-
-        observedSystemLocaleIdentifier = systemLocaleIdentifier
-        AppLanguage.refreshCachedLocale()
-        // `preferredLocale` reads this revision so SwiftUI has a concrete
-        // observable mutation to re-render against after the system language
-        // changes without rewriting the stored in-app language preference.
-        systemLocaleRefreshRevision += 1
+        preferences.refreshSystemLanguageIfNeeded()
     }
 
     func groupDetailsSnapshot(

@@ -137,7 +137,7 @@ struct MessageBubble: View {
             // A sticker stands alone, above any caption or quote that came with it.
             if let sticker = message.sticker, let stickers = conversationModel.stickers {
                 MessageStickerView(
-                    library: stickers, loadingPreference: .shared, sticker: sticker,
+                    library: stickers, loadingPreference: workspace.preferences.stickerLoading, sticker: sticker,
                     isOutgoing: message.isOutgoing
                 )
                 .padding(.horizontal, 4)
@@ -479,6 +479,7 @@ struct MessageBubble: View {
             },
             quickReactions: workspace.quickReactions,
             customEmoji: .conversation(conversationModel),
+            emojiRecentsDefaults: workspace.preferences.defaults,
             // The popover resolves the pick against its complete list; the bubble only confirms
             // and sends it, so a selected emoji is taken back rather than re-sent as a no-op.
             react: message.canReact ? { pick in handleReactionPick(pick, completeRead: reactionDetailsModel) } : nil
@@ -648,6 +649,7 @@ struct MessageBubble: View {
                     collapsedBody: collapsedBody,
                     linkPreviewURL: linkPreviewURL,
                     nostrEventReference: nostrEventReference,
+                    remoteGIFLoadingPreference: workspace.preferences.remoteGIFLoading,
                     showsInlineMetadata: showsInlineMetadata,
                     showsReservedMetadataRow: showsReservedMetadataRow,
                     showsBubbleMetadata: showsBubbleMetadata,
@@ -760,14 +762,14 @@ struct MessageBubble: View {
 
     /// The first fetchable link in the message, while "Show Link Previews" is on.
     private var linkPreviewURL: URL? {
-        guard !message.isDeleted, LinkPreviewPreference.shared.showsPreviews else { return nil }
+        guard !message.isDeleted, workspace.preferences.linkPreview.showsPreviews else { return nil }
         return LinkPreviewMetadata.previewURL(in: message.contentMarkdown)
     }
 
     /// The first public Nostr event the message links, while "Show Link Previews" is on: loading
     /// it asks relays the sender chose, the same cost a web preview has.
     private var nostrEventReference: String? {
-        guard !message.isDeleted, LinkPreviewPreference.shared.showsPreviews else { return nil }
+        guard !message.isDeleted, workspace.preferences.linkPreview.showsPreviews else { return nil }
         return NostrEventPreview.previewReference(in: message.contentMarkdown)
     }
 

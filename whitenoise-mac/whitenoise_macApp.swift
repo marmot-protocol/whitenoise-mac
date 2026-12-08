@@ -252,6 +252,7 @@ struct whitenoise_macApp: App {
             account: workspace.activeAccount,
             runtime: workspace.client,
             connectivityAvailable: !workspace.isOffline,
+            preferences: workspace.preferences,
             relayListsDidChange: { [weak workspace] in
                 guard let workspace, let accountID = activatingAccountID else { return }
                 workspace.peerProfileLookupRelaysByAccountId[accountID] = nil

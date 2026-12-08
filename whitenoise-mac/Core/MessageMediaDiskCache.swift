@@ -222,14 +222,7 @@ nonisolated final class MessageMediaDiskCache: @unchecked Sendable {
         /// payload used to leave an encrypted record in the installed app's cache —
         /// where a later run would read it back and pass, or fail, for reasons that had
         /// nothing to do with the test.
-        static let shared = isRunningUnderTest ? testProcessScoped() : MessageMediaDiskCache()
-
-        /// XCTest is only linked into the host process when the host is running tests,
-        /// so its presence is the signal. Swift Testing runs inside that same host here.
-        private static var isRunningUnderTest: Bool {
-            NSClassFromString("XCTestCase") != nil
-                || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
-        }
+        static let shared = AppLaunchConfiguration.isRunningUnderTest ? testProcessScoped() : MessageMediaDiskCache()
 
         /// A cache scoped to this test process: a fresh temporary directory that no
         /// later run can name, and a fixed in-memory key so nothing prompts for
