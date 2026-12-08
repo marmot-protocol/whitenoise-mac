@@ -119,6 +119,8 @@ struct ConversationMessageRow: View {
             timestampLocale: timestampLocale,
             cluster: cluster,
             isBodyExpanded: isBodyExpanded,
+            onCopyText: { workspace.copyText($0) },
+            onReportError: { workspace.reportUserActionError($0) },
             onOpenImageGallery: onOpenImageGallery,
             onNavigateToMessage: onNavigateToMessage
         )
@@ -126,7 +128,6 @@ struct ConversationMessageRow: View {
 }
 
 private struct ConversationMessageRowContent: View {
-    @Environment(WorkspaceState.self) private var workspace
     let message: MessageItem
     let safetyModel: GroupSafetyViewModel
     let conversationModel: ConversationViewModel
@@ -137,6 +138,8 @@ private struct ConversationMessageRowContent: View {
     let timestampLocale: Locale
     let cluster: MessageClusterPosition
     let isBodyExpanded: Bool
+    let onCopyText: (String) -> Void
+    let onReportError: (String) -> Void
     let onOpenImageGallery: (MessageImageGalleryPresentation) -> Void
     let onNavigateToMessage: (String) -> Void
 
@@ -149,7 +152,7 @@ private struct ConversationMessageRowContent: View {
                 actions: conversationModel.agents.actions(
                     memberCount: conversationModel.snapshot?.header.memberCount,
                     isDirect: isDirect,
-                    copyText: { workspace.copyText($0) }
+                    copyText: onCopyText
                 )
             )
         } else if message.presentation.isChatBubble {
@@ -189,7 +192,7 @@ private struct ConversationMessageRowContent: View {
                     isOutgoing: message.isOutgoing,
                     senderName: showsSenderName ? message.senderName : nil,
                     timeLabel: message.timeLabel(at: timestampReferenceDate, locale: timestampLocale),
-                    onCopyJSON: { [workspace] json in workspace.copyText(json) }
+                    onCopyJSON: onCopyText
                 )
                 if showsDebugMetadata {
                     MessageDebugMetadataView(message: message, isOutgoing: message.isOutgoing)
@@ -218,12 +221,12 @@ private struct ConversationMessageRowContent: View {
     }
 
     private func vote(for poll: MessagePoll) -> (String) -> Void {
-        { [workspace, conversationModel, message] optionId in
+        { [conversationModel, message, onReportError] optionId in
             Task {
                 do {
                     try await conversationModel.votePoll(option: optionId, messageIdHex: message.id, poll: poll)
                 } catch {
-                    workspace.reportUserActionError(
+                    onReportError(
                         "\(L10n.string("Vote failed")): \(UserFacingError.message(for: error))"
                     )
                 }

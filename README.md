@@ -54,7 +54,7 @@ cryptographic and protocol heavy lifting lives in the Rust core surfaced via
 │   ├── whitenoise_macApp.swift  @main entry; single `Window` scene
 │   ├── ContentView.swift        Root view
 │   ├── Core/                    App services & the bridge to MarmotKit
-│   ├── Models/                  View models / data types (MessengerModels.swift)
+│   ├── Models/                  Domain models (ChatModels.swift, MessageItem.swift, …)
 │   ├── Views/                   SwiftUI views (MessengerShellView.swift)
 │   ├── Assets.xcassets          Colors, accent color, image assets
 │   ├── AppIcon.icon             App icon source

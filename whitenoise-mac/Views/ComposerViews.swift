@@ -1308,7 +1308,7 @@ struct VoiceMessageDraftComposerView: View {
     /// Identifies the preparation currently allowed to install a player. A bare `Bool` cannot
     /// tell two overlapping preparations apart, so a take that finished late could pass the
     /// guard opened by a newer take and play the wrong recording. Matches the transcript row's
-    /// player in `MessageMediaViews`.
+    /// player in `MessageAudioAttachmentViews`.
     @State private var playbackPreparationID: UUID?
     @State private var playbackProgress: CGFloat = 0
     @State private var elapsedSeconds: Double = 0

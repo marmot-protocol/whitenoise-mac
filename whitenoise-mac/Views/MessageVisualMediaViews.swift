@@ -1,4 +1,3 @@
-import AppKit
 import MarmotKit
 import SwiftUI
 
@@ -442,3 +441,16 @@ struct MessageMediaAttachmentView: View {
         download.detailText(fallbackMediaType: attachment.mediaType, fallbackFileName: attachment.fileName)
     }
 }
+
+#if DEBUG
+    #Preview("Visual media placeholder") {
+        HStack(spacing: 12) {
+            MessageVisualMediaPlaceholder(systemImage: "photo", isLoading: true)
+                .frame(width: 120, height: 120)
+            MessageVisualMediaPlaceholder(systemImage: "arrow.clockwise", isLoading: false)
+                .frame(width: 120, height: 120)
+        }
+        .padding()
+        .background(WNColor.backgroundPrimary)
+    }
+#endif

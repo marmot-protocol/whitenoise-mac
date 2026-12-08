@@ -320,3 +320,30 @@ private extension View {
         }
     }
 }
+
+#if DEBUG
+    #Preview("Bubble compact metadata") {
+        let sample = MessageItem.samples["chat-design"]![1]
+        VStack(alignment: .trailing, spacing: 8) {
+            MessageBubbleCompactMetadata(
+                message: sample,
+                bubblePolarity: MessageBubblePolarity(isOutgoing: true),
+                showsClusterFooter: true,
+                footerIndicator: .delivered,
+                deliveryMarkerHelp: "",
+                showsFailureNotice: false,
+                retentionCountdown: nil,
+                showsFooterTime: true,
+                showsEditedLabel: true,
+                timestampReferenceDate: sample.sentAt,
+                timestampLocale: Locale(identifier: "en_US"),
+                onBubble: true
+            ) {}
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background { BubbleBackground(polarity: MessageBubblePolarity(isOutgoing: true)) }
+        }
+        .padding()
+        .background(WNColor.backgroundPrimary)
+    }
+#endif

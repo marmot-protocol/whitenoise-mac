@@ -2,7 +2,6 @@ import AVFoundation
 import AVKit
 import MarmotKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 enum MessageVideoAttachmentPlayerAccessibility {
     static func label(isPreparingPlayback: Bool, didFail: Bool) -> String {
@@ -292,3 +291,15 @@ enum MessageMediaPlaybackFileStore {
         MediaPlaybackTempStore.remove(at: url)
     }
 }
+
+#if DEBUG
+    #Preview("Video playback placeholder") {
+        HStack(spacing: 12) {
+            MessageVideoPlaybackPlaceholder(fileName: "clip.mp4", didFail: false, isLoading: false, sideLength: 160)
+            MessageVideoPlaybackPlaceholder(fileName: "clip.mp4", didFail: false, isLoading: true, sideLength: 160)
+            MessageVideoPlaybackPlaceholder(fileName: "clip.mp4", didFail: true, isLoading: false, sideLength: 160)
+        }
+        .padding()
+        .background(WNColor.backgroundPrimary)
+    }
+#endif
