@@ -272,7 +272,11 @@ extension WorkspaceState {
         let prunedGroupIds = Set(pruned.map(\.groupIdHex))
         for groupIdHex in prunedGroupIds {
             clearMediaReferenceResolutionCache(forAccountId: accountId, groupIdHex: groupIdHex)
-            messageTimelineStores[groupIdHex]?.clear()
+            // Leave the open chat's timeline store alone: its active ConversationViewModel owns
+            // its window replacement and may already have applied the post-sweep snapshot.
+            if selectedChat?.id != groupIdHex {
+                messageTimelineStores[groupIdHex]?.clear()
+            }
         }
 
         // The host cache is keyed by attachment references rather than MDK's returned

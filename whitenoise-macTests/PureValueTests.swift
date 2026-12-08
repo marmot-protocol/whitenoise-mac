@@ -19,6 +19,19 @@ import UserNotifications
 
 @Suite(.serialized)
 struct PureValueTests {
+    @Test func missingRelayListKindDisplayLabelMatchesRelayRoleVocabulary() {
+        #expect(MissingRelayListKindFfi.nip65.displayLabel == RelayRole.profile.label)
+        #expect(MissingRelayListKindFfi.inbox.displayLabel == RelayRole.inbox.label)
+    }
+
+    @Test func profileDraftFallbackInitSetsDisplayNameOnly() {
+        let draft = ProfileDraft(fallbackName: "Fallback")
+        #expect(draft.displayName == "Fallback")
+        #expect(draft.name.isEmpty)
+        #expect(draft.about.isEmpty)
+        #expect(draft.picture.isEmpty)
+    }
+
     @MainActor
     @Test func senderIdentityShowsOnlyOnIncomingGroupMessages() throws {
         // A DM has one possible sender, so naming them above every bubble is noise; a group needs

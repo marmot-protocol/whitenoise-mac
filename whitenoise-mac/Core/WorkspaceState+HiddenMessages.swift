@@ -97,8 +97,7 @@ extension WorkspaceState {
     }
 
     /// Drop locally-hidden messages from a full window replacement (initial load, pagination,
-    /// runtime re-window). Paired with `partitionHiddenMessages` on the incremental path so a hide
-    /// survives every projection route, chat switch, and cold start.
+    /// runtime re-window), so a hide survives every projection route, chat switch, and cold start.
     func filterHiddenMessages(_ messages: [MessageItem], groupIdHex: String) -> [MessageItem] {
         guard let activeAccountId else { return messages }
         let hidden = hiddenMessageIds(accountId: activeAccountId, groupIdHex: groupIdHex)
@@ -133,21 +132,5 @@ extension WorkspaceState {
                 "Failed to clear hidden-message state: \(error.localizedDescription, privacy: .public)"
             )
         }
-    }
-
-    /// Split a projection batch for `groupIdHex` against the hidden set: hidden ids are removed
-    /// from `upserts` and folded into `removals`, so a locally-hidden message stays gone across
-    /// reprojection and cold start without any network round-trip.
-    func partitionHiddenMessages(
-        upserts: [MessageItem],
-        removals: Set<String>,
-        groupIdHex: String
-    ) -> (upserts: [MessageItem], removals: Set<String>) {
-        guard let activeAccountId else { return (upserts, removals) }
-        let hidden = hiddenMessageIds(accountId: activeAccountId, groupIdHex: groupIdHex)
-        guard !hidden.isEmpty else { return (upserts, removals) }
-        let visibleUpserts = upserts.filter { !hidden.contains($0.id) }
-        let hiddenInBatch = upserts.filter { hidden.contains($0.id) }.map(\.id)
-        return (visibleUpserts, removals.union(hiddenInBatch))
     }
 }

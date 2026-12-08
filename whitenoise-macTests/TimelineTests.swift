@@ -10369,4 +10369,394 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.forwardingMessageIds.isEmpty)
         #expect(state.lastError == nil)
     }
+
+    @MainActor
+    @Test func messageSelectionInfoAndCancelReplyTrackBubbleTargets() throws {
+        let state = WorkspaceState.preview()
+        let first = MessageItem(
+            id: "bubble-1",
+            senderName: "Alice",
+            body: "First",
+            sentAt: Date(timeIntervalSince1970: 10),
+            isOutgoing: false
+        )
+        let second = MessageItem(
+            id: "bubble-2",
+            senderName: "Bob",
+            body: "Second",
+            sentAt: Date(timeIntervalSince1970: 20),
+            isOutgoing: true
+        )
+        let system = MessageItem(
+            id: "sys-1",
+            senderName: "",
+            body: "Alice joined",
+            sentAt: Date(timeIntervalSince1970: 30),
+            isOutgoing: false,
+            presentation: .groupSystem
+        )
+
+        state.beginMessageSelection(system)
+        #expect(!state.isTimelineSelectionMode)
+
+        state.beginMessageSelection(first)
+        #expect(state.isTimelineSelectionMode)
+        #expect(state.selectedTimelineMessageIds == [first.id])
+
+        state.toggleMessageSelection(system)
+        #expect(state.selectedTimelineMessageIds == [first.id])
+
+        state.toggleMessageSelection(second)
+        #expect(state.selectedTimelineMessageIds == [first.id, second.id])
+
+        state.toggleMessageSelection(first)
+        #expect(state.selectedTimelineMessageIds == [second.id])
+
+        state.toggleMessageSelection(second)
+        #expect(!state.isTimelineSelectionMode)
+
+        state.showMessageInfo(first)
+        #expect(state.messageInfoTarget?.id == first.id)
+
+        state.startReply(to: first)
+        #expect(state.replyDraftContext?.targetMessageId == first.id)
+        state.cancelReply()
+        #expect(state.replyDraftContext == nil)
+    }
+
+    @MainActor
+    @Test func messageDeletionScopeExplanationReflectsCapabilityAndOwnership() {
+        let state = WorkspaceState.preview()
+        let ownMessage = MessageItem(
+            id: "own-msg",
+            senderName: "Me",
+            body: "Mine",
+            sentAt: Date(timeIntervalSince1970: 10),
+            isOutgoing: true
+        )
+        let peerMessage = MessageItem(
+            id: "peer-msg",
+            senderName: "Alice",
+            body: "Hers",
+            sentAt: Date(timeIntervalSince1970: 20),
+            isOutgoing: false
+        )
+
+        let peerNonAdminTarget = MessageDeletionTarget(
+            message: peerMessage,
+            accountId: "acct",
+            accountRef: "acct",
+            groupIdHex: "g1",
+            isDirectConversation: false,
+            isSelfGroupAdmin: false
+        )
+        let ownTarget = MessageDeletionTarget(
+            message: ownMessage,
+            accountId: "acct",
+            accountRef: "acct",
+            groupIdHex: "g1",
+            isDirectConversation: false,
+            isSelfGroupAdmin: false
+        )
+        let peerAdminTarget = MessageDeletionTarget(
+            message: peerMessage,
+            accountId: "acct",
+            accountRef: "acct",
+            groupIdHex: "g1",
+            isDirectConversation: false,
+            isSelfGroupAdmin: true
+        )
+
+        #expect(
+            state.messageDeletionScopeExplanation(peerNonAdminTarget)
+                == L10n.string("This message will be hidden on this device only.")
+        )
+        #expect(
+            state.messageDeletionScopeExplanation(ownTarget)
+                == L10n.string("Remove this message for everyone, or hide it just for you.")
+        )
+        #expect(
+            state.messageDeletionScopeExplanation(peerAdminTarget)
+                == L10n.string("Remove this message for everyone in the group, or hide it just for you.")
+        )
+    }
+
+    @MainActor
+    @Test func deletingMessageClearsActiveReplyAndRestoresPreservedEditDraft() throws {
+        let state = WorkspaceState.preview()
+        let chat = try #require(state.selectedChat)
+        let replyTarget = MessageItem(
+            id: "reply-target",
+            groupIdHex: chat.id,
+            senderName: "Alice",
+            body: "Reply to me",
+            sentAt: Date(timeIntervalSince1970: 10),
+            isOutgoing: false
+        )
+        let editableMessage = MessageItem(
+            id: "edit-target",
+            groupIdHex: chat.id,
+            senderName: "Me",
+            body: "Original text",
+            sentAt: Date(timeIntervalSince1970: 20),
+            isOutgoing: true
+        )
+
+        state.startReply(to: replyTarget)
+        #expect(state.replyDraftContext?.targetMessageId == replyTarget.id)
+        state.deleteForMe(replyTarget)
+        #expect(state.replyDraftContext == nil)
+
+        state.draftText = "Unfinished note"
+        state.startEditingMessage(editableMessage)
+        #expect(state.editingMessageContext?.targetMessageId == editableMessage.id)
+        #expect(state.draftText == "Original text")
+
+        state.deleteForMe(editableMessage)
+        #expect(state.editingMessageContext == nil)
+        #expect(state.draftText == "Unfinished note")
+    }
+
+    @MainActor
+    @Test func timelineStoreReordersExistingMessageWhenSortKeyChanges() {
+        let store = MessageTimelineStore()
+        let first = MessageItem(
+            id: "m1",
+            senderName: "Alice",
+            body: "First",
+            sentAt: Date(timeIntervalSince1970: 100),
+            timelineAt: 100,
+            isOutgoing: false
+        )
+        let second = MessageItem(
+            id: "m2",
+            senderName: "Bob",
+            body: "Second",
+            sentAt: Date(timeIntervalSince1970: 200),
+            timelineAt: 200,
+            isOutgoing: false
+        )
+        store.replace(with: [first, second])
+        #expect(store.messageIDs == ["m1", "m2"])
+
+        let movedFirst = MessageItem(
+            id: "m1",
+            senderName: "Alice",
+            body: "First (re-ordered)",
+            sentAt: Date(timeIntervalSince1970: 300),
+            timelineAt: 300,
+            isOutgoing: false
+        )
+        let result = store.applyProjection(
+            upserts: [movedFirst],
+            removals: [],
+            editMutations: [],
+            anchoredToNewest: true,
+            windowLimit: 50
+        )
+        #expect(result.didChange)
+        #expect(store.messageIDs == ["m2", "m1"])
+        #expect(store.lookup["m1"]?.body == "First (re-ordered)")
+    }
+
+    @MainActor
+    @Test func refreshTimelineDisplayItemsUpdatesDayDividerForNewReferenceDateAndLocale() throws {
+        // 2023-11-14 22:13:20 UTC — a date whose formatted month name differs between English and French.
+        let baseDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let nextWeek = baseDate.addingTimeInterval(7 * 86_400)
+        let message = MessageItem(
+            id: "day-msg",
+            senderName: "Alice",
+            body: "Hello",
+            sentAt: baseDate,
+            timelineAt: UInt64(baseDate.timeIntervalSince1970),
+            isOutgoing: false
+        )
+        let account = AccountItem.samples[0]
+        let chat = ChatItem.samples[0]
+        let state = WorkspaceState(
+            accounts: [account],
+            chatsByAccount: [account.id: [chat]],
+            messagesByChat: [chat.id: [message]]
+        )
+        state.activeAccountId = account.id
+        state.selection = .chat(chat.id)
+
+        // Same-day reference date renders a relative "Today" label; advancing referenceDate replaces it.
+        state.refreshTimelineDisplayItems(referenceDate: baseDate, locale: Locale(identifier: "en_US"))
+        let sameDayLabel = try #require(state.selectedTimelineDisplayItems.first?.dayLabel)
+
+        state.refreshTimelineDisplayItems(referenceDate: nextWeek, locale: Locale(identifier: "en_US"))
+        let englishDateLabel = try #require(state.selectedTimelineDisplayItems.first?.dayLabel)
+        #expect(englishDateLabel != sameDayLabel)
+
+        // Keeping referenceDate fixed while switching only the locale re-formats the day divider.
+        state.refreshTimelineDisplayItems(referenceDate: nextWeek, locale: Locale(identifier: "fr_FR"))
+        let frenchDateLabel = try #require(state.selectedTimelineDisplayItems.first?.dayLabel)
+        #expect(frenchDateLabel != englishDateLabel)
+        #expect(
+            frenchDateLabel
+                == DisplayText.timelineDayLabel(
+                    for: baseDate,
+                    now: nextWeek,
+                    calendar: .autoupdatingCurrent,
+                    locale: Locale(identifier: "fr_FR")
+                )
+        )
+    }
+
+    @MainActor
+    @Test func selectedTimelineContainsMessageTracksMaterializedStoreMembership() throws {
+        let state = WorkspaceState.preview()
+        let firstMessage = try #require(state.selectedMessages.first)
+        #expect(state.selectedTimelineContainsMessage(firstMessage.id))
+        #expect(!state.selectedTimelineContainsMessage("does-not-exist"))
+    }
+
+    @MainActor
+    @Test func sweepExpiredRetentionClearsUnselectedPrunedTimelinePreservesSelectedAndPurgesMediaCache() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        var selectedGroup = messageGroup()
+        selectedGroup.groupIdHex = "group"
+        var unselectedGroup = messageGroup()
+        unselectedGroup.groupIdHex = "other-group"
+        runtime.installGroups([selectedGroup, unselectedGroup])
+        let cache = MessageMediaDiskCache.makeIsolated()
+        let state = WorkspaceState(mediaDiskCache: cache, clientFactory: { runtime })
+        await state.bootstrap()
+        let activeAccount = try #require(state.activeAccount)
+        let selectedChat = try #require(state.activeChats.first(where: { $0.id == "group" }))
+        state.selectChat(selectedChat)
+
+        let survivingSelected = MessageItem(
+            id: "surviving-selected",
+            groupIdHex: "group",
+            senderName: "Alice",
+            body: "Still in open chat",
+            sentAt: Date(timeIntervalSince1970: 100),
+            timelineAt: 100,
+            isOutgoing: false
+        )
+        let prunedUnselected = MessageItem(
+            id: "pruned-unselected",
+            groupIdHex: "other-group",
+            senderName: "Alice",
+            body: "Secret photo",
+            sentAt: Date(timeIntervalSince1970: 100),
+            timelineAt: 100,
+            isOutgoing: false
+        )
+        state.ensureMessageTimelineStore(for: "group").replace(with: [survivingSelected])
+        state.ensureMessageTimelineStore(for: "other-group").replace(with: [prunedUnselected])
+
+        let plaintext = Data("decrypted-bytes".utf8)
+        let key = MessageMediaDiskCacheKey(
+            accountId: activeAccount.id,
+            groupIdHex: "other-group",
+            reference: MediaAttachmentReferenceFfi(
+                locators: [],
+                ciphertextSha256: String(repeating: "ab", count: 32),
+                plaintextSha256: MessageMediaDiskCacheKey.plaintextDigest(for: plaintext),
+                nonceHex: String(repeating: "00", count: 12),
+                fileName: "secret.txt",
+                mediaType: "text/plain",
+                version: .v1,
+                sourceEpoch: 1,
+                dim: nil,
+                thumbhash: nil
+            )
+        )
+        await cache.store(
+            MessageMediaDownload(
+                data: plaintext,
+                fileName: "secret.txt",
+                mediaType: "text/plain",
+                sizeBytes: UInt64(plaintext.count),
+                payloadId: "retention-payload"
+            ),
+            for: key
+        )
+        #expect(await cache.cachedDownload(for: key)?.data == plaintext)
+
+        runtime.retentionSweepReport = RetentionSweepReportFfi(
+            groups: [
+                RetentionSweepGroupOutcomeFfi(
+                    groupIdHex: "group",
+                    status: .pruned,
+                    prunedMessages: 1,
+                    secretsDeleted: 0,
+                    mediaCiphertextSha256: [],
+                    failureKind: nil
+                ),
+                RetentionSweepGroupOutcomeFfi(
+                    groupIdHex: "other-group",
+                    status: .pruned,
+                    prunedMessages: 1,
+                    secretsDeleted: 0,
+                    mediaCiphertextSha256: [String(repeating: "ab", count: 32)],
+                    failureKind: nil
+                ),
+            ]
+        )
+
+        await state.sweepExpiredRetentionBestEffort()
+
+        // Unselected pruned chat is cleared; the currently open chat's store is left to its live
+        // conversation projection so post-sweep surviving rows are never blanked.
+        #expect(state.messageTimelineStores["other-group"]?.messages.isEmpty == true)
+        #expect(state.selectedMessages.map(\.id) == ["surviving-selected"])
+        #expect(await cache.cachedDownload(for: key) == nil)
+    }
+
+    @MainActor
+    @Test func replaceInvalidatesMediaForInWindowOutOfOrderArrivalButNotOlderPagedHistory() {
+        let store = MessageTimelineStore()
+        let oldest = MessageItem(
+            id: "m-100",
+            senderName: "Alice",
+            body: "Oldest in window",
+            sentAt: Date(timeIntervalSince1970: 100),
+            timelineAt: 100,
+            isOutgoing: false
+        )
+        let newest = MessageItem(
+            id: "m-300",
+            senderName: "Alice",
+            body: "Newest in window",
+            sentAt: Date(timeIntervalSince1970: 300),
+            timelineAt: 300,
+            isOutgoing: false
+        )
+        store.replace(with: [oldest, newest])
+
+        let mediaAttachment = MessageMediaAttachment(
+            id: "att-1",
+            reference: mediaAttachmentReference(mediaType: "image/png", fileName: "photo.png")
+        )
+
+        // Older media paged into view strictly below the prior floor (100) must not invalidate (#631).
+        let pagedOlderMedia = MessageItem(
+            id: "m-050",
+            senderName: "Alice",
+            body: "",
+            sentAt: Date(timeIntervalSince1970: 50),
+            timelineAt: 50,
+            isOutgoing: false,
+            mediaAttachments: [mediaAttachment]
+        )
+        #expect(!store.replace(with: [pagedOlderMedia, oldest, newest]))
+
+        // Out-of-order media arriving *within* the current window (between 50 and 300) must invalidate.
+        let inWindowArrival = MessageItem(
+            id: "m-200",
+            senderName: "Alice",
+            body: "",
+            sentAt: Date(timeIntervalSince1970: 200),
+            timelineAt: 200,
+            isOutgoing: false,
+            mediaAttachments: [mediaAttachment]
+        )
+        #expect(store.replace(with: [pagedOlderMedia, oldest, inWindowArrival, newest]))
+    }
 }

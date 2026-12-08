@@ -2067,6 +2067,277 @@ struct ProjectionMigrationTests {
         #expect(message.metadataLabel(at: .now, locale: Locale(identifier: "en_US")).contains("2023"))
     }
 
+    @MainActor
+    @Test func conversationViewModelSurfacesSubscriptionErrorWhenWindowFailsToOpen() async {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+
+        let failing = ConversationViewModel(
+            account: AccountItem(summary: account),
+            groupIdHex: "missing",
+            runtime: runtime
+        )
+        failing.start()
+        defer { failing.stop() }
+
+        let didFail = await waitFor(attempts: 200) { failing.error != nil && !failing.isLoading }
+        #expect(didFail)
+        #expect(failing.error == .unavailable(UserFacingError.message(for: FakeMarmotRuntimeError.unused)))
+    }
+
+    @MainActor
+    @Test func conversationViewModelSendsTextReadsLocalSendStatusAndReplaysSnapshotToLateObserver() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        runtime.conversationWindowInitialSnapshots["group"] = Self.conversationSnapshot(sequence: 1, title: "Group")
+
+        let model = ConversationViewModel(
+            account: AccountItem(summary: account),
+            groupIdHex: "group",
+            runtime: runtime
+        )
+        model.start()
+        defer { model.stop() }
+        let loaded = await waitFor(attempts: 200) { model.snapshot != nil }
+        #expect(loaded)
+
+        var replayedSequence: UInt64?
+        await model.setSnapshotObserver { replayed in
+            replayedSequence = replayed.revision.sequence
+        }
+        #expect(replayedSequence == 1)
+        #expect(model.hasPresentedWindow)
+
+        try await model.sendText("Direct send from model")
+        #expect(runtime.publishedTexts.last?.text == "Direct send from model")
+        let token = try #require(runtime.sentTextClientTokens.last)
+        runtime.localSendStatusFallback = .queued(messageIdHex: "queued-1")
+        let status = try await model.localSendStatus(clientToken: token)
+        #expect(status == .queued(messageIdHex: "queued-1"))
+    }
+
+    @MainActor
+    @Test func conversationViewModelSurfacesStaleWindowErrorWhenPageExhaustsRetries() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        var initial = Self.conversationSnapshot(sequence: 1, title: "Group", hasMoreAfter: true)
+        initial.hasMoreBefore = true
+        initial.header.capabilities.canCancelLeave = true
+        runtime.conversationWindowInitialSnapshots["group"] = initial
+
+        let model = ConversationViewModel(
+            account: AccountItem(summary: account),
+            groupIdHex: "group",
+            runtime: runtime
+        )
+        model.start()
+        defer { model.stop() }
+        let loaded = await waitFor(attempts: 200) { model.snapshot != nil }
+        #expect(loaded)
+        #expect(model.canCancelBlockedLeave)
+
+        let window = try #require(runtime.openedConversationWindows["group"])
+        window.stalePagesRemaining = 2
+        await model.page(.older, count: 20)
+        #expect(model.error == .staleWindow)
+        #expect(window.commands.filter { $0 == "page:older" }.count == 2)
+    }
+
+    @MainActor
+    @Test func conversationViewModelSurfacesStaleWindowErrorWhenReturnToLatestExhaustsRetries() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        runtime.conversationWindowInitialSnapshots["group"] = Self.conversationSnapshot(
+            sequence: 1, title: "Group", hasMoreAfter: true
+        )
+
+        let model = ConversationViewModel(
+            account: AccountItem(summary: account),
+            groupIdHex: "group",
+            runtime: runtime
+        )
+        model.start()
+        defer { model.stop() }
+        let loaded = await waitFor(attempts: 200) { model.snapshot != nil }
+        #expect(loaded)
+
+        let window = try #require(runtime.openedConversationWindows["group"])
+        window.staleReturnsRemaining = 2
+        await model.returnToLatest()
+        #expect(model.error == .staleWindow)
+        #expect(window.commands.filter { $0 == "latest" }.count == 2)
+    }
+
+    @MainActor
+    @Test func conversationSnapshotPresenterDropsOlderOverlappingInstallWhenNewerCommitsFirst() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let activeAccount = try #require(state.activeAccount)
+
+        var releaseFirstLoad: CheckedContinuation<Void, Never>?
+        var loadCallCount = 0
+        let presenter = ConversationSnapshotPresenter(
+            account: activeAccount,
+            groupIdHex: "group",
+            runtime: runtime,
+            workspace: state,
+            loadAvatarAssets: { _ in
+                loadCallCount += 1
+                if loadCallCount == 1 {
+                    await withCheckedContinuation { continuation in
+                        releaseFirstLoad = continuation
+                    }
+                }
+            },
+            avatarBytesByReference: { [:] },
+            blockedAccountIDs: { [] }
+        )
+
+        var olderSnapshot = Self.conversationSnapshot(sequence: 1, title: "Group", hasMoreAfter: true)
+        olderSnapshot.hasMoreBefore = false
+        olderSnapshot.messages = [
+            Self.conversationMessage(
+                timelineMessage(
+                    id: "stale-msg",
+                    groupIdHex: "group",
+                    sender: account.accountIdHex,
+                    plaintext: "Stale window",
+                    recordedAt: 100
+                )
+            )
+        ]
+
+        var newerSnapshot = Self.conversationSnapshot(sequence: 2, title: "Group", hasMoreAfter: false)
+        newerSnapshot.hasMoreBefore = true
+        newerSnapshot.messages = [
+            Self.conversationMessage(
+                timelineMessage(
+                    id: "newer-msg",
+                    groupIdHex: "group",
+                    sender: account.accountIdHex,
+                    plaintext: "Newer window",
+                    recordedAt: 200
+                )
+            )
+        ]
+
+        let olderTask = Task { await presenter.install(olderSnapshot) }
+        let olderSuspended = await waitFor(attempts: 200) { releaseFirstLoad != nil }
+        #expect(olderSuspended)
+
+        // Newer snapshot starts and commits while the older install is still suspended.
+        await presenter.install(newerSnapshot)
+        #expect(state.selectedMessages.map(\.id) == ["newer-msg"])
+        #expect(state.timelinePagingByChat["group"]?.hasMoreBefore == true)
+        #expect(state.timelinePagingByChat["group"]?.hasMoreAfter == false)
+
+        // Resuming the older install must not regress messages or paging state.
+        releaseFirstLoad?.resume()
+        await olderTask.value
+        #expect(state.selectedMessages.map(\.id) == ["newer-msg"])
+        #expect(state.timelinePagingByChat["group"]?.hasMoreBefore == true)
+        #expect(state.timelinePagingByChat["group"]?.hasMoreAfter == false)
+    }
+
+    @MainActor
+    @Test func conversationSnapshotPresenterStillCommitsAfterNonPresentingAnchorRevisionBump() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroup(messageGroup())
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        let activeAccount = try #require(state.activeAccount)
+
+        var initial = Self.conversationSnapshot(sequence: 1, title: "Group", hasMoreAfter: false)
+        initial.hasMoreBefore = true
+        initial.messages = [
+            Self.conversationMessage(
+                timelineMessage(
+                    id: "incoming-msg",
+                    groupIdHex: "group",
+                    sender: account.accountIdHex,
+                    plaintext: "New arrival",
+                    recordedAt: 200
+                )
+            )
+        ]
+        runtime.conversationWindowInitialSnapshots["group"] = initial
+        let model = ConversationViewModel(account: activeAccount, groupIdHex: "group", runtime: runtime)
+        model.start()
+        defer { model.stop() }
+        let loaded = await waitFor(attempts: 200) { model.snapshot != nil }
+        #expect(loaded)
+
+        var releaseLoad: CheckedContinuation<Void, Never>?
+        let presenter = ConversationSnapshotPresenter(
+            account: activeAccount,
+            groupIdHex: "group",
+            runtime: runtime,
+            workspace: state,
+            loadAvatarAssets: { _ in
+                await withCheckedContinuation { continuation in
+                    releaseLoad = continuation
+                }
+            },
+            avatarBytesByReference: { [:] },
+            blockedAccountIDs: { [] }
+        )
+
+        let installTask = Task { await presenter.install(initial) }
+        let suspended = await waitFor(attempts: 200) { releaseLoad != nil }
+        #expect(suspended)
+
+        // Simulate `setVisibleAnchor` bumping `model.snapshot.revision` with `presents: false`
+        // followed by a failing `page` (no new presenting snapshot ever arrives).
+        let window = try #require(runtime.openedConversationWindows["group"])
+        window.stalePagesRemaining = 2
+        await model.page(.older, count: 20, visibleAnchorMessageIdHex: "incoming-msg")
+
+        releaseLoad?.resume()
+        await installTask.value
+        #expect(state.selectedMessages.map(\.id) == ["incoming-msg"])
+    }
+
+    @MainActor
+    @Test func chatListViewModelObserverReplayAndSubscriptionRecovery() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.installGroups([messageGroup()])
+        runtime.openPresentedChatListErrors = [FakeMarmotRuntimeError.unused]
+        runtime.openPresentedChatListGate.isEnabled = true
+        runtime.openChatListWindowErrors = [FakeMarmotRuntimeError.unused]
+        defer { runtime.openPresentedChatListGate.release() }
+
+        let model = ChatListViewModel(account: AccountItem(summary: account), runtime: runtime)
+        model.start()
+        defer { model.stop() }
+
+        // The second open is held behind the gate, so the initial failure state cannot race away.
+        let sawError = await waitFor(attempts: 200) { model.error != nil }
+        #expect(sawError)
+        #expect(model.error == .unavailable(UserFacingError.message(for: FakeMarmotRuntimeError.unused)))
+
+        runtime.openPresentedChatListGate.release()
+        let recovered = await waitFor(attempts: 400) {
+            model.error == nil && !model.presentedRows.isEmpty && model.windowSnapshot != nil
+        }
+        #expect(recovered)
+
+        // Setting a snapshot observer after a snapshot is installed replays it immediately.
+        var replayedCount: Int?
+        await model.setSnapshotObserver { snapshot in
+            replayedCount = snapshot.rows.count
+        }
+        #expect(replayedCount == model.presentedRows.count)
+    }
+
     static func conversationSnapshot(
         sequence: UInt64,
         title: String,

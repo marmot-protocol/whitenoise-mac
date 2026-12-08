@@ -104,7 +104,7 @@ final class MessageTimelineStore {
         windowLimit: Int? = nil
     ) -> Bool {
         let priorLookup = lookup
-        let priorNewestKey = self.messages.last.map(TimelineSortKey.init)
+        let priorOldestKey = self.messages.first.map(TimelineSortKey.init)
         let bases = Self.deduplicatedMessages(messages)
         self.messages = bases
         baseMessagesById = Dictionary(bases.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
@@ -118,7 +118,7 @@ final class MessageTimelineStore {
         return consumeMediaAttachmentInvalidation(
             afterAuthoritativeReplace: bases,
             priorLookup: priorLookup,
-            priorNewestKey: priorNewestKey
+            priorOldestKey: priorOldestKey
         )
     }
 
@@ -637,7 +637,7 @@ final class MessageTimelineStore {
     private func consumeMediaAttachmentInvalidation(
         afterAuthoritativeReplace bases: [MessageItem],
         priorLookup: [String: MessageItem],
-        priorNewestKey: TimelineSortKey?
+        priorOldestKey: TimelineSortKey?
     ) -> Bool {
         let didChangeMediaAttachments = bases.contains { item in
             let nextAttachments = item.mediaAttachments
@@ -646,11 +646,12 @@ final class MessageTimelineStore {
                 guard !previousAttachments.isEmpty || !nextAttachments.isEmpty else { return false }
                 return previousAttachments != nextAttachments
             }
-            // Newly materialized media beyond the prior window head (or into an empty window)
-            // may now have a matching `listMedia` record, so invalidate any cached miss. Older
-            // media paged into view below the prior head stays non-invalidating (#631).
+            // Newly materialized media at or above the prior window floor (tail arrivals as well as
+            // out-of-order relay deliveries or history imports inside the current window) may now
+            // have a matching `listMedia` record, so invalidate any cached miss. Older media paged
+            // into view strictly below the prior floor stays non-invalidating (#631).
             guard !nextAttachments.isEmpty else { return false }
-            return priorNewestKey.map { TimelineSortKey(item) > $0 } ?? true
+            return priorOldestKey.map { TimelineSortKey(item) >= $0 } ?? true
         }
         if didChangeMediaAttachments {
             pendingSuppressedMediaSortKey = nil

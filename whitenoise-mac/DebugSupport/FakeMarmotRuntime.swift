@@ -3289,11 +3289,14 @@
             setAccountRelaysGate.release()
         }
 
+        var openChatListWindowErrors: [Error] = []
+
         func openChatListWindow(accountRef: String, view: ChatListViewFfi, initialRows: UInt32?) async throws
             -> ChatListWindowSubscription
         {
             chatListWindowSubscriptionCount += 1
             lastChatListWindowInitialRows = initialRows
+            if !openChatListWindowErrors.isEmpty { throw openChatListWindowErrors.removeFirst() }
             let snapshot =
                 chatListWindowInitialSnapshot
                 ?? ChatListWindowSnapshotFfi(
@@ -3527,10 +3530,15 @@
             try await subscription.next()
         }
 
+        var openPresentedChatListErrors: [Error] = []
+        let openPresentedChatListGate = AsyncFfiGate()
+
         func openPresentedChatList(accountRef: String, includeArchived: Bool) async throws
             -> PresentedChatListSubscription
         {
             recordedStateLock.withLock { _chatListSubscriptionCount += 1 }
+            if !openPresentedChatListErrors.isEmpty { throw openPresentedChatListErrors.removeFirst() }
+            await openPresentedChatListGate.passIfArmed()
             if chatListSubscriptionDelayNanoseconds > 0 {
                 try await Task.sleep(nanoseconds: chatListSubscriptionDelayNanoseconds)
             }
@@ -3990,8 +3998,21 @@
             return draft
         }
 
+        var selectedMessageDraftError: Error? {
+            get { recordedStateLock.withLock { _selectedMessageDraftError } }
+            set { recordedStateLock.withLock { _selectedMessageDraftError = newValue } }
+        }
+        private var _selectedMessageDraftError: Error?
+
+        var saveMessageDraftError: Error? {
+            get { recordedStateLock.withLock { _saveMessageDraftError } }
+            set { recordedStateLock.withLock { _saveMessageDraftError = newValue } }
+        }
+        private var _saveMessageDraftError: Error?
+
         func selectedMessageDraft(accountRef: String, groupIdHex: String) throws -> SelectedMessageDraftFfi {
             recordSyncCall("selectedMessageDraft")
+            if let error = selectedMessageDraftError { throw error }
             let selected = recordedStateLock.withLock { () -> SelectedMessageDraftFfi in
                 if let selected = _selectedDrafts[groupIdHex] { return selected }
                 let selected = SelectedMessageDraftFfi(
@@ -4030,6 +4051,7 @@
             mediaAttachments: [MessageDraftAttachmentInputFfi]
         ) throws -> SelectedMessageDraftFfi {
             recordSyncCall("saveMessageDraftInputsIfRevision")
+            if let saveMessageDraftError { throw saveMessageDraftError }
             return try recordedStateLock.withLock { () throws -> SelectedMessageDraftFfi in
                 let groupIdHex = try currentDraftGroupLocked(for: revision)
                 _savedDraftAttachmentInputs.append(mediaAttachments)
@@ -4864,16 +4886,23 @@
             )
         }
 
+        var retentionSweepReport = RetentionSweepReportFfi(groups: [])
+
         func sweepExpiredRetention(accountRef: String, nowMs: UInt64) async throws -> RetentionSweepReportFfi {
             sweepExpiredRetentionCallCount += 1
-            return RetentionSweepReportFfi(groups: [])
+            return retentionSweepReport
         }
+
+        var setChatManuallyUnreadError: Error?
+        var setChatMutedError: Error?
+        var clearChatMutedError: Error?
 
         func setChatManuallyUnread(accountRef: String, groupIdHex: String, manuallyUnread: Bool) throws
             -> ChatListRowFfi?
         {
             setChatManuallyUnreadCallCount += 1
             lastManuallyUnreadValue = manuallyUnread
+            if let setChatManuallyUnreadError { throw setChatManuallyUnreadError }
             return nil
         }
 
@@ -4893,6 +4922,7 @@
         {
             setChatMutedCallCount += 1
             lastMutedUntilMs = mutedUntilMs
+            if let setChatMutedError { throw setChatMutedError }
             return ChatNotificationSettingsFfi(
                 accountRef: accountRef,
                 accountIdHex: accountRef,
@@ -4905,6 +4935,7 @@
 
         func clearChatMuted(accountRef: String, groupIdHex: String) throws -> ChatNotificationSettingsFfi {
             clearChatMutedCallCount += 1
+            if let clearChatMutedError { throw clearChatMutedError }
             return ChatNotificationSettingsFfi(
                 accountRef: accountRef,
                 accountIdHex: accountRef,

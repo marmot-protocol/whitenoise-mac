@@ -328,51 +328,27 @@ struct whitenoise_macApp: App {
         let runtime = scope.runtime
         let avatarAssets = scope.avatarAssets
         let blockedUsers = scope.blockedUsers
-        let installSnapshot: @MainActor (ConversationWindowSnapshotFfi) async -> Void = {
-            [weak workspace, weak model, weak avatarAssets, weak blockedUsers] snapshot in
-            guard let workspace, let model,
-                workspace.activeAccountId == account.id,
-                workspace.selectedChat?.id == model.groupIdHex
-            else { return }
-            // The header's avatar too: a chat opened from search or a notification may have no
-            // chat-list row whose retained asset the toolbar could draw.
-            let avatarAssetsInView =
-                snapshot.identities.compactMap(\.avatarAsset) + [snapshot.header.avatarAsset].compactMap { $0 }
-            await avatarAssets?.load(assets: avatarAssetsInView)
-            let timelineRecords = BlockedConversationPresentation.timelineRecords(
-                snapshot: snapshot,
-                blockedAccountIDs: blockedUsers?.blockedAccountIDs ?? []
-            )
-            let page = TimelinePageFfi(
-                messages: timelineRecords,
-                hasMoreBefore: snapshot.hasMoreBefore,
-                hasMoreAfter: snapshot.hasMoreAfter
-            )
-            let mentionNames = snapshot.mentionNames(
-                activeAccount: account,
-                nicknames: workspace.activeContactNicknames,
-                npubForAccountIdHex: { runtime.npub(accountIdHex: $0) }
-            )
-            await workspace.applyTimelineWindow(
-                page,
-                groupIdHex: model.groupIdHex,
-                account: account,
-                client: runtime,
-                preparedSenderProfiles: snapshot.senderProfiles(
-                    activeAccount: account,
-                    nicknames: workspace.activeContactNicknames,
-                    avatarBytesByReference: avatarAssets?.bytesByReference ?? [:]
-                ),
-                preparedMentionNames: mentionNames,
-                preparedReactions: snapshot.preparedReactions(activeAccountIdHex: account.accountIdHex),
-                // The transcript marks read from the messages it reports on screen.
-                marksLatestRowRead: false
-            )
+        let presenter = ConversationSnapshotPresenter(
+            account: account,
+            groupIdHex: model.groupIdHex,
+            runtime: runtime,
+            workspace: workspace,
+            loadAvatarAssets: { [weak avatarAssets] assets in
+                await avatarAssets?.load(assets: assets)
+            },
+            avatarBytesByReference: { [weak avatarAssets] in
+                avatarAssets?.bytesByReference ?? [:]
+            },
+            blockedAccountIDs: { [weak blockedUsers] in
+                blockedUsers?.blockedAccountIDs ?? []
+            }
+        )
+        await model.setSnapshotObserver { snapshot in
+            await presenter.install(snapshot)
         }
-        await model.setSnapshotObserver(installSnapshot)
         await blockedUsers.setChangeObserver { [weak model] _ in
             guard let snapshot = model?.snapshot else { return }
-            await installSnapshot(snapshot)
+            await presenter.install(snapshot)
         }
         guard !Task.isCancelled,
             workspace.activeAccountId == account.id,
@@ -393,4 +369,87 @@ private struct LinkRequestAlertKey: Equatable {
     let pending: [String: [String]]
     let active: String?
     let showing: Bool
+}
+
+/// Fences overlapping conversation snapshot presentations onto `WorkspaceState` for one open chat.
+/// Task cancellation cannot replace `latestInstallGeneration` here because `install(_:)` is driven
+/// concurrently by the window receive loop, user window commands (`page`/`jump`/`returnToLatest`),
+/// `setSnapshotObserver`, and `blockedUsers.setChangeObserver` on separate tasks that interleave
+/// across avatar loads and off-main Markdown mapping.
+@MainActor
+final class ConversationSnapshotPresenter {
+    private let account: AccountItem
+    private let groupIdHex: String
+    private let runtime: any MarmotRuntime
+    private weak var workspace: WorkspaceState?
+    private let loadAvatarAssets: @MainActor ([AvatarAssetFfi]) async -> Void
+    private let avatarBytesByReference: @MainActor () -> [String: AvatarBytesFfi]
+    private let blockedAccountIDs: @MainActor () -> Set<String>
+    private var latestInstallGeneration: UInt64 = 0
+
+    init(
+        account: AccountItem,
+        groupIdHex: String,
+        runtime: any MarmotRuntime,
+        workspace: WorkspaceState,
+        loadAvatarAssets: @escaping @MainActor ([AvatarAssetFfi]) async -> Void,
+        avatarBytesByReference: @escaping @MainActor () -> [String: AvatarBytesFfi],
+        blockedAccountIDs: @escaping @MainActor () -> Set<String>
+    ) {
+        self.account = account
+        self.groupIdHex = groupIdHex
+        self.runtime = runtime
+        self.workspace = workspace
+        self.loadAvatarAssets = loadAvatarAssets
+        self.avatarBytesByReference = avatarBytesByReference
+        self.blockedAccountIDs = blockedAccountIDs
+    }
+
+    func install(_ snapshot: ConversationWindowSnapshotFfi) async {
+        latestInstallGeneration &+= 1
+        let generation = latestInstallGeneration
+        let isCurrent: @MainActor () -> Bool = { [weak self] in
+            guard let self, let workspace = self.workspace else { return false }
+            return self.latestInstallGeneration == generation
+                && workspace.activeAccountId == self.account.id
+                && workspace.selectedChat?.id == self.groupIdHex
+        }
+        guard let workspace, isCurrent() else { return }
+        // The header's avatar too: a chat opened from search or a notification may have no
+        // chat-list row whose retained asset the toolbar could draw.
+        let avatarAssetsInView =
+            snapshot.identities.compactMap(\.avatarAsset) + [snapshot.header.avatarAsset].compactMap { $0 }
+        await loadAvatarAssets(avatarAssetsInView)
+        guard isCurrent() else { return }
+        let timelineRecords = BlockedConversationPresentation.timelineRecords(
+            snapshot: snapshot,
+            blockedAccountIDs: blockedAccountIDs()
+        )
+        let page = TimelinePageFfi(
+            messages: timelineRecords,
+            hasMoreBefore: snapshot.hasMoreBefore,
+            hasMoreAfter: snapshot.hasMoreAfter
+        )
+        let mentionNames = snapshot.mentionNames(
+            activeAccount: account,
+            nicknames: workspace.activeContactNicknames,
+            npubForAccountIdHex: { runtime.npub(accountIdHex: $0) }
+        )
+        await workspace.applyTimelineWindow(
+            page,
+            groupIdHex: groupIdHex,
+            account: account,
+            client: runtime,
+            preparedSenderProfiles: snapshot.senderProfiles(
+                activeAccount: account,
+                nicknames: workspace.activeContactNicknames,
+                avatarBytesByReference: avatarBytesByReference()
+            ),
+            preparedMentionNames: mentionNames,
+            preparedReactions: snapshot.preparedReactions(activeAccountIdHex: account.accountIdHex),
+            // The transcript marks read from the messages it reports on screen.
+            marksLatestRowRead: false,
+            shouldCommit: isCurrent
+        )
+    }
 }

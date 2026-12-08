@@ -31,9 +31,10 @@ extension WorkspaceState {
         preparedSenderProfiles: [String: ChatPeerProfile] = [:],
         preparedMentionNames: MarkdownMentionNames? = nil,
         preparedReactions: [String: PreparedMessageReactions]? = nil,
-        marksLatestRowRead: Bool = true
+        marksLatestRowRead: Bool = true,
+        shouldCommit: @MainActor () -> Bool = { true }
     ) async {
-        guard activeAccountId == account.id, selectedChat?.id == groupIdHex else { return }
+        guard activeAccountId == account.id, selectedChat?.id == groupIdHex, shouldCommit() else { return }
         let mentionNames = preparedMentionNames ?? cachedMentionNames(groupIdHex: groupIdHex)
         // `reactionReactorDisplay` reads only the profile cache. Queue the previewed reactors here
         // so the viewer can name someone who never sent a message; ids already resolved are
@@ -60,7 +61,7 @@ extension WorkspaceState {
                 preparedReactions: preparedReactions
             )
         }
-        guard activeAccountId == account.id, selectedChat?.id == groupIdHex else { return }
+        guard activeAccountId == account.id, selectedChat?.id == groupIdHex, shouldCommit() else { return }
 
         let editMutations = MessageEditOverlay.mutations(from: page.messages)
         let currentPaging = timelinePagingByChat[groupIdHex]
@@ -390,15 +391,6 @@ extension WorkspaceState {
     /// to the user's other devices.
     func copyText(_ text: String, concealed: Bool = true) {
         copyTextHandler(text, concealed)
-    }
-
-    /// Ordered edit history (oldest first) for `message` in the selected conversation, or empty
-    /// when it was never edited. Derived from the timeline store's retained edit overlays.
-    func editHistory(for message: MessageItem) -> [MessageEditVersion] {
-        guard case .chat(let groupIdHex) = selection,
-            let store = messageTimelineStores[groupIdHex]
-        else { return [] }
-        return store.editHistory(forTarget: message.id)
     }
 
     func react(to message: MessageItem, emoji: String) async {
