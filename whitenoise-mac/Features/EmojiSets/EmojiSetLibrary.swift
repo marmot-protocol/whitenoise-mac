@@ -150,6 +150,7 @@ final class EmojiSetLibrary {
     @ObservationIgnored private var loadingInstalled: Task<Void, Never>?
     @ObservationIgnored private var syncing: Task<Void, Error>?
     @ObservationIgnored private var hasSynced = false
+    @ObservationIgnored private var isStopped = false
     @ObservationIgnored private var controls: [String: EmojiSetInstallControlFfi] = [:]
 
     init(accountRef: String, runtime: (any MarmotRuntime)?, progressInterval: Duration = .milliseconds(200)) {
@@ -174,10 +175,7 @@ final class EmojiSetLibrary {
     func loadInstalledIfNeeded() async {
         if hasLoadedInstalled { return }
         if let loadingInstalled { return await loadingInstalled.value }
-        let task = Task { await reloadInstalled() }
-        loadingInstalled = task
-        await task.value
-        loadingInstalled = nil
+        await reconcileInstalled()
     }
 
     /// Re-reads installed sets and emoji. Local only. A failed read keeps what is on screen.
@@ -193,6 +191,21 @@ final class EmojiSetLibrary {
             hasLoadedInstalled = true
         } catch {
             return
+        }
+    }
+
+    /// Re-reads the installed list on a library-owned task that survives view-navigation
+    /// cancellation and is cancelled only when `stop()` tears down the account scope.
+    private func reconcileInstalled() async {
+        guard !isStopped else { return }
+        loadingInstalled?.cancel()
+        let task = Task<Void, Never> { [weak self] in
+            await self?.reloadInstalled()
+        }
+        loadingInstalled = task
+        await task.value
+        if loadingInstalled == task {
+            loadingInstalled = nil
         }
     }
 
@@ -278,7 +291,7 @@ final class EmojiSetLibrary {
         let result = try await runtime.installEmojiSet(
             accountRef: accountRef, coordinate: coordinate, expectedEventIdHex: set.eventIdHex, control: control)
         images.forget(setCoordinate: coordinate)
-        await reloadInstalled()
+        await reconcileInstalled()
         return result
     }
 
@@ -289,7 +302,7 @@ final class EmojiSetLibrary {
     func uninstall(_ coordinate: String) async throws {
         _ = try await requireRuntime().uninstallEmojiSet(accountRef: accountRef, coordinate: coordinate)
         images.forget(setCoordinate: coordinate)
-        await reloadInstalled()
+        await reconcileInstalled()
     }
 
     /// The set author as an abbreviated `npub`, or the abbreviated hex when it has none.
@@ -298,6 +311,7 @@ final class EmojiSetLibrary {
     }
 
     func stop() {
+        isStopped = true
         loadingInstalled?.cancel()
         loadingInstalled = nil
         syncing?.cancel()

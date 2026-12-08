@@ -144,7 +144,7 @@ enum AccountExit {
             try await workspace.accountRoster.reload(from: client)
         } catch  where !(error is CancellationError) {
             accountExitLogger.error(
-                "Failed to reload account roster while finishing sign-out: \(error.localizedDescription, privacy: .public)"
+                "Failed to reload account roster while finishing sign-out: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
             )
         }
         workspace.removeChats(forAccountId: accountId)

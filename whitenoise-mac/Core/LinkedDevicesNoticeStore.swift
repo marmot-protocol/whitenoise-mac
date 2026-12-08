@@ -188,7 +188,7 @@ nonisolated final class LinkedDevicesNoticeFileStore: @unchecked Sendable {
                 try records.remove(forKey: account)
             } catch {
                 linkedDevicesNoticeLogger.error(
-                    "Failed to remove linked-devices notice state: \(error.localizedDescription, privacy: .public)"
+                    "Failed to remove linked-devices notice state: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
                 )
             }
         }
@@ -210,7 +210,7 @@ nonisolated final class LinkedDevicesNoticeFileStore: @unchecked Sendable {
             all = try records.loadAll()
         } catch {
             linkedDevicesNoticeLogger.error(
-                "Failed to load linked-devices notice state: \(error.localizedDescription, privacy: .public)"
+                "Failed to load linked-devices notice state: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
             )
             return false
         }
@@ -228,7 +228,7 @@ nonisolated final class LinkedDevicesNoticeFileStore: @unchecked Sendable {
             try records.write(record, forKey: key)
         } catch {
             linkedDevicesNoticeLogger.error(
-                "Failed to persist linked-devices notice state: \(error.localizedDescription, privacy: .public)"
+                "Failed to persist linked-devices notice state: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
             )
         }
     }

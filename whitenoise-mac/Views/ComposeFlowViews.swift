@@ -39,7 +39,10 @@ struct NewChatPanelView: View {
             )
             .padding(.horizontal, 12)
             .padding(.bottom, 12)
-            .debouncedNewChatQueryResolution(for: workspace.newChatQuery) { lookupError = $0 }
+            .debouncedNewChatQueryResolution(for: workspace.newChatQuery) { error in
+                lookupError = error
+                workspace.lastError = nil
+            }
             .userDiscovery(for: workspace.newChatQuery)
 
             // Above the list, not inside it: the row that failed can be anywhere in a long
@@ -111,7 +114,10 @@ struct NewChatPanelView: View {
             }
             .accessibilityIdentifier("compose.list")
         }
-        .onChange(of: workspace.newChatQuery) { lookupError = nil }
+        .onChange(of: workspace.newChatQuery) {
+            lookupError = nil
+            workspace.lastError = nil
+        }
         .onExitCommand {
             Self.handleEscape(in: workspace)
         }
@@ -135,6 +141,7 @@ struct NewChatPanelView: View {
     static func handleEscape(in workspace: WorkspaceState) {
         guard !workspace.isCreatingChat else { return }
         if !workspace.newChatQuery.isEmpty {
+            workspace.lastError = nil
             workspace.clearComposeSearch()
         } else {
             workspace.composeGoBack()

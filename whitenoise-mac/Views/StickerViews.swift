@@ -276,8 +276,10 @@ private struct StickerPickerPage: View {
         sendTask?.cancel()
         sendTask = Task {
             defer {
-                sending = nil
-                sendTask = nil
+                if !Task.isCancelled {
+                    sending = nil
+                    sendTask = nil
+                }
             }
             do {
                 try await send(sticker)
@@ -777,8 +779,10 @@ struct StickerPackDetailPage: View {
         installTask?.cancel()
         installTask = Task {
             defer {
-                isWorking = false
-                installTask = nil
+                if !Task.isCancelled {
+                    isWorking = false
+                    installTask = nil
+                }
             }
             do {
                 if installing {

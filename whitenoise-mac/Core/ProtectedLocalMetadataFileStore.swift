@@ -14,6 +14,27 @@ private nonisolated let protectedLocalMetadataLogger = Logger(
     category: "ProtectedLocalMetadata"
 )
 
+/// Privacy-safe error helpers for local storage and cache logs. Foundation filesystem errors often
+/// embed filenames or SHA-256 digest paths inside `localizedDescription`, so public log fields
+/// report only domain and code.
+nonisolated enum StorageErrorDiagnostics {
+    static func isNotFound(_ error: Error) -> Bool {
+        let nsError = error as NSError
+        if nsError.domain == NSCocoaErrorDomain {
+            return nsError.code == NSFileReadNoSuchFileError || nsError.code == NSFileNoSuchFileError
+        }
+        if nsError.domain == NSPOSIXErrorDomain {
+            return nsError.code == Int(ENOENT)
+        }
+        return false
+    }
+
+    static func publicSummary(for error: Error) -> String {
+        let nsError = error as NSError
+        return "\(nsError.domain) (\(nsError.code))"
+    }
+}
+
 nonisolated final class ProtectedLocalMetadataFileStore<Record: Codable> {
     private let directoryName: String
     private let fileManager: FileManager
@@ -45,14 +66,9 @@ nonisolated final class ProtectedLocalMetadataFileStore<Record: Codable> {
                 let data = try Data(contentsOf: url)
                 return try JSONDecoder().decode(Record.self, from: data)
             } catch {
-                let nsError = error as NSError
-                let isNotFound =
-                    (nsError.domain == NSCocoaErrorDomain
-                        && (nsError.code == NSFileReadNoSuchFileError || nsError.code == NSFileNoSuchFileError))
-                    || (nsError.domain == NSPOSIXErrorDomain && nsError.code == Int(ENOENT))
-                if !isNotFound {
+                if !StorageErrorDiagnostics.isNotFound(error) {
                     protectedLocalMetadataLogger.error(
-                        "Failed to read or decode local metadata record in \(self.directoryName, privacy: .public): \(error.localizedDescription, privacy: .public)"
+                        "Failed to read or decode local metadata record in \(self.directoryName, privacy: .public): \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
                     )
                 }
                 return nil
@@ -74,7 +90,7 @@ nonisolated final class ProtectedLocalMetadataFileStore<Record: Codable> {
             )
         } catch {
             protectedLocalMetadataLogger.error(
-                "Failed to set complete file protection on local metadata file in \(self.directoryName, privacy: .public): \(error.localizedDescription, privacy: .public)"
+                "Failed to set complete file protection on local metadata file in \(self.directoryName, privacy: .public): \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
             )
         }
         try excludeFromBackup(url)
@@ -117,7 +133,7 @@ nonisolated final class ProtectedLocalMetadataFileStore<Record: Codable> {
             )
         } catch {
             protectedLocalMetadataLogger.error(
-                "Failed to set complete file protection on local metadata directory \(self.directoryName, privacy: .public): \(error.localizedDescription, privacy: .public)"
+                "Failed to set complete file protection on local metadata directory \(self.directoryName, privacy: .public): \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
             )
         }
         try excludeFromBackup(directory)

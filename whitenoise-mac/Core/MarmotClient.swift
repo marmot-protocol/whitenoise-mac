@@ -3,6 +3,11 @@ import MarmotKit
 import OSLog
 import Security
 
+private nonisolated let marmotClientLogger = Logger(
+    subsystem: "com.whitenoise.storage",
+    category: "MarmotClient"
+)
+
 private nonisolated let marmotStorageLogger = Logger(
     subsystem: "com.whitenoise.storage",
     category: "MarmotStorageRoot"
@@ -664,8 +669,8 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
             do {
                 try marmot.configureModerationReporting(config: moderationReportConfig.ffi)
             } catch {
-                marmotStorageLogger.error(
-                    "Failed to configure moderation reporting: \(error.localizedDescription, privacy: .public)"
+                marmotClientLogger.error(
+                    "Failed to configure moderation reporting: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
                 )
             }
         }
@@ -2345,7 +2350,7 @@ nonisolated enum MarmotStorageRoot {
             try url.setResourceValues(values)
         } catch {
             marmotStorageLogger.error(
-                "Failed to exclude Marmot storage root from backups: \(error.localizedDescription, privacy: .public)"
+                "Failed to exclude Marmot storage root from backups: \(StorageErrorDiagnostics.publicSummary(for: error), privacy: .public)"
             )
         }
     }

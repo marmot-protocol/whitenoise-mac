@@ -102,12 +102,14 @@ struct SharedMediaViewerOverlay: View {
     private func save() {
         guard !isSaving else { return }
         let item = selectedItem
+        isSaving = true
         saveTask?.cancel()
         saveTask = Task {
-            isSaving = true
             defer {
-                isSaving = false
-                saveTask = nil
+                if !Task.isCancelled {
+                    isSaving = false
+                    saveTask = nil
+                }
             }
             do {
                 try await saveRetainedAttachment(item, model: model)

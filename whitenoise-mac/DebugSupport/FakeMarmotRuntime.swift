@@ -227,6 +227,7 @@
         var failingStickerInstalls: Set<String> = []
         /// Every `installStickerPack` input, as passed.
         private(set) var installStickerPackInputs: [String] = []
+        let installStickerPackGate = AsyncFfiGate()
         var stickerAssets: [String: Data] = [:]
         var fetchStickerAssetError: Error?
         var fetchStickerAssetGate: AsyncFfiGate {
@@ -2192,6 +2193,7 @@
 
         func installStickerPack(accountRef: String, input: String) async throws -> StickerPackFfi {
             installStickerPackInputs.append(input)
+            await installStickerPackGate.passIfArmed()
             if let stickerPackActionError { throw stickerPackActionError }
             // A Sonar link names its pack in `a`; anything else is the coordinate itself.
             let coordinate =

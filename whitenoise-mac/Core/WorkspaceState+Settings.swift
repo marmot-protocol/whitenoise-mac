@@ -380,7 +380,7 @@ extension WorkspaceState {
     /// Whether Settings → Profile's fields accept input.
     ///
     /// Off mid-publish, which is the obvious half — and off while the settings load is in flight,
-    /// which is not. `performSettingsLoad(accountId:generation:)` *replaces* `profileDraft` with
+    /// which is not. `performSettingsLoad(accountId:)` *replaces* `profileDraft` with
     /// what it reads, so anything typed before it lands is discarded without a word. That window
     /// used to be unreachable: the page opened read-only and its Edit button was disabled while
     /// loading. With the fields live from the moment the page appears, the window is exactly when

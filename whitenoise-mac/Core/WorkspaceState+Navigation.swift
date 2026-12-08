@@ -70,12 +70,14 @@ extension WorkspaceState {
 
     func composeShowChooseMembers() {
         composePane = .chooseMembers
+        lastError = nil
         clearComposeSearch()
     }
 
     func composeShowNameGroup() {
         guard !newChatRecipients.isEmpty else { return }
         composePane = .nameGroup
+        lastError = nil
         clearComposeSearch()
     }
 
@@ -84,6 +86,7 @@ extension WorkspaceState {
     /// discarded only when the composer closes.
     func composeGoBack() {
         guard !isCreatingChat else { return }
+        lastError = nil
         switch composePane {
         case .newChat:
             closeNewChatComposer()

@@ -476,6 +476,7 @@ private struct RetainedFileRow: View {
                 if item.target != nil {
                     Button {
                         guard !isWorking else { return }
+                        isWorking = true
                         saveTask?.cancel()
                         saveTask = Task { await saveOrDownload() }
                     } label: {
@@ -521,10 +522,11 @@ private struct RetainedFileRow: View {
     }
 
     private func saveOrDownload() async {
-        isWorking = true
         defer {
-            isWorking = false
-            saveTask = nil
+            if !Task.isCancelled {
+                isWorking = false
+                saveTask = nil
+            }
         }
         do {
             try await saveRetainedAttachment(item, model: model)

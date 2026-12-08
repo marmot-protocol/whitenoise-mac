@@ -3219,6 +3219,56 @@ struct GroupsTests: WorkspaceTestSupport {
     }
 
     @MainActor
+    @Test func composeNavigationClearsComposeLastErrorWhileClearComposeSearchPreservesIt() async throws {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        let state = WorkspaceState(clientFactory: { runtime })
+        await state.bootstrap()
+        state.showNewChat()
+
+        // Going back from Name Group or Choose Members clears a stale compose error.
+        state.newChatRecipients = [Self.aliceDraftRecipient()]
+        state.composeShowNameGroup()
+        state.lastError = "group create failed"
+        state.composeGoBack()
+        #expect(state.lastError == nil)
+
+        // Escape-to-clear in the compose flow clears a stale compose error too.
+        state.newChatQuery = "invalid"
+        state.lastError = "invalid link"
+        NewChatPanelView.handleEscape(in: state)
+        #expect(state.newChatQuery.isEmpty)
+        #expect(state.lastError == nil)
+
+        // Meanwhile `clearComposeSearch()` alone preserves an unrelated pane error (used by Add Members).
+        state.newChatQuery = "alice"
+        state.lastError = "group details pane error"
+        state.clearComposeSearch()
+        #expect(state.newChatQuery.isEmpty)
+        #expect(state.lastError == "group details pane error")
+    }
+
+    @Test func storageErrorDiagnosticsOmitsFilenamesAndDigestsFromPublicSummary() {
+        let digest = String(repeating: "a", count: 64)
+        let url = URL(fileURLWithPath: "/tmp/\(digest).json")
+        let error = NSError(
+            domain: NSCocoaErrorDomain,
+            code: NSFileReadNoPermissionError,
+            userInfo: [
+                NSFilePathErrorKey: url.path,
+                NSLocalizedDescriptionKey: "The file “\(digest).json” couldn’t be opened.",
+            ]
+        )
+        let summary = StorageErrorDiagnostics.publicSummary(for: error)
+        #expect(summary == "\(NSCocoaErrorDomain) (\(NSFileReadNoPermissionError))")
+        #expect(!summary.contains(digest))
+        #expect(!StorageErrorDiagnostics.isNotFound(error))
+
+        let missing = NSError(domain: NSCocoaErrorDomain, code: NSFileReadNoSuchFileError)
+        #expect(StorageErrorDiagnostics.isNotFound(missing))
+    }
+
+    @MainActor
     @Test func returnDoesNotInviteWhileANameSearchIsInTheField() {
         // Stage Alice, type "bo" for Bob, press Return: that must not invite Alice alone.
         #expect(!GroupInviteStaging.returnInvites(query: "bo", isIdentifier: false))

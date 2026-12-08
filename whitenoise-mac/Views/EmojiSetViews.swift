@@ -573,8 +573,10 @@ struct EmojiSetDetailPage: View {
         actionTask?.cancel()
         actionTask = Task {
             defer {
-                isWorking = false
-                actionTask = nil
+                if !Task.isCancelled {
+                    isWorking = false
+                    actionTask = nil
+                }
             }
             do {
                 switch action {

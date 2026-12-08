@@ -987,6 +987,7 @@ extension WorkspaceState {
             removeNewChatRecipient(recipient)
         } else {
             appendNewChatRecipient(recipient)
+            lastError = nil
             clearComposeSearch()
         }
     }

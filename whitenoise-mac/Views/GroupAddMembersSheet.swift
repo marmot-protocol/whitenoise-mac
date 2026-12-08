@@ -207,6 +207,9 @@ struct GroupAddMembersSheet: View {
         case .unreachable:
             let refused = workspace.unreachableInviteRecipients(staged)
             unreachableNotice = unreachableMessage(for: refused)
+            if unreachableNotice == nil {
+                inviteError = L10n.string("Couldn't add members.")
+            }
         case .failed(let message):
             // One press learns every refusal, so this names all of them at once — and the plain error
             // line is kept for failures that aren't about who these people are.

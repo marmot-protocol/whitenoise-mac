@@ -267,7 +267,7 @@ struct GroupImagePickerSheet: View {
     @State private var isFileImporterPresented = false
     @State private var cropModel: AvatarCropViewModel?
     @State private var actionError: String?
-    @State private var clearTask: Task<Void, Never>?
+    @State private var isDismissed = false
     /// One prompter per host: Remove asks from this sheet, a crop commit from the crop sheet over it.
     @State private var clearAdvisory = GroupChangeAdvisoryPrompter()
     @State private var cropAdvisory = GroupChangeAdvisoryPrompter()
@@ -321,11 +321,13 @@ struct GroupImagePickerSheet: View {
                         isFileImporterPresented = true
                     },
                     onRemove: {
-                        clearTask?.cancel()
                         actionError = nil
-                        clearTask = Task {
+                        // Keep the commit uncancelled if the sheet closes mid-flight so an
+                        // approved advisory retry or two-step URL + image clear finishes; only
+                        // drop late local error state once the sheet is gone.
+                        Task {
                             let error = await workspace.clearGroupImage(advisory: clearAdvisory)
-                            guard !Task.isCancelled else { return }
+                            guard !isDismissed else { return }
                             actionError = error
                         }
                     }
@@ -348,8 +350,7 @@ struct GroupImagePickerSheet: View {
         .avatarCropSheet($cropModel, advisory: cropAdvisory)
         .groupChangeAdvisoryAlert(clearAdvisory)
         .onDisappear {
-            clearTask?.cancel()
-            clearTask = nil
+            isDismissed = true
             clearAdvisory.cancelPending()
             cropAdvisory.cancelPending()
         }
