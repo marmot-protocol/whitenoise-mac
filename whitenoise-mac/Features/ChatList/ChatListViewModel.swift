@@ -283,12 +283,6 @@ final class ChatListViewModel {
     }
 
     private func runSubscription() async {
-        defer {
-            if Task.isCancelled {
-                subscriptionTask = nil
-            }
-        }
-
         var retryNanoseconds: UInt64 = 250_000_000
         while !Task.isCancelled {
             do {
@@ -344,6 +338,7 @@ final class ChatListViewModel {
     private func runWindowSubscription() async {
         var retryNanoseconds: UInt64 = 250_000_000
         while !Task.isCancelled {
+            var activeSubscription: ChatListWindowSubscription?
             do {
                 let subscription = try await runtime.openChatListWindow(
                     accountRef: account.accountRef,
@@ -351,6 +346,7 @@ final class ChatListViewModel {
                     initialRows: 50
                 )
                 try Task.checkCancellation()
+                activeSubscription = subscription
                 windowSubscription = subscription
                 guard let initial = runtime.chatListWindowSnapshot(subscription: subscription) else {
                     throw CancellationError()
@@ -364,12 +360,17 @@ final class ChatListViewModel {
                     await installWindow(replacement)
                 }
             } catch is CancellationError {
+                if let activeSubscription, windowSubscription === activeSubscription {
+                    windowSubscription = nil
+                }
                 return
             } catch {
                 // The complete presented list remains an authoritative fallback while a bounded
                 // handle is reopening, so a window transport failure does not blank the inbox.
             }
-            windowSubscription = nil
+            if let activeSubscription, windowSubscription === activeSubscription {
+                windowSubscription = nil
+            }
             guard !Task.isCancelled else { return }
             do {
                 try await Task.sleep(nanoseconds: retryNanoseconds)
@@ -380,17 +381,22 @@ final class ChatListViewModel {
         }
     }
 
+    private func canInstallWindow(
+        _ replacement: ChatListWindowSnapshotFfi,
+        reopening: Bool
+    ) -> Bool {
+        guard let current = windowSnapshot else { return true }
+        if current.subscriptionGeneration == replacement.subscriptionGeneration {
+            return replacement.sequence >= current.sequence
+        }
+        return reopening
+    }
+
     private func installWindow(
         _ replacement: ChatListWindowSnapshotFfi,
         reopening: Bool = false
     ) async {
-        if let current = windowSnapshot {
-            guard
-                reopening
-                    || (current.subscriptionGeneration == replacement.subscriptionGeneration
-                        && replacement.sequence >= current.sequence)
-            else { return }
-        }
+        guard !Task.isCancelled, canInstallWindow(replacement, reopening: reopening) else { return }
         // Re-read when the core's content revision moves, not only when the reference is new: a
         // `.stale` picture and its refreshed replacement share one reference.
         let missingReferences = AvatarAssetReads.readableReferences(
@@ -399,18 +405,24 @@ final class ChatListViewModel {
                 return avatarBytesByReference[reference]?.contentRevision != asset?.contentRevision
             }
         )
+        var fetchedPayloads: [String: AvatarBytesFfi] = [:]
         if !missingReferences.isEmpty {
             do {
-                let payloads = try await AvatarAssetReads.read(
+                fetchedPayloads = try await AvatarAssetReads.read(
                     runtime: runtime,
                     accountRef: account.accountRef,
                     references: missingReferences
                 )
-                avatarBytesByReference.merge(payloads) { _, latest in latest }
             } catch is CancellationError {
                 return
             } catch {
                 // Remote URL/placeholder presentation remains available for this replacement.
+            }
+        }
+        guard !Task.isCancelled, canInstallWindow(replacement, reopening: reopening) else { return }
+        if !fetchedPayloads.isEmpty {
+            avatarBytesByReference.merge(fetchedPayloads) { existing, candidate in
+                candidate.contentRevision >= existing.contentRevision ? candidate : existing
             }
         }
         windowSnapshot = replacement
@@ -419,12 +431,14 @@ final class ChatListViewModel {
     }
 
     private func install(_ snapshot: PresentedChatListSnapshotFfi) async {
+        guard !Task.isCancelled else { return }
         let readyReferences = AvatarAssetReads.readableReferences(snapshot.rows.map(\.avatarAsset))
+        let payloads: [String: AvatarBytesFfi]
         if readyReferences.isEmpty {
-            avatarBytesByReference = [:]
+            payloads = [:]
         } else {
             do {
-                avatarBytesByReference = try await AvatarAssetReads.read(
+                payloads = try await AvatarAssetReads.read(
                     runtime: runtime,
                     accountRef: account.accountRef,
                     references: readyReferences
@@ -432,9 +446,11 @@ final class ChatListViewModel {
             } catch is CancellationError {
                 return
             } catch {
-                avatarBytesByReference = [:]
+                payloads = [:]
             }
         }
+        guard !Task.isCancelled else { return }
+        avatarBytesByReference = payloads
         latestSnapshot = snapshot
         presentedRows = snapshot.rows
         error = nil

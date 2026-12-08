@@ -1860,6 +1860,242 @@ struct ProjectionMigrationTests {
         model.stop()
     }
 
+    /// An older window snapshot suspended reading avatars must not regress `windowSnapshot` after a
+    /// newer sequence (for example from `pageWindow`) has already been installed.
+    @Test func staleWindowInstallCannotRegressNewerWindowSequence() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let avatarBytes = Data([0x89, 0x50, 0x4e, 0x47])
+        let first = Self.presentedChatRow(
+            chatListRow(
+                groupIdHex: "window-first",
+                title: "First",
+                preview: "one",
+                sender: "peer",
+                timelineAt: 3
+            ))
+        var staleWithAvatar = Self.presentedChatRow(
+            chatListRow(
+                groupIdHex: "window-stale",
+                title: "Stale",
+                preview: "two",
+                sender: "peer",
+                timelineAt: 2
+            ))
+        staleWithAvatar.avatarAsset = AvatarAssetFfi(
+            target: "window-stale",
+            reference: "stale-ref",
+            availability: .ready,
+            acquisition: nil,
+            contentRevision: 1,
+            byteCount: UInt64(avatarBytes.count)
+        )
+        let paged = Self.presentedChatRow(
+            chatListRow(
+                groupIdHex: "window-paged",
+                title: "Paged",
+                preview: "three",
+                sender: "peer",
+                timelineAt: 1
+            ))
+        runtime.avatarBytes = [
+            AvatarBytesFfi(
+                reference: "stale-ref",
+                availability: .ready,
+                contentRevision: 1,
+                byteCount: UInt64(avatarBytes.count),
+                deferred: false,
+                bytes: avatarBytes,
+                mediaType: "image/png",
+                width: 1,
+                height: 1
+            )
+        ]
+        runtime.presentedChatListSnapshot = PresentedChatListSnapshotFfi(
+            rows: [first],
+            presentationVersion: PresentationVersionFfi(
+                accountStoreEpoch: Data(repeating: 1, count: 16),
+                revision: 1
+            )
+        )
+        runtime.chatListWindowInitialSnapshot = ChatListWindowSnapshotFfi(
+            subscriptionGeneration: "window-generation",
+            sequence: 1,
+            view: .chats,
+            rows: [first],
+            hasMoreBefore: false,
+            hasMoreAfter: true,
+            anchor: .top
+        )
+        runtime.chatListWindowUpdates = [
+            ChatListWindowSnapshotFfi(
+                subscriptionGeneration: "window-generation",
+                sequence: 2,
+                view: .chats,
+                rows: [staleWithAvatar],
+                hasMoreBefore: false,
+                hasMoreAfter: true,
+                anchor: .top
+            )
+        ]
+        runtime.chatListWindowPageSnapshots = [
+            ChatListWindowSnapshotFfi(
+                subscriptionGeneration: "window-generation",
+                sequence: 3,
+                view: .chats,
+                rows: [paged],
+                hasMoreBefore: true,
+                hasMoreAfter: false,
+                anchor: .recovered(groupIdHex: "window-paged", index: 0)
+            )
+        ]
+        let avatarGate = AsyncFfiGate()
+        avatarGate.isEnabled = true
+        defer { avatarGate.release() }
+        runtime.readAvatarAssetsGate = avatarGate
+
+        let model = ChatListViewModel(account: AccountItem.samples[0], runtime: runtime)
+        model.start()
+        #expect(await waitFor { model.windowSnapshot?.sequence == 1 && avatarGate.didReach })
+
+        // While sequence 2 is parked reading its avatar, paging installs sequence 3 immediately.
+        await model.pageWindow(.forward)
+        #expect(model.windowSnapshot?.sequence == 3)
+
+        // Releasing sequence 2's avatar read must not roll the window back to sequence 2.
+        avatarGate.release()
+        await Task.yield()
+        await Task.yield()
+
+        #expect(model.windowSnapshot?.sequence == 3)
+        #expect(model.chats(view: .chats, nicknames: .none).map(\.id) == ["window-paged"])
+        model.stop()
+    }
+
+    /// Stopping and restarting `ChatListViewModel` must not let the cancelled first subscription's
+    /// unwinding task clear the replacement `subscriptionTask` handle and allow duplicate starts.
+    @Test func stopAndRestartDoesNotAllowCancelledSubscriptionDeferToClearReplacement() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let row = Self.presentedChatRow(
+            chatListRow(
+                groupIdHex: "chat-1",
+                title: "Chat",
+                preview: "hello",
+                sender: "peer",
+                timelineAt: 1
+            ))
+        runtime.presentedChatListSnapshot = PresentedChatListSnapshotFfi(
+            rows: [row],
+            presentationVersion: PresentationVersionFfi(
+                accountStoreEpoch: Data(repeating: 1, count: 16),
+                revision: 1
+            )
+        )
+        let firstGate = AsyncFfiGate()
+        firstGate.isEnabled = true
+        let secondGate = AsyncFfiGate()
+        secondGate.isEnabled = true
+        defer {
+            firstGate.release()
+            secondGate.release()
+        }
+        runtime.openPresentedChatListGate = firstGate
+        let model = ChatListViewModel(account: AccountItem.samples[0], runtime: runtime)
+
+        model.start()
+        #expect(await waitFor { firstGate.didReach })
+
+        model.stop()
+        runtime.openPresentedChatListGate = secondGate
+        model.start()
+        #expect(await waitFor { secondGate.didReach })
+
+        // Let the cancelled first subscription unwind while the replacement is still parked.
+        firstGate.release()
+        await Task.yield()
+        await Task.yield()
+
+        // A redundant `start()` must still see the replacement subscription running.
+        model.start()
+        #expect(runtime.chatListSubscriptionCount == 2)
+
+        secondGate.release()
+        #expect(await waitFor { model.presentedRows.count == 1 })
+        #expect(runtime.chatListSubscriptionCount == 2)
+        model.stop()
+    }
+
+    /// Stopping `ChatListViewModel` while an incoming presented snapshot is reading avatars must
+    /// drop the snapshot instead of mutating `presentedRows` or invoking `snapshotObserver`.
+    @Test func stoppedSubscriptionInstallDoesNotPublishAfterAvatarRead() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let avatarBytes = Data([0x89, 0x50, 0x4e, 0x47])
+        var row = Self.presentedChatRow(
+            chatListRow(
+                groupIdHex: "chat-stop",
+                title: "Chat",
+                preview: "hello",
+                sender: "peer",
+                timelineAt: 1
+            ))
+        row.avatarAsset = AvatarAssetFfi(
+            target: "chat-stop",
+            reference: "stop-ref",
+            availability: .ready,
+            acquisition: nil,
+            contentRevision: 1,
+            byteCount: UInt64(avatarBytes.count)
+        )
+        runtime.avatarBytes = [
+            AvatarBytesFfi(
+                reference: "stop-ref",
+                availability: .ready,
+                contentRevision: 1,
+                byteCount: UInt64(avatarBytes.count),
+                deferred: false,
+                bytes: avatarBytes,
+                mediaType: "image/png",
+                width: 1,
+                height: 1
+            )
+        ]
+        runtime.presentedChatListSnapshot = PresentedChatListSnapshotFfi(
+            rows: [row],
+            presentationVersion: PresentationVersionFfi(
+                accountStoreEpoch: Data(repeating: 1, count: 16),
+                revision: 1
+            )
+        )
+        // Keep the window subscription empty so only `runSubscription`'s `install` reads `stop-ref`
+        // and parks deterministically on `avatarGate`.
+        runtime.chatListWindowInitialSnapshot = ChatListWindowSnapshotFfi(
+            subscriptionGeneration: "window-stop",
+            sequence: 1,
+            view: .chats,
+            rows: [],
+            hasMoreBefore: false,
+            hasMoreAfter: false,
+            anchor: .top
+        )
+        let avatarGate = AsyncFfiGate()
+        avatarGate.isEnabled = true
+        defer { avatarGate.release() }
+        runtime.readAvatarAssetsGate = avatarGate
+
+        let model = ChatListViewModel(account: AccountItem.samples[0], runtime: runtime)
+        var observerCalls = 0
+        await model.setSnapshotObserver { _ in observerCalls += 1 }
+        model.start()
+        #expect(await waitFor { avatarGate.didReach })
+
+        model.stop()
+        avatarGate.release()
+        await Task.yield()
+        await Task.yield()
+
+        #expect(model.presentedRows.isEmpty)
+        #expect(observerCalls == 0)
+    }
+
     @Test func conversationProjectionInstallsOnlyCompleteNewerReplacements() async throws {
         let runtime = FakeMarmotRuntime(accounts: [])
         let initial = Self.conversationSnapshot(sequence: 1, title: "Initial")
