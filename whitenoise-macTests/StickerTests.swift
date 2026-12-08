@@ -338,6 +338,47 @@ struct StickerTests {
         #expect(runtime.fetchStickerAssetRequests.count == 2)
     }
 
+    /// A cancelled sticker fetch unwinding after `cancelAll()` and a fresh `load` must not clear
+    /// the replacement task or its `isLoading` state.
+    @MainActor
+    @Test func cancelledFetchDoesNotClearReplacementLoadingState() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.stickerPackStore = [Self.pack()]
+        runtime.stickerAssets["aa"] = try Self.png()
+        let firstGate = AsyncFfiGate()
+        firstGate.isEnabled = true
+        let secondGate = AsyncFfiGate()
+        secondGate.isEnabled = true
+        defer {
+            firstGate.release()
+            secondGate.release()
+        }
+        runtime.fetchStickerAssetGate = firstGate
+        let store = StickerAssetStore(accountRef: "account", runtime: runtime)
+        let key = StickerKey(Self.sticker())
+
+        store.load(key)
+        await firstGate.waitUntilReached()
+
+        store.cancelAll()
+        runtime.fetchStickerAssetGate = secondGate
+        store.load(key)
+        await secondGate.waitUntilReached()
+
+        firstGate.release()
+        await Task.yield()
+        await Task.yield()
+
+        #expect(store.isLoading(key))
+        store.load(key)
+        #expect(runtime.fetchStickerAssetRequests.count == 2)
+
+        secondGate.release()
+        #expect(await waitFor { store.image(for: key) != nil })
+        #expect(!store.isLoading(key))
+        #expect(runtime.fetchStickerAssetRequests.count == 2)
+    }
+
     // MARK: - Mapping
 
     @Test func aStickerMessageCarriesItsStickerInsteadOfReadingAsUnsupported() throws {

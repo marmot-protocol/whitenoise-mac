@@ -500,6 +500,53 @@ struct CustomEmojiTests {
             record(messageIdHex: reactionMessageIdHex, index: 0, reference: reference), download: try pngDownload())
     }
 
+    /// Cancelling an earlier fetch via `cancelAll()` while a replacement load is already running
+    /// must not let the unwinding task wipe out the replacement's tracking entry or allow a
+    /// duplicate third download.
+    @MainActor
+    @Test func cancelledFetchDoesNotClearReplacementLoadTracking() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let reference = mediaAttachmentReference(
+            mediaType: "image/png", fileName: "party.png", plaintextSha256: "sha-party-reopen")
+        runtime.installMediaRecord(
+            Self.record(messageIdHex: "m1", index: 0, reference: reference), download: try Self.pngDownload())
+        let firstGate = AsyncFfiGate()
+        firstGate.isEnabled = true
+        let secondGate = AsyncFfiGate()
+        secondGate.isEnabled = true
+        defer {
+            firstGate.release()
+            secondGate.release()
+        }
+        runtime.mediaDownloadGate = firstGate
+        let store = Self.store(runtime: runtime)
+
+        store.load(reference)
+        await firstGate.waitUntilReached()
+
+        store.cancelAll()
+        runtime.mediaDownloadGate = secondGate
+        store.load(reference)
+        await secondGate.waitUntilReached()
+
+        // Release the stale cancelled first download so its fetch unwinds while the replacement is
+        // still parked on `secondGate`.
+        firstGate.release()
+        await Task.yield()
+        await Task.yield()
+
+        // A redundant `load` must still see the replacement in flight (no 3rd download).
+        store.load(reference)
+        #expect(runtime.downloadMediaCallCount == 2)
+        #expect(!store.isUnavailable(reference))
+
+        secondGate.release()
+        #expect(await waitFor { store.image(for: reference) != nil })
+        #expect(runtime.downloadMediaCallCount == 2)
+    }
+
+    // MARK: - Helpers
+
     private static func record(
         messageIdHex: String,
         index: UInt32,

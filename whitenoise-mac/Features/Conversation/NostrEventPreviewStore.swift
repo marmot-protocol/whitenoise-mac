@@ -27,7 +27,8 @@ final class NostrEventPreviewStore {
     @ObservationIgnored private let runtime: any MarmotRuntime
     @ObservationIgnored private let mayFetch: @MainActor () -> Bool
     @ObservationIgnored private let isBlocked: @MainActor (_ accountIdHex: String) -> Bool
-    @ObservationIgnored private var loads: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var nextTaskToken: UInt64 = 0
+    @ObservationIgnored private var loads: [String: (token: UInt64, task: Task<Void, Never>)] = [:]
 
     init(
         accountRef: String,
@@ -57,19 +58,26 @@ final class NostrEventPreviewStore {
     /// time its card comes on screen; MDK's cooldown and refresh policy keep that cheap.
     func load(_ reference: String) {
         guard loads[reference] == nil else { return }
-        loads[reference] = Task { [weak self] in
-            await self?.fetch(reference)
-        }
+        nextTaskToken &+= 1
+        let token = nextTaskToken
+        loads[reference] = (
+            token: token,
+            task: Task { [weak self] in
+                await self?.fetch(reference, token: token)
+            }
+        )
     }
 
     /// The conversation is going away: stop every fetch.
     func cancelAll() {
-        for task in loads.values { task.cancel() }
+        for entry in loads.values { entry.task.cancel() }
         loads.removeAll()
     }
 
-    private func fetch(_ reference: String) async {
-        defer { loads[reference] = nil }
+    private func fetch(_ reference: String, token: UInt64) async {
+        defer {
+            if loads[reference]?.token == token { loads[reference] = nil }
+        }
         let accountRef = accountRef
         let runtime = runtime
 

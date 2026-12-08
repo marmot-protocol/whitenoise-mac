@@ -223,6 +223,11 @@
         private(set) var installStickerPackInputs: [String] = []
         var stickerAssets: [String: Data] = [:]
         var fetchStickerAssetError: Error?
+        var fetchStickerAssetGate: AsyncFfiGate {
+            get { recordedStateLock.withLock { _fetchStickerAssetGate } }
+            set { recordedStateLock.withLock { _fetchStickerAssetGate = newValue } }
+        }
+        private var _fetchStickerAssetGate = AsyncFfiGate()
         private(set) var fetchStickerAssetRequests: [StickerRefFfi] = []
         var sendStickerError: Error?
         private(set) var sentStickers: [(groupIdHex: String, ref: StickerRefFfi, tags: [[String]])] = []
@@ -245,6 +250,11 @@
         let syncEmojiSetsGate = AsyncFfiGate()
         /// Bytes for every emoji, keyed by shortcode, served for previews and installs.
         var emojiSetAssetBytes: [String: Data] = [:]
+        var fetchEmojiSetAssetGate: AsyncFfiGate {
+            get { recordedStateLock.withLock { _fetchEmojiSetAssetGate } }
+            set { recordedStateLock.withLock { _fetchEmojiSetAssetGate = newValue } }
+        }
+        private var _fetchEmojiSetAssetGate = AsyncFfiGate()
         /// Held installs wait here until released, so a test can observe progress and cancel.
         let installEmojiSetGate = AsyncFfiGate()
         private(set) var installEmojiSetControls: [EmojiSetInstallControlFfi] = []
@@ -800,9 +810,14 @@
         var didReachMessageActionGate: Bool {
             messageActionGate.didReach
         }
-        /// Issue #230 media-cache teardown-test support: when armed, the first `downloadMedia`
-        /// call suspends after capturing the download bytes so a purge can complete before it returns.
-        private let mediaDownloadGate = AsyncFfiGate()
+        /// Issue #230 media-cache teardown-test support: when armed, the next `downloadMedia`
+        /// call suspends after capturing the download bytes so a purge or cancel can complete
+        /// before it returns. Assign a fresh gate to hold a later call.
+        var mediaDownloadGate: AsyncFfiGate {
+            get { recordedStateLock.withLock { _mediaDownloadGate } }
+            set { recordedStateLock.withLock { _mediaDownloadGate = newValue } }
+        }
+        private var _mediaDownloadGate = AsyncFfiGate()
         var mediaDownloadGateEnabled: Bool {
             get { mediaDownloadGate.isEnabled }
             set { mediaDownloadGate.isEnabled = newValue }
@@ -2228,6 +2243,7 @@
 
         func fetchStickerAsset(accountRef: String, stickerRef: StickerRefFfi) async throws -> StickerAssetFfi {
             fetchStickerAssetRequests.append(stickerRef)
+            await fetchStickerAssetGate.passIfArmed()
             if let fetchStickerAssetError { throw fetchStickerAssetError }
             guard let bytes = stickerAssets[stickerRef.plaintextSha256],
                 let sticker = stickerPackStore.lazy.flatMap(\.stickers).first(where: {
@@ -2292,6 +2308,7 @@
         func fetchEmojiSetAsset(
             accountRef: String, coordinate: String, expectedEventIdHex: String, shortcode: String
         ) async throws -> EmojiSetAssetFfi {
+            await fetchEmojiSetAssetGate.passIfArmed()
             guard let set = emojiSetStore.first(where: { $0.coordinate == coordinate }) else {
                 throw MarmotKitError.EmojiSetNotFound
             }
