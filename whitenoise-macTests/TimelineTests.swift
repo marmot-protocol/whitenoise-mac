@@ -4129,21 +4129,28 @@ struct TimelineTests: WorkspaceTestSupport {
         let bobId = "bob1234567890bob1234567890bob1234567890bob1234567890bob1"
         let runtime = FakeMarmotRuntime(accounts: [first, second])
         runtime.accountIdsMissingProfiles.insert(bobId)
-        // Hold the attempt inside the relay round-trip so the account can move underneath it.
-        runtime.profileRefreshDelaysByAccountId[bobId] = 400_000_000
+        // Park the attempt inside the relay round-trip so the account can move underneath it.
+        let refreshGate = AsyncFfiGate()
+        refreshGate.isEnabled = true
+        defer { refreshGate.release() }
+        runtime.onRefreshProfile = { accountIdHex in
+            if accountIdHex == bobId {
+                await refreshGate.passIfArmed()
+            }
+        }
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
 
         let startingAccountId = try #require(state.activeAccountId)
         state.requestPeerProfileRefresh([bobId])
-        // Let the queue task get as far as the suspended `refreshProfile`.
-        try await Task.sleep(nanoseconds: 80_000_000)
+        await refreshGate.waitUntilReached()
         #expect(state.peerProfileRefreshGate.inFlightCountForTesting == 1)
 
         // Exactly what `restoreOrSelectFirstAccount` does — move the active account without
         // going anywhere near `clearPeerProfileRefreshState`.
         let otherAccountId = try #require(state.accounts.first { $0.id != startingAccountId }?.id)
         state.activeAccountId = otherAccountId
+        refreshGate.release()
 
         await state.settlePeerProfileRefreshQueue()
 
@@ -4154,7 +4161,7 @@ struct TimelineTests: WorkspaceTestSupport {
         // admitted and actually fetched instead of being refused for the rest of the session.
         state.activeAccountId = startingAccountId
         runtime.clearRefreshedProfileIds()
-        runtime.profileRefreshDelaysByAccountId[bobId] = nil
+        runtime.onRefreshProfile = nil
         state.requestPeerProfileRefresh([bobId])
         await state.settlePeerProfileRefreshQueue()
 
@@ -8530,9 +8537,7 @@ struct TimelineTests: WorkspaceTestSupport {
         // user gets that the click landed — it has to be up immediately, not after an await.
         #expect(confirmation.isConfirming)
 
-        try await Task.sleep(for: .milliseconds(300))
-
-        #expect(!confirmation.isConfirming)
+        #expect(await waitFor { !confirmation.isConfirming })
     }
 
     @MainActor

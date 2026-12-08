@@ -743,6 +743,10 @@
         var userSearchUpdates: [UserSearchUpdateFfi] = []
         /// Per-update latency, so a test can change the query or switch accounts mid-stream.
         var userSearchUpdateDelayNanoseconds: UInt64 = 0
+        /// Optional gates keyed by 0-based `nextUpdate()` call index for deterministic mid-stream tests.
+        var userSearchUpdateGates: [Int: AsyncFfiGate] = [:]
+        /// Fired when a `FakeUserSearchSubscription` is released by its caller.
+        var onUserSearchSubscriptionDeinit: (@Sendable () -> Void)?
         /// When set, `searchUsers` throws instead of returning a subscription.
         var searchUsersError: Error?
         var userSearchCalls: [UserSearchCall] {

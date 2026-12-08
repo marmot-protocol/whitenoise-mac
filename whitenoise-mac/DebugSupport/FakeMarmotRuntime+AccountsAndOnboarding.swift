@@ -498,10 +498,12 @@
             return FakeUserSearchSubscription(
                 updates: userSearchUpdates,
                 updateDelayNanoseconds: userSearchUpdateDelayNanoseconds,
+                updateGates: userSearchUpdateGates,
                 recordNextUpdate: { [weak self] in
                     guard let self else { return }
                     self.recordedStateLock.withLock { self._userSearchNextUpdateCount += 1 }
-                }
+                },
+                onDeinit: onUserSearchSubscriptionDeinit
             )
         }
         func subscribeAccountAttention() async throws -> AccountAttentionSubscription {
