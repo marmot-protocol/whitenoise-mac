@@ -213,6 +213,20 @@ struct ChatListDrawerView: View {
                 .listStyle(.sidebar)
                 .textSelection(.disabled)
                 .toolbar {
+                    // macOS overflows equal-priority sidebar toolbar items from trailing to leading
+                    // into the window's far-right `>>` menu; declaring New chat first keeps the
+                    // primary action visible across every allowed sidebar width while secondary
+                    // actions (Search all messages, then Filter chats) overflow first.
+                    if !isShowingArchived {
+                        ToolbarItem(placement: .automatic) {
+                            Button {
+                                workspace.showNewChat()
+                            } label: {
+                                Label(L10n.string("New chat", locale: locale), systemImage: "square.and.pencil")
+                            }
+                            .help(L10n.string("New chat", locale: locale))
+                        }
+                    }
                     ToolbarItem(placement: .automatic) {
                         ChatListFilterMenu()
                     }
@@ -225,16 +239,6 @@ struct ChatListDrawerView: View {
                         }
                         .help(L10n.string("Search all messages", locale: locale))
                         .accessibilityIdentifier("chat.search.global")
-                    }
-                    if !isShowingArchived {
-                        ToolbarItem(placement: .automatic) {
-                            Button {
-                                workspace.showNewChat()
-                            } label: {
-                                Label(L10n.string("New chat", locale: locale), systemImage: "square.and.pencil")
-                            }
-                            .help(L10n.string("New chat", locale: locale))
-                        }
                     }
                 }
                 .accessibilityIdentifier(isShowingArchived ? "chat.archived.list" : "chat.list")

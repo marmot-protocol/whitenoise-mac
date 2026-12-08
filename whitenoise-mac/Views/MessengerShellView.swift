@@ -69,11 +69,6 @@ struct MessengerShellView: View {
                             )
                         }
                     }
-                    .navigationSplitViewColumnWidth(
-                        min: ChatListWidthPolicy.minimumExpandedWidth,
-                        ideal: max(workspace.chatListWidth, ChatListWidthPolicy.minimumExpandedWidth),
-                        max: ChatListWidthPolicy.maximumWidth
-                    )
                     .onGeometryChange(for: CGFloat.self) { proxy in
                         proxy.size.width.rounded()
                     } action: { newWidth in
@@ -85,6 +80,15 @@ struct MessengerShellView: View {
                         else { return }
                         workspace.resizeChatListDrawer(toProposedWidth: resolved)
                     }
+                    // Must stay outermost on the sidebar column: wrapping this modifier inside
+                    // `.onGeometryChange` drops the column-width trait so AppKit falls back to its
+                    // 140pt minimum, where chat titles truncate and every sidebar toolbar item
+                    // overflows into `>>`.
+                    .navigationSplitViewColumnWidth(
+                        min: ChatListWidthPolicy.minimumExpandedWidth,
+                        ideal: max(workspace.chatListWidth, ChatListWidthPolicy.minimumExpandedWidth),
+                        max: ChatListWidthPolicy.maximumWidth
+                    )
                 } detail: {
                     Group {
                         if isShowingSettings, let scope = session.accountScope {
