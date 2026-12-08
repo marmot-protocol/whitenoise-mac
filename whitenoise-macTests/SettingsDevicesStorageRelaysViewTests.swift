@@ -207,18 +207,23 @@ struct SettingsDevicesStorageRelaysViewTests {
                     ProfileLinkRequestsMonitor.Request(accountIdHex: "other", profileName: "Work")
                 ]
             )
-            .frame(width: 300),
+            .padding(.horizontal, 10)
+            .frame(width: 320, height: 520, alignment: .top),
             size: CGSize(width: 320, height: 520)
         )
         defer { host.close() }
 
         if let drawing = await host.settleDrawing(until: {
-            DrawnText.contains("New device linked: iPhone", in: $0)
+            DrawnText.contains("Link a New Device?", in: $0)
+                && DrawnText.contains("A device wants to link Work.", in: $0)
+                && DrawnText.contains("New device linked: iPhone", in: $0)
         }) {
             #expect(DrawnText.contains("Link a New Device?", in: drawing))
             #expect(DrawnText.contains("A device wants to link Work.", in: drawing))
+            #expect(DrawnText.contains("New device linked: iPhone", in: drawing))
         } else {
-            Issue.record("Expected incoming, other-profile, and newly linked notices in sidebar")
+            let text = host.snapshot().map { DrawnText.recognized(in: $0) } ?? "<no snapshot>"
+            Issue.record("Expected incoming, other-profile, and newly linked notices in sidebar; saw: \(text)")
         }
 
         // Two declined/unanswered requests within 1 hour replace the incoming notice with the consolidated warning.
@@ -230,13 +235,17 @@ struct SettingsDevicesStorageRelaysViewTests {
         ]
         await model.refreshAll()
 
+        // Wait for both the SwiftUI text and the newly mounted borderless action button to flush
+        // their backing layers before asserting on the repeated-request notice.
         if let repeatedDrawing = await host.settleDrawing(until: {
             DrawnText.contains("Repeated link requests", in: $0)
+                && DrawnText.contains("I didn't start this", in: $0)
         }) {
             #expect(DrawnText.contains("someone may have your key", in: repeatedDrawing))
             #expect(DrawnText.contains("I didn't start this", in: repeatedDrawing))
         } else {
-            Issue.record("Expected consolidated repeated link requests notice in sidebar")
+            let text = host.snapshot().map { DrawnText.recognized(in: $0) } ?? "<no snapshot>"
+            Issue.record("Expected consolidated repeated link requests notice in sidebar; saw: \(text)")
         }
     }
 
