@@ -2,12 +2,12 @@
 //  NotificationsSettingsView.swift
 //  whitenoise-mac
 //
-//  The Notifications page: whether White Noise may post an alert, how it gets woken up
-//  to post one, and how much of the message that alert is allowed to repeat.
+//  The Notifications page: whether White Noise may post an alert, and how much of the
+//  message that alert is allowed to repeat.
 //
-//  Three decisions, three groups, in the order they depend on each other — permission
-//  first, because nothing below it can happen without it. Each group carries its own
-//  footer rather than one paragraph explaining the page, so a reader can stop at the
+//  Two decisions, in the order they depend on each other — permission first when it is
+//  still missing, because nothing below it can happen without it. Each group carries its
+//  own footer rather than one paragraph explaining the page, so a reader can stop at the
 //  toggle they came for.
 //
 
@@ -33,7 +33,7 @@ struct NotificationsSettingsView: View {
 
             SettingsSection(
                 footer: L10n.string(
-                    "Creates message notifications on this Mac. Without native push, delivery may wait until White Noise is running."
+                    "Creates message notifications on this Mac while White Noise is running."
                 )
             ) {
                 WNToggle(
@@ -60,8 +60,6 @@ struct NotificationsSettingsView: View {
                         || !workspace.notificationAuthorizationStatus.canPostNotifications
                 )
             }
-
-            NotificationDeliverySection()
 
             NotificationPreviewSection()
         }
@@ -148,40 +146,6 @@ struct NotificationsOffRow: View {
         } icon: {
             Image(systemName: "bell.slash")
                 .foregroundStyle(WNColor.backgroundContentSecondary)
-        }
-    }
-}
-
-/// The generic wake-up, in a group of its own because it is a different promise from the one
-/// above it: local notifications decide whether an alert is posted, this decides only whether
-/// the Mac is woken to post it. It supplements local notifications rather than replacing them,
-/// so it is unavailable — not merely unchecked — while they are off.
-struct NotificationDeliverySection: View {
-    @Environment(WorkspaceState.self) private var workspace
-
-    private var isEnabled: Bool {
-        workspace.notificationAuthorizationStatus.canPostNotifications
-            && workspace.notificationSettings.localNotificationsEnabled
-    }
-
-    var body: some View {
-        SettingsSection(
-            footer: L10n.string(
-                "Sends a generic wake-up so White Noise can check for new messages in the background. Message details never leave this Mac."
-            )
-        ) {
-            WNToggle(
-                L10n.string("Native push"),
-                systemImage: "antenna.radiowaves.left.and.right",
-                isOn: Binding(
-                    get: { isEnabled && workspace.notificationSettings.nativePushEnabled },
-                    set: { enabled in
-                        Task { await workspace.setNativePushEnabled(enabled) }
-                    }
-                ),
-                presentation: .checkbox
-            )
-            .disabled(workspace.activeAccount == nil || workspace.isSavingNotifications || !isEnabled)
         }
     }
 }

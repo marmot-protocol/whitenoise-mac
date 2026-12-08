@@ -784,6 +784,7 @@ struct ProjectionMigrationTests {
 
         await model.load()
         #expect(runtime.accountRelayListsCallCount == 1)
+        #expect(runtime.syncCallThreadRecord("accountRelayLists") == [false])
         #expect(model.endpoints.count == 2)
 
         await model.addRelay("wss://both.example/", roles: [.profile, .inbox])

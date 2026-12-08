@@ -4292,10 +4292,6 @@ struct RelaySettingsSnapshot: Equatable {
         }
     }
 
-    var publishRelays: [String] {
-        firstNonEmpty([defaultRelays, nip65, inbox])
-    }
-
     var networkBootstrapRelays: [String] {
         firstNonEmpty([bootstrapRelays, defaultRelays, nip65, inbox])
     }

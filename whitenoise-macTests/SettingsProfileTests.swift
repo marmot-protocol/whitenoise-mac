@@ -257,6 +257,50 @@ import Testing
         #expect(!workspace.notificationSettings.nativePushEnabled)
     }
 
+    /// Issue #1051: macOS does not register for Apple push notifications, so Settings →
+    /// Notifications must not expose a non-functional Native push switch or mention native push.
+    @Test func notificationsPageOmitsNonFunctionalNativePushSwitch() async {
+        let account = AccountSummaryFfi(
+            label: "Alice",
+            accountIdHex: "4444444444444444444444444444444444444444444444444444444444444444",
+            localSigning: true,
+            externalSigning: false,
+            signedOut: false,
+            running: true,
+            unlinked: false
+        )
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        runtime.notificationSettings = NotificationSettingsFfi(
+            accountRef: account.label,
+            accountIdHex: account.accountIdHex,
+            localNotificationsEnabled: true,
+            nativePushEnabled: false
+        )
+        let workspace = WorkspaceState(
+            localNotificationCenter: FakeLocalNotificationCenter(status: .authorized),
+            clientFactory: { runtime }
+        )
+        await workspace.bootstrap()
+        await workspace.loadSettingsData()
+
+        let host = HostedViewWindow(
+            NotificationsSettingsView()
+                .environment(workspace)
+                .environment(\.locale, Locale(identifier: "en")),
+            size: CGSize(width: 560, height: 700)
+        )
+        defer { host.close() }
+        _ = await host.steadyDrawing()
+
+        guard let drawing = host.snapshot() else {
+            Issue.record("Expected snapshot of NotificationsSettingsView")
+            return
+        }
+        #expect(DrawnText.contains("Local notifications", in: drawing))
+        #expect(!DrawnText.contains("Native push", in: drawing))
+        #expect(!DrawnText.contains("Without native push", in: drawing))
+    }
+
     /// The Notifications page keeps its footers and preview example selectable, like the rest of
     /// Settings, but never disables a section around them. A section's enabled state flips while the
     /// page loads and whenever the app reactivates, and a click on selectable text inside it at that
@@ -304,7 +348,7 @@ import Testing
         let host = HostedViewWindow(
             Form {
                 WNToggle("Local notifications", systemImage: "bell.badge", isOn: .constant(true))
-                WNToggle("Native push", isOn: .constant(false), presentation: .checkbox)
+                WNToggle("Checkbox option", isOn: .constant(false), presentation: .checkbox)
                 Text(verbatim: "Selectable control text")
             }
             .formStyle(.grouped)

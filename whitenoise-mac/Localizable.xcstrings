@@ -33746,67 +33746,67 @@
         }
       }
     },
-    "Creates message notifications on this Mac. Without native push, delivery may wait until White Noise is running." : {
+    "Creates message notifications on this Mac while White Noise is running." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Erstellt Nachrichtenbenachrichtigungen auf diesem Mac. Ohne Native Push kann die Zustellung warten, bis White Noise läuft."
+            "value" : "Erstellt Nachrichtenbenachrichtigungen auf diesem Mac, während White Noise läuft."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Crea las notificaciones de mensajes en este Mac. Sin push nativo, la entrega puede esperar a que White Noise esté en ejecución."
+            "value" : "Crea notificaciones de mensajes en este Mac mientras White Noise está en ejecución."
           }
         },
         "fi" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Näyttää tällä Macilla ilmoitukset uusista viesteistä. Ilman push-ilmoituksia ilmoitukset saattavat tulla vasta, kun White Noise on käynnissä."
+            "value" : "Näyttää tällä Macilla ilmoitukset uusista viesteistä, kun White Noise on käynnissä."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Crée les notifications de messages sur ce Mac. Sans push natif, la remise peut attendre que White Noise soit en cours d'exécution."
+            "value" : "Crée des notifications de messages sur ce Mac lorsque White Noise est en cours d'exécution."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Crea le notifiche dei messaggi su questo Mac. Senza push nativo, la consegna può attendere che White Noise sia in esecuzione."
+            "value" : "Crea notifiche dei messaggi su questo Mac mentre White Noise è in esecuzione."
           }
         },
         "pt" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cria as notificações de mensagens neste Mac. Sem push nativo, a entrega pode esperar até o White Noise estar em execução."
+            "value" : "Cria notificações de mensagens neste Mac enquanto o White Noise está em execução."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Создаёт уведомления о сообщениях на этом Mac. Без нативных push-уведомлений доставка может ждать, пока White Noise не будет запущен."
+            "value" : "Создаёт уведомления о сообщениях на этом Mac, пока запущен White Noise."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu Mac’te mesaj bildirimleri oluşturur. Yerel push olmadan teslimat, White Noise çalışana kadar bekleyebilir."
+            "value" : "White Noise çalışırken bu Mac’te mesaj bildirimleri oluşturur."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在这台 Mac 上创建消息通知。若未启用原生推送，通知可能要等到 White Noise 运行时才会送达。"
+            "value" : "在 White Noise 运行时在这台 Mac 上创建消息通知。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在這台 Mac 上建立訊息通知。若未啟用原生推播，通知可能要等到 White Noise 執行時才會送達。"
+            "value" : "在 White Noise 執行時在這台 Mac 上建立訊息通知。"
           }
         }
       }
@@ -67335,71 +67335,6 @@
         }
       }
     },
-    "Native push" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Native Push"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Push nativo"
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Push-ilmoitukset"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Push natif"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Push nativo"
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Push nativo"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Нативные push-уведомления"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Yerel push"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "原生推送"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "原生推播"
-          }
-        }
-      }
-    },
     "Navigate" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -96008,71 +95943,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在發送..."
-          }
-        }
-      }
-    },
-    "Sends a generic wake-up so White Noise can check for new messages in the background. Message details never leave this Mac." : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sendet ein generisches Wecksignal, damit White Noise im Hintergrund nach neuen Nachrichten suchen kann. Nachrichteninhalte verlassen diesen Mac nie."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Envía una señal de activación genérica para que White Noise pueda buscar mensajes nuevos en segundo plano. Los detalles de los mensajes nunca salen de este Mac."
-          }
-        },
-        "fi" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lähettää yleisen herätyksen, jotta White Noise voi tarkistaa uudet viestit taustalla. Viestin tiedot eivät koskaan poistu tältä Macilta."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Envoie un signal de réveil générique pour que White Noise puisse rechercher de nouveaux messages en arrière-plan. Le contenu des messages ne quitte jamais ce Mac."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Invia un segnale di attivazione generico così White Noise può cercare nuovi messaggi in background. I dettagli dei messaggi non lasciano mai questo Mac."
-          }
-        },
-        "pt" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Envia um sinal de ativação genérico para o White Noise poder procurar mensagens novas em segundo plano. Os detalhes das mensagens nunca saem deste Mac."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Отправляет обычный сигнал пробуждения, чтобы White Noise мог проверить новые сообщения в фоне. Содержимое сообщений никогда не покидает этот Mac."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "White Noise’un arka planda yeni mesajları kontrol edebilmesi için genel bir uyandırma sinyali gönderir. Mesaj ayrıntıları bu Mac’ten hiç çıkmaz."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "发送通用唤醒信号，让 White Noise 可以在后台检查新消息。消息内容绝不会离开这台 Mac。"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "傳送通用喚醒訊號，讓 White Noise 可以在背景檢查新訊息。訊息內容絕不會離開這台 Mac。"
           }
         }
       }

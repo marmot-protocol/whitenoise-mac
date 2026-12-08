@@ -202,8 +202,8 @@ struct DeleteProfileSettingsPageTests {
 @Suite
 @MainActor
 struct DeleteProfileRemovalTests: WorkspaceTestSupport {
-    private struct RelayListReadFailed: LocalizedError {
-        var errorDescription: String? { "Relay lists could not be read." }
+    private struct SettingsReadFailed: LocalizedError {
+        var errorDescription: String? { "Notification settings could not be read." }
     }
 
     private struct RemovalRefused: LocalizedError {
@@ -301,7 +301,7 @@ struct DeleteProfileRemovalTests: WorkspaceTestSupport {
         defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount(), Self.backup])
-        runtime.accountRelayListsErrorByAccountRef = ["Backup Account": RelayListReadFailed()]
+        runtime.notificationSettingsErrorByAccountRef = ["Backup Account": SettingsReadFailed()]
         let (state, active) = try await signedInWorkspace(runtime)
         let settings = SettingsWindowCoordinator(workspace: state)
 
@@ -311,7 +311,7 @@ struct DeleteProfileRemovalTests: WorkspaceTestSupport {
         #expect(runtime.removedAccountRefs == ["Desktop Account"])
         #expect(!state.accounts.contains(where: { $0.id == "Desktop Account" }))
         #expect(state.activeAccountId == "Backup Account")
-        #expect(settings.lastError == RelayListReadFailed().errorDescription)
+        #expect(settings.lastError == SettingsReadFailed().errorDescription)
     }
 
     /// The core refused and the account is still here: the page is told why, and the message moves

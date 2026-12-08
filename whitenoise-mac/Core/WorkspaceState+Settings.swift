@@ -59,14 +59,14 @@ extension WorkspaceState {
         WorkspaceAccountPresentation.settingsError(message, accountId: accountId ?? activeAccountId).post(from: self)
     }
 
-    /// Loads the legacy aggregate settings snapshot (profile, relays, and notifications)
+    /// Loads the legacy aggregate settings snapshot (profile and notifications)
     /// for the active account.
     ///
     /// Settings loading is driven from more than one entry point — the settings view's
     /// `.task(id: workspace.activeAccountId)` and explicit reloads after account mutations (e.g.
     /// `removeAccount`, which changes `activeAccountId` *and* calls this directly). Without
     /// coalescing those paths can issue two overlapping loads for the same account, doubling the
-    /// profile/relay/notification work and racing each other to write UI state. This
+    /// profile/notification work and racing each other to write UI state. This
     /// method therefore enforces a single owner per account:
     ///
     /// - A concurrent call for the account already loading awaits the in-flight task (coalesces)
@@ -87,7 +87,6 @@ extension WorkspaceState {
             isLoadingSettings = false
             profileDraft = ProfileDraft()
             resetProfileEditingState()
-            relaySettings = .defaults
             notificationSettings = .defaults
             return
         }
@@ -144,13 +143,12 @@ extension WorkspaceState {
         }
 
         let accountIdHex = activeAccount.accountIdHex
-        let accountRef = activeAccount.accountRef
         let fallbackName = activeAccount.displayName
         let formFallbackName = activeAccount.nameForProfileForm
         let pictureURL = activeAccount.pictureURL
 
         // `FFIExecutor.run` is not cancellation-aware, so an A→B switch during any of the FFI awaits below
-        // leaves account A's load resuming and writing `profileDraft` / `relaySettings` — and, via the
+        // leaves account A's load resuming and writing `profileDraft` — and, via the
         // live `activeAccountId`, clobbering account B's `accounts[]` entry. Re-check after every await
         // before writing (mirroring `saveProfile`) so a stale load can't leak
         // account A's metadata onto B.
@@ -184,18 +182,6 @@ extension WorkspaceState {
             {
                 updateActiveAccountProfile(displayName: displayName, pictureURL: pictureURL)
             }
-        }
-
-        do {
-            let lists = try await FFIExecutor.run {
-                try client.accountRelayLists(accountRef: accountRef)
-            }
-            guard !Task.isCancelled, activeAccountId == accountId else { return }
-            relaySettings = RelaySettingsSnapshot(lists: lists)
-        } catch {
-            guard !Task.isCancelled, activeAccountId == accountId else { return }
-            setSettingsError(UserFacingError.message(for: error), accountId: accountId)
-            relaySettings = .defaults
         }
 
         await refreshNotificationAuthorizationStatus()
@@ -312,43 +298,14 @@ extension WorkspaceState {
         guard ownsNotificationSettingsOperation(accountId: accountId, generation: generation) else { return }
         notificationSettings = NotificationSettingsSnapshot(settings: localResult)
 
-        // Native push only supplements local notifications: it wakes White Noise so it can post
-        // one, so it cannot outlive the alerts it exists to deliver. Turning local alerts off
-        // therefore withdraws the push registration's reason to exist in the core too, rather
-        // than leaving a flag set that the pane draws as off.
+        // Native push only supplements local notifications, so turning local alerts off also clears
+        // any legacy persisted `nativePushEnabled` flag in MDK rather than leaving it set behind.
         guard !enabled, localResult.nativePushEnabled else { return }
 
         do {
             let cleared = try await client.setNativePushEnabled(accountRef: accountRef, enabled: false)
             guard ownsNotificationSettingsOperation(accountId: accountId, generation: generation) else { return }
             notificationSettings = NotificationSettingsSnapshot(settings: cleared)
-        } catch {
-            guard ownsNotificationSettingsOperation(accountId: accountId, generation: generation) else { return }
-            // The snapshot keeps saying native push is on, because in the core it is. The pane
-            // still draws that switch off — it reads local alerts first — so the reader is not
-            // told about a wake-up that can no longer reach them, and the next load reconciles.
-            setSettingsError(UserFacingError.message(for: error), accountId: accountId)
-        }
-    }
-
-    /// The generic wake-up White Noise asks the push service for. It carries nothing about the
-    /// message, so it needs no permission of its own beyond the one local alerts already hold —
-    /// which is why this, unlike `setLocalNotificationsEnabled(_:)`, never prompts.
-    func setNativePushEnabled(_ enabled: Bool) async {
-        guard let client, let activeAccount, !isSavingNotifications else { return }
-
-        let accountId = activeAccount.id
-        let accountRef = activeAccount.accountRef
-        let generation = beginNotificationSettingsOperation()
-
-        setSettingsError(nil, accountId: accountId)
-        isSavingNotifications = true
-        defer { isSavingNotifications = false }
-
-        do {
-            let settings = try await client.setNativePushEnabled(accountRef: accountRef, enabled: enabled)
-            guard ownsNotificationSettingsOperation(accountId: accountId, generation: generation) else { return }
-            notificationSettings = NotificationSettingsSnapshot(settings: settings)
         } catch {
             guard ownsNotificationSettingsOperation(accountId: accountId, generation: generation) else { return }
             setSettingsError(UserFacingError.message(for: error), accountId: accountId)
@@ -377,11 +334,9 @@ extension WorkspaceState {
         defer { isSavingProfile = false }
 
         do {
-            let published = try await client.publishUserProfile(
+            let published = try await client.publishUserProfileUsingAccountRelays(
                 accountRef: activeAccount.accountRef,
-                profile: profileDraft.metadata,
-                defaultRelays: relaySettings.publishRelays,
-                bootstrapRelays: relaySettings.networkBootstrapRelays
+                profile: profileDraft.metadata
             )
             guard activeAccountId == accountId else { return }
             profileDraft = ProfileDraft(profile: published, fallbackName: activeAccount.nameForProfileForm)

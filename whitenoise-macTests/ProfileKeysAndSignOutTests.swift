@@ -446,8 +446,8 @@ struct ProfileKeysViewModelTests {
 @Suite
 @MainActor
 struct SignOutSheetExitTests: WorkspaceTestSupport {
-    private struct RelayListReadFailed: LocalizedError {
-        var errorDescription: String? { "Relay lists could not be read." }
+    private struct SettingsReadFailed: LocalizedError {
+        var errorDescription: String? { "Notification settings could not be read." }
     }
 
     private static let backup = AccountSummaryFfi(
@@ -497,7 +497,7 @@ struct SignOutSheetExitTests: WorkspaceTestSupport {
         defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount(), Self.backup])
-        runtime.accountRelayListsErrorByAccountRef = ["Backup Account": RelayListReadFailed()]
+        runtime.notificationSettingsErrorByAccountRef = ["Backup Account": SettingsReadFailed()]
         UserDefaults.standard.set("Desktop Account", forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         let settings = SettingsWindowCoordinator(workspace: state)
@@ -509,7 +509,7 @@ struct SignOutSheetExitTests: WorkspaceTestSupport {
 
         #expect(runtime.signedOutAccountRefs == ["Desktop Account"])
         #expect(state.activeAccountId == "Backup Account")
-        #expect(settings.lastError == RelayListReadFailed().errorDescription)
+        #expect(settings.lastError == SettingsReadFailed().errorDescription)
         #expect(SignOutSheet.exitSucceeded(for: active, wipedLocalData: false, in: state.accounts))
     }
 
@@ -519,7 +519,7 @@ struct SignOutSheetExitTests: WorkspaceTestSupport {
         defer { restoreDefault(previousActiveAccount, forKey: WorkspaceState.activeAccountKey) }
 
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount(), Self.backup])
-        runtime.signOutError = RelayListReadFailed()
+        runtime.signOutError = SettingsReadFailed()
         UserDefaults.standard.set("Desktop Account", forKey: WorkspaceState.activeAccountKey)
         let state = WorkspaceState(clientFactory: { runtime })
         let settings = SettingsWindowCoordinator(workspace: state)

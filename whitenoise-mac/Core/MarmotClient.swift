@@ -33,8 +33,8 @@ nonisolated protocol MarmotRuntime: Sendable {
         signer: ExternalAccountSignerFfi,
         options: OnboardingOptionsFfi
     ) async throws -> OnboardingSnapshotFfi
-    func publishUserProfile(
-        accountRef: String, profile: UserProfileMetadataFfi, defaultRelays: [String], bootstrapRelays: [String]
+    func publishUserProfileUsingAccountRelays(
+        accountRef: String, profile: UserProfileMetadataFfi
     ) async throws -> UserProfileMetadataFfi
     func uploadProfileImage(accountRef: String, data: Data, mediaType: String, blossomServer: String?) async throws
         -> String
@@ -725,14 +725,12 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
         try await marmot.beginExternalSignerOnboarding(publicKey: publicKey, signer: signer, options: options)
     }
 
-    func publishUserProfile(
-        accountRef: String, profile: UserProfileMetadataFfi, defaultRelays: [String], bootstrapRelays: [String]
+    func publishUserProfileUsingAccountRelays(
+        accountRef: String, profile: UserProfileMetadataFfi
     ) async throws -> UserProfileMetadataFfi {
-        try await marmot.publishUserProfile(
+        try await marmot.publishUserProfileUsingAccountRelays(
             accountRef: accountRef,
-            profile: profile,
-            defaultRelays: defaultRelays,
-            bootstrapRelays: bootstrapRelays
+            profile: profile
         )
     }
 

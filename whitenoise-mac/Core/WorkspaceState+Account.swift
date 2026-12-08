@@ -1242,7 +1242,6 @@ extension WorkspaceState {
         authenticationActivity = nil
         profileDraft = ProfileDraft()
         resetProfileEditingState()
-        relaySettings = .defaults
         notificationSettings = .defaults
         notificationAuthorizationStatus = .notDetermined
         isLoadingSettings = false
