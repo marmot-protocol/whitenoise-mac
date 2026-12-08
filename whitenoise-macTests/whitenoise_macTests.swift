@@ -265,6 +265,30 @@ struct whitenoise_macTests: WorkspaceTestSupport {
             }
         }
     }
+
+    @MainActor
+    @Test func refreshCachedLocaleIfUsingOnlyUpdatesActiveDefaultsDomain() throws {
+        try Self.withIsolatedAppLanguageDefaults { activeDefaults in
+            let activeStore = AppPreferencesStore(defaults: activeDefaults)
+            let unrelatedStore = AppPreferencesStore(defaults: EphemeralUserDefaults())
+
+            activeStore.languagePreference = .spanish
+            #expect(AppLanguage.currentLocale.identifier == AppLanguage.spanish.rawValue)
+            #expect(L10n.string("Save") == "Guardar")
+
+            // Mutating an isolated preferences store must not clobber the active domain's cache.
+            unrelatedStore.languagePreference = .german
+            #expect(AppLanguage.currentLocale.identifier == AppLanguage.spanish.rawValue)
+            #expect(L10n.string("Save") == "Guardar")
+
+            // Switching the active store back to `.system` resolves from the active system locale.
+            AppLanguage.$systemLocaleOverride.withValue(Locale(identifier: "fr_FR")) {
+                activeStore.languagePreference = .system
+                #expect(AppLanguage.currentLocale.identifier == "fr_FR")
+                #expect(L10n.string("Save") == "Enregistrer")
+            }
+        }
+    }
 }
 
 struct TimelineFormattingAndAppearanceTests: WorkspaceTestSupport {

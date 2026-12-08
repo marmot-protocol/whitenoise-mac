@@ -15,6 +15,7 @@ import MarmotKit
 import SwiftUI
 import Testing
 import UniformTypeIdentifiers
+import os
 
 @testable import whitenoise_mac
 
@@ -45,6 +46,7 @@ struct GiphyTests: WorkspaceTestSupport {
     @MainActor
     @Test func bubbleLoadsAnEligibleGIFExactlyOnce() async throws {
         let calls = PrepareCallCounter()
+        let cache = GiphyPlaybackCache()
         let media = RemoteGiphyMedia(url: Self.gifURL, width: 480, height: 270, attribution: nil)
         let playback = GiphyRemoteMediaLoader.PreparedPlayback(data: Data([0x47, 0x49, 0x46]), aspectRatio: 16 / 9)
         let view = ScrollView {
@@ -52,9 +54,12 @@ struct GiphyTests: WorkspaceTestSupport {
                 media: media,
                 mayLoadAutomatically: true,
                 loadingPreference: RemoteGIFLoadingPreference(defaults: UserDefaults(suiteName: UUID().uuidString)!),
-                cache: GiphyPlaybackCache(),
+                cache: cache,
                 prepare: { _ in
                     await calls.increment()
+                    // Keep `prepare` suspended across the SwiftUI re-render that `state = .loading`
+                    // triggers: if the task ID ever keys on `state`, SwiftUI cancels this sleep
+                    // before playback can cache, catching the reload loop deterministically.
                     try await Task.sleep(for: .milliseconds(20))
                     return playback
                 }
@@ -72,10 +77,11 @@ struct GiphyTests: WorkspaceTestSupport {
         window.orderFrontRegardless()
         defer { window.orderOut(nil) }
 
-        let deadline = ContinuousClock.now + .seconds(1)
-        while ContinuousClock.now < deadline {
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        #expect(await Self.waitUntil { cache.playback(for: media.url) != nil })
+        // Give the view one more render pass after transitioning to `.playing` to confirm no
+        // follow-up reload task fires.
+        window.contentView?.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(50))
 
         let prepareCount = await calls.count
         #expect(prepareCount == 1, "prepare ran \(prepareCount) times")
@@ -89,6 +95,7 @@ struct GiphyTests: WorkspaceTestSupport {
     @Test func bubbleReloadsWhenVisibilityReturnsBeforeACancelledLoadUnwinds() async throws {
         let calls = PrepareCallCounter()
         let gate = PrepareGate()
+        let firstCancelled = OSAllocatedUnfairLock(initialState: false)
         let visibility = TranscriptCellVisibility()
         let media = RemoteGiphyMedia(url: Self.gifURL, width: 480, height: 270, attribution: nil)
         let playback = GiphyRemoteMediaLoader.PreparedPlayback(data: Data([0x47, 0x49, 0x46]), aspectRatio: 16 / 9)
@@ -99,21 +106,33 @@ struct GiphyTests: WorkspaceTestSupport {
                 loadingPreference: RemoteGIFLoadingPreference(defaults: UserDefaults(suiteName: UUID().uuidString)!),
                 cache: GiphyPlaybackCache(),
                 prepare: { _ in
-                    await calls.increment()
-                    await gate.wait()
+                    let attempt = await calls.increment()
+                    await withTaskCancellationHandler {
+                        await gate.wait()
+                    } onCancel: {
+                        if attempt == 1 {
+                            firstCancelled.withLock { $0 = true }
+                        }
+                    }
                     try Task.checkCancellation()
                     return playback
                 }
             )
             .environment(\.transcriptCellVisibility, visibility)
         )
-        defer { window.orderOut(nil) }
+        defer {
+            Task { await gate.open() }
+            window.orderOut(nil)
+        }
 
         visibility.isVisible = true
         #expect(await Self.waitForPrepareCount(1, in: calls))
 
         visibility.isVisible = false
-        try await Task.sleep(for: .milliseconds(100))
+        try #require(
+            await Self.waitUntil { firstCancelled.withLock { $0 } },
+            "hiding the bubble should cancel the in-flight prepare task"
+        )
         visibility.isVisible = true
 
         let reloaded = await Self.waitForPrepareCount(2, in: calls)
@@ -1235,7 +1254,11 @@ struct GiphyTests: WorkspaceTestSupport {
 
 private actor PrepareCallCounter {
     private(set) var count = 0
-    func increment() { count += 1 }
+    @discardableResult
+    func increment() -> Int {
+        count += 1
+        return count
+    }
 }
 
 /// A download that ignores cancellation until it is let through, the way a network fetch keeps

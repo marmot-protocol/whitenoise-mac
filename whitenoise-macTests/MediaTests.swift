@@ -4100,13 +4100,10 @@ struct MediaTests: WorkspaceTestSupport {
             runtime.mediaDownloadGateEnabled = false
             automaticLoad.cancel()
         }
-        for _ in 0..<200 where !runtime.didReachMediaDownloadGate {
-            try await Task.sleep(nanoseconds: 10_000_000)
-        }
-        guard runtime.didReachMediaDownloadGate else {
-            Issue.record("Expected the automatic attachment load to reach the fake download gate")
-            return
-        }
+        try #require(
+            await waitFor(attempts: 200) { runtime.didReachMediaDownloadGate },
+            "Expected the automatic attachment load to reach the fake download gate"
+        )
 
         // Shortened only now, so the load already in flight keeps the default ceiling and stays
         // `.loading` — the state the download path has to wait out.
@@ -5386,22 +5383,40 @@ struct MediaTests: WorkspaceTestSupport {
 
     @Test func messageAudioMetadataCacheCoalescesAndCachesPayloadAnalysis() async throws {
         let analysisCount = AtomicCounter()
+        let secondAndThirdStarted = AtomicCounter()
+        let gate = BlockingFfiGate()
+        gate.isEnabled = true
+        defer { gate.release() }
         let expected = MediaWaveformAnalyzer.Metadata(
             durationSeconds: 12.5,
             samples: Array(repeating: 0.42, count: MediaWaveformAnalyzer.sampleCount)
         )
         let cache = MessageAudioMetadataCache(entryLimit: 4) { _, _ in
             analysisCount.increment()
-            Thread.sleep(forTimeInterval: 0.02)
+            gate.passIfArmed()
             return expected
         }
         let payload = DownloadedMediaPayload(id: "audio-payload", data: Data(repeating: 0x7f, count: 1024))
 
-        async let first = cache.metadata(for: payload, mediaType: "audio/mp4")
-        async let second = cache.metadata(for: payload, mediaType: "audio/mp4")
-        async let third = cache.metadata(for: payload, mediaType: "audio/mp4")
+        let first = Task { await cache.metadata(for: payload, mediaType: "audio/mp4") }
+        try #require(await waitFor(attempts: 200) { gate.didReach })
+        let second = Task {
+            secondAndThirdStarted.increment()
+            return await cache.metadata(for: payload, mediaType: "audio/mp4")
+        }
+        let third = Task {
+            secondAndThirdStarted.increment()
+            return await cache.metadata(for: payload, mediaType: "audio/mp4")
+        }
+        // Let both overlapping callers enter `cache.metadata` (its lock-protected lookup runs
+        // synchronously before the first suspension point) while `first` is still parked on `gate`.
+        try #require(await waitFor(attempts: 200) { secondAndThirdStarted.value == 2 })
+        await Task.yield()
+        await Task.yield()
+        #expect(analysisCount.value == 1)
+        gate.release()
 
-        let values = await [first, second, third]
+        let values = await [first.value, second.value, third.value]
 
         #expect(values == [expected, expected, expected])
         #expect(analysisCount.value == 1)
@@ -6346,26 +6361,20 @@ struct MediaTests: WorkspaceTestSupport {
 
         runtime.mediaDownloadGateEnabled = true
         let stalledLoad = Task { await state.loadMediaAttachment(stalledAttachment, for: stalledMessage) }
-        for _ in 0..<100 {
-            if runtime.didReachMediaDownloadGate {
-                break
-            }
-            try await Task.sleep(nanoseconds: 10_000_000)
-        }
-        guard runtime.didReachMediaDownloadGate else {
+        defer {
             stalledLoad.cancel()
             runtime.releaseMediaDownloadGate()
-            Issue.record("Expected stalled attachment download to reach the fake download gate")
-            return
+            runtime.mediaDownloadGateEnabled = false
         }
-        for _ in 0..<40 {
-            if case .failed = stalledStore.state {
-                break
-            }
-            try await Task.sleep(nanoseconds: 25_000_000)
+        try #require(
+            await waitFor(attempts: 200) { runtime.didReachMediaDownloadGate },
+            "Expected stalled attachment download to reach the fake download gate"
+        )
+        let didFail = await waitFor(attempts: 200) {
+            if case .failed = stalledStore.state { return true }
+            return false
         }
-
-        guard case .failed(let stalledFailure) = stalledStore.state else {
+        guard didFail, case .failed(let stalledFailure) = stalledStore.state else {
             stalledLoad.cancel()
             runtime.releaseMediaDownloadGate()
             Issue.record("Expected stalled attachment download to fail after timeout")

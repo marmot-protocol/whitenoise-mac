@@ -21,6 +21,7 @@ import SwiftUI
 import Testing
 import UniformTypeIdentifiers
 import UserNotifications
+import os
 
 @testable import whitenoise_mac
 
@@ -6672,23 +6673,28 @@ struct GroupsTests: WorkspaceTestSupport {
     @MainActor
     @Test func userDiscoveryDropsSupersededUpdatesWithoutStrandingTheSpinner() async throws {
         let runtime = FakeMarmotRuntime(accounts: [discoverySearcherAccount])
+        let secondUpdateGate = AsyncFfiGate()
+        secondUpdateGate.isEnabled = true
+        defer { secondUpdateGate.release() }
         runtime.userSearchUpdates = [
             userSearchUpdate(.resultsFound(radius: 2), [searchResult(hex: "z", radius: 2)]),
             userSearchUpdate(.resultsFound(radius: 1), [searchResult(hex: "a", radius: 1)]),
             userSearchUpdate(.searchCompleted, []),
         ]
-        runtime.userSearchUpdateDelayNanoseconds = 150_000_000
+        runtime.userSearchUpdateGates = [1: secondUpdateGate]
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
 
         state.newChatQuery = "al"
         state.scheduleUserDiscovery()
-        #expect(await pollUserDiscovery(until: { state.discoveredPeople.count == 1 }))
+        try #require(await pollUserDiscovery(until: { secondUpdateGate.didReach }))
+        #expect(state.discoveredPeople.count == 1)
 
         // Edit the query mid-stream *without* resubmitting, exactly as typing another character
         // does before the view's `.task(id:)` fires.
         state.newChatQuery = "alx"
-        try await Task.sleep(for: .milliseconds(500))
+        secondUpdateGate.release()
+        #expect(await pollUserDiscovery(until: { !state.isSearchingPeople }))
 
         #expect(state.discoveredPeople.count == 1, "the superseded search's later update must not land")
         #expect(state.discoveredPeopleForCurrentQuery.isEmpty, "old results must not render under a new query")
@@ -6700,21 +6706,28 @@ struct GroupsTests: WorkspaceTestSupport {
     @MainActor
     @Test func userDiscoveryReleasesAnAbandonedSubscriptionWithoutDrainingIt() async throws {
         let runtime = FakeMarmotRuntime(accounts: [discoverySearcherAccount])
+        let secondUpdateGate = AsyncFfiGate()
+        secondUpdateGate.isEnabled = true
+        let subscriptionReleased = OSAllocatedUnfairLock(initialState: false)
+        defer { secondUpdateGate.release() }
         runtime.userSearchUpdates = [
             userSearchUpdate(.resultsFound(radius: 1), [searchResult(hex: "b", radius: 1)]),
             userSearchUpdate(.resultsFound(radius: 2), [searchResult(hex: "c", radius: 2)]),
             userSearchUpdate(.searchCompleted, []),
         ]
-        runtime.userSearchUpdateDelayNanoseconds = 150_000_000
+        runtime.userSearchUpdateGates = [1: secondUpdateGate]
+        runtime.onUserSearchSubscriptionDeinit = { subscriptionReleased.withLock { $0 = true } }
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
 
         state.newChatQuery = "al"
         state.scheduleUserDiscovery()
-        #expect(await pollUserDiscovery(until: { state.discoveredPeople.count == 1 }))
+        try #require(await pollUserDiscovery(until: { secondUpdateGate.didReach }))
+        #expect(state.discoveredPeople.count == 1)
 
         state.invalidateUserDiscovery()
-        try await Task.sleep(for: .milliseconds(600))
+        secondUpdateGate.release()
+        #expect(await pollUserDiscovery(until: { subscriptionReleased.withLock { $0 } }))
 
         // Dropping the subscription is what cancels the relay traversal. Looping on to
         // `searchCompleted` instead would keep a traversal alive for a query nobody is looking at,
@@ -6722,7 +6735,7 @@ struct GroupsTests: WorkspaceTestSupport {
         // scripted; one call fetched the first and one more was in flight when the search was
         // abandoned, so a host that drained instead of releasing would reach 3 or 4.
         #expect(
-            runtime.userSearchNextUpdateCount <= 2,
+            runtime.userSearchNextUpdateCount == 2,
             "abandoned search must be released, not drained to searchCompleted"
         )
         #expect(state.discoveredPeople.isEmpty)
@@ -6741,20 +6754,26 @@ struct GroupsTests: WorkspaceTestSupport {
             unlinked: false
         )
         let runtime = FakeMarmotRuntime(accounts: [discoverySearcherAccount, secondary])
+        let firstUpdateGate = AsyncFfiGate()
+        firstUpdateGate.isEnabled = true
+        let subscriptionReleased = OSAllocatedUnfairLock(initialState: false)
+        defer { firstUpdateGate.release() }
         runtime.userSearchUpdates = [
             userSearchUpdate(.resultsFound(radius: 1), [searchResult(hex: "b", radius: 1)]),
             userSearchUpdate(.searchCompleted, []),
         ]
-        runtime.userSearchUpdateDelayNanoseconds = 250_000_000
+        runtime.userSearchUpdateGates = [0: firstUpdateGate]
+        runtime.onUserSearchSubscriptionDeinit = { subscriptionReleased.withLock { $0 = true } }
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
 
         state.newChatQuery = "al"
         state.scheduleUserDiscovery()
-        try await Task.sleep(for: .milliseconds(350))
+        try #require(await pollUserDiscovery(until: { firstUpdateGate.didReach }))
         let target = try #require(state.accounts.first { $0.accountIdHex == secondary.accountIdHex })
         state.selectAccount(target)
-        try await Task.sleep(for: .milliseconds(600))
+        firstUpdateGate.release()
+        #expect(await pollUserDiscovery(until: { subscriptionReleased.withLock { $0 } }))
 
         #expect(state.activeAccountId == target.id)
         #expect(state.discoveredPeople.isEmpty)

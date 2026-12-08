@@ -2126,7 +2126,7 @@ struct ProjectionMigrationTests {
         try await model.sendText("Direct send from model")
         #expect(runtime.publishedTexts.last?.text == "Direct send from model")
         let token = try #require(runtime.sentTextClientTokens.last)
-        runtime.localSendStatusFallback = .queued(messageIdHex: "queued-1")
+        runtime.localSendStatuses[token] = .queued(messageIdHex: "queued-1")
         let status = try await model.localSendStatus(clientToken: token)
         #expect(status == .queued(messageIdHex: "queued-1"))
     }

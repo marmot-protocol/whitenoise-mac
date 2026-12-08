@@ -477,31 +477,49 @@
     /// counts every call, which is how the release-without-draining contract becomes assertable.
     nonisolated final class FakeUserSearchSubscription: UserSearchSubscription, @unchecked Sendable {
         private var updates: [UserSearchUpdateFfi]
+        private var nextUpdateIndex = 0
         private let updateDelayNanoseconds: UInt64
+        private let updateGates: [Int: AsyncFfiGate]
         private let recordNextUpdate: () -> Void
+        private let onDeinit: (@Sendable () -> Void)?
 
         required init(unsafeFromRawPointer pointer: UnsafeMutableRawPointer) {
             self.updates = []
             self.updateDelayNanoseconds = 0
+            self.updateGates = [:]
             self.recordNextUpdate = {}
+            self.onDeinit = nil
             super.init(unsafeFromRawPointer: pointer)
         }
 
         init(
             updates: [UserSearchUpdateFfi],
             updateDelayNanoseconds: UInt64 = 0,
-            recordNextUpdate: @escaping () -> Void = {}
+            updateGates: [Int: AsyncFfiGate] = [:],
+            recordNextUpdate: @escaping () -> Void = {},
+            onDeinit: (@Sendable () -> Void)? = nil
         ) {
             self.updates = updates
             self.updateDelayNanoseconds = updateDelayNanoseconds
+            self.updateGates = updateGates
             self.recordNextUpdate = recordNextUpdate
+            self.onDeinit = onDeinit
             super.init(noPointer: NoPointer())
         }
 
+        deinit {
+            onDeinit?()
+        }
+
         override func nextUpdate() async -> UserSearchUpdateFfi? {
+            let callIndex = nextUpdateIndex
+            nextUpdateIndex += 1
             recordNextUpdate()
             guard !updates.isEmpty else {
                 return await awaitSubscriptionCancellation()
+            }
+            if let gate = updateGates[callIndex] {
+                await gate.passIfArmed()
             }
             if updateDelayNanoseconds > 0 {
                 do {
