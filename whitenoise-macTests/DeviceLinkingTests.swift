@@ -1992,7 +1992,7 @@ struct ImportedHistoryTests {
 
     private static let context = TranscriptRowContext(
         canVoteInPolls: true, showsDebugMetadata: false, isSelectionMode: false, localeIdentifier: "en",
-        referenceDay: 0)
+        referenceDay: 0, isDirect: false)
 
     @Test func theBoundaryMarksTheFirstLiveRowAfterImportedOnes() {
         let phone = MessageImportSource.device(slotIdHex: "a", label: "iPhone")

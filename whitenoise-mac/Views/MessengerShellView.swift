@@ -485,7 +485,7 @@ nonisolated struct TranscriptRowContext: Equatable {
     let isSelectionMode: Bool
     let localeIdentifier: String
     let referenceDay: Int
-    var isDirect: Bool = true
+    let isDirect: Bool
 }
 
 /// One row of the transcript table.

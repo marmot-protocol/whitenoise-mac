@@ -452,7 +452,7 @@ struct AgentItemTests {
             transcript.threads[task] ?? [], searchMatchMessageId: nil, searchHighlight: nil,
             context: TranscriptRowContext(
                 canVoteInPolls: true, showsDebugMetadata: false, isSelectionMode: false, localeIdentifier: "en",
-                referenceDay: 0))
+                referenceDay: 0, isDirect: false))
         let messages = rows.compactMap { row -> MessageItem? in
             guard case .message(let item, _, _, _, _, _, _) = row else { return nil }
             return item.message
