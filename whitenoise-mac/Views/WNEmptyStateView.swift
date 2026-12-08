@@ -2,8 +2,8 @@
 //  WNEmptyStateView.swift
 //  whitenoise-mac
 //
-//  The quiet notice a pane shows when it has nothing to list: a glyph, a line
-//  of title, and an optional line of detail.
+//  A pane with nothing to list shows a symbol, a title and an optional line of detail.
+//  Unread, Invitations and Archived each use their own symbol (N03).
 //
 //  It exists because `ContentUnavailableView` is drawn for a full iPhone screen
 //  — a ~50pt glyph over a title in the `.title2` range — and the panes that use

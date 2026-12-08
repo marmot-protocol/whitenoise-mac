@@ -2,7 +2,7 @@ import Foundation
 import MarmotKit
 import OSLog
 
-/// The toast counts failures but cannot say *why* one failed, and the two causes need different
+/// A failed download can have two causes that need different
 /// fixes — a fetch that never resolved (core/relay) versus a write the sandbox refused. Both are
 /// logged so a report of "it says it couldn't download" is diagnosable from Console. Which of the
 /// two it was is public; the error text itself is private, since neither the core nor Foundation
@@ -47,7 +47,11 @@ extension WorkspaceState {
         mediaDownloadingMessageIds.contains(message.id)
     }
 
-    /// Download `attachments` to where the user says and report the outcome as a toast.
+    /// Download `attachments` to where the user says and report the outcome.
+    ///
+    /// Returns whether every attachment was saved, for the control that started it to show; `nil`
+    /// when nothing ran — another gesture on this message is still going, or the user cancelled
+    /// the panel.
     ///
     /// Where is the default folder — Downloads, or the one picked in Storage settings (or by the
     /// panel when the default could not be opened) — unless the user has turned on "Always ask
@@ -57,17 +61,20 @@ extension WorkspaceState {
     /// download-everything button both target the same message, and a double click should not
     /// leave two copies of the same photo in that folder. Writes across *different* messages are
     /// serialized a level down, by `MediaDownloadWriter`.
-    func downloadMediaAttachments(_ attachments: [MessageMediaAttachment], for message: MessageItem) async {
-        guard !attachments.isEmpty, !mediaDownloadingMessageIds.contains(message.id) else { return }
+    @discardableResult
+    func downloadMediaAttachments(
+        _ attachments: [MessageMediaAttachment], for message: MessageItem,
+        onFailure: ((Int, Int) -> Void)? = nil
+    ) async -> Bool? {
+        guard !attachments.isEmpty, !mediaDownloadingMessageIds.contains(message.id) else { return nil }
         mediaDownloadingMessageIds.insert(message.id)
         defer { mediaDownloadingMessageIds.remove(message.id) }
 
         // No destination means the user closed the panel without choosing. That is a cancelled
         // gesture, not a failure — no toast, nothing written.
-        guard let destination = resolveMediaDownloadDestination(for: attachments, of: message) else { return }
+        guard let destination = resolveMediaDownloadDestination(for: attachments, of: message) else { return nil }
         defer { if case .folder(let access) = destination { access.release() } }
 
-        var savedFileURLs: [URL] = []
         var failedCount = 0
         for attachment in attachments {
             guard let download = await resolvedMediaDownload(attachment, for: message) else {
@@ -85,14 +92,12 @@ extension WorkspaceState {
                 switch destination {
                 case .file(let url):
                     try await MediaDownloadWriter.shared.replace(download.payload.data, at: url)
-                    savedFileURLs.append(url)
                 case .folder(let access):
                     // The core's own name for the file wins over the timeline's: it is what the
                     // sender uploaded, and the timeline reference can carry a blank one.
                     let fileName = download.fileName.nilIfBlank ?? attachment.fileName
-                    savedFileURLs.append(
-                        try await MediaDownloadWriter.shared.write(
-                            download.payload.data, fileName: fileName, into: access.url))
+                    _ = try await MediaDownloadWriter.shared.write(
+                        download.payload.data, fileName: fileName, into: access.url)
                 }
             } catch {
                 // Private for the same reason as the fetch reason above: a write error names the
@@ -105,7 +110,8 @@ extension WorkspaceState {
             }
         }
 
-        presentMediaDownloadFeedback(savedFileURLs: savedFileURLs, failedCount: failedCount)
+        if failedCount > 0 { onFailure?(attachments.count - failedCount, failedCount) }
+        return failedCount == 0
     }
 
     /// Where one download gesture writes. `nil` means the user cancelled.
@@ -177,25 +183,6 @@ extension WorkspaceState {
             return "none"
         }
         return reason
-    }
-
-    /// Report a finished gesture, folding it into a toast that is still up.
-    ///
-    /// Downloads on different messages run concurrently, so a second gesture can finish while the
-    /// first one's toast is still on screen. Replacing what is there would report one file when
-    /// two were saved, and Show in Finder would reveal only one, so the files and failures add —
-    /// the toast describes everything it has had time to tell the user about. The toast owns its
-    /// own dismissal timer, which restarts because the value changed.
-    func presentMediaDownloadFeedback(savedFileURLs: [URL], failedCount: Int) {
-        let showing = mediaDownloadFeedback
-        mediaDownloadFeedback = MediaDownloadFeedback(
-            savedFileURLs: (showing?.savedFileURLs ?? []) + savedFileURLs,
-            failedCount: failedCount + (showing?.failedCount ?? 0)
-        )
-    }
-
-    func dismissMediaDownloadFeedback() {
-        mediaDownloadFeedback = nil
     }
 
     /// The decrypted bytes for `attachment`, downloading them first if the timeline has not.

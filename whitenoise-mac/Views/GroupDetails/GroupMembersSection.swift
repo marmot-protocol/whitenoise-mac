@@ -2,8 +2,9 @@
 //  GroupMembersSection.swift
 //  whitenoise-mac
 //
-//  The roster in group info: Add members, a search once the group is large, the first six
-//  people, and "See all" for the rest. Ported from the iOS client's `membersSection`.
+//  The roster in group info: Add Members, a search once the group is large, the first six
+//  people, and "See all" for the rest. Ported from the iOS client's `membersSection`. Headed only
+//  "Members": the hero above already gives the count.
 //
 
 import SwiftUI
@@ -13,9 +14,8 @@ struct GroupMembersSection: View {
     /// Keyed by member id; a member without an entry draws initials.
     var avatars: [String: GroupMemberAvatar] = [:]
     let canInvite: Bool
-    /// Whether to say why there is no Add row. Only a member who can't invite is owed it; a former
-    /// member has no Add row for a different reason.
-    var showsAdminOnlyNote = false
+    /// The account's live block list, for each row's Block User / Unblock User.
+    var blockedUsersModel: BlockedUsersViewModel? = nil
     let onAddMembers: () -> Void
 
     @State private var query = ""
@@ -24,13 +24,10 @@ struct GroupMembersSection: View {
     var body: some View {
         let list = GroupMemberList(members: members, query: query, isExpanded: isExpanded)
 
-        SettingsSection(
-            title: L10n.plural("%lld members", Int64(members.count)),
-            footer: showsAdminOnlyNote ? L10n.string("Only admins can add or manage members.") : nil
-        ) {
+        SettingsSection(title: L10n.string("Members")) {
             if canInvite {
                 Button(action: onAddMembers) {
-                    Label(L10n.string("Add members"), systemImage: "person.badge.plus")
+                    Label(L10n.string("Add Members…"), systemImage: "person.badge.plus")
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(.rect)
                 }
@@ -53,7 +50,11 @@ struct GroupMembersSection: View {
                     .foregroundStyle(WNColor.backgroundContentSecondary)
             } else {
                 ForEach(list.visible) { member in
-                    GroupMemberRow(member: member, avatar: avatars[member.id] ?? GroupMemberAvatar())
+                    GroupMemberRow(
+                        member: member,
+                        avatar: avatars[member.id] ?? GroupMemberAvatar(),
+                        blockedUsersModel: blockedUsersModel
+                    )
                 }
                 if list.isTruncated {
                     Button {
@@ -95,5 +96,6 @@ struct GroupMembersSection: View {
     }
     .formStyle(.grouped)
     .environment(WorkspaceState.preview())
+    .environment(SessionState())
     .frame(width: 480, height: 620)
 }

@@ -108,23 +108,27 @@ private struct GroupRejoinInvitationSheet: View {
                 SettingsErrorView(error: actionError)
             }
 
+            // Decline leads, apart from Cancel and Accept, as Remove does in the nickname editor.
             HStack {
-                Button(L10n.string("Cancel"), action: dismiss)
-                    .disabled(model.isApplyingRecoveryDecision)
-                Spacer()
                 Button(L10n.string("Decline"), role: .destructive) {
                     Task { await decide(confirm: false) }
                 }
                 .disabled(model.isApplyingRecoveryDecision)
+                Spacer()
+                Button(L10n.string("Cancel"), action: dismiss)
+                    .keyboardShortcut(.cancelAction)
+                    .disabled(model.isApplyingRecoveryDecision)
                 Button(L10n.string("Accept")) {
                     Task { await decide(confirm: true) }
                 }
                 .wnPrimaryButtonStyle()
+                // No Return default: accepting follows checking the key and epoch above.
                 .disabled(model.isApplyingRecoveryDecision)
             }
+            .wnSheetFooterButtons()
         }
         .padding(24)
-        .frame(width: 480)
+        .frame(width: 460)
         .interactiveDismissDisabled(model.isApplyingRecoveryDecision)
     }
 

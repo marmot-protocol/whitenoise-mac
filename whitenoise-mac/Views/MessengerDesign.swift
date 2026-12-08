@@ -15,7 +15,7 @@ struct AvatarView: View {
     let initials: String
     let size: CGFloat
     let isSelected: Bool
-    /// Whether this view draws its own ring + drop shadow. Set to `false` when a wrapper
+    /// Whether this view draws its own selection ring. Set to `false` when a wrapper
     /// (e.g. `ProfileImageAvatarView`) already owns the chrome, to avoid double-drawing it.
     var drawsChrome = true
 
@@ -35,21 +35,20 @@ struct AvatarView: View {
     }
 }
 
-/// Applies the shared avatar ring + drop shadow. Centralized so `AvatarView` and
+/// Applies the shared avatar selection ring and scale; avatars draw no drop shadow anywhere.
+/// Centralized so `AvatarView` and
 /// `ProfileImageAvatarView` stay visually identical and only one of them draws it.
 struct AvatarChromeModifier: ViewModifier {
     @Environment(\.colorScheme) private var colorScheme
 
     let isSelected: Bool
     var isEnabled = true
-    /// The unselected ring. Initials avatars pass their accent's border token, which is what makes
-    /// a pale fill read as an object against a light window; photo avatars keep `neutralRing`, the
-    /// same split the other clients draw between their image and initials avatars.
+    /// The selection ring's colour in Light (see `strokeColor`). Initials avatars pass their
+    /// accent's border token; photo avatars keep `neutralRing`. An unselected avatar draws no ring
+    /// at all (M-119).
     var ringColor: Color = neutralRing
 
-    /// Hairline for avatars that are showing a picture rather than initials. `borderTertiary`, the
-    /// palette's resting border, rather than the white wash this used to be: a wash lightens
-    /// whatever is behind it, so it only read as a hairline in one of the two appearances.
+    /// The selection ring for avatars that are showing a picture rather than initials.
     static let neutralRing = WNColor.borderTertiary
 
     /// How much the selected avatar grows. Size is the affordance that reads in both appearances,
@@ -57,19 +56,15 @@ struct AvatarChromeModifier: ViewModifier {
     /// neighbour is pushed around when the selection moves.
     static let selectedScale: CGFloat = 1.15
 
-    /// Blur radius of the drop shadow. Named because `overhang(forAvatarSize:)` has to add it —
-    /// a literal here and a literal there would drift apart.
-    static let shadowRadius: CGFloat = 2
-
     /// How far this chrome reaches *outside* the avatar's own frame, per side: half of the width
-    /// `selectedScale` adds, plus the shadow's blur.
+    /// `selectedScale` adds.
     ///
-    /// Both effects draw beyond the frame they are applied to, so an avatar seated flush against
+    /// The scaled ring draws beyond the frame they are applied to, so an avatar seated flush against
     /// a clipping container's edge loses that much of its ring — a circle with a flat side, which
     /// is what it looks like rather than a subtle one. Any container that clips (a `ScrollView`,
     /// a `clipShape`) has to leave this much slack around an avatar on its edge.
     static func overhang(forAvatarSize size: CGFloat) -> CGFloat {
-        size * (selectedScale - 1) / 2 + shadowRadius
+        size * (selectedScale - 1) / 2
     }
 
     @ViewBuilder
@@ -77,12 +72,13 @@ struct AvatarChromeModifier: ViewModifier {
         if isEnabled {
             content
                 .overlay {
+                    // Only a selected avatar is outlined: at rest an avatar is its fill alone, with no
+                    // hairline and no shadow (M-36, M-119).
                     if isSelected {
                         Circle()
                             .strokeBorder(strokeColor, lineWidth: 3)
                     }
                 }
-                .shadow(color: WNColor.shadow.opacity(0.1), radius: Self.shadowRadius, y: 1)
                 .scaleEffect(isSelected ? Self.selectedScale : 1)
         } else {
             content
@@ -129,11 +125,20 @@ nonisolated enum AvatarPalette {
     /// the only such seed in this app is the still-unnamed group in the compose flow, which is
     /// keyed on its typed title because it has no group id yet.
     ///
-    /// Neutral is the one set drawn from the semantic fills rather than an accent, which is what
-    /// `WnAvatar` does with `AvatarColor.neutral`.
+    /// Group chats never land here: their seed is the hex group id. Only previews without an id do
+    /// (a group being named in the compose flow, the web image search's placeholder).
+    ///
+    /// With no ring to outline it (M-119), the disc has to stand off the sidebar's gray glass on
+    /// its own: white in Light, and in Dark two steps up from the sidebar's neutral 800, the
+    /// lightness of the accents' deep fills.
     static let neutral = AvatarColorSet(
-        fill: WNColor.fillSecondary,
-        border: WNColor.borderSecondary,
+        fill: Color(
+            nsColor: .wnDynamic(
+                "wn.avatarNeutralFill", light: WNColorRamp.white, dark: WNColorRamp.neutral650)),
+        // The selection ring, kept well off the fill in both appearances (`AvatarPaletteTests`).
+        border: Color(
+            nsColor: .wnDynamic(
+                "wn.avatarNeutralBorder", light: WNColorRamp.neutral200, dark: WNColorRamp.neutral400)),
         content: WNColor.fillContentSecondary)
 
     static var accentCount: Int { accents.count }
@@ -242,6 +247,23 @@ nonisolated enum MessageBubblePolarity: Hashable, Sendable {
 
     var link: Color { Color(nsColor: nsLink) }
 
+    /// A file card inside the bubble (iOS `MessageBubbleReplyLayout`: the bubble's foreground at
+    /// 0.16 sent, 0.09 received).
+    var cardFill: Color {
+        switch self {
+        case .sent: content.opacity(0.16)
+        case .received: content.opacity(0.09)
+        }
+    }
+
+    /// The pill behind a mention (iOS: the bubble's foreground at 0.2 sent, 0.1 received).
+    var mentionFill: Color {
+        switch self {
+        case .sent: content.opacity(0.2)
+        case .received: content.opacity(0.1)
+        }
+    }
+
     /// The single dynamic `NSColor` mapping for each bubble role, shared by both SwiftUI views
     /// (via `Color(nsColor:)`) and contrast tests.
     var nsFill: NSColor {
@@ -287,17 +309,16 @@ extension EnvironmentValues {
 }
 
 /// The native text styles of a chat message (F04, T02). Every caller that draws a message's text
-/// or reserves room for it reads its style from here, so the visible footer and the transparent
-/// copy that reserves its width on the last line use the same font. The transcript measures each
+/// reads its style from here. The footer under a bubble is iOS's medium caption (M-196). The transcript measures each
 /// row through SwiftUI at the column width, so these sizes and the cached row heights always agree.
 nonisolated enum MessageTypography {
     static let body: Font = .body
     static let bodySemibold: Font = .body.weight(.semibold)
     static let senderName: Font = .callout.weight(.medium)
-    static let footer: Font = .caption
+    static let footer: Font = .caption.weight(.medium)
     static let quoteSender: Font = .callout.weight(.semibold)
     static let quoteBody: Font = .callout
-    static let dayDivider: Font = .subheadline.weight(.semibold)
+    static let dayDivider: Font = .footnote.weight(.medium)
 }
 
 /// Shared color roles for cards embedded inside a message bubble (link previews, Nostr event
@@ -312,11 +333,7 @@ nonisolated struct MessageEmbeddedCardPalette {
     var hairlineStroke: Color { polarity.map { $0.content.opacity(0.12) } ?? WNColor.borderTertiary }
 }
 
-/// Surface for the non-visual attachment rows: the audio player, the download/failed status rows,
-/// and the document row.
-///
-/// Unlike the reply quote, these rows sit *beside* the bubble in `MessageBubble`'s stack rather than
-/// inside it, so they never inherit `BubbleBackground`'s fill and have to bring their own.
+/// Sent and received colors for audio players, attachment status controls and document cards.
 nonisolated enum AttachmentRowPalette {
     static func fill(isOutgoing: Bool) -> Color {
         Color(nsColor: nsFill(isOutgoing: isOutgoing))
@@ -351,7 +368,8 @@ nonisolated enum AttachmentRowPalette {
         content(isOutgoing: isOutgoing).opacity(waveformBarOpacity)
     }
 
-    static let waveformPlayedBarOpacity = 0.9
+    /// Full ink, as iOS draws the played part of a voice note.
+    static let waveformPlayedBarOpacity = 1.0
 
     static func waveformPlayedBar(isOutgoing: Bool) -> Color {
         content(isOutgoing: isOutgoing).opacity(waveformPlayedBarOpacity)
@@ -404,11 +422,97 @@ enum MessagesLayout {
     /// Deliberately the same value as `chatRowAvatarSize`: those are the app's identity rows, and
     /// an identity should not be a different size depending on which list it is standing in.
     static let settingsProfileAvatarSize: CGFloat = 38
+    /// The Settings window's fixed content size (M-33): it never resizes, and the detail scrolls.
+    static let settingsWindowSize = CGSize(width: 760, height: 620)
+    /// The Settings sidebar's fixed width (M-33): it cannot be resized or collapsed.
+    static let settingsSidebarWidth: CGFloat = 270
     /// Footprint of `GlassCircleCloseButton`. Named because a pane header has to reserve the
     /// same width on the opposite side to keep its title centred in the pane.
     static let circleControlSize: CGFloat = 28
     /// The group's avatar at the top of group info.
     static let groupDetailsAvatarSize: CGFloat = 72
+    /// The chat list's one fixed width (owner decision M-19).
+    static let chatListColumnWidth: CGFloat = 300
+    /// The glass controls over the chat list (the Filter and Search capsule, the New Chat circle)
+    /// and the sidebar search field in its row under them: one height for every shape, the large
+    /// pill field's.
+    static let sidebarToolbarPillHeight: CGFloat = 36
+    /// Between the Filter and Search capsule and the New Chat circle.
+    static let sidebarToolbarControlSpacing: CGFloat = 8
+    /// Between the traffic lights' strip and the first toolbar item, where the toolbar places it
+    /// (measured at about 15 pt).
+    static let sidebarToolbarLeadingGap: CGFloat = 16
+    /// The chat list's toolbar item before its real leading edge has been measured: from where the
+    /// toolbar starts it to the chat rows' trailing inset. Once laid out, the item sizes itself from
+    /// its measured window position instead (`SidebarToolbarPill`).
+    static let sidebarToolbarWidth: CGFloat =
+        chatListColumnWidth - windowTrafficLightZoneWidth - sidebarToolbarLeadingGap - sidebarListRowInset
+    /// Where the chat list's toolbar controls end in the window: the chat rows' trailing inset in the
+    /// pinned column (M-19), so they, the search field, the selection fills and the foot share one
+    /// trailing edge.
+    static let sidebarToolbarTrailingX: CGFloat = chatListColumnWidth - sidebarListRowInset
+    /// The capsule search fields' focus cue, a line just outside the capsule (`capsuleFocusHalo`).
+    static let focusHaloWidth: CGFloat = 1
+    /// How strongly the focus line shows: a quiet ink line in the app's monochrome, never the
+    /// accent ring or a heavy black border.
+    static let focusHaloOpacity: Double = 0.3
+    /// The outline on the compose picker row the keyboard reached from the field.
+    static let composeKeyboardOutlineWidth: CGFloat = 1.25
+    /// Between a chat row's avatar and its text column; separators start at that column (M-21).
+    static let chatRowAvatarTextSpacing: CGFloat = 12
+    /// Inside the open chat's selection fill, between its edge and the row's avatar and badges.
+    static let chatRowSelectionPadding: CGFloat = 8
+    /// Above and below a chat row's content, inside its selection fill. People rows elsewhere (the
+    /// member pickers) take the same, so a person reads at one size in every list.
+    static let chatRowVerticalPadding: CGFloat = 8
+    /// Between a chat row's name and the line under it (the preview, or a person's npub).
+    static let chatRowTextLineSpacing: CGFloat = 2
+    /// The open chat's selection fill, the rounded rectangle the system sidebar draws (M-22).
+    static let chatRowSelectionCornerRadius: CGFloat = 10
+    /// How far a chat row's fill reaches past the sidebar list's own 16 pt row inset, on both
+    /// sides: the fill runs 12 pt from each column edge, so the avatar, 8 pt inside it, starts
+    /// 20 pt in, on the traffic lights' leading edge, with the same margin on the right.
+    static let chatRowFillOutset: CGFloat = 4
+    /// Chat info's one fixed width: it does not resize, like the chat list (owner decision M-19).
+    static let chatInfoColumnWidth: CGFloat = 340
+    /// The composer's round buttons and its one-line field share this height (M-28).
+    static let composerControlSize: CGFloat = 36
+    /// The controls inside the composer field (+, Emoji, Dictate, Send): one size, so the
+    /// field's one-line height is this plus 4 pt above and below.
+    static let composerInlineControlSize: CGFloat = 28
+    /// Half the one-line height, so a one-line field is a capsule and a taller one keeps the same
+    /// ends as it grows.
+    static let composerFieldCornerRadius: CGFloat = composerControlSize / 2
+    /// The open chat's avatar in the conversation header, the size iOS uses in its header bar,
+    /// so the chat reads as the window's subject rather than a toolbar glyph.
+    static let conversationHeaderAvatarSize: CGFloat = 40
+    /// Room around the conversation header's identity, so the avatar clears the toolbar's leading
+    /// and top edges instead of sitting flush against them.
+    static let conversationHeaderInset: CGFloat = 8
+    /// From the column edge to a chat row's selection fill: the sidebar list's own 16 pt row
+    /// inset, less the fill's outset. The profile switcher at the foot of the sidebar starts at the
+    /// same edge, so its avatar starts on the chat avatars' line, the traffic lights' leading edge.
+    static let sidebarListRowInset: CGFloat = 16 - chatRowFillOutset
+    /// The active profile's avatar in the sidebar's profile switcher, centered in the chat rows'
+    /// avatar column.
+    static let sidebarProfileAvatarSize: CGFloat = 28
+    /// The height of the sidebar's foot bar, whichever control holds the slot: the profile switcher
+    /// (its avatar plus 8 pt above and below) or the batch-selection bar, so swapping them never
+    /// changes the foot's silhouette.
+    static let sidebarFootBarHeight: CGFloat = sidebarProfileAvatarSize + 16
+    /// The open profile-switcher panel's glass radius (and the batch-selection bar's). The resting
+    /// switcher bar is a true capsule (half `sidebarFootBarHeight`), only 2 pt rounder, so the glass
+    /// keeps nearly the same corners through the morph.
+    static let sidebarProfileSwitcherCornerRadius: CGFloat = 20
+    /// Between the open switcher panel's edge and its rows' highlight; the highlight's corners are
+    /// the panel's less this, so the two stay concentric.
+    static let sidebarProfileSwitcherPanelInset: CGFloat = 4
+    /// What the open switcher panel leaves free at the top of the sidebar: the titlebar strip and
+    /// the toolbar under it, plus a little room, so the panel never covers the toolbar.
+    static let sidebarProfileSwitcherPanelTopClearance: CGFloat = sidebarTitlebarTopPadding + 12
+    /// The identity's leading room: the toolbar already sets its item 4 pt in from the pane, so the
+    /// avatar starts 16 pt in, on the side line the transcript and the composer keep.
+    static let conversationHeaderLeadingInset: CGFloat = 12
 
     /// Top padding for a header on the window's top edge, given whether a window-level notice
     /// band is already there holding the traffic lights.
@@ -429,24 +533,81 @@ enum MessagesType {
     static let badge = WNTextStyle.semiBold12
 }
 
-struct MessagesSearchField: View {
+/// The chat list row's two type styles, shared with the rows that list people the same way (the
+/// member pickers), so a name and the line under it look the same wherever they stand.
+enum MessagesRowFont {
+    /// The chat's or person's name.
+    static let title = Font.body.weight(.semibold)
+    /// The line under the name: a chat's preview, a person's npub.
+    static let secondary = Font.callout
+}
+
+struct MessagesSearchField<Accessory: View>: View {
+    /// How the field draws its capsule.
+    enum Chrome {
+        /// The quiet filled capsule of sidebar and sheet searches.
+        case filled
+        /// A 36 pt Liquid Glass capsule (material before macOS 26), for a field that sits among the
+        /// floating glass controls of a bar, at their height (the conversation's Find bar).
+        case floatingGlass
+    }
+
     @Binding var text: String
     var accessibilityIdentifier: String?
-    var placeholder = L10n.string("Search")
-    var autofocus = false
+    var placeholder: String
+    var autofocus: Bool
     /// Each new value puts focus back in the field, for a search reopened while already showing.
     var focusRequest: UUID?
+    var chrome: Chrome
+    /// Trailing secondary content drawn inside the field, before the clear button (Find's match
+    /// count, as Safari's find field shows it).
+    let accessory: Accessory
+    /// Fills the field from the clipboard. When set, the field shows a Paste button while it is
+    /// empty; once it has text, the clear button takes that trailing slot instead (as on iOS).
+    var onPaste: (() -> Void)?
+    /// Reports whether the field's editor really has focus, read from the window's first responder
+    /// (SwiftUI focus does not follow focus that AppKit hands over). A picker gates its keyboard
+    /// route on this.
+    var onEditingChanged: ((Bool) -> Void)?
     @FocusState private var isFocused: Bool
+    @State private var isEditing = false
+    @State private var pendingFocusRequest: UUID?
+    private var observesFirstResponder: Bool { autofocus || onEditingChanged != nil || focusRequest != nil }
     @Environment(\.isEnabled) private var isEnabled
+    /// `.large` draws the big field (New Chat and New Group's "Name or npub"): the large pill
+    /// height and inset. Every other size keeps the field's compact measures.
+    @Environment(\.controlSize) private var controlSize
     /// The field had focus when a `.disabled` ancestor took it. AppKit resigns a disabled field's
     /// editor and SwiftUI never hands it back, so without this the user has to click back in after
     /// every disable (the add-members sheet disables the field while Invite resolves a paste).
     @State private var regainsFocusWhenEnabled = false
 
+    init(
+        text: Binding<String>,
+        accessibilityIdentifier: String? = nil,
+        placeholder: String = L10n.string("Search"),
+        autofocus: Bool = false,
+        focusRequest: UUID? = nil,
+        onPaste: (() -> Void)? = nil,
+        onEditingChanged: ((Bool) -> Void)? = nil,
+        chrome: Chrome = .filled,
+        @ViewBuilder accessory: () -> Accessory
+    ) {
+        _text = text
+        self.accessibilityIdentifier = accessibilityIdentifier
+        self.placeholder = placeholder
+        self.autofocus = autofocus
+        self.focusRequest = focusRequest
+        self.onPaste = onPaste
+        self.onEditingChanged = onEditingChanged
+        self.chrome = chrome
+        self.accessory = accessory()
+    }
+
     var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass")
-                .font(.callout)
+        HStack(spacing: MessagesSearchFieldLayout.glyphSpacing) {
+            Image(systemName: MessagesSearchFieldLayout.glyph)
+                .font(MessagesSearchFieldLayout.glyphFont)
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
 
@@ -459,6 +620,35 @@ struct MessagesSearchField: View {
                 // letter offered over "npub1…" is never what the user meant.
                 .autocorrectionDisabled()
                 .accessibilityIdentifier(accessibilityIdentifier ?? "search.field")
+                // SwiftUI focus alone loses to the open chat's composer, which already holds the
+                // caret when New Chat opens; AppKit's first responder is set once the field is in
+                // the key window.
+                .background {
+                    if observesFirstResponder {
+                        SearchFieldFirstResponderBridge(
+                            wantsInitialFocus: autofocus,
+                            focusRequest: pendingFocusRequest,
+                            onFocusRequestHandled: { request in
+                                if pendingFocusRequest == request { pendingFocusRequest = nil }
+                            },
+                            onEditingChanged: { editing in
+                                if editing {
+                                    isFocused = true
+                                } else if isEditing {
+                                    // AppKit moved first responder elsewhere (the composer, another
+                                    // control): drop SwiftUI's focus too, so the halo can't stay lit
+                                    // on a field nobody is typing in. Only after editing had begun,
+                                    // so the bridge's first "not yet" report can't undo autofocus.
+                                    isFocused = false
+                                }
+                                isEditing = editing
+                                onEditingChanged?(editing)
+                            }
+                        )
+                    }
+                }
+
+            accessory
 
             if !text.isEmpty {
                 Button {
@@ -466,24 +656,53 @@ struct MessagesSearchField: View {
                     isFocused = true
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.caption)
+                        .font(.callout)
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.borderless)
                 .help(L10n.string("Clear search"))
+            } else if let onPaste {
+                Button(action: onPaste) {
+                    Label(L10n.string("Paste"), systemImage: "doc.on.clipboard")
+                        .labelStyle(.iconOnly)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.borderless)
+                .help(L10n.string("Paste"))
+                .accessibilityIdentifier("\(accessibilityIdentifier ?? "search.field").paste")
             }
         }
-        .padding(.horizontal, 10)
+        .padding(
+            .horizontal, chrome == .floatingGlass ? 12 : MessagesSearchFieldLayout.horizontalPadding(for: controlSize)
+        )
         .padding(.vertical, 6)
+        .frame(
+            minHeight: chrome == .floatingGlass
+                ? Self.floatingGlassHeight : (controlSize == .large ? WNPillFieldMetrics.height(for: .large) : nil)
+        )
         .background {
-            MessagesSearchFieldBackground()
+            // The large compose field stands on the grey sidebar, where the quiet fill read as
+            // disabled (z17yvtt): it takes the toolbar controls' glass instead.
+            if chrome == .floatingGlass {
+                Color.clear.wnFloatingGlass(in: Capsule(style: .continuous))
+            } else if controlSize == .large {
+                MessagesComposeFieldBackground()
+            } else {
+                MessagesSearchFieldBackground()
+            }
         }
+        // A plain text field draws no focus ring; the shared monochrome focus line says where typing
+        // goes, the same as the sidebar search field (M-22).
+        .capsuleFocusHalo(observesFirstResponder ? isEditing : isFocused)
         .task {
             if autofocus {
                 isFocused = true
             }
         }
-        .onChange(of: focusRequest) { _, _ in
+        .onChange(of: focusRequest) { _, request in
+            guard let request else { return }
+            pendingFocusRequest = request
             isFocused = true
         }
         .onChange(of: isFocused) { _, focused in
@@ -499,6 +718,46 @@ struct MessagesSearchField: View {
                 isFocused = true
             }
         }
+    }
+}
+
+extension MessagesSearchField {
+    /// The glass field's height: the composer's 36 pt controls, so it lines up with glass circles.
+    static var floatingGlassHeight: CGFloat { 36 }
+}
+
+extension MessagesSearchField where Accessory == EmptyView {
+    init(
+        text: Binding<String>,
+        accessibilityIdentifier: String? = nil,
+        placeholder: String = L10n.string("Search"),
+        autofocus: Bool = false,
+        focusRequest: UUID? = nil,
+        onPaste: (() -> Void)? = nil,
+        onEditingChanged: ((Bool) -> Void)? = nil
+    ) {
+        self.init(
+            text: text,
+            accessibilityIdentifier: accessibilityIdentifier,
+            placeholder: placeholder,
+            autofocus: autofocus,
+            focusRequest: focusRequest,
+            onPaste: onPaste,
+            onEditingChanged: onEditingChanged
+        ) {
+            EmptyView()
+        }
+    }
+}
+
+/// The leading layout of `MessagesSearchField`: its glyph and the padding before it.
+private enum MessagesSearchFieldLayout {
+    static let glyph = "magnifyingglass"
+    static let glyphFont = Font.callout
+    static let glyphSpacing: CGFloat = 6
+
+    static func horizontalPadding(for controlSize: ControlSize) -> CGFloat {
+        controlSize == .large ? WNPillFieldMetrics.horizontalPadding : 10
     }
 }
 
@@ -521,15 +780,227 @@ struct MessagesCircleControlBackground: View {
     }
 }
 
+extension View {
+    /// The keyboard-focus cue for the app's capsule search fields: a 1 pt monochrome line just
+    /// outside the capsule at 30% ink, like the system focus ring but in the app's ink instead of
+    /// the accent color (M-22). One modifier for the sidebar search and `MessagesSearchField`; an
+    /// inner stroke would read as a heavy black border.
+    func capsuleFocusHalo(_ isFocused: Bool) -> some View {
+        overlay {
+            if isFocused {
+                Capsule(style: .continuous)
+                    .stroke(
+                        Color.primary.opacity(MessagesLayout.focusHaloOpacity), lineWidth: MessagesLayout.focusHaloWidth
+                    )
+                    // Centred on a path half its width outside the capsule: the line runs from the
+                    // capsule's edge outward, leaving the field's own fill and glass untouched.
+                    .padding(-MessagesLayout.focusHaloWidth / 2)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+}
+
+/// Finds the nearest editable text field around it once it is in a window, makes it AppKit's first
+/// responder when asked, and reports whether it is really being edited by watching the window's
+/// first responder (KVO-compliant), so a focus cue follows AppKit's real focus whether it came from
+/// here, a click or the keyboard. A few short retries cover the field attaching after SwiftUI's
+/// update (a toolbar item reaches its window late, an onboarding pane crossfades in). Shared by
+/// `MessagesSearchField`, the sidebar search field (`SidebarSearchField`), `WNInput` and
+/// `OnboardingKeyField`.
+struct SearchFieldFirstResponderBridge: NSViewRepresentable {
+    /// Make the field first responder once it is in the window, once per appearance (autofocus).
+    /// Turning this off and on again asks once more.
+    let wantsInitialFocus: Bool
+    /// A pending request to put focus in the field, honoured whether or not it holds text: each new
+    /// non-nil value makes the field first responder once more. `nil` asks for nothing.
+    var focusRequest: UUID?
+    var selectionOnFocus: NSRange?
+    /// Called once a `focusRequest` has been honoured, so its owner can clear it; a request left
+    /// set would otherwise focus the field again whenever it next appears.
+    var onFocusRequestHandled: (UUID) -> Void = { _ in }
+    /// How many superviews up to look for the field. A field in a toolbar item sits deeper in its
+    /// item's hosting views than an inline field does.
+    var ancestorSearchDepth = 6
+    /// Called with the field's real editing state whenever it changes.
+    let onEditingChanged: (Bool) -> Void
+
+    func makeNSView(context: Context) -> NSView { NSView(frame: .zero) }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.onEditingChanged = onEditingChanged
+        coordinator.onFocusRequestHandled = onFocusRequestHandled
+        coordinator.ancestorSearchDepth = ancestorSearchDepth
+        if !wantsInitialFocus { coordinator.didFocus = false }
+        coordinator.wantsInitialFocus = wantsInitialFocus
+        coordinator.pendingFocusRequest = focusRequest == coordinator.handledFocusRequest ? nil : focusRequest
+        coordinator.selectionOnFocus = selectionOnFocus
+        coordinator.attach(from: view, remaining: 8)
+    }
+
+    static func dismantleNSView(_ view: NSView, coordinator: Coordinator) {
+        coordinator.stopObserving()
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    @MainActor
+    final class Coordinator {
+        var didFocus = false
+        var wantsInitialFocus = false
+        var pendingFocusRequest: UUID?
+        var selectionOnFocus: NSRange?
+        private var isDetached = false
+        private(set) var handledFocusRequest: UUID?
+        var ancestorSearchDepth = 6
+        var onEditingChanged: (Bool) -> Void = { _ in }
+        var onFocusRequestHandled: (UUID) -> Void = { _ in }
+        private weak var field: NSTextField?
+        private var observation: NSKeyValueObservation?
+        private var lastReported: Bool?
+        private var isAttaching = false
+
+        func attach(from view: NSView, remaining: Int) {
+            if let field, field.window != nil {
+                // Out of the SwiftUI update that called us: focusing reports editing, and that
+                // writes the field's state.
+                DispatchQueue.main.async { [weak self] in self?.focusIfWanted() }
+                return
+            }
+            guard !isAttaching else { return }
+            isAttaching = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak self, weak view] in
+                guard let self, !self.isDetached else { return }
+                self.isAttaching = false
+                guard let view else { return }
+                if let window = view.window, let field = self.nearestTextField(to: view) {
+                    self.field = field
+                    self.observe(window)
+                    self.focusIfWanted()
+                } else if remaining > 0 {
+                    self.attach(from: view, remaining: remaining - 1)
+                }
+            }
+        }
+
+        func stopObserving() {
+            isDetached = true
+            field = nil
+            pendingFocusRequest = nil
+            observation?.invalidate()
+            observation = nil
+        }
+
+        private func focusIfWanted() {
+            guard !isDetached else { return }
+            let wantsFocus = (wantsInitialFocus && !didFocus) || pendingFocusRequest != nil
+            if wantsFocus, let field, let window = field.window {
+                let focused =
+                    window.attachedSheet == nil && field.isEnabled && field.isEditable
+                    && (field.currentEditor() != nil || window.makeFirstResponder(field))
+                if focused { didFocus = true }
+                if let request = pendingFocusRequest {
+                    if focused, let selectionOnFocus, let editor = field.currentEditor() as? NSTextView {
+                        let length = (editor.string as NSString).length
+                        let location = min(selectionOnFocus.location, length)
+                        editor.setSelectedRange(
+                            NSRange(location: location, length: min(selectionOnFocus.length, length - location)))
+                    }
+                    pendingFocusRequest = nil
+                    handledFocusRequest = request
+                    // attach calls us on a later run-loop turn, outside the SwiftUI update.
+                    onFocusRequestHandled(request)
+                }
+            }
+            report()
+        }
+
+        private func observe(_ window: NSWindow) {
+            observation?.invalidate()
+            observation = window.observe(\.firstResponder, options: [.new]) { [weak self] _, _ in
+                DispatchQueue.main.async { self?.report() }
+            }
+        }
+
+        private func report() {
+            guard !isDetached else { return }
+            let editing = isEditing
+            guard editing != lastReported else { return }
+            lastReported = editing
+            onEditingChanged(editing)
+        }
+
+        /// The field is being edited when it, or the field editor working for it, is first responder.
+        private var isEditing: Bool {
+            guard let field, let responder = field.window?.firstResponder else { return false }
+            if responder === field { return true }
+            if let editor = responder as? NSTextView, editor.delegate === field { return true }
+            return false
+        }
+
+        private func nearestTextField(to view: NSView) -> NSTextField? {
+            guard let window = view.window, !view.bounds.isEmpty else { return nil }
+            let center = view.convert(CGPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+            var ancestor = view.superview
+            for _ in 0..<ancestorSearchDepth {
+                guard let current = ancestor else { break }
+                if let field = Self.editableField(at: center, in: current, window: window) { return field }
+                ancestor = current.superview
+            }
+            return nil
+        }
+
+        /// The bridge is the search field's background. Only its own field contains the bridge's
+        /// center, even when the nearest hosting view also holds the other pane's search.
+        private static func editableField(at center: CGPoint, in view: NSView, window: NSWindow) -> NSTextField? {
+            guard !view.isHidden, view.window === window else { return nil }
+            if let field = view as? NSTextField, field.isEditable,
+                field.bounds.contains(field.convert(center, from: nil))
+            {
+                return field
+            }
+            for child in view.subviews {
+                if let field = editableField(at: center, in: child, window: window) { return field }
+            }
+            return nil
+        }
+    }
+}
+
 struct MessagesSearchFieldBackground: View {
     var body: some View {
+        // A filled capsule with no outline, the same quiet field as the sidebar search.
         Capsule(style: .continuous)
             .fill(Color(nsColor: .quaternarySystemFill))
-            .overlay {
-                Capsule(style: .continuous)
-                    .stroke(Color(nsColor: .separatorColor).opacity(0.35), lineWidth: 1)
-            }
     }
+}
+
+/// The large compose field's ground (New Chat's and New Group's "Name or npub"): the toolbar glass
+/// controls' Liquid Glass on macOS 26, so the field stands out from the grey sidebar instead of
+/// sinking into it; before macOS 26, the white control background with a hairline separator edge.
+struct MessagesComposeFieldBackground: View {
+    @Environment(\.displayScale) private var displayScale
+
+    var body: some View {
+        if #available(macOS 26.0, *) {
+            Color.clear
+                .glassEffect(.regular, in: Capsule(style: .continuous))
+        } else {
+            Capsule(style: .continuous)
+                .fill(Color(nsColor: .controlBackgroundColor))
+                .overlay {
+                    Capsule(style: .continuous)
+                        .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1 / max(displayScale, 1))
+                }
+        }
+    }
+}
+
+#Preview("Compose field background") {
+    MessagesComposeFieldBackground()
+        .frame(width: 260, height: 36)
+        .padding()
 }
 
 /// The composer's text field: a Liquid Glass pill on macOS 26+ (material fallback on macOS 15.6)
@@ -538,15 +1009,36 @@ struct MessagesComposerFieldBackground: View {
     var body: some View {
         if #available(macOS 26.0, *) {
             Color.clear
-                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 19, style: .continuous))
+                .glassEffect(
+                    .regular,
+                    in: RoundedRectangle(cornerRadius: MessagesLayout.composerFieldCornerRadius, style: .continuous)
+                )
+                // Over a white transcript the glass alone leaves the field's edge almost invisible;
+                // a faint hairline keeps its outline without reading as a border or focus ring.
+                .overlay {
+                    RoundedRectangle(cornerRadius: MessagesLayout.composerFieldCornerRadius, style: .continuous)
+                        .strokeBorder(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 0.75)
+                        .allowsHitTesting(false)
+                }
         } else {
-            RoundedRectangle(cornerRadius: 19, style: .continuous)
+            RoundedRectangle(cornerRadius: MessagesLayout.composerFieldCornerRadius, style: .continuous)
                 .fill(.regularMaterial)
                 .overlay {
-                    RoundedRectangle(cornerRadius: 19, style: .continuous)
+                    RoundedRectangle(cornerRadius: MessagesLayout.composerFieldCornerRadius, style: .continuous)
                         .stroke(Color(nsColor: .separatorColor).opacity(0.35), lineWidth: 1)
                 }
         }
+    }
+}
+
+extension View {
+    /// The look every symbol inside the composer field shares (+, Emoji, Dictate): a plain
+    /// secondary glyph on the field's own glass, never a second glass disc on top of it.
+    func composerInlineControlLabel() -> some View {
+        font(.body)
+            .foregroundStyle(.secondary)
+            .frame(width: MessagesLayout.composerInlineControlSize, height: MessagesLayout.composerInlineControlSize)
+            .contentShape(Circle())
     }
 }
 
@@ -669,16 +1161,14 @@ struct GlassCardModifier: ViewModifier {
 }
 
 struct GlassCapsuleBackground: View {
-    /// The pill's surface. Defaults to the secondary fill, which is what a day header or a system
-    /// notice sits on; a reaction chip overrides it because it is drawn *on a bubble* rather than
-    /// on the app surface, and `fillSecondary` is the received bubble's own value.
+    /// The pill's surface. Defaults to the secondary fill; a reaction chip passes its own.
     var fill: Color = WNColor.fillSecondary
     var borderColor: Color?
 
     var body: some View {
         // Flat fill instead of `.ultraThinMaterial`. A material capsule renders a
         // `CABackdropLayer` blur per instance — fine once, but these are per-row chrome
-        // (day headers, system notices), and rendering every visible one was a measurable slice
+        // (reaction pills), and rendering every visible one was a measurable slice
         // of initial-render / scroll cost (Instruments: CA::Render::copy_image / -[CAFilter
         // CA_copyRenderValue]). See the #205 scroll-performance work. `fillSecondary` keeps that
         // property — it is a plain opaque color, so there is no backdrop pass at all — and it is
@@ -705,7 +1195,7 @@ struct GlassCapsuleBackground: View {
 /// one-line bubble is exactly the case the clamp is for.
 struct MessageBubbleShape: Shape {
     /// The resting radius, for content tall enough to take it.
-    static let cornerRadius: CGFloat = 18
+    nonisolated static let cornerRadius: CGFloat = 18
 
     func path(in rect: CGRect) -> Path {
         RoundedRectangle(
@@ -716,8 +1206,9 @@ struct MessageBubbleShape: Shape {
     }
 }
 
-/// The pin marker on a pinned chat's avatar: the glyph on a `backgroundPrimary` disc inside a
-/// `borderTertiary` hairline, nudged onto the avatar's bottom-trailing corner.
+/// The pin marker on a pinned chat's avatar: the outline pin in the primary content colour on the
+/// base surface's disc (a black pin on white in Light, white on black in Dark), with no ring, the unread badge's size, centred on the avatar's edge at its bottom-trailing point
+/// so it never covers the initials (M-120).
 ///
 /// It sits on the avatar rather than beside the title — the prototype's placement — for two
 /// reasons. The title line is where a chat's *name* competes with its timestamp and its status
@@ -725,24 +1216,26 @@ struct MessageBubbleShape: Shape {
 /// last message; and the avatar corner is a slot the collapsed row already uses, so the same mark
 /// survives the drawer narrowing to avatars.
 ///
-/// The disc is opaque `backgroundPrimary` rather than a wash because it is drawn over an avatar
-/// whose fill is an accent ramp step — a translucent mark would take that accent's hue and stop
-/// reading as chrome.
+/// The disc is opaque rather than a wash because it is drawn over an avatar whose fill is an accent
+/// ramp step — a translucent mark would take that accent's hue and stop reading as chrome. A mid
+/// gray disc was tried and read low-contrast in both appearances (board round 2026-12-04c).
 struct ChatAvatarPinBadge: View {
+    @Environment(\.displayScale) private var displayScale
+    @ScaledMetric(relativeTo: .caption2) private var diameter = WNBadge.Metrics.circleDiameter
+
     var body: some View {
-        Image(systemName: "pin.fill")
-            .font(.caption2.weight(.semibold))
+        // The overlay is aligned at the avatar's corner. Move the disc's centre to the 45°
+        // point of the avatar's edge and round the displacement to the display's pixel grid.
+        let radius = MessagesLayout.chatRowAvatarSize / 2
+        let exactOffset = diameter / 2 - radius * (1 - cos(.pi / 4))
+        let offset = (exactOffset * displayScale).rounded() / displayScale
+        // Fitted by its drawn shape, then nudged down half a point: the pin's head carries its
+        // weight, so a box-centred pin reads high in the circle (board round 2026-12-03d).
+        WNCenteredSymbol(name: "pin", size: WNBadge.Metrics.symbolSize, opticalOffset: 0.5)
             .foregroundStyle(WNColor.backgroundContentPrimary)
-            .padding(3)
-            .background {
-                Circle()
-                    .fill(WNColor.backgroundPrimary)
-                    .overlay {
-                        Circle()
-                            .strokeBorder(WNColor.borderTertiary, lineWidth: 1)
-                    }
-            }
-            .offset(x: 2, y: 2)
+            .frame(width: diameter, height: diameter)
+            .background(WNColor.backgroundPrimary, in: Circle())
+            .offset(x: offset, y: offset)
             .accessibilityLabel(L10n.string("Pinned"))
     }
 }

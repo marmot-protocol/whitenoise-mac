@@ -1,185 +1,57 @@
 import SwiftUI
 
-/// Named sidebar search mode displaying individual global message matches across visible chats
-/// (N08, C13, E01–E03, #1043). Provides an explicit Back/Done return to the chat list without
-/// touching the chat list's filter, query, or bulk-selection state.
-struct SidebarGlobalSearchView: View {
-    @Environment(\.locale) private var locale
-    @Bindable var model: SidebarGlobalSearchViewModel
-    let onBack: () -> Void
-    let onOpenResult: (GlobalMessageSearchResult, String) -> Void
-
-    var body: some View {
-        VStack(spacing: 0) {
-            SidebarGlobalSearchHeader(
-                resultCount: model.showsResults ? model.results.count : nil,
-                onBack: onBack
-            )
-
-            MessagesSearchField(
-                text: $model.query,
-                accessibilityIdentifier: "message.search.all",
-                placeholder: L10n.string("Search message history", locale: locale),
-                autofocus: true,
-                focusRequest: model.focusRequest
-            )
-            .onKeyPress(.downArrow) { model.moveSelection(down: true) ? .handled : .ignored }
-            .onKeyPress(.upArrow) { model.moveSelection(down: false) ? .handled : .ignored }
-            .onSubmit {
-                if let result = model.selectedResult() {
-                    onOpenResult(result, model.query)
-                }
-            }
-            .onExitCommand(perform: onBack)
-            .padding(.horizontal, 12)
-            .padding(.bottom, 10)
-
-            Divider()
-
-            SidebarGlobalSearchBody(
-                model: model,
-                onOpenResult: { result in
-                    onOpenResult(result, model.query)
-                }
-            )
-        }
-        .accessibilityIdentifier("sidebar.globalSearch")
-    }
-}
-
-private struct SidebarGlobalSearchHeader: View {
-    @Environment(\.locale) private var locale
-    let resultCount: Int?
-    let onBack: () -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Button(action: onBack) {
-                Label(L10n.string("Back", locale: locale), systemImage: "chevron.backward")
-                    .labelStyle(.iconOnly)
-            }
-            .buttonStyle(.borderless)
-            .help(L10n.string("Back", locale: locale))
-            .accessibilityLabel(L10n.string("Back", locale: locale))
-            .accessibilityIdentifier("sidebar.globalSearch.back")
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(L10n.string("Search all messages", locale: locale))
-                    .font(.headline)
-                    .lineLimit(1)
-
-                if let resultCount {
-                    Text(L10n.plural("%lld matches", Int64(resultCount), locale: locale))
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-            }
-
-            Spacer(minLength: 4)
-
-            Button(L10n.string("Done", locale: locale), action: onBack)
-                .buttonStyle(.borderless)
-                .controlSize(.small)
-                .keyboardShortcut(.cancelAction)
-                .accessibilityIdentifier("sidebar.globalSearch.done")
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-    }
-}
-
-private struct SidebarGlobalSearchBody: View {
+/// The sidebar search's **Messages** section: individual message matches from the same query that
+/// lists matching chats above it (M-10, M-16, M-26). It sits in the chat list itself, so the open
+/// chat, the filter and the toolbar stay where they are, and clearing the search restores the list.
+struct SidebarMessageResultsSection: View {
     @Environment(\.locale) private var locale
     let model: SidebarGlobalSearchViewModel
+    /// Whether the result the arrow keys reached is drawn as reached: only while the search field
+    /// has focus, so it never stays filled beside the open chat's fill (M-43).
+    var showsReachedResult = true
+    /// The active profile's account, so its own matches read "You:" (decided by id, not name).
+    var selfAccountId: String?
+    /// The chat a match belongs to, for its avatar and whether it is a direct chat.
+    var chat: (String) -> ChatItem? = { _ in nil }
     let onOpenResult: (GlobalMessageSearchResult) -> Void
 
     var body: some View {
-        if !model.hasQuery {
-            ContentUnavailableView {
-                Label(
-                    L10n.string("Find a message", locale: locale),
-                    systemImage: "text.magnifyingglass"
-                )
-            } description: {
-                Text(
-                    L10n.string(
-                        "Results include the newest 50 matches from your visible chats.",
-                        locale: locale
-                    )
-                )
-            }
-            .controlSize(.small)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if model.isSearching {
-            VStack(spacing: 10) {
+        Section {
+            if model.isSearching, model.results.isEmpty {
                 ProgressView()
                     .controlSize(.small)
-                Text(L10n.string("Searching message history…", locale: locale))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if let error = model.error {
-            ContentUnavailableView {
-                Label(L10n.string("Search failed", locale: locale), systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(error)
-            } actions: {
-                Button(L10n.string("Try Again", locale: locale)) {
-                    model.retry()
-                }
-                .wnSecondaryButtonStyle()
-                .controlSize(.small)
-                .accessibilityIdentifier("sidebar.globalSearch.retry")
-            }
-            .controlSize(.small)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if model.results.isEmpty {
-            ContentUnavailableView {
-                Label(L10n.string("No messages found", locale: locale), systemImage: "magnifyingglass")
-            } description: {
-                Text(L10n.string("Try different words or check another account.", locale: locale))
-            }
-            .controlSize(.small)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            SidebarGlobalSearchResultsList(
-                results: model.results,
-                selectedResultID: model.selectedResultID,
-                isTruncated: model.isTruncated,
-                onSelect: { model.selectedResultID = $0.id },
-                onOpen: onOpenResult
-            )
-        }
-    }
-}
-
-private struct SidebarGlobalSearchResultsList: View {
-    @Environment(\.locale) private var locale
-    let results: [GlobalMessageSearchResult]
-    let selectedResultID: String?
-    let isTruncated: Bool
-    let onSelect: (GlobalMessageSearchResult) -> Void
-    let onOpen: (GlobalMessageSearchResult) -> Void
-    @State private var scrollPosition = ScrollPosition(idType: String.self)
-
-    var body: some View {
-        ScrollView {
-            LazyVStack(spacing: 4) {
-                ForEach(results) { result in
+                    .frame(maxWidth: .infinity)
+                    .listRowSeparator(.hidden)
+                    .selectionDisabled()
+            } else if let error = model.error {
+                SidebarMessageSearchFailedRow(message: error, retry: model.retry)
+                    .listRowSeparator(.hidden)
+                    .selectionDisabled()
+            } else {
+                ForEach(model.results) { result in
+                    let isSelected = showsReachedResult && result.id == model.selectedResultID
+                    // No separators between matches, as between chat rows (M-36).
                     SidebarGlobalSearchRow(
                         result: result,
-                        isSelected: result.id == selectedResultID,
+                        chat: chat(result.groupId),
+                        isOwn: selfAccountId.map { !$0.isEmpty && $0 == result.senderId } ?? false,
+                        isSelected: isSelected,
                         onOpen: {
-                            onSelect(result)
-                            onOpen(result)
+                            // A click opens the match without reaching it: the opened chat's fill is
+                            // the only one left, as when Return opens a reached chat.
+                            model.selectedResultID = nil
+                            onOpenResult(result)
                         }
                     )
+                    .id(result.id)
+                    .listRowInsets(EdgeInsets())
+                    .listRowSeparator(.hidden)
+                    // Matches open on click or Return; they never join the chat list's selection
+                    // or a batch of selected chats.
+                    .selectionDisabled()
                 }
 
-                if isTruncated {
+                if model.isTruncated {
                     Text(
                         L10n.string(
                             "Results include the newest 50 matches from your visible chats.",
@@ -190,75 +62,133 @@ private struct SidebarGlobalSearchResultsList: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
+                    .listRowSeparator(.hidden)
+                    .selectionDisabled()
                     .accessibilityIdentifier("sidebar.globalSearch.truncated")
                 }
             }
-            .scrollTargetLayout()
-            .padding(8)
-        }
-        .scrollPosition($scrollPosition)
-        .onChange(of: selectedResultID) { _, selected in
-            guard let selected else { return }
-            withAnimation(.easeOut(duration: 0.15)) {
-                scrollPosition.scrollTo(id: selected)
+        } header: {
+            HStack {
+                Text("Messages")
+                    .sidebarSearchSectionHeaderStyle()
+                // Earlier matches stay listed while a new query runs; this marks them as updating.
+                if model.isSearching, !model.results.isEmpty {
+                    ProgressView()
+                        .controlSize(.small)
+                }
             }
         }
         .accessibilityIdentifier("message.search.results")
     }
 }
 
-private struct SidebarGlobalSearchRow: View {
+/// A message search that failed: the reason and the existing retry, inside the Messages section.
+private struct SidebarMessageSearchFailedRow: View {
     @Environment(\.locale) private var locale
+    let message: String
+    let retry: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(message)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+            Button(L10n.string("Try Again", locale: locale), action: retry)
+                .wnSecondaryButtonStyle()
+                .controlSize(.small)
+                .accessibilityIdentifier("sidebar.globalSearch.retry")
+        }
+    }
+}
+
+/// One message match: the chat's name and the message's date on the first line, then (in a group)
+/// who wrote it, and the message itself as a small bubble of at most three lines, cut around the
+/// match with the match in bold. The bubble is left-aligned whoever wrote it; only its fill says
+/// whether the match is yours (the transcript's sent bubble) or someone else's (its received one).
+/// Drawn like a chat row, with the same quiet monochrome fill for the result the arrow keys have
+/// reached (M-22).
+struct SidebarGlobalSearchRow: View {
+    @Environment(\.locale) private var locale
+    @Environment(\.timestampReferenceDate) private var timestampReferenceDate
     let result: GlobalMessageSearchResult
+    /// The chat the match belongs to, when the list knows it: its avatar, and whether it is direct.
+    var chat: ChatItem?
+    /// The active profile wrote the match; it reads "You" and takes the sent bubble's fill.
+    var isOwn = false
     let isSelected: Bool
     let onOpen: () -> Void
 
     var body: some View {
         Button(action: onOpen) {
+            // A chat row's top, then the match: the avatar at a chat row's size, centred on the
+            // name and the "By:" line as a chat row's is on its name and preview, with the same
+            // spacing, fonts and colours (board round 2026-12-03d). The bubble sits under them,
+            // on the text's leading edge.
+            let isDirect = chat?.isDirect ?? (result.senderName == result.chatTitle)
             VStack(alignment: .leading, spacing: 4) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(result.chatTitle)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    Spacer(minLength: 4)
-                    Text(
-                        DisplayText.dateTimeTimestamp(
-                            for: Date(timeIntervalSince1970: TimeInterval(result.timelineAt)),
-                            locale: locale
-                        )
+                HStack(alignment: .center, spacing: MessagesLayout.chatRowAvatarTextSpacing) {
+                    ProfileImageAvatarView(
+                        seed: chat?.avatarSeed ?? result.groupId,
+                        initials: chat?.title ?? result.chatTitle,
+                        sanitizedPictureURL: chat?.sanitizedPictureURL,
+                        localImagePayload: chat?.groupImagePayload,
+                        size: MessagesLayout.chatRowAvatarSize,
+                        isSelected: false
                     )
-                    .font(.caption2.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                }
+                    .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .firstTextBaseline) {
+                            // Regular name, as the Chats section's titles are while searching: one
+                            // weight rule across both sections, with only the match in bold (M-26).
+                            Text(result.chatTitle)
+                                .font(.body)
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                                // A truncated name stays readable in full on hover, as in Chats.
+                                .help(result.chatTitle)
+                            Spacer(minLength: 6)
+                            Text(
+                                DisplayText.relativeTimestamp(
+                                    for: Date(timeIntervalSince1970: TimeInterval(result.timelineAt)),
+                                    now: timestampReferenceDate,
+                                    locale: locale
+                                )
+                            )
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                        }
 
-                Text(result.senderName)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-
-                SearchMatchHighlightStyle.text(result.snippet)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(isSelected ? Color(nsColor: .selectedContentBackgroundColor).opacity(0.18) : .clear)
-                    .overlay {
-                        if isSelected {
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .stroke(WNColor.borderPrimary, lineWidth: 1)
+                        // A direct chat's name already says who wrote it, and the bubble's fill says
+                        // whether it was you, so only a group names the sender, in a chat row's
+                        // preview style. Your own matches read "By: You", decided by account id.
+                        // Without the chat, a sender named like the chat is the proxy for a direct chat.
+                        if !isDirect {
+                            Text(
+                                String(
+                                    format: L10n.string("By: %@", locale: locale),
+                                    isOwn ? L10n.string("You", locale: locale) : result.senderName
+                                )
+                            )
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                         }
                     }
+                }
+
+                SidebarSearchSnippetBubble(
+                    snippet: result.snippet.trimmedToWords(),
+                    polarity: MessageBubblePolarity(isOutgoing: isOwn),
+                    // A direct chat shows no sender line, so VoiceOver still hears "You:".
+                    spokenPrefix: isOwn && isDirect
+                        ? String(format: L10n.string("You: %@", locale: locale), "") : nil
+                )
+                .padding(.leading, MessagesLayout.chatRowAvatarSize + MessagesLayout.chatRowAvatarTextSpacing)
             }
-            .contentShape(Rectangle())
+            .padding(.vertical, 8)
+            .chatRowSelectionChrome(isSelected ? .selected : .unselected)
+            .accessibilityElement(children: .combine)
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("message.search.result.\(result.messageId)")
@@ -266,7 +196,54 @@ private struct SidebarGlobalSearchRow: View {
     }
 }
 
-#Preview("Sidebar global search — results") {
+/// A message match as a small bubble: left-aligned and hugging its text, at most three lines, in the
+/// transcript's sent or received fill. The snippet is already cut around the match ("…" where text
+/// was left out, before and after), so the bold match stays inside the three lines and anything
+/// longer ends in the line limit's own "…".
+struct SidebarSearchSnippetBubble: View {
+    let snippet: GlobalMessageSearchSnippet
+    let polarity: MessageBubblePolarity
+    /// Spoken before the text when the row shows no sender line for it.
+    var spokenPrefix: String?
+
+    var body: some View {
+        let text = SearchMatchHighlightStyle.boldMatchText(snippet)
+        text
+            .font(.callout)
+            .foregroundStyle(polarity.content)
+            .lineLimit(3)
+            .truncationMode(.tail)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, 6)
+            .padding(.horizontal, 10)
+            .background(polarity.fill, in: .rect(cornerRadius: 12, style: .continuous))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityLabel(spokenPrefix.map { Text(verbatim: $0) + text } ?? text)
+    }
+}
+
+#Preview("Sidebar snippet bubbles") {
+    VStack(alignment: .leading, spacing: 12) {
+        SidebarSearchSnippetBubble(
+            snippet: GlobalMessageSearchSnippet(leading: "Meet for ", match: "lunch", trailing: " at noon?"),
+            polarity: .received
+        )
+        SidebarSearchSnippetBubble(
+            snippet: GlobalMessageSearchSnippet(
+                leading: "…the second volume and ",
+                match: "lunch",
+                trailing: " tomorrow, if anyone still wants to borrow it before the club meets again next week…",
+                omitsLeadingText: true
+            ),
+            polarity: .sent
+        )
+    }
+    .frame(width: 220)
+    .padding()
+}
+
+#Preview("Sidebar message results") {
     let model = SidebarGlobalSearchViewModel(debounce: .zero) { _, _ in
         [
             GlobalMessageSearchResult(
@@ -283,18 +260,43 @@ private struct SidebarGlobalSearchRow: View {
                 chatTitle: "Book Club",
                 senderName: "Ben",
                 timelineAt: 1_759_900_000,
-                snippet: GlobalMessageSearchSnippet(leading: "Bringing ", match: "lunch", trailing: " tomorrow.")
+                snippet: GlobalMessageSearchSnippet(
+                    leading: "Bringing ",
+                    match: "lunch",
+                    trailing: " tomorrow, and the second volume if anyone still wants to borrow it."
+                )
             ),
         ]
     }
     model.activate(initialQuery: "lunch")
-    return SidebarGlobalSearchView(model: model, onBack: {}, onOpenResult: { _, _ in })
-        .frame(width: 280, height: 480)
+    return List {
+        SidebarMessageResultsSection(model: model, onOpenResult: { _ in })
+    }
+    .listStyle(.sidebar)
+    .frame(width: 300, height: 400)
 }
 
-#Preview("Sidebar global search — empty") {
-    let model = SidebarGlobalSearchViewModel(debounce: .zero)
-    model.activate()
-    return SidebarGlobalSearchView(model: model, onBack: {}, onOpenResult: { _, _ in })
-        .frame(width: 280, height: 480)
+#Preview("Sidebar message search failed") {
+    List {
+        SidebarMessageSearchFailedRow(message: "The search couldn't read this account's messages.", retry: {})
+    }
+    .listStyle(.sidebar)
+    .frame(width: 300, height: 160)
+}
+
+#Preview("Sidebar message result row") {
+    SidebarGlobalSearchRow(
+        result: GlobalMessageSearchResult(
+            messageId: "m1",
+            groupId: "g1",
+            chatTitle: "River Loop",
+            senderName: "Mara",
+            timelineAt: 1_760_000_000,
+            snippet: GlobalMessageSearchSnippet(leading: "Meet at the ", match: "north", trailing: " entrance")
+        ),
+        isSelected: true,
+        onOpen: {}
+    )
+    .frame(width: 300)
+    .padding()
 }

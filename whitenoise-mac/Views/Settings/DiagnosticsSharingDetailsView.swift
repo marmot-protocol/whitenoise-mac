@@ -28,7 +28,7 @@ struct DiagnosticsSharingDetailsView: View {
                             "Group diagnostic logs help investigate group reliability and consistency. They include technical identifiers, timestamps, and membership changes, using hashed references instead of member identities. They never contain message contents, profile names, group names, or private keys."
                         ),
                         L10n.string(
-                            "Enabling group diagnostic log sharing may upload logs already stored on this device."
+                            "Enabling group diagnostic log sharing may upload logs already stored on this Mac."
                         ),
                     ]
                 )
@@ -44,7 +44,7 @@ struct DiagnosticsSharingDetailsView: View {
                     title: L10n.string("Turning sharing off"),
                     paragraphs: [
                         L10n.string(
-                            "Turning these off stops new recording and prevents new automatic uploads. An automatic log upload batch already in progress may finish. Turning these off does not delete data already stored on this device or our servers."
+                            "Turning these off stops new recording and prevents new automatic uploads. An automatic log upload batch already in progress may finish. Turning these off does not delete data already stored on this Mac or our servers."
                         )
                     ]
                 )

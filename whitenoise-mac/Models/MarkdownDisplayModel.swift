@@ -316,6 +316,12 @@ nonisolated struct MarkdownDisplayTableRow: Identifiable {
     let cells: [MarkdownDisplayTableCell]
 }
 
+/// A profile mention keeps its identity when its label, color, or search highlighting changes.
+nonisolated enum MarkdownMentionAttribute: AttributedStringKey {
+    typealias Value = Bool
+    static let name = "whitenoise.markdownMention"
+}
+
 nonisolated fileprivate struct MarkdownDisplayLink {
     enum Presentation {
         case underlined
@@ -518,7 +524,10 @@ nonisolated enum MarkdownDisplayInlineBuilder {
             attributed.link = link.url
             // A link is the one run that keeps the app's blue; everything else in a bubble,
             // mentions included, takes the bubble's own content color through its tint.
-            if link.presentation == .underlined {
+            switch link.presentation {
+            case .mention:
+                attributed[MarkdownMentionAttribute.self] = true
+            case .underlined:
                 attributed.underlineStyle = .single
                 attributed.foregroundColor = WNColor.intentionInfoContent
             }
@@ -548,18 +557,15 @@ nonisolated enum MarkdownDisplayInlineBuilder {
             displayText = shortReference
             presentation = .underlined
         }
-        var attributed = styled(
+        let attributed = styled(
             displayText,
             intent: intent,
             link: MarkdownLinkPolicy.nostrURL(for: entity.bech32).map {
                 MarkdownDisplayLink(url: $0, presentation: presentation)
             }
         )
-        // A mention is set off by weight alone and carries no color of its own, so it draws in
-        // the bubble's content color as on iOS — an `nprofile` included.
-        if presentation == .mention {
-            attributed.inlinePresentationIntent = intent.union(.stronglyEmphasized)
-        }
+        // A mention carries no color or underline of its own: `MessageLinkText` sets it semibold
+        // on a pill in the bubble's content color, as on iOS — an `nprofile` included.
         return attributed
     }
 }

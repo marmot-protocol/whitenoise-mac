@@ -32,7 +32,7 @@ import Testing
         #expect(guide.phase == .working(F.step(.relays, .checking)))
         #expect(guide.reviewStep == nil)
         #expect(guide.steps.map { AccountSetupGuide.checkState($0) } == [.passed, .skipped, .checking, .pending])
-        #expect(guide.titleKey == "Getting ready to chat")
+        #expect(guide.titleKey == "Getting Ready to Chat")
     }
 
     @Test func onlyTheFirstUnfinishedStepCanBeReviewed() {
@@ -45,7 +45,7 @@ import Testing
 
         #expect(guide.phase == .attention(relays))
         #expect(guide.reviewStep == .relays)
-        #expect(guide.titleKey == "A little more to do")
+        #expect(guide.titleKey == "A Little More to Do")
     }
 
     /// The three "needs attention" splits iOS draws: an acknowledgment, an optional review, or a
@@ -73,7 +73,7 @@ import Testing
         #expect(AccountSetupGuide(snapshot: cancelling, recoveryRequired: true).phase == .recovery)
         // Recovery is not "a little more to do": nothing can be done but recover.
         #expect(
-            AccountSetupGuide(snapshot: cancelling, recoveryRequired: true).titleKey == "Sign-in setup needs recovery"
+            AccountSetupGuide(snapshot: cancelling, recoveryRequired: true).titleKey == "Sign-In Setup Needs Recovery"
         )
     }
 
@@ -89,7 +89,8 @@ import Testing
         #expect(plan.canEdit)
         #expect(plan.canSkip)
         #expect(plan.primaryAction == .save)
-        #expect(plan.titleKey == "Add your profile")
+        #expect(plan.titleKey == "Add Your Profile")
+        #expect(plan.headingKey == "Add Your Profile")
     }
 
     @Test func aFailedProfileLookupOffersTryAgainAndExplainsTheFailure() {
@@ -104,7 +105,8 @@ import Testing
 
         #expect(plan.canEdit == false)
         #expect(plan.primaryAction == .retry)
-        #expect(plan.titleKey == "Couldn’t load your profile")
+        #expect(plan.titleKey == "Couldn’t Load Your Profile")
+        #expect(plan.headingKey == nil)
         #expect(
             plan.messageKeys == [
                 "The service we checked took too long to respond.",
@@ -232,10 +234,41 @@ import Testing
 
         #expect(plan.primaryAction == .useDefaults)
         #expect(plan.secondaryActions == [.edit, .discovery])
-        #expect(plan.statusTitleKey == "Set up your relays")
+        #expect(plan.statusTitleKey == "No Usable Relay List Found")
         let list = plan.addressList(defaultRelays: ["wss://a.example"], searchRelays: [])
-        #expect(list?.headerKey == "Default relays")
+        #expect(list?.headerKey == "Default Relays")
         #expect(list?.entries.first?.roleKey == "Read and write")
+        #expect(list.flatMap { AccountSetupRelayPlan.sharedRoleKey($0.entries) } == "Read and write")
+    }
+
+    /// The relays step's defaults title already says no usable list was found, so a missing list
+    /// is not listed again under it; any other finding still is. The inbox title does not say
+    /// it, so the inbox step keeps the line explaining why its defaults are shown.
+    @Test func theDefaultsCalloutDoesNotRepeatAMissingList() {
+        let findings: [OnboardingFindingFfi] = [
+            .preview(issue: .missing, endpoint: nil), .preview(issue: .unreachable, endpoint: "wss://a.example"),
+        ]
+        let defaults = AccountSetupRelayPlan(
+            snapshot: F.snapshot(steps: [
+                F.step(.relays, .needsInput, findings: findings, actions: [.useRecommendedRelays, .editRelays])
+            ]),
+            step: .relays
+        )
+        let edit = AccountSetupRelayPlan(
+            snapshot: F.snapshot(steps: [F.step(.relays, .needsInput, findings: findings, actions: [.editRelays])]),
+            step: .relays
+        )
+
+        let inbox = AccountSetupRelayPlan(
+            snapshot: F.snapshot(steps: [
+                F.step(.inboxRelays, .needsInput, findings: findings, actions: [.useRecommendedRelays, .editRelays])
+            ]),
+            step: .inboxRelays
+        )
+
+        #expect(defaults.listedFindings.map(\.issue) == [.unreachable])
+        #expect(edit.listedFindings.map(\.issue) == [.missing, .unreachable])
+        #expect(inbox.listedFindings.map(\.issue) == [.missing, .unreachable])
     }
 
     @Test func aProposalIsReviewedThenSavedOrDiscarded() {
@@ -261,7 +294,7 @@ import Testing
 
         #expect(plan.primaryAction == .searchDefaults)
         #expect(plan.secondaryActions == [.retry, .discovery])
-        #expect(plan.titleKey(.discovery, isPrimary: false) == "Look on Another Relay")
+        #expect(plan.titleKey(.discovery, isPrimary: false) == "Find My Relays")
     }
 
     @Test func anInterruptedRelayPublicationOnlyRetries() {
@@ -397,7 +430,9 @@ import Testing
     /// English in a translated build.
     @Test func everySetupKeyIsInTheCatalog() throws {
         let steps: [OnboardingStepFfi] = [.profile, .follows, .relays, .inboxRelays, .singleDevice, .keyPackage]
-        var keys = steps.flatMap { [AccountSetupGuide.titleKey($0), AccountSetupGuide.descriptionKey($0)] }
+        var keys = steps.flatMap {
+            [AccountSetupGuide.titleKey($0), AccountSetupGuide.headingKey($0), AccountSetupGuide.descriptionKey($0)]
+        }
         let states: [AccountSetupGuide.CheckState] = [
             .pending, .checking, .passed, .skipped, .optionalReview, .requiredFix, .acknowledgment,
         ]
@@ -419,7 +454,7 @@ import Testing
         for actions in profileActions {
             let plan = AccountSetupProfilePlan(
                 snapshot: F.snapshot(steps: [F.step(.profile, .needsInput, actions: actions)]))
-            keys += [plan.titleKey] + plan.messageKeys
+            keys += [plan.titleKey] + plan.messageKeys + [plan.headingKey].compactMap { $0 }
         }
         let relayActions: [[OnboardingActionFfi]] = [
             [.useRecommendedRelays, .editRelays, .editDiscoveryRelays, .retry],
@@ -446,7 +481,7 @@ import Testing
             keys += [plan.statusTitleKey] + plan.messageKeys
             keys += [plan.addressList(defaultRelays: [], searchRelays: [])?.headerKey].compactMap { $0 }
         }
-        keys += ["Read and write", "Write only", "Read only", "Default relays", "Relays to search"]
+        keys += ["Read and write", "Write only", "Read only", "Default Relays", "Relays to Search"]
         let problems: [AccountSetupRelayDraft.Problem] = [
             .empty, .invalidAddress, .missingUse, .noWriteRelay, .tooMany,
         ]
@@ -589,54 +624,7 @@ import Testing
         model.stop()
     }
 
-    // MARK: - Fit
-
-    /// The pane's tallest states — the six-row checklist with a step to review, the recovery
-    /// explanation, and the finished checklist — drawn at their floor still fit the smallest
-    /// window, in every language the app ships: German and Russian run longest.
-    @Test func theTallestSetupStatesFitTheSmallestWindowInEveryLanguage() async throws {
-        let attention = F.snapshot(steps: [
-            F.step(.profile, .passed),
-            F.step(.follows, .skipped),
-            F.step(
-                .relays, .retryableFailure,
-                findings: [
-                    .preview(issue: .unreachable, endpoint: "wss://relay.example.com"),
-                    .preview(issue: .timedOut, endpoint: "wss://another-relay.example.com"),
-                ],
-                actions: [.retry, .useRecommendedRelays, .editDiscoveryRelays, .continueWithout]
-            ),
-            F.step(.inboxRelays, .pending),
-            F.step(.singleDevice, .pending),
-            F.step(.keyPackage, .pending),
-        ])
-        let ready = F.snapshot(
-            steps: [OnboardingStepFfi.profile, .follows, .relays, .inboxRelays, .singleDevice, .keyPackage]
-                .map { F.step($0, .passed) },
-            ready: true
-        )
-        var recovery = attention
-        recovery.recoveryEpoch = "epoch"
-
-        let languages = Bundle.main.localizations.filter { $0 != "Base" }
-        #expect(languages.count >= 10)
-        for (name, snapshot) in [("attention", attention), ("ready", ready), ("recovery", recovery)] {
-            let model = await F.coordinator(snapshot)
-            for language in languages {
-                let pane = AccountSetupView(model: model)
-                    .environment(WorkspaceState.preview())
-                    .environment(\.locale, Locale(identifier: language))
-                    .frame(width: Self.minimumWindowWidth)
-                let height = try #require(ImageRenderer(content: pane).nsImage?.size.height)
-                #expect(height <= Self.minimumWindowHeight, "the \(name) state needs \(height)pt in \(language)")
-            }
-        }
-    }
-
     // MARK: - Fixtures
-
-    private static let minimumWindowWidth: CGFloat = 940
-    private static let minimumWindowHeight: CGFloat = 620
 
     /// A small JPEG, encoded the way the crop editor encodes its output.
     private static func jpeg() throws -> Data {

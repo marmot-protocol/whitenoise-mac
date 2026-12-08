@@ -9,6 +9,33 @@
 
 import SwiftUI
 
+extension EnvironmentValues {
+    /// True inside the Settings window, whose toolbar Back/Forward and window title replace a
+    /// page's own back chevron, title and subtitle (M-33). That includes a step a page draws in
+    /// place of itself (a relay's detail, a chat's attachments): it is a `SettingsStep` in the
+    /// window's history, so it needs no header of its own there either.
+    @Entry var settingsWindowOwnsNavigation = false
+}
+
+/// Sets a settings page's title and subtitle on the window, unless the Settings window already
+/// titles itself from the selected page.
+private struct SettingsPageTitle: ViewModifier {
+    @Environment(\.settingsWindowOwnsNavigation) private var windowOwnsNavigation
+    let title: String
+    let subtitle: String?
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if windowOwnsNavigation {
+            content
+        } else {
+            content
+                .navigationTitle(title)
+                .navigationSubtitle(subtitle ?? "")
+        }
+    }
+}
+
 struct SettingsHeader: View {
     @Environment(\.locale) private var locale
     let title: String
@@ -27,6 +54,8 @@ struct SettingsHeader: View {
                         Image(systemName: "chevron.backward")
                     }
                     .buttonStyle(.bordered)
+                    // A circle, like every icon-only control in the pill family (C15).
+                    .buttonBorderShape(.circle)
                     .controlSize(.small)
                     .help(L10n.string(backHelp ?? "Back to settings", locale: locale))
                     .accessibilityLabel(Text(L10n.string(backHelp ?? "Back to settings", locale: locale)))
@@ -55,16 +84,11 @@ struct SettingsHeader: View {
 /// One value rather than a closure beside a help string, so a page cannot return to one place
 /// while naming another.
 struct SettingsBackDestination {
-    /// The two ways a settings sub-page is left, which is not the same as the two ways one is
-    /// drawn — both routes wear the identical chevron.
-    ///
-    /// Key Packages is a `SettingsPage` in its own right that the drawer simply does not list,
-    /// so leaving it is a page change. A relay's detail is not a page at all: Relays swaps its
-    /// own body for it, so leaving is that page clearing its own state. Handing the scaffold a
-    /// page for the first case keeps the caller from having to reach for `WorkspaceState`.
+    /// The page the chevron returns to. Key Packages, for one, is a `SettingsPage` in its own
+    /// right that the drawer simply does not list, so leaving it is a page change. Handing the
+    /// scaffold a page keeps the caller from having to reach for `WorkspaceState`.
     enum Route {
         case page(SettingsPage)
-        case action(() -> Void)
     }
 
     let route: Route
@@ -75,13 +99,6 @@ struct SettingsBackDestination {
     /// from nowhere else, so this is the whole way out of that page.
     static var developerMode: SettingsBackDestination {
         SettingsBackDestination(route: .page(.developerMode), help: "Back to Developer Tools")
-    }
-
-    /// A sub-page its parent draws in place of itself, which leaves by clearing that state.
-    /// It keeps the generic "Back to settings" because the page it returns to is the one the
-    /// drawer still shows as selected.
-    static func dismissing(_ dismiss: @escaping () -> Void) -> SettingsBackDestination {
-        SettingsBackDestination(route: .action(dismiss), help: "Back to settings")
     }
 }
 
@@ -103,39 +120,63 @@ struct SettingsNativeForm<Content: View>: View {
 
 struct SettingsScaffold<Content: View>: View {
     @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
+    @Environment(\.settingsWindowOwnsNavigation) private var windowOwnsNavigation
     let title: String
     var subtitle: String?
+    /// One already-localized paragraph on what the page is for, drawn at the top of the form
+    /// (`SettingsPurposeHeader`), for a page whose first group has no title. M-33 allows a purpose
+    /// only on Relays, Profile Keys and Developer Tools; Profile Keys, whose first group is titled,
+    /// puts it in that group's header with `SettingsPurposeTitleHeader` instead, and Relays gives it
+    /// as the "Account Relays" group's description.
+    var purpose: String?
     var errorSectionTitle: String?
-    /// Shown as a chevron before the title, for a page that is a step inside another page
-    /// rather than a destination in the sidebar — Relays' relay detail and Key Packages are two
-    /// of these.
+    /// An error the page already draws inside its own content — Notifications' permission
+    /// guidance, in the permission card — so the error group at the bottom skips that one message
+    /// rather than showing it twice. Any other error still draws there.
+    var inlineError: String?
+    /// Shown as a chevron before the title outside the Settings window, for a page reached from
+    /// another page rather than from the sidebar — Key Packages and Blocked Users are two of these.
     var back: SettingsBackDestination?
     let content: Content
 
     init(
         title: String,
         subtitle: String? = nil,
+        purpose: String? = nil,
         errorSectionTitle: String? = nil,
+        inlineError: String? = nil,
         back: SettingsBackDestination? = nil,
         @ViewBuilder content: () -> Content
     ) {
         self.title = title
         self.subtitle = subtitle
+        self.purpose = purpose
         self.errorSectionTitle = errorSectionTitle
+        self.inlineError = inlineError
         self.back = back
         self.content = content()
     }
 
+    /// A back route is the toolbar's job inside the Settings window.
+    private var showsHeader: Bool {
+        back != nil && !windowOwnsNavigation
+    }
+
+    /// The error for the bottom group: the window's, unless the page draws it itself.
+    private var bottomError: String? {
+        guard let error = settings?.lastError, error != inlineError else { return nil }
+        return error
+    }
+
     var body: some View {
         VStack(spacing: 0) {
-            if back != nil {
+            if showsHeader {
                 SettingsHeader(
                     title: title,
                     subtitle: subtitle,
                     backAction: back.map { destination in
                         switch destination.route {
                         case .page(let page): { settings?.navigate(to: page) }
-                        case .action(let dismiss): dismiss
                         }
                     },
                     backHelp: back?.help
@@ -144,14 +185,71 @@ struct SettingsScaffold<Content: View>: View {
             }
 
             SettingsNativeForm {
+                if let purpose {
+                    SettingsPurposeHeader(text: purpose)
+                }
                 content
-                SettingsErrorSection(title: errorSectionTitle, error: settings?.lastError)
+                SettingsErrorSection(title: errorSectionTitle, error: bottomError)
             }
+            // Buttons styled `.wnPrimaryButtonStyle()`, `.wnSecondaryButtonStyle()` or
+            // `.wnDestructiveButtonStyle()` on a settings page are capsules (M-4), at the regular
+            // size the form already gives its controls. An unstyled or plain `.bordered` button
+            // keeps the native shape. `WNInput` also reads this shape, so a field pins `.rounded`.
+            .wnButtonShape(.capsule)
         }
-        .navigationTitle(title)
-        .navigationSubtitle(subtitle ?? "")
-        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        .modifier(SettingsPageTitle(title: title, subtitle: subtitle))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+/// A page's compact purpose header (M-33): one paragraph of secondary callout text at the top of
+/// the form, with no title — the window already names the page — and no art.
+///
+/// This form is for a page whose first group has no title (Relays, Developer Tools): the text is
+/// the header of a section with no rows, since a grouped form draws its card around rows whatever
+/// their background, so text in a row would read as an empty or disabled row. A page whose first
+/// group has a title passes no `purpose` to the scaffold and gives that group
+/// `SettingsPurposeTitleHeader` instead: after an empty section the form demotes the next
+/// section's title to a small caption glued to the paragraph.
+struct SettingsPurposeHeader: View {
+    let text: String
+
+    var body: some View {
+        Section {
+            EmptyView()
+        } header: {
+            SettingsPurposeText(text: text)
+        }
+    }
+}
+
+/// The header of a page's first titled group when the page has a purpose paragraph: the
+/// paragraph, then the group's own title in the form's ordinary header style.
+struct SettingsPurposeTitleHeader: View {
+    let purpose: String
+    let title: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SettingsPurposeText(text: purpose)
+            // Unstyled, so it takes the same header style as every other group title on the page.
+            Text(title)
+        }
+    }
+}
+
+/// The purpose paragraph itself, shared by both header forms.
+struct SettingsPurposeText: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.callout)
+            .fontWeight(.regular)
+            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+            .textCase(nil)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -204,10 +302,10 @@ struct SettingsStackScaffold<Content: View>: View {
                 .padding(.horizontal, 28)
                 .padding(.vertical, 24)
             }
+            // Same capsule as `SettingsScaffold` (M-4).
+            .wnButtonShape(.capsule)
         }
-        .navigationTitle(title)
-        .navigationSubtitle(subtitle ?? "")
-        .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        .modifier(SettingsPageTitle(title: title, subtitle: subtitle))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
@@ -233,4 +331,39 @@ struct SettingsErrorView: View {
         }
     }
     .frame(width: 560, height: 320)
+}
+
+#Preview("Purpose and first group title") {
+    Form {
+        Section {
+            SettingsValueRow(title: "npub1example", value: "")
+        } header: {
+            SettingsPurposeTitleHeader(
+                purpose: "Your profile is a pair of keys: a public key and a private key.",
+                title: "Public Key"
+            )
+        }
+        Section("Private Key") {
+            SettingsValueRow(title: "••••••••", value: "")
+        }
+    }
+    .formStyle(.grouped)
+    .frame(width: 520)
+}
+
+#Preview("Settings scaffold with purpose header") {
+    SettingsScaffold(
+        title: "Relays",
+        purpose: "Relays carry your messages. White Noise connects to the relays listed here."
+    ) {
+        SettingsSection {
+            SettingsValueRow(title: "wss://relay.example.com", value: "Connected")
+        } footerActions: {
+            Button {
+            } label: {
+                Text(verbatim: "Add Relay…")
+            }
+        }
+    }
+    .frame(width: 560, height: 360)
 }

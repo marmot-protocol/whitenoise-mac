@@ -160,11 +160,6 @@ struct DeleteProfileViewModelTests {
         #expect(model.showsExtraWhitespaceHint(challenge: "Jeff"))
         #expect(!model.canDelete(challenge: "Jeff", isAccountMutationInProgress: false))
     }
-
-    @Test func theConfirmationHintNamesThePhrase() {
-        let hint = String(DeleteProfileConfirmationHint.text(challenge: "Jeff").characters)
-        #expect(hint == String(format: L10n.string("Type %@ to confirm."), "Jeff"))
-    }
 }
 
 @Suite

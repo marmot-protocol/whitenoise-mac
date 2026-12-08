@@ -123,12 +123,9 @@ struct TimelineTests: WorkspaceTestSupport {
         let menuSource = try SourceContract.declaration("MessageContextMenuItems")
         let bubbleSource = try SourceContract.declaration("MessageBubble")
 
-        // The hover popover and the reaction details' React control share one picker, which
-        // takes the configured reactions as a value; the bubble hands the details popover the
-        // same preference rather than the defaults.
+        // The menu and quick picker use the account's configured reactions.
         #expect(popoverSource.contains("QuickReactionPicker("))
         #expect(popoverSource.contains("emojis: workspace.quickReactions"))
-        #expect(bubbleSource.contains("quickReactions: workspace.quickReactions"))
         #expect(pickerSource.contains("QuickReactionButtons(emojis: emojis"))
         #expect(menuSource.contains("QuickReactionButtons("))
         #expect(menuSource.contains("emojis: workspace.quickReactions"))
@@ -148,36 +145,67 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(!bubbleSource.contains("workspace.react(to: message"))
     }
 
-    @Test func reactionChipRidesOnlyASurfaceWithAnEdge() {
-        // A caption bubble and a bare media card both give the pill an edge to ride on.
+    @Test func reactionPillsSitUnderTheContentTowardTheMiddleOfTheTranscript() {
+        // A row 300 wide, content (the bubble) 200 wide, pills 80 wide. Outgoing content hugs the
+        // trailing edge, so the pills start at its leading edge (x 100); incoming content hugs the
+        // leading edge, so the pills end at its trailing edge (x 200).
         #expect(
-            MessageReactionChipPlacement.value(usesSurface: true, usesStickerStyle: false)
-                == .ridingSurfaceEdge
-        )
-        // A sticker is drawn with no surface behind it, so the pill sits below it.
+            MessageRowContentStack.reactionsMinX(
+                in: 0...300, contentWidth: 200, reactionsWidth: 80, isOutgoing: true) == 100)
         #expect(
-            MessageReactionChipPlacement.value(usesSurface: true, usesStickerStyle: true) == .ownRow
-        )
-        // Nothing above the pill but a timestamp: the case that drew reactions over the time on an
-        // image with no caption.
+            MessageRowContentStack.reactionsMinX(
+                in: 0...300, contentWidth: 200, reactionsWidth: 80, isOutgoing: false) == 120)
+        // Pills wider than a short bubble stay inside the row instead of running past the
+        // message's own edge.
         #expect(
-            MessageReactionChipPlacement.value(usesSurface: false, usesStickerStyle: false) == .ownRow
-        )
+            MessageRowContentStack.reactionsMinX(
+                in: 0...300, contentWidth: 40, reactionsWidth: 120, isOutgoing: true) == 180)
+        #expect(
+            MessageRowContentStack.reactionsMinX(
+                in: 0...300, contentWidth: 40, reactionsWidth: 120, isOutgoing: false) == 0)
     }
 
-    @Test func reactionChipOverlapCancelsTheStackSpacingBeforeBiting() {
-        // The pill's negative top padding has to eat the stack's own spacing first, or the overlap
-        // it actually achieves is short by that spacing.
-        #expect(
-            MessageReactionChipPlacement.ridingSurfaceEdge.topPadding(contentSpacing: 6, overlap: 7)
-                == -13
-        )
-        #expect(MessageReactionChipPlacement.ownRow.topPadding(contentSpacing: 6, overlap: 7) == 0)
-        // The shipped overlap is the chip's own metric, not a number restated at the call site.
-        #expect(
-            MessageReactionChipPlacement.ridingSurfaceEdge.topPadding(contentSpacing: 6)
-                == -(6 + MessageReactionChips.bubbleOverlap)
-        )
+    @Test func reactionPillsOverlapTheBubbleAndTheFooterDropsUnderThemOnlyWhenTheyCollide() {
+        // An outgoing 200 × 40 bubble in a 300 pt row, 80 pt of pills, then the footer.
+        func layout(footerWidth: CGFloat) -> MessageRowContentStack.Frames {
+            MessageRowContentStack.frames(
+                sizes: [
+                    CGSize(width: 200, height: 40), CGSize(width: 80, height: 22),
+                    CGSize(width: footerWidth, height: 16),
+                ],
+                roles: [.content, .reactions, .footer],
+                in: CGRect(x: 0, y: 0, width: 300, height: 0), isOutgoing: true, spacing: 8)
+        }
+        let roomy = layout(footerWidth: 60)
+        // The pills reach 7 pt up over the bubble, 12 pt in from its leading edge; the avatar
+        // guide stays on the bubble's own bottom.
+        #expect(roomy.frames[1] == CGRect(x: 112, y: 33, width: 80, height: 22))
+        #expect(roomy.bodyBottom == 40)
+        // The footer shares the pills' line, 3 pt under the bubble and 12 pt in from its trailing edge.
+        #expect(roomy.frames[2] == CGRect(x: 228, y: 43, width: 60, height: 16))
+        #expect(roomy.height == 59)
+
+        // A footer that would come within 8 pt of the pills drops 2 pt under them instead of
+        // drawing over them, and the row grows to hold it.
+        let crowded = layout(footerWidth: 100)
+        #expect(crowded.frames[2].minY == 57)
+        #expect(crowded.height == 73)
+
+        // An incoming 60 pt bubble under a 180 pt sender name: the pills hang off the bubble's
+        // trailing edge, not the name's, so they never float beside empty space.
+        let named = MessageRowContentStack.frames(
+            sizes: [CGSize(width: 180, height: 16), CGSize(width: 60, height: 40), CGSize(width: 34, height: 22)],
+            roles: [.content, .content, .reactions],
+            in: CGRect(x: 0, y: 0, width: 300, height: 0), isOutgoing: false, spacing: 4)
+        #expect(named.frames[2].maxX == 48)
+    }
+
+    @Test func stickerKeepsItsArtworkClearOfReactionChips() {
+        let layout = MessageRowContentStack.frames(
+            sizes: [CGSize(width: 60, height: 60), CGSize(width: 34, height: 22)],
+            roles: [.content, .reactions], in: CGRect(x: 0, y: 0, width: 100, height: 0),
+            isOutgoing: false, spacing: 4, hasSurfaceForReactions: false)
+        #expect(layout.frames[1].minY == layout.frames[0].maxY + 4)
     }
 
     @Test func reactionChipsDrawOnePillPerEmojiRatherThanOneMergedCluster() {
@@ -258,23 +286,6 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(MessageReactionChipRow.countLabel(for: 2) == "2")
         #expect(MessageReactionChipRow.countLabel(for: 99) == "99")
         #expect(MessageReactionChipRow.countLabel(for: 100) == "99+")
-    }
-
-    @Test func mediaOnlyRowsDrawReactionsAboveTheStandaloneTimestamp() throws {
-        // The reaction pill overlaps whatever is above it. On a message with no caption the row's
-        // last element used to be the compact timestamp, so the pill was pulled up over the time
-        // itself. Guard the order: the standalone metadata row is emitted after the chips, which
-        // leaves the pill riding the media card's bottom edge instead.
-        let bubbleSource = try SourceContract.declaration("MessageBubble")
-
-        let chips = try #require(bubbleSource.range(of: "MessageReactionChips("))
-        let standaloneMetadata = try #require(
-            bubbleSource.range(of: "if !message.hasBubbleContent, showsBubbleMetadata {"))
-        #expect(chips.lowerBound < standaloneMetadata.lowerBound)
-
-        // And the overlap is decided by the placement helper above rather than by an inline
-        // ternary that cannot be tested.
-        #expect(bubbleSource.contains("reactionChipPlacement.topPadding(contentSpacing: Self.contentSpacing)"))
     }
 
     @MainActor
@@ -584,11 +595,8 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(!structured.supportsInlineMetadata)
     }
 
-    /// A mention is colored by the palette, not by which bubble it lands in — that is the property
-    /// that let the fill-dependent chip go away. The row's attributed string is built once here,
-    /// off-main and never rewritten during a body pass, so this also pins that a sent and a
-    /// received copy of the same mention come out identical.
-    @Test func mentionTakesTheMentionColorRegardlessOfBubbleDirection() {
+    /// The display model supplies a tappable profile reference. The bubble draws its weight and pill.
+    @Test func mentionKeepsItsProfileLinkAndInheritsTheBubbleColor() {
         let npub = "npub1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq0l5v8"
         let tokens = MarkdownDocumentFfi(
             blocks: [
@@ -613,10 +621,10 @@ struct TimelineTests: WorkspaceTestSupport {
 
         for isOutgoing in [true, false] {
             let run = mentionRun(isOutgoing: isOutgoing)
+            #expect(run?.link == URL(string: "nostr:\(npub)"))
+            #expect(run?[MarkdownMentionAttribute.self] == true)
+            #expect(run?.underlineStyle == nil)
             #expect(run?.foregroundColor == nil)
-            #expect(run?.inlinePresentationIntent?.contains(.stronglyEmphasized) == true)
-            // No background chip in either direction; the chip is what used to have to know the
-            // fill, and reintroducing one is the regression this guards.
             #expect(run?.backgroundColor == nil)
         }
     }
@@ -2201,7 +2209,8 @@ struct TimelineTests: WorkspaceTestSupport {
                 == MessageReplyContext(
                     targetMessageId: "parent",
                     senderName: "Alice",
-                    body: "The launch plan is ready."
+                    body: "The launch plan is ready.",
+                    senderAccountIdHex: aliceId
                 ))
     }
 
@@ -3701,11 +3710,11 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.messageTimelineStores["group"]?.displayItemsBuildCount == buildsBefore + 1)
 
         // The mention keeps everything the projection gave it besides the label: it is still a
-        // tappable `nostr:` reference to the same person, still emphasized, still uncolored.
+        // tappable `nostr:` reference to the same person, still un-underlined, still uncolored.
         let relabeled = try #require((state.messagesByChat["group"] ?? []).first?.contentMarkdown?.inlineParagraph)
         let mentionRun = relabeled.runs.first { $0.link != nil }
         #expect(mentionRun?.link == MarkdownLinkPolicy.nostrURL(for: "npub1alyce"))
-        #expect(mentionRun?.inlinePresentationIntent?.contains(.stronglyEmphasized) == true)
+        #expect(mentionRun?.underlineStyle == nil)
         #expect(mentionRun?.foregroundColor == nil)
 
         // Renaming somebody this conversation neither mentions nor lists must not touch a row.
@@ -4464,17 +4473,25 @@ struct TimelineTests: WorkspaceTestSupport {
         )
         state.startReply(to: preservedReplyTarget)
         state.draftText = "Preserved draft"
+        let originalWireText = "Hi nostr:npub1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq0l5v8"
         state.startEditingMessage(
             MessageItem(
                 id: "message-to-edit",
                 senderName: "You",
-                body: "Original text",
+                body: "Hi @Alex",
+                wireBody: originalWireText,
                 sentAt: Date(timeIntervalSince1970: 1_700_000_000),
                 isOutgoing: true
             ))
 
         #expect(state.editingMessageContext?.targetMessageId == "message-to-edit")
-        #expect(state.draftText == "Original text")
+        #expect(state.draftText == originalWireText)
+        let originalChat = state.selection
+        state.selection = nil
+        #expect(state.editingMessageContext == nil)
+        state.selection = originalChat
+        #expect(state.editingMessageContext?.originalWireBody == originalWireText)
+        #expect(state.draftText == originalWireText)
         #expect(state.replyDraftContext == nil)
 
         state.startEditingMessage(
@@ -4487,7 +4504,7 @@ struct TimelineTests: WorkspaceTestSupport {
             ))
 
         #expect(state.editingMessageContext?.targetMessageId == "message-to-edit")
-        #expect(state.draftText == "Original text")
+        #expect(state.draftText == originalWireText)
 
         state.draftText = "Updated text"
         await state.sendDraft()
@@ -5689,7 +5706,23 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(failed.caption == "Project notes")
 
         runtime.sendMediaAttachmentsError = nil
-        state.retryPendingOutgoingMediaMessage(failed.id)
+        let size = CGSize(width: 480, height: 180)
+        let row = PendingOutgoingMessageBubble(
+            message: failed, timestampReferenceDate: failed.createdAt, timestampLocale: Locale(identifier: "en")
+        )
+        .environment(state)
+        .frame(width: size.width, height: size.height, alignment: .bottomTrailing)
+        state.selectedTimelineMessageIds = ["another-message"]
+        let host = HostedViewWindow(row, size: size)
+        defer { host.close() }
+        let selecting = try #require(await host.settleDrawing { DrawnText.contains("Project notes", in: $0) })
+        #expect(DrawnText.contains("Not delivered", in: selecting))
+        #expect(!DrawnText.contains("Retry", in: selecting))
+        state.selectedTimelineMessageIds.removeAll()
+        let footer = try #require(await host.settleDrawing { DrawnText.contains("Retry", in: $0) })
+        #expect(DrawnText.contains("Not delivered", in: footer))
+        // The footer ends with Retry, just inside the bubble's trailing inset.
+        host.click(at: CGPoint(x: size.width - 24, y: size.height - 7))
         await Self.settlePendingOutgoingMediaSends(state)
 
         // One upload on the failed send, one on the retry — no wasted stage-time pre-upload.
@@ -5876,19 +5909,37 @@ struct TimelineTests: WorkspaceTestSupport {
         #expect(state.pendingOutgoingMediaMessagesByConversation.isEmpty)
     }
 
-    @Test func failedOutgoingMediaBubbleCarriesTheSharedOverflowControl() throws {
-        // Source contract: the pending bubble's recovery is offered twice on purpose — the link row
-        // under the bubble, where the failure already is, and the ⋯ menu every other row uses. This
-        // guards both, since the bubble had only the first for as long as it existed.
+    @Test func failedOutgoingMediaBubbleCarriesRetryAndTheSharedMenu() throws {
+        // Source contract: a failed staged send answers like a committed failed row — Retry alone on
+        // hover, and Retry and Remove in the right-click menu built from the shared actions.
         let source = try SourceContract.source(of: .pendingOutgoingMessage)
 
-        #expect(source.contains("MessageInlineActionIcon(systemName: \"ellipsis\""))
-        #expect(source.contains("MessageOverflowMenu("))
-        #expect(source.contains("MessageRowAction.all(for: message, workspace: workspace)"))
-        #expect(source.contains("MessageSendFailureActions {"))
-        // Retry only under the bubble — Remove belongs in the menu with the other destructive
-        // actions, and reintroducing it here is the regression this guards.
+        #expect(source.contains("MessageInlineActionIcon(systemName: \"arrow.clockwise\""))
+        #expect(
+            source.contains("MessageOverflowMenu(actions: MessageRowAction.all(for: message, workspace: workspace))"))
+        // Remove belongs in the menu with the other destructive actions, never as a control of its
+        // own on the bubble.
         #expect(!source.contains("discardPendingOutgoingMediaMessage"))
+    }
+
+    @MainActor
+    @Test func rowMenuOffersForwardUntilAnOutgoingMessageMissesItsDeliveryDeadline() {
+        let account = desktopAccount()
+        let runtime = FakeMarmotRuntime(accounts: [account])
+        let state = WorkspaceState(clientFactory: { runtime })
+        let sentAt = Date(timeIntervalSince1970: 1_000)
+        let pending = MessageItem(
+            id: "outgoing", groupIdHex: "group", sourceMessageIdHex: nil,
+            senderAccountIdHex: account.accountIdHex, senderName: "Me", body: "A message in flight",
+            sentAt: sentAt, isOutgoing: true
+        )
+
+        let deadline = sentAt.addingTimeInterval(MessageItem.pendingDeliveryGrace)
+        let before = MessageRowAction.all(for: pending, workspace: state, now: deadline.addingTimeInterval(-1))
+        let after = MessageRowAction.all(for: pending, workspace: state, now: deadline.addingTimeInterval(1))
+
+        #expect(before.contains { $0.kind == .forward })
+        #expect(!after.contains { $0.kind == .forward })
     }
 
     @MainActor
@@ -5924,11 +5975,10 @@ struct TimelineTests: WorkspaceTestSupport {
 
         #expect(unpublished.supportsChatActions)
         #expect(unpublished.canRetryDelivery(at: .now))
-        let unpublishedKinds = MessageRowAction.all(for: unpublished, workspace: state).map(\.kind)
-        #expect(unpublishedKinds.first == .retry)
-        // Everything a delivered row offers, and nothing withheld: the only difference between the
-        // two lists is the retry a failure earns.
-        #expect(unpublishedKinds.filter { $0 != .retry } == liveKinds)
+        // Nobody received it, so it keeps only what still works: Copy Text and its delete. No
+        // Retry either — the core's convergence retry cannot revive a `local_publish_failed` row.
+        #expect(!unpublished.offersDeliveryRetry(at: .now))
+        #expect(MessageRowAction.all(for: unpublished, workspace: state).map(\.kind) == [.copy, .delete])
 
         #expect(invalidated.supportsChatActions)
         #expect(!invalidated.canRetryDelivery(at: .now))
@@ -5940,28 +5990,31 @@ struct TimelineTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func unpublishedRowRetryCallsGroupConvergence() async throws {
+    @Test func unconfirmedRowRetryCallsGroupConvergence() async throws {
         let account = desktopAccount()
         let runtime = FakeMarmotRuntime(accounts: [account])
         runtime.installGroup(messageGroup())
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
 
-        let unpublished = MessageItem(
-            id: "unpublished",
+        // Still pending past the grace window: the one failed row the core can re-drive.
+        let unconfirmed = MessageItem(
+            id: "unconfirmed",
             groupIdHex: "group",
             sourceMessageIdHex: nil,
             senderAccountIdHex: account.accountIdHex,
             senderName: "Desktop Account",
             body: "Meet at seven",
-            sentAt: .now,
-            invalidationStatus: "local_publish_failed",
+            sentAt: .now.addingTimeInterval(-(MessageItem.pendingDeliveryGrace + 1)),
             isOutgoing: true
         )
 
-        let retry = try #require(
-            MessageRowAction.all(for: unpublished, workspace: state).first { $0.kind == .retry }
-        )
+        let actions = MessageRowAction.all(for: unconfirmed, workspace: state)
+        // Retry leads, then only what works on a message nobody received.
+        #expect(actions.first?.kind == .retry)
+        #expect(actions.contains { $0.kind == .copy })
+        #expect(!actions.contains { [.forward, .edit, .info, .select].contains($0.kind) })
+        let retry = try #require(actions.first { $0.kind == .retry })
         retry.run()
         await Self.waitUntil { runtime.retryGroupConvergenceCallCount == 1 }
 
@@ -6126,7 +6179,7 @@ struct TimelineTests: WorkspaceTestSupport {
             isOutgoing: true)
         let deliveredDelete = try #require(
             MessageRowAction.all(for: delivered, workspace: state, discardFailedSend: {}).first { $0.kind == .delete })
-        #expect(deliveredDelete.title == L10n.string("Delete"))
+        #expect(deliveredDelete.title == L10n.string("Delete…"))
     }
 
     @MainActor
@@ -6422,7 +6475,11 @@ struct TimelineTests: WorkspaceTestSupport {
         // Details, not a bare group: `canonicalizeMentions` bails on an empty roster, so with only
         // `installGroup` the mention below would be inert and the text would reach the row exactly
         // as typed — passing for the wrong reason.
-        runtime.installGroupDetails(groupDetailsFixture(selfAccountIdHex: account.accountIdHex))
+        let details = groupDetailsFixture(selfAccountIdHex: account.accountIdHex)
+        let alice = try #require(details.members.first { $0.npub == "npub1alyce" })
+        // This peer has a roster name but no published profile.
+        runtime.accountIdsMissingProfiles.insert(alice.memberIdHex)
+        runtime.installGroupDetails(details)
         let state = WorkspaceState(clientFactory: { runtime })
         await state.bootstrap()
         state.ensureMentionRosterLoaded()
@@ -6467,7 +6524,20 @@ struct TimelineTests: WorkspaceTestSupport {
         // Retry re-publishes that same row rather than minting a second one, and re-publishes the
         // canonicalized text — the composer that could have re-derived it is already empty.
         runtime.replyToMessageError = nil
-        state.retryPendingOutgoingTextMessage(failed.id)
+        let size = CGSize(width: 480, height: 180)
+        let row = PendingOutgoingTextBubble(
+            message: failed, timestampReferenceDate: failed.createdAt, timestampLocale: Locale(identifier: "en")
+        )
+        .environment(state)
+        .frame(width: size.width, height: size.height, alignment: .bottomTrailing)
+        let host = HostedViewWindow(row, size: size)
+        defer { host.close() }
+        let drawing = try #require(await host.settleDrawing { DrawnText.contains("Retry", in: $0) })
+        #expect(DrawnText.contains("Alice", in: drawing))
+        #expect(!DrawnText.contains("npub1alyce", in: drawing))
+        #expect(DrawnText.contains("Not delivered", in: drawing))
+        // The footer ends with Retry, just inside the bubble's trailing inset.
+        host.click(at: CGPoint(x: size.width - 24, y: size.height - 7))
         await Self.settlePendingOutgoingTextSends(state)
         #expect(state.selectedPendingOutgoingTextMessages.first?.state == .admitted)
         #expect(state.selectedPendingOutgoingTextMessages.first?.clientToken == failed.clientToken)
@@ -7977,8 +8047,64 @@ struct TimelineTests: WorkspaceTestSupport {
         let chat = try #require(state.selectedChat)
         await state.refreshConversationMetadata(for: chat)
 
+        let locale = Locale(identifier: "en")
+        let host = HostedViewWindow(
+            Color.clear.messageDeletionConfirmation().environment(state).environment(\.locale, locale),
+            size: CGSize(width: 520, height: 360))
+        defer {
+            state.messagePendingDeletion = nil
+            if let sheet = host.window.attachedSheet {
+                host.window.endSheet(sheet, returnCode: .cancel)
+            }
+            host.close()
+        }
+
+        func button(named title: String, in view: NSView) -> NSButton? {
+            if let button = view as? NSButton, button.title == title { return button }
+            for child in view.subviews {
+                if let match = button(named: title, in: child) { return match }
+            }
+            return nil
+        }
+
+        let everyone = L10n.string("Delete for Everyone", locale: locale)
+        let local = L10n.string("Delete for Me", locale: locale)
         #expect(state.canDeleteMessage(message))
-        await state.deleteForEveryone(message)
+        let delete = try #require(MessageRowAction.all(for: message, workspace: state).first { $0.kind == .delete })
+        delete.run()
+        let adminAnswer = try #require(state.messagePendingDeletion)
+        try #require(await host.settle { host.window.attachedSheet != nil })
+        let adminAlert = try #require(host.window.attachedSheet?.contentView)
+        #expect(button(named: everyone, in: adminAlert)?.hasDestructiveAction == true)
+        #expect(button(named: local, in: adminAlert)?.hasDestructiveAction == false)
+
+        runtime.installGroupDetails(
+            groupDetailsFixture(selfAccountIdHex: account.accountIdHex, selfIsAdmin: false)
+        )
+        await state.refreshConversationMetadata(for: chat)
+        try #require(await host.settle { host.window.attachedSheet == nil && state.messagePendingDeletion == nil })
+        // The previously offered admin answer must still be harmless after dismissal.
+        await adminAnswer.confirmDeletionForEveryone(in: state)
+        #expect(runtime.deletedMessage == nil)
+
+        // A menu that was already open now offers only the local hide in its confirmation.
+        delete.run()
+        try #require(await host.settle { host.window.attachedSheet != nil })
+        let memberAlert = try #require(host.window.attachedSheet?.contentView)
+        #expect(button(named: local, in: memberAlert) != nil)
+        #expect(button(named: everyone, in: memberAlert) == nil)
+
+        runtime.installGroupDetails(
+            groupDetailsFixture(selfAccountIdHex: account.accountIdHex, selfIsAdmin: true)
+        )
+        await state.refreshConversationMetadata(for: chat)
+        try #require(await host.settle { host.window.attachedSheet == nil && state.messagePendingDeletion == nil })
+        delete.run()
+        try #require(await host.settle { host.window.attachedSheet != nil })
+        let currentAlert = try #require(host.window.attachedSheet?.contentView)
+        let confirm = try #require(button(named: everyone, in: currentAlert))
+        confirm.performClick(nil)
+        try #require(await host.settle { host.window.attachedSheet == nil && runtime.deletedMessage != nil })
         #expect(
             runtime.deletedMessage
                 == DeletedMessage(
@@ -10303,6 +10429,10 @@ struct TimelineTests: WorkspaceTestSupport {
                 sentAt: Date(timeIntervalSince1970: 2),
                 isOutgoing: false
             ),
+            MessageItem(
+                id: "failed", groupIdHex: source.id, sourceMessageIdHex: nil, senderName: "Me",
+                body: "Unpublished", sentAt: Date(timeIntervalSince1970: 3), isOutgoing: true
+            ),
         ]
         let runtime = FakeMarmotRuntime(accounts: [])
         let state = WorkspaceState(
@@ -10317,6 +10447,7 @@ struct TimelineTests: WorkspaceTestSupport {
         state.startForwarding(messages)
         let model = try #require(MessageForwardViewModel.live(workspace: state))
 
+        #expect(model.skippedMessages.map(\.id) == ["failed"])
         model.forward(to: target)
         await model.waitUntilIdle()
 

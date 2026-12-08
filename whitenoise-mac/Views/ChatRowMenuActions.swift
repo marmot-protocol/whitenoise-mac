@@ -1,16 +1,12 @@
-import AppKit
 import MarmotKit
 import SwiftUI
 
 /// One action in a chat row's right-click menu — the Mac's counterpart to the iOS chat list's
-/// swipe actions. A swipe is not a desktop gesture, so the same glyphs and tints ride on the
-/// native context menu instead: every item keeps its title, and its icon is the colored disc the
-/// iOS swipe slot draws.
+/// swipe actions.
 ///
-/// Glyphs and tints mirror `whitenoise-ios`'s `ChatListSwipeAction`: blue for read state, indigo
-/// for muting, orange for pinning, gray for the archive, red for leaving or dropping the chat.
-/// `select` — entering selection mode — has no swipe counterpart (iOS starts it with a long
-/// press), and takes the accent blue of the read-state pair.
+/// Only the most-used actions carry a symbol (M-30): read state, Pin, Mute and Archive. They are
+/// plain SF Symbols, which a menu draws as templates in its own monochrome (M-11, M-22). Select,
+/// Leave and Delete are text only.
 nonisolated enum ChatRowMenuAction: String, CaseIterable, Identifiable, Sendable {
     case markUnread
     case clearUnread
@@ -22,23 +18,21 @@ nonisolated enum ChatRowMenuAction: String, CaseIterable, Identifiable, Sendable
     case unarchive
     case leave
     case deleteLocally
-    case select
 
     var id: String { rawValue }
 
-    var systemImage: String {
+    /// `nil` for a text-only item.
+    var systemImage: String? {
         switch self {
-        case .markUnread: "message.badge.fill"
-        case .clearUnread: "message.fill"
-        case .mute: "bell.slash.fill"
-        case .unmute: "bell.fill"
-        case .pin: "pin.fill"
-        case .unpin: "pin.slash.fill"
-        case .archive: "archivebox.fill"
-        case .unarchive: "tray.and.arrow.up.fill"
-        case .leave: "rectangle.portrait.and.arrow.right"
-        case .deleteLocally: "trash.fill"
-        case .select: "checkmark.circle"
+        case .markUnread: "message.badge"
+        case .clearUnread: "message"
+        case .mute: "bell.slash"
+        case .unmute: "bell"
+        case .pin: "pin"
+        case .unpin: "pin.slash"
+        case .archive: "archivebox"
+        case .unarchive: "tray.and.arrow.up"
+        case .leave, .deleteLocally: nil
         }
     }
 
@@ -48,80 +42,28 @@ nonisolated enum ChatRowMenuAction: String, CaseIterable, Identifiable, Sendable
         case .clearUnread: "Clear Unread Reminder"
         case .mute: "Mute"
         case .unmute: "Unmute"
-        case .pin: "Pin to Top"
+        case .pin: "Pin"
         case .unpin: "Unpin"
         case .archive: "Archive"
         case .unarchive: "Unarchive"
-        case .leave: "Leave Chat"
-        case .deleteLocally: "Delete From This Device"
-        case .select: "Select"
+        // Both open an alert (or, for a sole admin leaving, the handoff sheet) before anything
+        // changes, hence the ellipsis (M-30).
+        case .leave: "Leave Chat…"
+        case .deleteLocally: "Delete From This Device…"
         }
     }
 }
 
-extension ChatRowMenuAction {
-    /// An `NSColor` rather than a `Color`: the disc is drawn into an `NSImage`, and
-    /// `NSColor(SwiftUI.Color)` would freeze a dynamic token to one appearance.
-    var tint: NSColor {
-        switch self {
-        case .markUnread, .clearUnread, .select: .systemBlue
-        case .mute, .unmute: .systemIndigo
-        case .pin, .unpin: .systemOrange
-        case .archive, .unarchive: .systemGray
-        case .leave, .deleteLocally: WNNSColor.fillDestructive
-        }
-    }
-
-    /// The menu item's icon: a white glyph on a tinted disc.
-    ///
-    /// It has to be a non-template `NSImage`. SwiftUI hands a menu's SF Symbols to AppKit as
-    /// templates, which the menu repaints in its own monochrome — any `foregroundStyle` or
-    /// rendering mode is discarded. A bitmap marked `isTemplate = false` is drawn as is. The
-    /// drawing handler runs at draw time, so the system tints resolve for the menu's appearance.
-    var menuIcon: NSImage {
-        let diameter = ChatRowMenuIconMetrics.diameter
-        let tint = tint
-        let systemImage = systemImage
-        let image = NSImage(size: NSSize(width: diameter, height: diameter), flipped: false) { rect in
-            tint.setFill()
-            NSBezierPath(ovalIn: rect).fill()
-            let configuration = NSImage.SymbolConfiguration(
-                pointSize: ChatRowMenuIconMetrics.glyphPointSize,
-                weight: .semibold
-            )
-            .applying(NSImage.SymbolConfiguration(paletteColors: [.white]))
-            if let glyph = NSImage(systemSymbolName: systemImage, accessibilityDescription: nil)?
-                .withSymbolConfiguration(configuration)
-            {
-                let origin = NSPoint(
-                    x: rect.midX - glyph.size.width / 2,
-                    y: rect.midY - glyph.size.height / 2
-                )
-                glyph.draw(at: origin, from: .zero, operation: .sourceOver, fraction: 1)
-            }
-            return true
-        }
-        image.isTemplate = false
-        return image
-    }
-}
-
-nonisolated enum ChatRowMenuIconMetrics {
-    /// The height of a menu item's standard icon slot, so a colored item lines up with the
-    /// plain ones in the Mute submenu.
-    static let diameter: CGFloat = 16
-    static let glyphPointSize: CGFloat = 8
-}
-
-/// A menu item's label: the action's title beside its colored disc.
+/// A menu item's label: the action's title, beside its template symbol when it has one.
 struct ChatRowMenuLabel: View {
+    @Environment(\.locale) private var locale
     let action: ChatRowMenuAction
 
     var body: some View {
-        Label {
-            Text(L10n.string(action.titleKey))
-        } icon: {
-            Image(nsImage: action.menuIcon)
+        if let systemImage = action.systemImage {
+            Label(L10n.string(action.titleKey, locale: locale), systemImage: systemImage)
+        } else {
+            Text(L10n.string(action.titleKey, locale: locale))
         }
     }
 }
@@ -265,7 +207,8 @@ struct ChatMuteMenu: View {
                                 await actions.workspace.setChatMuted(actions.chat, duration: duration.interval)
                             }
                         } label: {
-                            Label(L10n.string(duration.titleKey, locale: locale), systemImage: duration.systemImage)
+                            // Durations are text only; the Mute item itself carries the symbol (M-30).
+                            Text(L10n.string(duration.titleKey, locale: locale))
                         }
                     }
                 } label: {

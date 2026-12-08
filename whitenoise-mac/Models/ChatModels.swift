@@ -66,7 +66,7 @@ nonisolated enum ChatSelfMembership: Hashable {
     /// Secondary line shown under `endedDescription` wherever the ended state is
     /// explained (composer notice, group details).
     static var endedHistoryExplanation: String {
-        L10n.string("You can keep reading the history, but new messages can't be sent.")
+        L10n.string("You can keep reading the history, but new messages can’t be sent.")
     }
 }
 
@@ -708,18 +708,20 @@ enum ChatListFilter: String, CaseIterable {
     case archived
     case left
 
-    var title: String {
+    var title: String { title(locale: AppLanguage.currentLocale) }
+
+    func title(locale: Locale) -> String {
         switch self {
         case .active:
-            return L10n.string("Chats")
+            return L10n.string("Chats", locale: locale)
         case .unread:
-            return L10n.string("Unread")
+            return L10n.string("Unread", locale: locale)
         case .invites:
-            return L10n.string("Invites")
+            return L10n.string("Invites", locale: locale)
         case .archived:
-            return L10n.string("Archived")
+            return L10n.string("Archived", locale: locale)
         case .left:
-            return L10n.string("Left chats")
+            return L10n.string("Left Chats", locale: locale)
         }
     }
 
@@ -728,7 +730,8 @@ enum ChatListFilter: String, CaseIterable {
         case .active:
             return "bubble.left.and.bubble.right"
         case .unread:
-            return "circle.fill"
+            // An outline message glyph, as on iOS: a filled dot reads as a status mark.
+            return "message.badge"
         case .invites:
             return "envelope"
         case .archived:

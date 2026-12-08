@@ -53,10 +53,8 @@ struct ShellCommandTests: WorkspaceTestSupport {
         #expect(!workspace.isNewChatComposerVisible)
 
         workspace.leaveAccountOnboarding()
-        workspace.isChatListVisible = false
         commands.newChat()
         #expect(workspace.isNewChatComposerVisible)
-        #expect(workspace.isChatListVisible)
     }
 
     @Test func staleConversationAndAccountCommandsCannotTargetTheNewSelection() throws {
@@ -700,7 +698,7 @@ struct ShellCommandTests: WorkspaceTestSupport {
         workspace.selectAccountFromSettings(survivor)
         #expect(workspace.activeAccountId == survivor.id)
         #expect(coordinator.accountID == survivor.id)
-        #expect(coordinator.page == .overview)
+        #expect(coordinator.page == .profile)
         #expect(settingsOpens == 2)
     }
 
@@ -968,60 +966,6 @@ struct ShellCommandTests: WorkspaceTestSupport {
         #expect(!workspace.isProfileImagePickerPresented)
     }
 
-    @Test func adoptNativeSidebarWidthPersistsExpandedDragAndPreservesCollapsedPreference() {
-        let defaults = EphemeralUserDefaults()
-
-        let targetWidth = ChatListWidthPolicy.minimumExpandedWidth + 22
-        let first = WorkspaceState(preferences: AppPreferencesStore(defaults: defaults))
-        if let adopted = ChatListWidthPolicy.adoptedNativeSidebarWidth(
-            proposedWidth: targetWidth,
-            storedWidth: first.chatListWidth
-        ) {
-            first.resizeChatListDrawer(toProposedWidth: adopted)
-        }
-        #expect(first.chatListWidth == targetWidth)
-
-        let recreated = WorkspaceState(preferences: AppPreferencesStore(defaults: defaults))
-        #expect(recreated.chatListWidth == targetWidth)
-
-        // A previously saved collapsed preference must not be overwritten when the split view
-        // reports its minimum expanded column width on initial layout or while New Chat temporarily
-        // opens the sidebar expanded, but a subsequent drag wider than the minimum must persist.
-        recreated.resizeChatListDrawer(toProposedWidth: ChatListWidthPolicy.collapsedWidth)
-        #expect(recreated.isChatListCollapsed)
-        #expect(
-            ChatListWidthPolicy.adoptedNativeSidebarWidth(
-                proposedWidth: ChatListWidthPolicy.minimumExpandedWidth,
-                storedWidth: recreated.chatListWidth
-            ) == nil
-        )
-        #expect(recreated.chatListWidth == ChatListWidthPolicy.collapsedWidth)
-
-        recreated.isNewChatComposerVisible = true
-        #expect(!recreated.isChatListCollapsed)
-        #expect(
-            ChatListWidthPolicy.adoptedNativeSidebarWidth(
-                proposedWidth: ChatListWidthPolicy.minimumExpandedWidth,
-                storedWidth: recreated.chatListWidth
-            ) == nil
-        )
-        #expect(recreated.chatListWidth == ChatListWidthPolicy.collapsedWidth)
-        recreated.isNewChatComposerVisible = false
-
-        let draggedWidth = ChatListWidthPolicy.minimumExpandedWidth + 28
-        if let adopted = ChatListWidthPolicy.adoptedNativeSidebarWidth(
-            proposedWidth: draggedWidth,
-            storedWidth: recreated.chatListWidth
-        ) {
-            recreated.resizeChatListDrawer(toProposedWidth: adopted)
-        }
-        #expect(recreated.chatListWidth == draggedWidth)
-        #expect(!recreated.isChatListCollapsed)
-
-        let relaunched = WorkspaceState(preferences: AppPreferencesStore(defaults: defaults))
-        #expect(relaunched.chatListWidth == draggedWidth)
-    }
-
     @Test func removingActiveProfileWhileSwitchedToAnotherProfilePreservesNewActiveSession() async throws {
         let first = AccountSummaryFfi(
             label: "First",
@@ -1231,9 +1175,11 @@ struct ShellCommandTests: WorkspaceTestSupport {
 final class ShellTestWindow: NSWindow {
     var testVisible = true
     var minimized = false
+    var key = false
     var testSheet: NSWindow?
 
     override var isVisible: Bool { testVisible }
     override var isMiniaturized: Bool { minimized }
+    override var isKeyWindow: Bool { key }
     override var attachedSheet: NSWindow? { testSheet }
 }

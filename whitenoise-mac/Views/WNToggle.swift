@@ -28,20 +28,61 @@ struct WNToggle<Label: View>: View {
     var presentation: WNTogglePresentation = .switch
     @ViewBuilder let label: Label
 
+    @Environment(\.isEnabled) private var isEnabled
+
     var body: some View {
         Group {
             switch presentation {
             case .switch:
-                Toggle(isOn: $isOn) { label }.toggleStyle(.switch)
+                // A setting can disable itself while saving. Keep the switch in place and dim
+                // only its knob. The system already dims the label (C01).
+                LabeledContent {
+                    Toggle(isOn: $isOn) { label }
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                        .opacity(isEnabled ? 1 : 0.5)
+                } label: {
+                    // Keep the label clickable. The switch owns the keyboard stop and name.
+                    Button {
+                        isOn.toggle()
+                    } label: {
+                        label
+                    }
+                    .buttonStyle(.plain)
+                    .focusable(false)
+                    .accessibilityHidden(true)
+                }
             case .checkbox:
                 Toggle(isOn: $isOn) { label }.toggleStyle(.checkbox)
             }
         }
-        .tint(WNColor.switchOnTint)
+        .wnStateControlTint()
         // A control's label is not text to copy. Under the app-wide `.textSelection(.enabled)` a
         // switch's label became a selectable field — an I-beam beside the switch — and a selectable
         // field that is disabled or replaced mid-click hangs AppKit's selection tracking loop.
         .textSelection(.disabled)
+    }
+}
+
+extension View {
+    /// Scoped monochrome tint for a native state control: switch, checkbox, radio group,
+    /// segmented picker or slider (M-22).
+    ///
+    /// On macOS the app's `AccentColor` reaches controls only when the user's system accent is
+    /// Multicolor; any other choice repaints every untinted control in that hue. Tinting the
+    /// control itself keeps its on, selected or filled state monochrome whatever the system accent
+    /// is. `switchOnTint` rather than `fillPrimary` because the native thumb, check mark and radio
+    /// dot are drawn white on top of the tint and would vanish on white in Dark appearance. Apply
+    /// it to the control, never to a window or pane root, so focus rings, selection and links keep
+    /// their system colors.
+    func wnStateControlTint() -> some View {
+        modifier(WNStateControlTint())
+    }
+}
+
+private struct WNStateControlTint: ViewModifier {
+    func body(content: Content) -> some View {
+        content.tint(WNColor.switchOnTint)
     }
 }
 
@@ -76,6 +117,7 @@ extension WNToggle where Label == Text {
     @Previewable @State var withGlyph = true
     @Previewable @State var withoutGlyph = false
     @Previewable @State var checked = true
+    @Previewable @State var unavailable = false
 
     Form {
         Section {
@@ -83,6 +125,11 @@ extension WNToggle where Label == Text {
             WNToggle("Audit Logging", isOn: $withoutGlyph)
             WNToggle("Subordinate option", isOn: $checked, presentation: .checkbox)
         }
+        Section {
+            WNToggle("Local notifications", isOn: $unavailable)
+            WNToggle("Native push", isOn: $withGlyph)
+        }
+        .disabled(true)
     }
     .formStyle(.grouped)
     .frame(width: 420)

@@ -8,11 +8,89 @@
 
 import Foundation
 import MarmotKit
+import SwiftUI
 import Testing
 
 @testable import whitenoise_mac
 
 struct ChatListSearchTests {
+    @MainActor
+    @Test func typingAFilterNameKeepsTheWholePrefix() {
+        let menu = ChatListFilterMorphModel(
+            selection: .active, showsSearch: true, capsule: .zero, newChat: nil, menu: .zero)
+        for letter in "unread" { menu.typeSelect(String(letter), locale: Locale(identifier: "en_US")) }
+        #expect(menu.highlighted == .unread)
+
+        let spanishMenu = ChatListFilterMorphModel(
+            selection: .active, showsSearch: true, capsule: .zero, newChat: nil, menu: .zero)
+        let spanish = Locale(identifier: "es")
+        for letter in "chats" { spanishMenu.typeSelect(String(letter), locale: spanish) }
+        #expect(spanishMenu.highlighted == .active)
+        let continuesTyping = spanishMenu.extendPrefixWithSpace(locale: spanish)
+        #expect(continuesTyping)
+        for letter in "abandonados" { spanishMenu.typeSelect(String(letter), locale: spanish) }
+        #expect(!spanishMenu.extendPrefixWithSpace(locale: spanish))
+        #expect(spanishMenu.highlighted == .left)
+    }
+
+    @MainActor
+    @Test func combinedSidebarRetriesMessageSearchAndOpensTheQueryThatMatched() async throws {
+        let workspace = WorkspaceState.preview()
+        let account = try #require(workspace.activeAccount)
+        let runtime = searchRuntime(groupIds: ["Design"])
+        let chats = ChatListViewModel(account: account, runtime: runtime)
+        let chatSearch = ChatListSearchViewModel(accountRef: account.id, runtime: runtime, debounce: .zero)
+        let query = try #require(ChatListSearchQuery.matches(text: "review", view: .chats))
+        runtime.chatListQueryIdsByQuery[query] = ["Design"]
+        let hit = GlobalMessageSearchResult(
+            messageId: "m1", groupId: "elsewhere", chatTitle: "Plans",
+            senderName: "Another display name", timelineAt: 1_760_000_000,
+            snippet: GlobalMessageSearchSnippet(leading: "Please ", match: "review", trailing: " the sketch"),
+            senderId: account.accountIdHex)
+        var attempts: [String] = []
+        let pending = AsyncStream<Void>.makeStream()
+        defer { pending.continuation.finish() }
+        let messages = SidebarGlobalSearchViewModel(debounce: .zero) { text, _ in
+            attempts.append(text)
+            if attempts.count == 1 { throw URLError(.notConnectedToInternet) }
+            if text == "updated" {
+                for await _ in pending.stream { break }
+                return []
+            }
+            return [hit]
+        }
+        var opened: (GlobalMessageSearchResult, String)?
+        workspace.searchText = "review"
+        let host = HostedViewWindow(
+            ChatListDrawerView(
+                model: chats, search: chatSearch, globalSearch: messages,
+                onOpenGlobalSearchResult: { opened = ($0, $1) }
+            )
+            .environment(workspace).environment(\.locale, Locale(identifier: "en"))
+            .frame(width: 420, height: 640),
+            size: CGSize(width: 420, height: 640))
+        defer { host.close() }
+
+        #expect(await host.settle { messages.error != nil && chatSearch.phase == .ready })
+        let failure = try #require(await host.settleDrawing { DrawnText.contains("Try Again", in: $0) })
+        #expect(DrawnText.contains("Chat Design", in: failure))
+        host.click(at: try #require(DrawnText.center(of: "Again", in: failure)))
+
+        #expect(await host.settle { messages.results == [hit] })
+        let matches = try #require(await host.settleDrawing { DrawnText.contains("the sketch", in: $0) })
+        #expect(DrawnText.contains("Chat Design", in: matches))
+        #expect(DrawnText.contains("Plans", in: matches))
+        #expect(DrawnText.contains("By: You", in: matches))
+        #expect(attempts == ["review", "review"])
+        workspace.searchText = "updated"
+        #expect(await host.settle { attempts.last == "updated" && messages.isSearching })
+        let previousMatches = try #require(await host.settleDrawing { DrawnText.contains("the sketch", in: $0) })
+        host.click(at: try #require(DrawnText.center(of: "sketch", in: previousMatches)))
+        #expect(await host.settle { opened != nil })
+        #expect(opened?.0 == hit)
+        #expect(opened?.1 == "review")
+    }
+
     // MARK: - Query construction
 
     @Test func aSearchMatchesTitlesAndMessageTextInTheBaseView() {
@@ -305,7 +383,7 @@ struct ChatListSearchTests {
         selection.updateVisibleChats(search.rows.map(\.row.groupIdHex), query: query, isWindowed: true)
         selection.begin(with: "g0")
         await selection.viewIdsTask?.value
-        selection.toggleAll()
+        selection.selectAll()
         #expect(selection.orderedSelection.count == 600)
     }
 
@@ -452,7 +530,7 @@ struct ChatListSearchTests {
 
         selection.begin(with: "a")
         await selection.viewIdsTask?.value
-        selection.toggleAll()
+        selection.selectAll()
 
         #expect(runtime.chatListQueryIdsCalls == [query])
         #expect(runtime.chatListIdsCallCount == 0)

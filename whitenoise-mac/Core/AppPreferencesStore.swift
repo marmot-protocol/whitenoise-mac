@@ -56,7 +56,6 @@ final class AppPreferencesStore {
         static let streamingDebugMode = "whitenoise.mac.streamingDebugMode"
         static let appearancePreference = "whitenoise.mac.appearancePreference"
         static let notificationPreviewMode = "whitenoise.mac.notificationPreviewMode"
-        static let chatListWidth = "whitenoise.mac.chatListWidth"
         static let legacyHiddenMessages = "hiddenMessageIdsByChat"
         static let legacyImprovementsPromptOffered = "whitenoise.mac.improvementsPromptOfferedAccountIdHexes"
     }
@@ -66,12 +65,6 @@ final class AppPreferencesStore {
     let stickerLoading: StickerLoadingPreference
     let dictation: DictationPreference
     let linkPreview: LinkPreviewPreference
-
-    var chatListWidth: CGFloat {
-        didSet {
-            defaults.set(Double(chatListWidth), forKey: Key.chatListWidth)
-        }
-    }
 
     var developerMode: Bool {
         didSet {
@@ -118,9 +111,6 @@ final class AppPreferencesStore {
         self.linkPreview = LinkPreviewPreference(defaults: defaults)
         self.developerMode = defaults.bool(forKey: Key.developerMode)
         self.streamingDebugMode = defaults.bool(forKey: Key.streamingDebugMode)
-        self.chatListWidth = ChatListWidthPolicy.restored(
-            storedWidth: defaults.object(forKey: Key.chatListWidth) as? Double
-        )
         let storedAppearance = defaults.string(forKey: Key.appearancePreference)
         self.appearancePreference = storedAppearance.flatMap(AppearancePreference.init(rawValue:)) ?? .system
         let storedPreviewMode = defaults.string(forKey: Key.notificationPreviewMode)

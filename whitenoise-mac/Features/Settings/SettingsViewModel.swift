@@ -13,6 +13,7 @@ final class SettingsViewModel {
     let manageStorage: ManageStorageViewModel
     let diagnostics: DiagnosticsSettingsViewModel
     let deleteProfile: DeleteProfileViewModel
+    let support: SupportChatViewModel
 
     init(
         account: AccountItem,
@@ -52,6 +53,7 @@ final class SettingsViewModel {
             productAnalytics: productAnalytics
         )
         deleteProfile = DeleteProfileViewModel(removeAccount: removeAccount)
+        support = SupportChatViewModel(pubkey: SupportContactBuildConfig.current()?.pubkey, runtime: runtime)
     }
 
     static func preview() -> SettingsViewModel {

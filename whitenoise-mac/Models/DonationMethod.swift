@@ -52,7 +52,7 @@ nonisolated enum DonationMethod: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// The caption under the copy control, naming what the address above it is. Reuses the
+    /// The address row's title, naming what the address beside it is. Reuses the
     /// catalog's existing `Lightning address` rather than adding a second entry that differs
     /// only in capitalization — and that entry is the one whose translations keep "Lightning"
     /// verbatim, which is this app's rule for a protocol name.
@@ -73,7 +73,7 @@ nonisolated enum DonationMethod: String, CaseIterable, Identifiable, Sendable {
     /// the point of it, and it fits the settings column with room to spare. Silent payment and
     /// Monero addresses are long strings nobody reads end to end, so they take the head-and-tail
     /// form the identity sheet gives an npub. Deciding this here rather than leaving them to
-    /// `truncationMode(.middle)` keeps the capsule a predictable width and stops the readable one
+    /// `truncationMode(.middle)` keeps the value row a predictable width and stops the readable one
     /// from being clipped by a column that got narrower.
     var displayAddress: String {
         switch self {

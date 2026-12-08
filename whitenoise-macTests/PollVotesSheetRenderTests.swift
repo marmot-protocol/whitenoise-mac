@@ -39,12 +39,13 @@ import Testing
     )
 
     @Test(arguments: [NSAppearance.Name.aqua, NSAppearance.Name.darkAqua])
-    func aPollWithVotesOffersTheVoterList(appearance: NSAppearance.Name) throws {
+    func aPollsVoterListAddsNoHeightToTheCard(appearance: NSAppearance.Name) throws {
         let withVotes = try Self.rasterize(Self.card(onViewVotes: {}), in: appearance)
         let without = try Self.rasterize(Self.card(onViewVotes: nil), in: appearance)
 
-        // The "View votes" row is extra height on the card, and only when there is somewhere to go.
-        #expect(withVotes.pixelsHigh > without.pixelsHigh)
+        // The voter list is on the card's right-click menu: having one adds nothing to the card,
+        // so a poll does not grow the moment its first vote lands.
+        #expect(withVotes.pixelsHigh == without.pixelsHigh)
     }
 
     @Test(arguments: [NSAppearance.Name.aqua, NSAppearance.Name.darkAqua])

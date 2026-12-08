@@ -50,14 +50,6 @@ nonisolated enum ChatListSelection {
         return (picked.intersection(visibleIds), isSearch ? picked.subtracting(visibleIds) : [])
     }
 
-    static func allSelected(_ selected: Set<String>, visibleIds: Set<String>) -> Bool {
-        !visibleIds.isEmpty && visibleIds.isSubset(of: selected)
-    }
-
-    static func togglingAll(_ selected: Set<String>, visibleIds: Set<String>) -> Set<String> {
-        allSelected(selected, visibleIds: visibleIds) ? [] : visibleIds
-    }
-
     /// `selected` in `order`, then any selected id `order` does not carry, so a batch walks the
     /// chats top to bottom and still reaches every one the user picked.
     static func ordered(_ selected: Set<String>, by order: [String]) -> [String] {

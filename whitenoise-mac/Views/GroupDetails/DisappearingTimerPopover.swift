@@ -2,94 +2,239 @@
 //  DisappearingTimerPopover.swift
 //  whitenoise-mac
 //
-//  Choosing a group's disappearing-message timer: the presets, and a custom count + unit.
+//  Choosing a group's disappearing-message timer: the Disappearing circle's native menu of presets,
+//  and Custom…, a panel dropped from the same circle with a time frame and an amount (M-164).
 //  The macOS counterpart of the iOS client's `GroupRetentionEditorSheet`.
 //
 
+import AppKit
+import MarmotKit
 import SwiftUI
 
-/// The disappearing-message timer chooser that group info opens from both its quick action and
-/// its Settings row, so the two can never offer different choices.
-///
-/// Presets commit on click. "Custom…" swaps the list for a count and a unit in place, rather than
-/// opening a second popover over the first.
-struct DisappearingTimerPopover: View {
-    let currentSeconds: UInt64
-    let onSelect: (UInt64) -> Void
+/// A menu command or detached editor can outlive the inspector state that offered it.
+@MainActor
+struct ChatInfoTimerAction {
+    let workspace: WorkspaceState
+    let session: SessionState
+    let accountID: String?
+    let groupID: String
+    let capabilities: () -> ConversationCapabilitiesFfi?
 
-    /// `nil` while the presets are showing.
-    @State private var custom: DisappearingCustomDuration?
+    var canSet: Bool {
+        guard let accountID, workspace.activeAccountId == accountID,
+            workspace.isGroupDetailsPresented, workspace.contactDetailsTarget == nil,
+            !workspace.isTimelineSelectionMode,
+            let chat = workspace.selectedChat, chat.id == groupID,
+            let snapshot = workspace.groupDetailsSnapshot, snapshot.groupIdHex == groupID
+        else { return false }
+        let scope = session.accountScope
+        guard
+            !GroupCommitGuard.isInFlight(
+                workspace: workspace, endingGroupIds: scope?.endingGroupIds ?? [],
+                isBulkLeavingChats: scope?.chatListSelection.isLeaving == true)
+        else { return false }
+        return GroupDetailsPermissions(snapshot: snapshot, capabilities: capabilities(), isDirect: chat.isDirect)
+            .canEditGroup
+    }
+
+    func set(_ seconds: UInt64) {
+        Task {
+            guard canSet, workspace.groupDetailsSnapshot?.disappearingMessageSecs != seconds else { return }
+            await workspace.setDisappearingMessages(
+                groupIdHex: groupID, seconds: seconds, advisory: session.accountScope?.groupChangeAdvisory)
+        }
+    }
+}
+
+/// The Disappearing menu's items. A preset commits at once. Custom… opens the duration editor.
+/// Whoever may not change the timer sees the presets read-only (checked,
+/// disabled) and no Custom….
+struct DisappearingMenuItems: View {
+    @Environment(\.locale) private var locale
+    let currentSeconds: UInt64
+    let timer: ChatInfoTimerAction
+    let disappearingAnchor: ChatInfoPanelAnchorBox
+    let customDurationPanel: ChatInfoFloatingPanel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(L10n.string(custom == nil ? "Disappearing messages" : "Custom duration"))
-                .font(.headline)
+        // A checkmarked choice list: the values carry no symbol, Custom… does (M-166).
+        Group {
+            ForEach(DisappearingMessageOption.options(for: currentSeconds)) { option in
+                Toggle(
+                    DisappearingCustomDurationUnit.durationLabel(seconds: option.seconds),
+                    isOn: Binding(
+                        get: { option.seconds == currentSeconds },
+                        set: { _ in if option.seconds != currentSeconds { timer.set(option.seconds) } }
+                    )
+                )
+                .disabled(!timer.canSet)
+            }
 
-            if let custom = Binding($custom) {
-                DisappearingCustomDurationEditor(duration: custom) {
-                    if let seconds = custom.wrappedValue.seconds { onSelect(seconds) }
+            if timer.canSet {
+                Divider()
+                // An ellipsis: a panel follows (K03).
+                Button(
+                    L10n.string("Custom…", locale: locale), systemImage: "slider.horizontal.3",
+                    action: presentCustomDuration)
+            }
+        }
+        .menuLabelIcons()
+    }
+
+    private func presentCustomDuration() {
+        // After the menu has closed, so the panel takes key from the window, not from the menu.
+        DispatchQueue.main.async { [weak customDurationPanel, timer, disappearingAnchor, currentSeconds, locale] in
+            guard timer.canSet else { return }
+            customDurationPanel?.open(below: disappearingAnchor.view, locale: locale) {
+                DisappearingCustomDurationPanel(currentSeconds: currentSeconds) { [weak customDurationPanel] in
+                    customDurationPanel?.close()
+                } onSet: { [weak customDurationPanel, timer] seconds in
+                    customDurationPanel?.close()
+                    timer.set(seconds)
                 }
-            } else {
-                VStack(spacing: 10) {
-                    ForEach(DisappearingMessageOption.options(for: currentSeconds)) { option in
-                        WNSelectRow(title: option.label, isSelected: option.seconds == currentSeconds) {
-                            onSelect(option.seconds)
-                        }
-                    }
-                    WNSelectRow(title: L10n.string("Custom…"), isSelected: false) {
-                        custom = DisappearingCustomDuration(seconds: currentSeconds)
-                    }
-                }
+            }
+        }
+    }
+}
+
+/// Custom…: the time frame, then the amount, side by side as native pop-ups of one width, then
+/// Cancel and Set. Both lists are fixed, so whatever they show is a valid timer; changing the time
+/// frame moves the amount into its list. Shown in a panel dropped from the Disappearing circle.
+struct DisappearingCustomDurationPanel: View {
+    let onCancel: () -> Void
+    let onSet: (UInt64) -> Void
+
+    @Environment(\.locale) private var locale
+    @State private var duration: DisappearingCustomDuration
+
+    init(currentSeconds: UInt64, onCancel: @escaping () -> Void, onSet: @escaping (UInt64) -> Void) {
+        self.onCancel = onCancel
+        self.onSet = onSet
+        _duration = State(initialValue: DisappearingCustomDuration(seconds: currentSeconds))
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            // Time frame first, then the amount; both as wide as the wider needs (the time frame,
+            // whose longest name outmeasures any count), so the pair keeps its width as values change.
+            // Each keeps a real name for VoiceOver; the pop-ups show only their values.
+            EqualWidthRow(spacing: 8) {
+                WidthFillingPopUpButton(
+                    accessibilityName: L10n.string("Duration unit", locale: locale),
+                    titles: duration.units.map(\.label),
+                    selection: Binding(
+                        get: { duration.units.firstIndex(of: duration.unit) ?? 0 },
+                        set: { duration.unit = duration.units[$0] }
+                    )
+                )
+                WidthFillingPopUpButton(
+                    accessibilityName: L10n.string("Duration value", locale: locale),
+                    titles: duration.counts.map { $0.formatted(.number.locale(locale)) },
+                    selection: Binding(
+                        get: { duration.counts.firstIndex(of: duration.count) ?? 0 },
+                        set: { duration.count = duration.counts[$0] }
+                    )
+                )
+            }
+
+            HStack(spacing: 8) {
+                Button(L10n.string("Cancel", locale: locale), role: .cancel, action: onCancel)
+                    .wnSecondaryButtonStyle()
+                    .keyboardShortcut(.cancelAction)
+                Button(L10n.string("Set", locale: locale)) { onSet(duration.seconds) }
+                    .wnPrimaryButtonStyle()
+                    .keyboardShortcut(.defaultAction)
             }
         }
         .padding(16)
-        .frame(width: 300)
     }
 }
 
-/// A count and a unit, and the Set button that commits them.
-private struct DisappearingCustomDurationEditor: View {
-    @Binding var duration: DisappearingCustomDuration
-    let onSet: () -> Void
+/// A native pop-up button that takes the width it is offered, which SwiftUI's menu `Picker` does
+/// not: it keeps its own, so two of them can't be made one width. Sized to its widest item when
+/// nothing is offered.
+struct WidthFillingPopUpButton: NSViewRepresentable {
+    let accessibilityName: String
+    let titles: [String]
+    @Binding var selection: Int
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 8) {
-                // Closure-based stepper: no range, so no stride arithmetic to trap on.
-                Stepper {
-                    TextField("", text: $duration.text)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 64)
-                        .accessibilityLabel(L10n.string("Duration value"))
-                } onIncrement: {
-                    duration.increment()
-                } onDecrement: {
-                    duration.decrement()
-                }
-                // Real label for VoiceOver, hidden from the visual layout.
-                Picker(L10n.string("Duration unit"), selection: $duration.unit) {
-                    ForEach(DisappearingMessageDurationUnit.allCases) { unit in
-                        Text(unit.label).tag(unit)
-                    }
-                }
-                .labelsHidden()
-                .frame(width: 120)
-            }
-            HStack {
-                Spacer()
-                Button(L10n.string("Set"), action: onSet)
-                    .keyboardShortcut(.defaultAction)
-                    .wnPrimaryButtonStyle()
-                    .disabled(duration.seconds == nil)
-            }
+    func makeNSView(context: Context) -> NSPopUpButton {
+        let button = NSPopUpButton(frame: .zero, pullsDown: false)
+        button.target = context.coordinator
+        button.action = #selector(Coordinator.changed(_:))
+        button.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        return button
+    }
+
+    func updateNSView(_ button: NSPopUpButton, context: Context) {
+        context.coordinator.selection = $selection
+        if button.itemTitles != titles {
+            button.removeAllItems()
+            button.addItems(withTitles: titles)
+        }
+        if button.indexOfSelectedItem != selection { button.selectItem(at: selection) }
+        button.setAccessibilityLabel(accessibilityName)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView button: NSPopUpButton, context: Context) -> CGSize? {
+        let natural = button.intrinsicContentSize
+        guard let width = proposal.width, width.isFinite, width > natural.width else { return natural }
+        return CGSize(width: width, height: natural.height)
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(selection: $selection) }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var selection: Binding<Int>
+        init(selection: Binding<Int>) { self.selection = selection }
+
+        @objc func changed(_ sender: NSPopUpButton) {
+            selection.wrappedValue = sender.indexOfSelectedItem
         }
     }
 }
 
-#Preview("Presets") {
-    DisappearingTimerPopover(currentSeconds: 86_400) { _ in }
+/// Lays its views out in a row, every one as wide as the widest needs, so two pop-ups showing
+/// values of different lengths still read as a pair.
+struct EqualWidthRow: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let width = widest(subviews)
+        let height = subviews.map { $0.sizeThatFits(ProposedViewSize(width: width, height: nil)).height }.max() ?? 0
+        return CGSize(width: width * CGFloat(subviews.count) + spacing * CGFloat(subviews.count - 1), height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let width = widest(subviews)
+        var x = bounds.minX
+        for subview in subviews {
+            subview.place(
+                at: CGPoint(x: x, y: bounds.midY), anchor: .leading,
+                proposal: ProposedViewSize(width: width, height: nil))
+            x += width + spacing
+        }
+    }
+
+    private func widest(_ subviews: Subviews) -> CGFloat {
+        subviews.map { $0.sizeThatFits(.unspecified).width }.max() ?? 0
+    }
 }
 
-#Preview("Custom current value") {
-    DisappearingTimerPopover(currentSeconds: 4 * 604_800) { _ in }
+#Preview("Menu") {
+    Menu("Disappearing") {
+        DisappearingMenuItems(
+            currentSeconds: 2 * 2_592_000,
+            timer: ChatInfoTimerAction(
+                workspace: WorkspaceState.preview(), session: SessionState(), accountID: "account", groupID: "group",
+                capabilities: { nil }),
+            disappearingAnchor: ChatInfoPanelAnchorBox(), customDurationPanel: ChatInfoFloatingPanel())
+    }
+    .padding()
+}
+
+#Preview("Custom…") {
+    DisappearingCustomDurationPanel(currentSeconds: 2 * 604_800, onCancel: {}, onSet: { _ in })
 }

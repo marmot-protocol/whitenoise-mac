@@ -21,6 +21,11 @@ final class ChatListViewModel {
 
     @ObservationIgnored private let runtime: any MarmotRuntime
     private let blockedUsersModel: BlockedUsersViewModel?
+    var blockedAccountIDs: Set<String> { blockedUsersModel?.blockedAccountIDs ?? [] }
+    var hasKnownBlockList: Bool {
+        guard let blockedUsersModel else { return true }
+        return blockedUsersModel.isLoaded || blockedUsersModel.revision != nil
+    }
     @ObservationIgnored private var subscriptionTask: Task<Void, Never>?
     @ObservationIgnored private var windowTask: Task<Void, Never>?
     @ObservationIgnored private var windowCommandTask: Task<Void, Never>?
@@ -146,6 +151,20 @@ final class ChatListViewModel {
     /// Archived tab, which leaves left chats out.
     var archivedGroupIds: Set<String> {
         Set(presentedRows.lazy.filter(\.row.archived).map(\.row.groupIdHex))
+    }
+
+    /// Use the search window's own flags for rows it displays and the account projection for
+    /// selected results outside that window. Both projections are already in memory.
+    func archivedGroupIds(in window: [PresentedChatRowFfi], selectedIds: Set<String>) -> Set<String> {
+        var archived = Set(window.lazy.filter(\.row.archived).map(\.row.groupIdHex))
+        guard !selectedIds.isEmpty else { return archived }
+        let offPage = selectedIds.subtracting(window.map(\.row.groupIdHex))
+        if !offPage.isEmpty {
+            for row in presentedRows where offPage.contains(row.row.groupIdHex) && row.row.archived {
+                archived.insert(row.row.groupIdHex)
+            }
+        }
+        return archived
     }
 
     /// Rows another window drew (search results), as the sidebar draws them. MDK already applied

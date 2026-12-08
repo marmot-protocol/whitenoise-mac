@@ -3043,70 +3043,81 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(message.mediaAttachments.first?.reference.fileName == reference.fileName)
     }
 
-    @Test func mediaGridRowCountsMatchFlutterLayout() {
-        #expect(MessageMediaGridPresentation.rowCounts(totalCount: 0) == [])
-        #expect(MessageMediaGridPresentation.rowCounts(totalCount: 1) == [1])
-        #expect(MessageMediaGridPresentation.rowCounts(totalCount: 2) == [2])
-        #expect(MessageMediaGridPresentation.rowCounts(totalCount: 3) == [3])
-        #expect(MessageMediaGridPresentation.rowCounts(totalCount: 4) == [2, 2])
-        #expect(MessageMediaGridPresentation.rowCounts(totalCount: 5) == [3, 2])
-        #expect(MessageMediaGridPresentation.rowCounts(totalCount: 6) == [3, 3])
-        #expect(MessageMediaGridPresentation.rowCounts(totalCount: 20) == [3, 3])
-        #expect(MessageMediaGridPresentation.rowCounts(totalCount: -1) == [])
+    /// iOS's `MessageMediaGridPresentation.layout` reference frames at its 256 pt width, 2 pt seams.
+    private static let iOSAlbumFrames: [Int: [CGRect]] = [
+        2: [CGRect(x: 0, y: 0, width: 127, height: 127), CGRect(x: 129, y: 0, width: 127, height: 127)],
+        3: [
+            CGRect(x: 0, y: 0, width: 170, height: 170), CGRect(x: 172, y: 0, width: 84, height: 84),
+            CGRect(x: 172, y: 86, width: 84, height: 84),
+        ],
+        4: [
+            CGRect(x: 0, y: 0, width: 127, height: 127), CGRect(x: 129, y: 0, width: 127, height: 127),
+            CGRect(x: 0, y: 129, width: 127, height: 127), CGRect(x: 129, y: 129, width: 127, height: 127),
+        ],
+        5: [
+            CGRect(x: 0, y: 0, width: 127, height: 127), CGRect(x: 129, y: 0, width: 127, height: 127),
+            CGRect(x: 0, y: 129, width: 84, height: 84), CGRect(x: 86, y: 129, width: 84, height: 84),
+            CGRect(x: 172, y: 129, width: 84, height: 84),
+        ],
+    ]
+
+    @Test func mediaGridReproducesTheIOSAlbumFramesAtItsReferenceWidth() {
+        // At iOS's own width and seam the album is iOS's, tile for tile: a regression in any shape
+        // (a lost seam, a swapped row) moves a frame here.
+        for (count, frames) in Self.iOSAlbumFrames {
+            let layout = MessageMediaGridPresentation.layout(totalCount: count, width: 256)
+            #expect(layout.frames == frames, "album of \(count)")
+            #expect(layout.size.width == 256)
+            #expect(layout.size.height == frames.map(\.maxY).max())
+            #expect(layout.overflowCount == 0)
+        }
     }
 
-    @Test func mediaGridOverflowBadgeStartsAtSeven() {
-        #expect(MessageMediaGridPresentation.visibleCount(totalCount: 6) == 6)
-        #expect(MessageMediaGridPresentation.hiddenCount(totalCount: 6) == 0)
+    @Test func mediaGridGoesOnToThreeOverThreeWithTheRestCountedOnTheSixthTile() {
+        // Past iOS's five: six is two rows of three, and seven or more stay six tiles, with "+N".
+        let topRow = [0, 86, 172].map { CGRect(x: $0, y: 0, width: 84, height: 84) }
+        let bottomRow = [0, 86, 172].map { CGRect(x: $0, y: 86, width: 84, height: 84) }
+        let threeOverThree = topRow + bottomRow
+        #expect(MessageMediaGridPresentation.layout(totalCount: 6, width: 256).frames == threeOverThree)
+        let nine = MessageMediaGridPresentation.layout(totalCount: 9, width: 256)
+        #expect(nine.frames == threeOverThree)
+        #expect(nine.overflowCount == 3)
+        #expect(MessageMediaGridPresentation.layout(totalCount: 7, width: 256).overflowCount == 1)
         #expect(MessageMediaGridPresentation.visibleCount(totalCount: 7) == 6)
-        #expect(MessageMediaGridPresentation.hiddenCount(totalCount: 7) == 1)
-        #expect(MessageMediaGridPresentation.hiddenCount(totalCount: 0) == 0)
-        // rowCounts always sums to visibleCount — no short rows, ever.
-        for total in 0...12 {
-            #expect(
-                MessageMediaGridPresentation.rowCounts(totalCount: total).reduce(0, +)
-                    == MessageMediaGridPresentation.visibleCount(totalCount: total)
-            )
-        }
+        #expect(MessageMediaGridPresentation.layout(totalCount: 0, width: 256).frames.isEmpty)
+        #expect(MessageMediaGridPresentation.layout(totalCount: -1, width: 256).size == .zero)
     }
 
-    @Test func mediaGridRowRangesPartitionTheVisibleAttachments() {
-        #expect(MessageMediaGridPresentation.rowRanges(totalCount: 0) == [])
-        #expect(MessageMediaGridPresentation.rowRanges(totalCount: 1) == [0..<1])
-        #expect(MessageMediaGridPresentation.rowRanges(totalCount: 2) == [0..<2])
-        #expect(MessageMediaGridPresentation.rowRanges(totalCount: 3) == [0..<3])
-        #expect(MessageMediaGridPresentation.rowRanges(totalCount: 4) == [0..<2, 2..<4])
-        #expect(MessageMediaGridPresentation.rowRanges(totalCount: 5) == [0..<3, 3..<5])
-        #expect(MessageMediaGridPresentation.rowRanges(totalCount: 6) == [0..<3, 3..<6])
-        #expect(MessageMediaGridPresentation.rowRanges(totalCount: 9) == [0..<3, 3..<6])
-
-        // Contiguous from 0 and covering exactly the visible prefix: every visible tile is
-        // placed once, and no range can ever run past `visibleAttachments`.
-        for total in 0...12 {
-            let ranges = MessageMediaGridPresentation.rowRanges(totalCount: total)
-            let visible = MessageMediaGridPresentation.visibleCount(totalCount: total)
-            #expect((ranges.first?.lowerBound ?? 0) == 0)
-            #expect((ranges.last?.upperBound ?? 0) == visible)
-            #expect(ranges.allSatisfy { !$0.isEmpty })
-            for (previous, next) in zip(ranges, ranges.dropFirst()) {
-                #expect(previous.upperBound == next.lowerBound)
-            }
-        }
+    @Test func mediaGridKeepsTwoPointSeamsAtTheMacWidth() {
+        // At 360 pt the seams stay 2 pt rather than scaling with the width, and the tiles take the
+        // rest: two 179 pt squares, or a full-width two by two.
+        let pair = MessageMediaGridPresentation.layout(totalCount: 2, width: 360)
+        #expect(
+            pair.frames == [
+                CGRect(x: 0, y: 0, width: 179, height: 179), CGRect(x: 181, y: 0, width: 179, height: 179),
+            ])
+        #expect(MessageMediaGridPresentation.layout(totalCount: 4, width: 360).size == CGSize(width: 360, height: 360))
     }
 
-    @Test func mediaGridTileSidesAreSquareAndFillTheWidth() {
-        #expect(MessageMediaGridPresentation.tileSide(rowCount: 1, maxWidth: 360, spacing: 3) == 360)
-        #expect(MessageMediaGridPresentation.tileSide(rowCount: 2, maxWidth: 360, spacing: 3) == 178.5)
-        #expect(MessageMediaGridPresentation.tileSide(rowCount: 3, maxWidth: 360, spacing: 3) == 118)
-        #expect(MessageMediaGridPresentation.tileSide(rowCount: 0, maxWidth: 360, spacing: 3) == 1)
+    @Test func aLoneImageKeepsItsProportionsWithinTheIOSClamps() {
+        let width: CGFloat = 360
+        func size(_ dim: String?) -> CGSize { MessageMediaGridPresentation.singleItemSize(width: width, dim: dim) }
 
-        #expect(MessageMediaGridPresentation.gridHeight(totalCount: 0, maxWidth: 360, spacing: 3) == 0)
-        #expect(MessageMediaGridPresentation.gridHeight(totalCount: 1, maxWidth: 360, spacing: 3) == 360)
-        #expect(MessageMediaGridPresentation.gridHeight(totalCount: 2, maxWidth: 360, spacing: 3) == 178.5)
-        #expect(MessageMediaGridPresentation.gridHeight(totalCount: 3, maxWidth: 360, spacing: 3) == 118)
-        #expect(MessageMediaGridPresentation.gridHeight(totalCount: 4, maxWidth: 360, spacing: 3) == 360)
-        #expect(MessageMediaGridPresentation.gridHeight(totalCount: 5, maxWidth: 360, spacing: 3) == 299.5)
-        #expect(MessageMediaGridPresentation.gridHeight(totalCount: 6, maxWidth: 360, spacing: 3) == 239)
+        #expect(size("2000x1000") == CGSize(width: 360, height: 180))
+        // A tall portrait is no narrower than the 192 pt floor.
+        #expect(size("1000x2000") == CGSize(width: 192, height: 360))
+        // The aspect is clamped at 0.35, so a sliver still reads as an image.
+        #expect(size("100x2000") == CGSize(width: 192, height: 360))
+        // A small source is not blown up past the floor.
+        #expect(size("100x100") == CGSize(width: 192, height: 192))
+        // No usable dimensions: a square.
+        #expect(size(nil) == CGSize(width: 360, height: 360))
+        #expect(size("wide") == CGSize(width: 360, height: 360))
+        #expect(size("0x100") == CGSize(width: 360, height: 360))
+        // The album's single frame is the same size.
+        #expect(
+            MessageMediaGridPresentation.layout(totalCount: 1, width: width, singleItemDim: "2000x1000").size
+                == CGSize(width: 360, height: 180))
     }
 
     @MainActor
@@ -3550,7 +3561,7 @@ struct MediaTests: WorkspaceTestSupport {
     }
 
     @MainActor
-    @Test func downloadMediaAttachmentsWritesEveryAttachmentAndReportsTheCount() async throws {
+    @Test func downloadMediaAttachmentsWritesEveryAttachmentAndReportsSuccess() async throws {
         let folder = try uniqueTemporaryDirectory()
         defer { try? FileManager.default.removeItem(at: folder) }
         let destination = FakeMediaDownloadDestination(storedURL: folder)
@@ -3564,13 +3575,10 @@ struct MediaTests: WorkspaceTestSupport {
             destination: destination
         )
 
-        await fixture.state.downloadMediaAttachments(
+        let saved = await fixture.state.downloadMediaAttachments(
             fixture.message.mediaAttachments, for: fixture.message)
 
-        let feedback = try #require(fixture.state.mediaDownloadFeedback)
-        #expect(feedback.savedCount == 2)
-        #expect(feedback.failedCount == 0)
-        #expect(!feedback.hasFailures)
+        #expect(saved == true)
         #expect(try Data(contentsOf: folder.appending(path: "photo.jpg")) == firstData)
         #expect(try Data(contentsOf: folder.appending(path: "notes.pdf")) == secondData)
         // An existing grant is used as-is: no panel, and nothing re-stored.
@@ -3578,8 +3586,6 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(destination.storeCallCount == 0)
         // The gesture releases its per-message lock, so the button re-enables.
         #expect(!fixture.state.isDownloadingMediaAttachments(for: fixture.message))
-        fixture.state.dismissMediaDownloadFeedback()
-        #expect(fixture.state.mediaDownloadFeedback == nil)
     }
 
     @MainActor
@@ -3625,12 +3631,11 @@ struct MediaTests: WorkspaceTestSupport {
             destination: destination
         )
 
-        await fixture.state.downloadMediaAttachments(
+        let saved = await fixture.state.downloadMediaAttachments(
             fixture.message.mediaAttachments, for: fixture.message)
 
         #expect(destination.pickCallCount == 1)
-        let feedback = try #require(fixture.state.mediaDownloadFeedback)
-        #expect(feedback.savedCount == 1)
+        #expect(saved == true)
     }
 
     @MainActor
@@ -3642,13 +3647,13 @@ struct MediaTests: WorkspaceTestSupport {
             destination: destination
         )
 
-        await fixture.state.downloadMediaAttachments(
+        let saved = await fixture.state.downloadMediaAttachments(
             fixture.message.mediaAttachments, for: fixture.message)
 
         #expect(destination.pickCallCount == 1)
         #expect(destination.storeCallCount == 0)
         // A cancelled panel is not a failure: no toast at all, not a "couldn't download" one.
-        #expect(fixture.state.mediaDownloadFeedback == nil)
+        #expect(saved == nil)
         #expect(!fixture.state.isDownloadingMediaAttachments(for: fixture.message))
     }
 
@@ -3671,7 +3676,7 @@ struct MediaTests: WorkspaceTestSupport {
             destination: destination
         )
 
-        await fixture.state.downloadMediaAttachments(
+        let saved = await fixture.state.downloadMediaAttachments(
             fixture.message.mediaAttachments, for: fixture.message)
 
         #expect(destination.suggestedFileNames == ["photo.jpg"])
@@ -3681,10 +3686,7 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(try Data(contentsOf: chosen) == payload)
         #expect(try folderContents(of: remembered).isEmpty)
         #expect(destination.storeCallCount == 0)
-        let feedback = try #require(fixture.state.mediaDownloadFeedback)
-        #expect(feedback.savedCount == 1)
-        #expect(feedback.savedFileURLs == [chosen])
-        fixture.state.dismissMediaDownloadFeedback()
+        #expect(saved == true)
     }
 
     @MainActor
@@ -3709,7 +3711,6 @@ struct MediaTests: WorkspaceTestSupport {
         await fixture.state.downloadMediaAttachments([attachment], for: fixture.message)
 
         #expect(destination.suggestedFileNames == ["notes.pdf"])
-        fixture.state.dismissMediaDownloadFeedback()
     }
 
     @MainActor
@@ -3733,11 +3734,10 @@ struct MediaTests: WorkspaceTestSupport {
 
         #expect(try Data(contentsOf: chosen) == payload)
         #expect(try folderContents(of: folder) == ["photo.jpg"])
-        fixture.state.dismissMediaDownloadFeedback()
     }
 
     @MainActor
-    @Test func cancellingTheSavePanelWritesNothingAndShowsNoToast() async throws {
+    @Test func cancellingTheSavePanelWritesNothingAndReturnsNoResult() async throws {
         let destination = FakeMediaDownloadDestination(alwaysAsks: true)
         destination.pickedFileURL = nil
         let fixture = await mediaDownloadFixture(
@@ -3745,11 +3745,11 @@ struct MediaTests: WorkspaceTestSupport {
             destination: destination
         )
 
-        await fixture.state.downloadMediaAttachments(
+        let saved = await fixture.state.downloadMediaAttachments(
             fixture.message.mediaAttachments, for: fixture.message)
 
         #expect(destination.suggestedFileNames == ["photo.jpg"])
-        #expect(fixture.state.mediaDownloadFeedback == nil)
+        #expect(saved == nil)
         #expect(!fixture.state.isDownloadingMediaAttachments(for: fixture.message))
     }
 
@@ -3771,7 +3771,7 @@ struct MediaTests: WorkspaceTestSupport {
             destination: destination
         )
 
-        await fixture.state.downloadMediaAttachments(
+        let saved = await fixture.state.downloadMediaAttachments(
             fixture.message.mediaAttachments, for: fixture.message)
 
         #expect(destination.pickCallCount == 1)
@@ -3780,15 +3780,12 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(destination.suggestedFileNames.isEmpty)
         #expect(destination.storeCallCount == 0)
         #expect(try folderContents(of: folder).sorted() == ["notes.pdf", "photo.jpg"])
-        let feedback = try #require(fixture.state.mediaDownloadFeedback)
-        #expect(
-            feedback.savedFileURLs.map(\.lastPathComponent).sorted() == ["notes.pdf", "photo.jpg"])
+        #expect(saved == true)
 
         await fixture.state.downloadMediaAttachments(
             fixture.message.mediaAttachments, for: fixture.message)
 
         #expect(destination.pickCallCount == 2)
-        fixture.state.dismissMediaDownloadFeedback()
     }
 
     @MainActor
@@ -3889,15 +3886,23 @@ struct MediaTests: WorkspaceTestSupport {
             destination: destination
         )
 
-        await fixture.state.downloadMediaAttachments(
-            fixture.message.mediaAttachments, for: fixture.message)
-
-        let feedback = try #require(fixture.state.mediaDownloadFeedback)
-        #expect(feedback.savedCount == 1)
-        #expect(feedback.failedCount == 1)
-        #expect(feedback.hasFailures)
+        let action = try #require(MessageMediaDownloadAction(message: fixture.message, workspace: fixture.state))
+        action.perform()
+        let saved = L10n.plural("%lld files downloaded", Int64(1))
+        let failed = L10n.plural("%lld files couldn't be downloaded", Int64(1))
+        #expect(
+            await waitFor {
+                guard let feedback = fixture.state.chatActionAlert?.message else { return false }
+                return feedback.contains(saved) && feedback.contains(failed)
+            })
         #expect(try Data(contentsOf: folder.appending(path: "photo.jpg")) == available)
         #expect(!FileManager.default.fileExists(atPath: folder.appending(path: "gone.jpg").path))
+
+        let menuFeedback = try #require(fixture.state.chatActionAlert)
+        fixture.state.chatActionAlert = nil
+        let hoverResult = await action.run()
+        #expect(hoverResult == false)
+        #expect(fixture.state.chatActionAlert == menuFeedback)
     }
 
     @MainActor
@@ -3913,12 +3918,10 @@ struct MediaTests: WorkspaceTestSupport {
             destination: destination
         )
 
-        await fixture.state.downloadMediaAttachments(
+        let saved = await fixture.state.downloadMediaAttachments(
             fixture.message.mediaAttachments, for: fixture.message)
 
-        let feedback = try #require(fixture.state.mediaDownloadFeedback)
-        #expect(feedback.savedCount == 0)
-        #expect(feedback.failedCount == 1)
+        #expect(saved == false)
     }
 
     @MainActor
@@ -3968,38 +3971,6 @@ struct MediaTests: WorkspaceTestSupport {
         await #expect(throws: (any Error).self) {
             try await MediaDownloadWriter.shared.write(Data([0x01]), fileName: "photo.jpg", into: blocked)
         }
-    }
-
-    @MainActor
-    @Test func downloadFeedbackAddsUpGesturesThatFinishWhileTheToastIsStillUp() async throws {
-        // The per-message lock does not stop two messages downloading at once, so a second gesture
-        // can finish while the first one's toast is still on screen. Replacing the count there
-        // would report one file when two were saved.
-        let destination = FakeMediaDownloadDestination()
-        let fixture = await mediaDownloadFixture(attachments: [], destination: destination)
-
-        let first = URL(filePath: "/tmp/first.jpg")
-        let second = URL(filePath: "/tmp/second.jpg")
-        let third = URL(filePath: "/tmp/third.jpg")
-        fixture.state.presentMediaDownloadFeedback(savedFileURLs: [first], failedCount: 0)
-        fixture.state.presentMediaDownloadFeedback(savedFileURLs: [second, third], failedCount: 1)
-
-        let feedback = try #require(fixture.state.mediaDownloadFeedback)
-        #expect(feedback.savedCount == 3)
-        #expect(feedback.failedCount == 1)
-        #expect(feedback.hasFailures)
-        // Show in Finder reveals every file the toast is counting, not just the latest gesture's.
-        #expect(feedback.savedFileURLs == [first, second, third])
-
-        // Once the toast is gone the next gesture starts a tally of its own, rather than inheriting
-        // counts for files the user has already been told about.
-        fixture.state.dismissMediaDownloadFeedback()
-        fixture.state.presentMediaDownloadFeedback(savedFileURLs: [first], failedCount: 0)
-
-        let afterDismissal = try #require(fixture.state.mediaDownloadFeedback)
-        #expect(afterDismissal.savedFileURLs == [first])
-        #expect(afterDismissal.failedCount == 0)
-        fixture.state.dismissMediaDownloadFeedback()
     }
 
     @MainActor
@@ -4107,14 +4078,12 @@ struct MediaTests: WorkspaceTestSupport {
 
         // Shortened only now, so the load already in flight keeps the default ceiling and stays
         // `.loading` — the state the download path has to wait out.
-        await MediaAttachmentDownloadConcurrency.$ffiDownloadTimeoutNanoseconds.withValue(20_000_000) {
+        let saved = await MediaAttachmentDownloadConcurrency.$ffiDownloadTimeoutNanoseconds.withValue(20_000_000) {
             await fixture.state.downloadMediaAttachments(
                 fixture.message.mediaAttachments, for: fixture.message)
         }
 
-        let feedback = try #require(fixture.state.mediaDownloadFeedback)
-        #expect(feedback.savedCount == 0)
-        #expect(feedback.failedCount == 1)
+        #expect(saved == false)
         #expect(!fixture.state.isDownloadingMediaAttachments(for: fixture.message))
     }
 
@@ -4125,11 +4094,11 @@ struct MediaTests: WorkspaceTestSupport {
         let destination = FakeMediaDownloadDestination(storedURL: folder)
         let fixture = await mediaDownloadFixture(attachments: [], destination: destination)
 
-        await fixture.state.downloadMediaAttachments([], for: fixture.message)
+        let saved = await fixture.state.downloadMediaAttachments([], for: fixture.message)
 
         // No attachments means no gesture at all — an empty toast would be noise, and the folder
         // panel must not open either.
-        #expect(fixture.state.mediaDownloadFeedback == nil)
+        #expect(saved == nil)
         #expect(destination.pickCallCount == 0)
         #expect(!fixture.message.canDownloadMediaAttachments)
     }
@@ -5424,7 +5393,9 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(analysisCount.value == 1)
     }
 
-    @Test func messageMediaDownloadDetailTextPerformanceGuard() {
+    /// The size label an attachment's detail line shows is formatted once, when the download is
+    /// made, not on every redraw of the card.
+    @Test func messageMediaDownloadSizeLabelPerformanceGuard() {
         let download = MessageMediaDownload(
             data: Data(repeating: 0x52, count: 8 * 1024 * 1024),
             fileName: "image.png",
@@ -5486,6 +5457,14 @@ struct MediaTests: WorkspaceTestSupport {
 
     @MainActor
     @Test func visualMediaTileTapActionRetriesFailedVideoBeforeGallery() {
+        // When hidden photos are reachable, the count opens the gallery even if its
+        // cover tile failed. Ordinary failed images and videos still retry.
+        for kind: MessageMediaKind in [.image, .video] {
+            #expect(
+                MessageVisualMediaTileInteraction.tapAction(
+                    downloadState: .failed("network"), attachmentKind: kind, hasOverflowImage: true
+                ) == .openImageGallery)
+        }
         #expect(
             MessageVisualMediaTileInteraction.tapAction(
                 downloadState: .failed("network"),
@@ -5535,6 +5514,11 @@ struct MediaTests: WorkspaceTestSupport {
                 == L10n.string("Open image")
         )
         #expect(MessageVisualMediaTileInteraction.accessibilityLabel(for: .none) == nil)
+        // A GIF tile says what it opens rather than reading as one more photo.
+        #expect(
+            MessageVisualMediaTileInteraction.accessibilityLabel(for: .openImageGallery, isGIF: true)
+                == L10n.string("Open GIF")
+        )
     }
 
     @MainActor
@@ -5574,7 +5558,7 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(normalizedTileSource.contains(".buttonStyle(.plain)"))
         #expect(
             normalizedTileSource.contains(
-                "MessageVisualMediaTileInteraction.accessibilityLabel(for:tapAction)"
+                "MessageVisualMediaTileInteraction.accessibilityLabel(for:tapAction,"
             )
         )
         #expect(!tileSource.contains(".onTapGesture"))
@@ -5738,24 +5722,33 @@ struct MediaTests: WorkspaceTestSupport {
         #expect(normalizedBody.contains(".alignmentGuide(.audioRowWaveformCenter){_inSelf.waveformHeight/2}"))
     }
 
-    @Test func aSendingAudioShowsItsWaitInThePlayButtonRatherThanUnderAnOverlay() throws {
-        // Same geometry contract as the test above, across the other axis: a voice note is one row
-        // from the moment Send is pressed to the moment it is playable, so the wait belongs in the
-        // well the play button lands in. Rendering it through the shared placeholder is what makes
-        // that a guarantee instead of two hand-matched layouts — and the message-wide dimmer has to
-        // stand down for it, or the send announces itself twice and the inline spinner fades along
-        // with the row it sits in.
-        let source = try SourceContract.source(of: .pendingOutgoingMessage)
+    @MainActor
+    @Test func aSendingAudioShowsItsWaitInThePlayButtonRatherThanUnderAnOverlay() async throws {
+        let audio = PendingMediaAttachment(fileName: "voice.m4a", mediaType: "audio/mp4", data: Data(), dim: nil)
+        let message = PendingOutgoingMediaMessage(id: UUID(), attachments: [audio], caption: "")
+        let host = HostedViewWindow(
+            VStack(alignment: .trailing, spacing: 24) {
+                PendingOutgoingMessageBubble(
+                    message: message, timestampReferenceDate: message.createdAt, timestampLocale: .current)
+                // The delivered row reserves its play-button well while waiting for playable bytes.
+                MessageAudioAttachmentPlaceholder(isOutgoing: true, accessibilityLabel: "Reference")
+                    .frame(width: MessageAudioRow<EmptyView, EmptyView>.shellContentWidth)
+                    .padding(MessageReplyMediaLayout.outerInset)
+            }
+            .environment(WorkspaceState.preview()),
+            size: CGSize(width: 600, height: 260))
+        defer { host.close() }
 
-        #expect(
-            source.contains("MessageAudioAttachmentPlaceholder("),
-            "a pending audio row must render through the shared audio placeholder"
-        )
-        let normalizedSource = source.components(separatedBy: .whitespacesAndNewlines).joined()
-        #expect(
-            normalizedSource.contains("message.state.isInFlight&&message.inlineLoadingAudioAttachment==nil"),
-            "the centered overlay must stand down for a row that carries its own spinner"
-        )
+        let content = try #require(host.window.contentView)
+        func indicators(in view: NSView) -> [NSProgressIndicator] {
+            if let spinner = view as? NSProgressIndicator, !spinner.isHiddenOrHasHiddenAncestor { return [spinner] }
+            return view.subviews.flatMap { indicators(in: $0) }
+        }
+        try #require(await host.settle { indicators(in: content).count == 2 })
+        let centers = indicators(in: content).map { $0.convert($0.bounds, to: content).midX }
+        // Allow for the pending bubble's padding. A message-wide overlay lands halfway across
+        // the waveform, well outside the width of the reference row's leading control.
+        #expect(abs(centers[0] - centers[1]) < 24)
     }
 
     @Test func audioPlayerArmsRateControlBeforePreparingAndReappliesItAroundPlay() throws {

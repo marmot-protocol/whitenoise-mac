@@ -1,8 +1,8 @@
 import Foundation
 
-/// Keyboard selection in the "Search all messages" results: which row ↓ / ↑ highlight and Return
-/// opens. The selection is a result id rather than an index, so a refreshed result list keeps the
-/// reader on the same message when it is still there.
+/// Keyboard selection in the sidebar search's Messages section: which match ↓ / ↑ reach from the
+/// search field and Return opens. The selection is a result id rather than an index, so a
+/// refreshed result list keeps the reader on the same message when it is still there.
 nonisolated enum GlobalMessageSearchSelection {
     /// ↓: the first result when nothing is selected yet, otherwise the next one, stopping at the last.
     static func next(after selected: String?, in ids: [String]) -> String? {

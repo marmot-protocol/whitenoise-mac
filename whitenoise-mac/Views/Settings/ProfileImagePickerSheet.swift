@@ -33,10 +33,7 @@ struct ProfileImagePickerSheet: View {
             onCancel: { workspace.closeProfileImagePicker() },
             onNext: crop
         ) {
-            WebImageSearchHeader(
-                title: L10n.string("Find image on web"),
-                onClose: { workspace.closeProfileImagePicker() }
-            ) {
+            WebImageSearchHeader(title: L10n.string("Find Image on Web")) {
                 ProfileImagePickerAvatar(
                     destination: workspace.profileImagePickerDestination,
                     activeAccount: workspace.activeAccount,

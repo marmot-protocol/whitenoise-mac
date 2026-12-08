@@ -11,6 +11,17 @@ import AppKit
 import CoreImage
 import SwiftUI
 
+extension View {
+    /// The footprint every trailing icon button in a key row shares. Glyphs differ in width (a QR
+    /// code is narrower than an eye), so without one fixed square the copy control in one row
+    /// would not line up with the copy control in the row above.
+    func keyRowIconFrame() -> some View {
+        imageScale(.medium)
+            .frame(width: 24, height: 24)
+            .contentShape(.rect)
+    }
+}
+
 /// How prominent the QR affordance is at a given call site.
 enum PublicIdentityQRCodeButtonStyle {
     /// A bare glyph sitting inside a row of other text — Settings' profile row, a key row.
@@ -38,9 +49,10 @@ struct PublicIdentityQRCodeButton: View {
                 Button {
                     isPresented = true
                 } label: {
+                    // The same glyph size and ink as the copy and eye controls beside it.
                     Image(systemName: "qrcode")
-                        .font(.body.weight(.semibold))
-                        .frame(width: 24, height: 24)
+                        .foregroundStyle(WNColor.backgroundContentPrimary)
+                        .keyRowIconFrame()
                 }
                 .buttonStyle(.borderless)
             case .tile:
@@ -172,17 +184,12 @@ struct PublicIdentityQRCodeSheet: View {
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 22)
         .padding(.top, 22)
-        // Deeper than the top: the caption is the last thing on the sheet and the prototype
-        // gives it 32pt of room rather than closing up behind it.
-        .padding(.bottom, 32)
-        .overlay(alignment: .topTrailing) {
-            // Outline rather than glass: the ✕ is the only way out of this sheet, but it is
-            // not the thing to look at — the identity is. See `GlassCircleCloseButton.Appearance`.
-            GlassCircleCloseButton(appearance: .outline) {
-                dismiss()
-            }
-            .keyboardShortcut(.cancelAction)
-            .padding(22)
+        .padding(.bottom, 28)
+        // Nothing to commit, so no Done: the clear glass ✕ at the top leading corner closes it,
+        // and Escape presses it (M-136).
+        .overlay(alignment: .topLeading) {
+            ClearGlassCircleButton { dismiss() }
+                .padding(20)
         }
         .frame(width: 420)
         // Flat, not `LiquidGlassBackground()`. The prototype draws this screen on the grouped
@@ -344,21 +351,20 @@ private struct QRCodeRenderKey: Equatable {
     let palette: QRCodePalette
 }
 
-// Shows a user's public key as a truncated `npub` (derived from the hex), with an optional
-// one-click copy-to-clipboard icon. Use everywhere a pubkey is surfaced so users always see
-// — and can copy — the canonical npub form rather than raw hex.
+// Shows a user's public key as its `npub` (derived from the hex), with an optional one-click
+// copy-to-clipboard icon. Use everywhere a pubkey is surfaced so users always see — and can
+// copy — the canonical npub form rather than raw hex. The text holds the whole key and only the
+// layout shortens it, so selecting and copying it copies the full key, as the button does.
 struct CopyableKeyLabel: View {
     @Environment(WorkspaceState.self) private var workspace
     let accountIdHex: String
-    var head: Int = 12
-    var tail: Int = 10
     var showsCopyButton: Bool = true
 
     var body: some View {
         let npub = workspace.npub(forAccountIdHex: accountIdHex)
         HStack(spacing: 6) {
-            Text(DisplayText.short(npub, head: head, tail: tail))
-                .font(.system(.caption, design: .monospaced))
+            Text(npub)
+                .font(.caption)
                 .foregroundStyle(WNColor.backgroundContentSecondary)
                 .lineLimit(1)
                 .truncationMode(.middle)

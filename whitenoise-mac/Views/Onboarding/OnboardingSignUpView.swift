@@ -28,29 +28,23 @@ import SwiftUI
 ///   search is `ProfileImagePickerSheet`, the same `WebImageSearchSheet` Settings → Profile and
 ///   the group pickers open, pointed at the draft instead of at an account; see
 ///   `WorkspaceState.ProfileImagePickerDestination`.
-/// * **No title.** Both phone clients label this screen — `wn-ios-prototype` with a
-///   `navigationTitle`, Flutter with its `WnSlateNavigationHeader` — because on a phone it is a
-///   pushed screen and the nav bar is already there to carry the way back. In a window there is no
-///   bar, and the pane answers its own question without one: an avatar over a Name field over a
-///   `Create profile` button is not ambiguous about what it is. A heading above it would only be
-///   the pane reading itself out.
-/// * **The privacy note is `whitenoise-ios`'s, above the form.** An eye, its two lines and a
-///   `Learn more`, in a card that opens in place and closes from a chevron — see `ProfilePrivacyNote`.
+/// * **The title is in the card's header.** Both phone clients label this screen in their nav
+///   bar — `wn-ios-prototype` with a `navigationTitle`, Flutter with its
+///   `WnSlateNavigationHeader`. The onboarding card's header row is that bar here (M-108):
+///   `Create Your Profile` stands beside Back, as `Sign In` does on its pane.
+/// * **The privacy note is `whitenoise-ios`'s, under the form.** An eye, its two lines and a
+///   `Learn more`, in a card that opens in place and closes from a chevron — see
+///   `ProfilePrivacyNote`. It follows About, the last thing it is about.
 ///
 /// The one thing kept exactly is the bar for submitting — a non-blank name, which is Flutter's
 /// `hasName` on `signup_create_profile_button`. Nothing else is required, and nothing is created
 /// until the button is pressed; see `WorkspaceState.completeSignUp()`.
 struct OnboardingSignUpView: View {
     @Environment(WorkspaceState.self) private var workspace
-
-    /// Whether the pane scrolls once it outgrows the window — always, in the app. Tests measuring
-    /// the pane's natural height turn it off: an `ImageRenderer` sizes a scroll view by rules that
-    /// are not the column's, so the height of the column itself is what they need.
-    private let scrollsWhenShort: Bool
-
-    init(scrollsWhenShort: Bool = true) {
-        self.scrollsWhenShort = scrollsWhenShort
-    }
+    /// About is a multi-line field, so Return is held back from Create Profile while it has focus.
+    @FocusState private var isAboutFocused: Bool
+    /// Back on a draft that holds something asks before throwing it away: the alert on screen.
+    @State private var pendingExit: OnboardingSignUpExitAlert?
 
     private var isCreating: Bool {
         workspace.authenticationActivity == .signUp
@@ -60,74 +54,93 @@ struct OnboardingSignUpView: View {
         workspace.isAuthenticating || workspace.isUploadingProfileImage
     }
 
+    private var canCreate: Bool {
+        workspace.signUpDraft.isSubmittable && !isBusy
+    }
+
+    /// Once a failed attempt has created the identity (a photo upload failed after it), the same
+    /// action finishes that profile rather than creating another, and says so.
+    private var createTitleKey: String {
+        if workspace.signUpCreatedAccountRef != nil {
+            return isCreating ? "Finishing…" : "Finish Setup"
+        }
+        return isCreating ? "Creating…" : "Create Profile"
+    }
+
     var body: some View {
         @Bindable var workspace = workspace
 
         OnboardingScaffold(
-            exit: .back(cancel),
-            minimumEdgeSpacing: OnboardingLayout.signUpEdgePadding,
-            maximumHeroToContentSpacing: OnboardingLayout.signUpHeroToContentSpacing,
-            // The privacy card opens in place, and opened it outgrows the shortest window; the
-            // pane then scrolls, with the card (at the top of the form) left in view.
-            scrollsWhenShort: scrollsWhenShort
+            exit: .back(requestBack),
+            // Back would pull the pane away from a profile that is being created or uploaded.
+            isExitEnabled: !isBusy,
+            title: L10n.string(workspace.signUpCreatedAccountRef != nil ? "Finish Setup" : "Create Your Profile"),
+            maximumHeroToContentSpacing: OnboardingLayout.signUpHeroToContentSpacing
         ) {
             OnboardingSignUpAvatar()
         } content: {
             VStack(alignment: .leading, spacing: OnboardingLayout.titleToFieldsSpacing) {
-                // Where the old public-profile notice stood: above the form it is about.
-                ProfilePrivacyNote()
-
-                // The error slot is inside the field block, at the same gap a field's own label
-                // sits at, rather than a third peer of the notice and the fields at
-                // `titleToFieldsSpacing`. Two reasons, and they point the same way: what lands
-                // there is an annotation on the form — `Couldn't publish profile` — which belongs
-                // against the fields it is about, and the height the slot reserves for it is
-                // height the pane is spending whether or not there is anything to say.
-                VStack(alignment: .leading, spacing: OnboardingLayout.fieldLabelSpacing) {
-                    VStack(alignment: .leading, spacing: OnboardingLayout.fieldSpacing) {
-                        WNInput(
-                            label: L10n.string("Name"),
-                            prompt: L10n.string("Enter your name"),
-                            text: $workspace.signUpDraft.displayName,
-                            isEnabled: !isBusy
-                        )
-                        .accessibilityIdentifier("onboarding.sign-up.name")
-
-                        WNInput(
-                            label: L10n.string("About"),
-                            prompt: L10n.string("Introduce yourself"),
-                            text: $workspace.signUpDraft.about,
-                            lineLimit: OnboardingLayout.aboutFieldLineLimit,
-                            isEnabled: !isBusy
-                        )
-                        .accessibilityIdentifier("onboarding.sign-up.about")
-                    }
-
-                    // One reserved line, not two, as on the sign-in pane: two lines of nothing
-                    // under About read as a gap before Create profile rather than as room for an
-                    // error. A message that wraps grows the line by one.
-                    OnboardingMessageLine(
-                        message: workspace.lastError,
-                        minimumHeight: OnboardingMessageLine.singleLineReservedHeight
+                VStack(alignment: .leading, spacing: OnboardingLayout.fieldSpacing) {
+                    WNInput(
+                        label: L10n.string("Name"),
+                        // The name is the one thing the pane needs before Create Profile.
+                        labelNote: L10n.string("Required"),
+                        prompt: L10n.string("Enter your name"),
+                        text: $workspace.signUpDraft.displayName,
+                        isEnabled: !isBusy,
+                        // The pane is opened to fill the form, so typing starts without a click.
+                        focusOnAppear: true
                     )
+                    // An ink caret rather than the system accent (M-22), as in the key field.
+                    .tint(WNColor.textPrimary)
+                    .accessibilityIdentifier("onboarding.sign-up.name")
+
+                    WNInput(
+                        label: L10n.string("About"),
+                        prompt: L10n.string("Introduce yourself"),
+                        text: $workspace.signUpDraft.about,
+                        lineLimit: OnboardingLayout.aboutFieldLineLimit,
+                        isEnabled: !isBusy
+                    )
+                    .tint(WNColor.textPrimary)
+                    .focused($isAboutFocused)
+                    .accessibilityIdentifier("onboarding.sign-up.about")
                 }
+
+                // Under the form it is about, after About (M-108).
+                ProfilePrivacyNote()
             }
         } actions: {
+            // A failed attempt is about the button that made it, not about the field above it, so
+            // the line sits on the button. Only while there is something to say: an empty
+            // reserved line was a gap above a button that almost never fails.
+            if let failure = workspace.lastError {
+                OnboardingSignUpFailureLine(message: failure)
+            }
+
             OnboardingActionButton(
-                title: L10n.string(isCreating ? "Creating..." : "Create profile"),
+                title: L10n.string(createTitleKey),
                 tier: .primary,
                 isLoading: isCreating
             ) {
+                guard canCreate else { return }
                 Task { await workspace.completeSignUp() }
             }
-            .disabled(!workspace.signUpDraft.isSubmittable || isBusy)
+            // Enabled while creating, so it keeps its ink with the spinner on it; it takes no
+            // clicks then (see `OnboardingActionButton`).
+            .disabled(!canCreate && !isCreating)
+            // Return creates the profile, except while About has focus: there it belongs to the
+            // field.
+            .keyboardShortcut(canCreate && !isAboutFocused ? .defaultAction : nil)
             .accessibilityIdentifier("onboarding.sign-up.create")
         }
-        .controlSize(.large)
-        .wnButtonShape(.capsule)
+        // Escape leaves an untouched draft at once and asks first about a filled one, as Back does.
         .onExitCommand {
-            guard Self.canDismissWithEscape(workspace) else { return }
-            cancel()
+            if Self.canDismissWithEscape(workspace) {
+                cancel()
+            } else {
+                requestBack()
+            }
         }
         .sheet(isPresented: $workspace.isProfileImagePickerPresented) {
             ProfileImagePickerSheet(searchClient: workspace.groupImageSearchClient)
@@ -136,17 +149,49 @@ struct OnboardingSignUpView: View {
                 // the system language while the pane behind it is not.
                 .environment(\.locale, workspace.preferredLocale)
         }
+        // Back is deliberate where Escape is not, so it may leave a filled draft, but only after
+        // saying what goes with it. Neither button answers Return, which must not discard; a
+        // SwiftUI alert would make one of them the default.
+        //
+        // Once a failed attempt has already created the identity, leaving goes on into the app
+        // with that profile rather than throwing it away (`WorkspaceState.cancelSignUp()`), so the
+        // alert says that instead of promising nothing is kept.
+        .noDefaultConfirmation(item: $pendingExit) { alert in
+            NoDefaultConfirmationContent(
+                title: L10n.string(alert.titleKey),
+                message: L10n.string(alert.messageKey),
+                choices: [NoDefaultConfirmationChoice(title: L10n.string(alert.confirmKey), action: cancel)],
+                cancelTitle: L10n.string(alert.cancelKey)
+            )
+        }
     }
 
-    /// Whether pressing Escape on the sign-up pane may dismiss it back to the landing pane.
+    private var discardAlert: OnboardingSignUpExitAlert {
+        OnboardingSignUpExitAlert(hasCreatedIdentity: workspace.signUpCreatedAccountRef != nil)
+    }
+
+    /// Whether pressing Escape on the sign-up pane may dismiss it back to the landing pane without
+    /// asking.
     ///
-    /// Escape only dismisses an untouched draft before any identity has been minted: once the user
-    /// has typed a name/about, picked a photo, or has a pending retry after identity creation,
-    /// discarding or advancing requires the explicit Back button.
+    /// Only an untouched draft before any identity has been minted: once the user has typed a
+    /// name/about, picked a photo, or has a pending retry after identity creation, Escape goes
+    /// through the same confirmation as Back.
     static func canDismissWithEscape(_ workspace: WorkspaceState) -> Bool {
         !workspace.isAuthenticating && !workspace.isUploadingProfileImage
             && workspace.signUpCreatedAccountRef == nil
             && workspace.signUpDraft == SignUpDraft()
+    }
+
+    /// Back from the card's header or ⌘[: straight out of an empty draft, through
+    /// the confirmation out of one that holds a name, an About or a photo, or once a failed
+    /// attempt has already created the profile (leaving then goes on into the app with it).
+    private func requestBack() {
+        guard !isBusy else { return }
+        if workspace.signUpCreatedAccountRef == nil, workspace.signUpDraft == SignUpDraft() {
+            cancel()
+        } else {
+            pendingExit = discardAlert
+        }
     }
 
     /// Where "back" goes depends on whether a failed attempt already minted the identity — see
@@ -156,8 +201,59 @@ struct OnboardingSignUpView: View {
     }
 }
 
+/// The words of the alert Back raises on a filled sign-up draft.
+///
+/// Before Create Profile has created anything, leaving discards the draft. After an attempt
+/// created the identity and failed later (a photo upload, say), leaving keeps that profile and
+/// goes on into the app; only what has not been published yet is lost.
+struct OnboardingSignUpExitAlert: Equatable {
+    let titleKey: String
+    let messageKey: String
+    let cancelKey: String
+    let confirmKey: String
+
+    init(hasCreatedIdentity: Bool) {
+        if hasCreatedIdentity {
+            titleKey = "Leave Profile Setup?"
+            messageKey = "Your profile has been created. Leaving discards any unpublished edits."
+            cancelKey = "Keep Editing"
+            confirmKey = "Leave Setup"
+        } else {
+            titleKey = "Discard This Profile?"
+            messageKey = "Your name, photo, and About won’t be saved."
+            cancelKey = "Cancel"
+            confirmKey = "Discard"
+        }
+    }
+}
+
+/// What the core said when the last Create Profile failed. Drawn only while there is a failure,
+/// as on the welcome pane; the pane is almost never in error, so a reserved empty line cost more
+/// than the one-time shift when it appears.
+private struct OnboardingSignUpFailureLine: View {
+    let message: String
+
+    var body: some View {
+        OnboardingMessageLine(message: message, minimumHeight: 0)
+    }
+}
+
+#Preview("Failure line") {
+    OnboardingSignUpFailureLine(message: L10n.string("Couldn’t finish this step. Try again."))
+        .frame(width: OnboardingLayout.contentWidth)
+        .padding()
+}
+
+#Preview("Required name") {
+    WNInput(label: "Name", labelNote: "Required", prompt: "Enter your name", text: .constant(""))
+        .environment(\.wnInputLabelsAlignToText, true)
+        .frame(width: OnboardingLayout.contentWidth)
+        .padding()
+}
+
 #Preview {
-    OnboardingSignUpView()
-        .environment(WorkspaceState.preview())
-        .frame(width: 940, height: 620)
+    OnboardingCard {
+        OnboardingSignUpView()
+    }
+    .environment(WorkspaceState.preview())
 }

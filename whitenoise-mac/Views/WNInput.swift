@@ -19,8 +19,8 @@ import SwiftUI
 ///
 /// **The shape is read, not named.** `\.wnButtonShape` at `.large` — the same lookup
 /// `OnboardingKeyField` does, and for the same reason: the field has to match the button that
-/// submits it, so both ask the same source rather than each naming a radius. A pane that asked for
-/// pills gets a pill field; the app's default `.rounded` gets a 12pt box.
+/// submits it, so both ask the same source rather than each naming a radius. The default capsule and an
+/// explicit `.rounded` field use the same metrics as their corresponding buttons.
 ///
 /// The multi-line variant is where the shape stops being literal. A capsule around a three-line box
 /// is a lozenge, so `lineLimit` > 1 keeps the *radius* the capsule would have at
@@ -32,6 +32,8 @@ import SwiftUI
 /// AppKit secure field's editor — three things that would each be a flag here for one caller.
 struct WNInput<Accessory: View>: View {
     let label: String
+    /// A word after the label, in parentheses, lighter than it ("Name (Required)").
+    var labelNote: String?
     /// What the field shows when it is empty.
     let prompt: String
     @Binding var text: String
@@ -53,13 +55,25 @@ struct WNInput<Accessory: View>: View {
     @ViewBuilder var accessory: Accessory
 
     @Environment(\.wnButtonShape) private var buttonShape
+    @Environment(\.wnInputLabelsAlignToText) private var labelsAlignToText
     @FocusState private var isFocused: Bool
+    /// Whether AppKit has reported the field being edited yet. Until it has, a "not editing" report
+    /// is the bridge's first look, not focus leaving, and must not undo the arrival focus.
+    @State private var hasAppKitEdited = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: WNInputMetrics.labelSpacing) {
-            Text(label)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(WNColor.textPrimary)
+            HStack(spacing: 4) {
+                Text(label)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(WNColor.textPrimary)
+                if let labelNote {
+                    Text(verbatim: "(\(labelNote))")
+                        .font(.subheadline)
+                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                }
+            }
+            .padding(.leading, textInset)
 
             HStack(spacing: WNInputMetrics.accessorySpacing) {
                 content
@@ -67,21 +81,32 @@ struct WNInput<Accessory: View>: View {
             }
             .padding(.horizontal, WNInputMetrics.horizontalPadding)
             .padding(.vertical, WNInputMetrics.verticalPadding)
-            .frame(minHeight: WNInputMetrics.height(forLineLimit: lineLimit), alignment: .topLeading)
+            // A multi-line field fills from its first line; a single line sits in the middle of
+            // the pinned height, as the key field's text does.
+            .frame(
+                minHeight: WNInputMetrics.height(forLineLimit: lineLimit),
+                alignment: lineLimit > 1 ? .topLeading : .leading
+            )
             .background { shape.fill(WNColor.fillSecondary) }
             // The field owns its own edge rather than trusting the one AppKit happens to give a
             // focused field editor. See the long note on `OnboardingKeyField`, which is the case
             // that proved it.
             .clipShape(shape)
-            .wnInputOutline(shape, isFocused: isFocused)
+            .wnInputFocusIndicator(shape, isFocused: isFocused)
 
             if let validationMessage {
                 Text(validationMessage)
                     .font(.caption)
                     .foregroundStyle(WNColor.intentionErrorContent)
                     .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, textInset)
             }
         }
+    }
+
+    /// Where the label and the message start: at the box's edge, or over the typed text.
+    private var textInset: CGFloat {
+        labelsAlignToText ? WNInputMetrics.horizontalPadding : 0
     }
 
     private var content: some View {
@@ -89,8 +114,26 @@ struct WNInput<Accessory: View>: View {
             .textFieldStyle(.plain)
             .font(.body)
             .focused($isFocused)
-            .onAppear {
-                if focusOnAppear { isFocused = true }
+            // Setting focus as the field appears is too early on a pane that crossfades in: the
+            // AppKit field is not in the window yet, and the request is dropped. The bridge makes
+            // it first responder once it is attached, and the focus cue follows AppKit's focus.
+            .background {
+                if focusOnAppear {
+                    SearchFieldFirstResponderBridge(
+                        wantsInitialFocus: true,
+                        onEditingChanged: { editing in
+                            if editing {
+                                isFocused = true
+                                hasAppKitEdited = true
+                            } else if hasAppKitEdited {
+                                // AppKit moved first responder elsewhere (the toolbar, a sheet,
+                                // the window itself): drop SwiftUI's focus too, so the halo cannot
+                                // stay lit on a field nobody is typing in.
+                                isFocused = false
+                            }
+                        }
+                    )
+                }
             }
             .autocorrectionDisabled(disablesAutocorrection)
             .accessibilityValue(Text(accessibilityValue ?? text))
@@ -129,6 +172,7 @@ extension WNInput where Accessory == EmptyView {
     /// The common case: a field with nothing in its trailing edge.
     init(
         label: String,
+        labelNote: String? = nil,
         prompt: String,
         text: Binding<String>,
         lineLimit: Int = 1,
@@ -140,6 +184,7 @@ extension WNInput where Accessory == EmptyView {
     ) {
         self.init(
             label: label,
+            labelNote: labelNote,
             prompt: prompt,
             text: text,
             lineLimit: lineLimit,
@@ -178,6 +223,63 @@ extension View {
     }
 }
 
+/// How a typed-into box shows keyboard focus.
+enum WNInputFocusStyle {
+    /// The outline steps from `borderTertiary` to `borderPrimary`. Legacy; not the default.
+    case outline
+    /// The outline stays at rest and a soft halo is drawn just outside the box — the capsule
+    /// search fields' focus cue (`capsuleFocusHalo`), following the box's own shape so a
+    /// multi-line field gets it too. The app's default (C15, M-42): never a black ring.
+    case halo
+}
+
+extension EnvironmentValues {
+    /// How the `WNInput`s and key fields in this subtree show focus. Set once on a surface, the way
+    /// `wnButtonShape` is.
+    @Entry var wnInputFocusStyle = WNInputFocusStyle.halo
+}
+
+extension View {
+    /// Sets how every typed-into box in this subtree shows keyboard focus.
+    func wnInputFocusStyle(_ style: WNInputFocusStyle) -> some View {
+        environment(\.wnInputFocusStyle, style)
+    }
+
+    /// The box's edge and focus cue, in the style the environment asks for.
+    func wnInputFocusIndicator(_ shape: AnyShape, isFocused: Bool) -> some View {
+        modifier(WNInputFocusIndicator(shape: shape, isFocused: isFocused))
+    }
+}
+
+private struct WNInputFocusIndicator: ViewModifier {
+    @Environment(\.wnInputFocusStyle) private var style
+    let shape: AnyShape
+    let isFocused: Bool
+
+    func body(content: Content) -> some View {
+        switch style {
+        case .outline:
+            content.wnInputOutline(shape, isFocused: isFocused)
+        case .halo:
+            content
+                .wnInputOutline(shape, isFocused: false)
+                .overlay {
+                    if isFocused {
+                        shape
+                            .stroke(
+                                Color.primary.opacity(MessagesLayout.focusHaloOpacity),
+                                lineWidth: MessagesLayout.focusHaloWidth
+                            )
+                            // Centred on a path half its width outside the box, as
+                            // `capsuleFocusHalo` draws it: the halo runs from the edge outward.
+                            .padding(-MessagesLayout.focusHaloWidth / 2)
+                            .allowsHitTesting(false)
+                    }
+                }
+        }
+    }
+}
+
 /// The numbers `WNInput` draws itself with.
 ///
 /// Split out of the view so they can be asserted without standing one up, and so
@@ -200,8 +302,7 @@ enum WNInputMetrics {
     /// Between the field and whatever sits in its trailing edge.
     static let accessorySpacing: CGFloat = 6
 
-    /// A single-line field's height — `OnboardingKeyField.Metrics.height`, restated here because
-    /// that one is `private` to a view that owns an accessory this field does not have.
+    /// A single-line field's height, and `OnboardingKeyField`'s too.
     ///
     /// Pinned rather than computed: a field that submits the same form as the key field beside it
     /// has to be exactly as tall as that field, not approximately.
@@ -219,4 +320,10 @@ enum WNInputMetrics {
         guard lineLimit > 1 else { return singleLineHeight }
         return CGFloat(lineLimit) * multilineLineHeight + 2 * verticalPadding
     }
+}
+
+extension EnvironmentValues {
+    /// Starts every `WNInput` label and message over the typed text rather than at the box's edge,
+    /// as on the onboarding panes, where the sign-in key field's label already does (M-108).
+    @Entry var wnInputLabelsAlignToText = false
 }

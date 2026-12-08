@@ -173,11 +173,15 @@ enum SettingsPage: Equatable, Hashable, Identifiable {
         case .preferences:
             "slider.horizontal.3"
         case .profile:
-            "person.crop.circle"
+            // `person`, not `person.crop.circle`: that one draws a solid figure inside its ring and
+            // reads as filled beside the drawer's outline glyphs.
+            "person"
         case .identityKeys:
             "key"
         case .devices:
-            "laptopcomputer.and.iphone"
+            // A Mac and a phone: the page is about every device on the account, not this Mac.
+            // macOS 13+, under the deployment floor, so no fallback.
+            "macbook.and.iphone"
         case .relays:
             "antenna.radiowaves.left.and.right"
         case .keyPackages:

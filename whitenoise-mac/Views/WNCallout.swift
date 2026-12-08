@@ -53,9 +53,11 @@ enum WNCalloutIntent {
         }
     }
 
-    /// The glyph follows the intent rather than the call site: a reader learns the hue and the
-    /// shape together, so a triangle in the neutral palette (or a question mark in amber) would
-    /// be two signals disagreeing.
+    /// The intent's default glyph, which a reader learns together with its hue. A call site may
+    /// override it only to carry severity in the shape on the neutral palette (`primary` with a
+    /// warning triangle, as the sidebar's monochrome notices do); a tinted intent keeps its own
+    /// glyph, since a different shape in its hue (a question mark in amber) would be two signals
+    /// disagreeing.
     var systemImage: String {
         switch self {
         case .primary: "questionmark.circle.fill"
@@ -67,26 +69,97 @@ enum WNCalloutIntent {
     }
 }
 
-/// A titled notice with a line of detail under it.
+/// An action a notice carries (Dismiss, Open Devices). Elsewhere it is a capsule inside the
+/// callout's box, trailing under the text; in the sidebar, a small text button under the text, or
+/// the × in the top trailing corner when it is the notice's dismissal.
+struct WNCalloutAction {
+    let title: String
+    var isDisabled = false
+    var accessibilityIdentifier: String?
+    let perform: () -> Void
+}
+
+/// Where a callout sits. In the chat-list sidebar it is a filled box inside the rows' margins, with
+/// its dismissal as a × in the corner; elsewhere it keeps its own compact geometry.
+enum WNCalloutPlacement {
+    case standard
+    case sidebarRow
+}
+
+private struct WNCalloutPlacementKey: EnvironmentKey {
+    static let defaultValue: WNCalloutPlacement = .standard
+}
+
+extension EnvironmentValues {
+    var wnCalloutPlacement: WNCalloutPlacement {
+        get { self[WNCalloutPlacementKey.self] }
+        set { self[WNCalloutPlacementKey.self] = newValue }
+    }
+}
+
+/// A notice: an optional title with a line of detail under it.
 ///
-/// The detail is always shown. There is no fold: a notice worth putting on the page is worth
+/// Untitled, it is a one-line note in the same card — a promise or an explanation that needs no
+/// heading, such as the nickname sheet's privacy line. The detail is always shown. There is no fold: a notice worth putting on the page is worth
 /// reading, and a disclosure arrow only teaches the reader to leave it closed.
 struct WNCallout: View {
-    let title: String
+    var title: String? = nil
     let message: String
     var intent: WNCalloutIntent = .primary
+    /// A glyph other than the intent's own. Sidebar warnings use the neutral surface with a
+    /// primary-color warning triangle (M-22: monochrome; severity is carried by the shape).
+    var systemImage: String?
+    var action: WNCalloutAction?
+    /// The notice's dismissal. In the sidebar it is the × in the top trailing corner; elsewhere it
+    /// is drawn as the callout's action button (when there is no other action).
+    var dismiss: WNCalloutAction?
+
+    @Environment(\.wnCalloutPlacement) private var placement
+
+    var body: some View {
+        switch placement {
+        case .sidebarRow:
+            WNSidebarCallout(
+                title: title,
+                message: message,
+                intent: intent,
+                systemImage: systemImage ?? intent.systemImage,
+                action: action,
+                dismiss: dismiss
+            )
+        case .standard:
+            WNStandardCallout(
+                title: title,
+                message: message,
+                intent: intent,
+                systemImage: systemImage ?? intent.systemImage,
+                action: action ?? dismiss
+            )
+        }
+    }
+}
+
+/// The callout outside the sidebar: a tinted box with its action as a trailing capsule.
+private struct WNStandardCallout: View {
+    let title: String?
+    let message: String
+    let intent: WNCalloutIntent
+    let systemImage: String
+    let action: WNCalloutAction?
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            Image(systemName: intent.systemImage)
+            Image(systemName: systemImage)
                 .font(.body.weight(.semibold))
                 .foregroundStyle(intent.accent)
                 .frame(width: 22, height: 22)
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(intent.accent)
+                if let title {
+                    Text(title)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(intent.accent)
+                }
 
                 // Avoid vertical `fixedSize`: `NavigationSplitView` probes column min-height at
                 // zero width, where vertical `fixedSize` wraps one character per line and expands
@@ -95,16 +168,149 @@ struct WNCallout: View {
                     .font(.subheadline)
                     .foregroundStyle(intent.detail)
                     .layoutPriority(1)
+
+                if let action {
+                    // A capsule, as the column's other buttons (Done, Cancel, Continue).
+                    Button(action.title, action: action.perform)
+                        .wnSecondaryButtonStyle()
+                        .wnButtonShape(.capsule)
+                        .controlSize(.small)
+                        .disabled(action.isDisabled)
+                        .accessibilityIdentifier(action.accessibilityIdentifier ?? "")
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.top, 4)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 12)
-        .background(intent.background, in: .rect(cornerRadius: 8, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(Color(nsColor: .separatorColor).opacity(0.6), lineWidth: 1)
+        // Fill only, with the chat rows' selection corners, so the callout reads as one of the
+        // column's own surfaces rather than a bordered card.
+        .background(
+            intent.background,
+            in: .rect(cornerRadius: MessagesLayout.chatRowSelectionCornerRadius, style: .continuous)
+        )
+    }
+}
+
+/// The callout in the chat-list sidebar: a filled box inside the rows' margins, in the input
+/// fields' fill and with no stroke, so it reads as a notice set into the list rather than as a row
+/// or a selection. The glyph and title carry the intent's accent (primary, or the error color for a
+/// security alarm); the detail is the ordinary secondary color on the neutral fill. A real action
+/// is a small text button under the text; the dismissal is a × in the top trailing corner.
+struct WNSidebarCallout: View {
+    let title: String?
+    let message: String
+    let intent: WNCalloutIntent
+    let systemImage: String
+    var showsProgress = false
+    var action: WNCalloutAction?
+    var dismiss: WNCalloutAction?
+
+    /// The box's inner padding.
+    static let padding: CGFloat = 12
+    static let glyphWidth: CGFloat = 20
+    static let glyphTextSpacing: CGFloat = 10
+    /// Where the text starts inside the box, for a line set under it (the dismissal error).
+    static let textColumnLeading = padding + glyphWidth + glyphTextSpacing
+    /// Above and below the box, so stacked notices stand apart and clear the first chat row.
+    static let verticalMargin: CGFloat = 4
+
+    var body: some View {
+        HStack(alignment: .top, spacing: Self.glyphTextSpacing) {
+            Image(systemName: systemImage)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(intent.accent)
+                .frame(width: Self.glyphWidth)
+                .accessibilityHidden(true)
+
+            VStack(alignment: .leading, spacing: 2) {
+                // Both lines wrap in full and claim their height: a list row otherwise sizes them
+                // to one truncated line, cutting the title and the reassurance.
+                if let title {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(title)
+                            .font(.headline)
+                            .foregroundStyle(intent.accent)
+                            .lineLimit(nil)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if showsProgress {
+                            ProgressView()
+                                .controlSize(.small)
+                        }
+                    }
+                }
+
+                Text(message)
+                    .font(.subheadline)
+                    .foregroundStyle(WNColor.backgroundContentSecondary)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if let action {
+                    WNSidebarCalloutActionButton(action: action)
+                        .padding(.top, 4)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+
+            if let dismiss {
+                WNCalloutDismissButton(dismiss: dismiss)
+            }
         }
+        .padding(Self.padding)
+        .background(
+            Self.fill,
+            in: .rect(cornerRadius: MessagesLayout.chatRowSelectionCornerRadius, style: .continuous)
+        )
+        // Out to the chat rows' fills, past the list's row inset, as their fills are.
+        .padding(.horizontal, -MessagesLayout.chatRowFillOutset)
+        .padding(.vertical, Self.verticalMargin)
+    }
+
+    /// The fields' fill in Light. Dark steps one shade up: `fillSecondary` is neutral 800 there,
+    /// the sidebar's own shade, which would leave the box invisible.
+    private static let fill = Color(
+        nsColor: .wnDynamic(
+            "wn.sidebarCalloutFill", light: WNColorRamp.neutral100, dark: WNColorRamp.neutral750))
+}
+
+/// A sidebar callout's action (Open Devices): a small borderless text button, monochrome.
+private struct WNSidebarCalloutActionButton: View {
+    let action: WNCalloutAction
+
+    var body: some View {
+        Button(action.title, action: action.perform)
+            .buttonStyle(.borderless)
+            .controlSize(.small)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(WNColor.backgroundContentPrimary)
+            .disabled(action.isDisabled)
+            .accessibilityIdentifier(action.accessibilityIdentifier ?? "")
+    }
+}
+
+/// A sidebar callout's dismissal: a small × in the box's top trailing corner, named for its action.
+private struct WNCalloutDismissButton: View {
+    let dismiss: WNCalloutAction
+
+    var body: some View {
+        Button(action: dismiss.perform) {
+            Image(systemName: "xmark")
+                .font(.caption.weight(.semibold))
+                .frame(width: 18, height: 18)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .foregroundStyle(WNColor.backgroundContentSecondary)
+        // Tucked toward the corner, so the × sits level with the title without widening the box.
+        .padding(.top, -1)
+        .padding(.trailing, -4)
+        .disabled(dismiss.isDisabled)
+        .help(dismiss.title)
+        .accessibilityLabel(dismiss.title)
+        .accessibilityIdentifier(dismiss.accessibilityIdentifier ?? "")
     }
 }
 
@@ -113,7 +319,36 @@ struct WNCallout: View {
         WNCallout(title: "Primary", message: "Neutral explanatory callout.", intent: .primary)
         WNCallout(title: "Warning", message: "History may be incomplete.", intent: .warning)
         WNCallout(title: "Error", message: "Someone else may have your private key.", intent: .error)
+        WNCallout(message: "Untitled note in the neutral card.", systemImage: "lock.fill")
     }
     .padding()
     .frame(width: 340)
+}
+
+#Preview("Sidebar callouts") {
+    VStack(spacing: 0) {
+        WNSidebarCallout(
+            title: "History May Be Incomplete",
+            message: "Some messages may not have reached this device.",
+            intent: .primary,
+            systemImage: "exclamationmark.triangle",
+            dismiss: WNCalloutAction(title: "Dismiss", perform: {})
+        )
+        WNSidebarCallout(
+            title: "Devices Out of Sync",
+            message: "Reset this Mac’s copy of your device list, then link it again.",
+            intent: .primary,
+            systemImage: "exclamationmark.triangle",
+            action: WNCalloutAction(title: "Open Devices", perform: {})
+        )
+        WNSidebarCallout(
+            title: "Someone Else May Have Your Private Key",
+            message: "An unrecognized sign-in appeared on another device.",
+            intent: .error,
+            systemImage: WNCalloutIntent.error.systemImage,
+            action: WNCalloutAction(title: "Open Devices", perform: {})
+        )
+    }
+    .padding(.horizontal, 10)
+    .frame(width: 300)
 }

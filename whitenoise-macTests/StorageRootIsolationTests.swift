@@ -254,11 +254,9 @@ struct StorageRootIsolationTests {
 
         first.appearancePreference = .light
         first.notificationPreviewMode = .hidden
-        first.chatListWidth = ChatListWidthPolicy.collapsedWidth
 
         #expect(second.appearancePreference == .system)
         #expect(second.notificationPreviewMode == .full)
-        #expect(second.chatListWidth == ChatListWidthPolicy.defaultWidth)
         #expect(standard.object(forKey: WorkspaceState.appearancePreferenceKey) as? String == appearanceBefore)
         #expect(standard.object(forKey: WorkspaceState.notificationPreviewModeKey) as? String == previewBefore)
     }
@@ -270,7 +268,6 @@ struct StorageRootIsolationTests {
         let first = WorkspaceState(preferences: AppPreferencesStore(defaults: defaults))
         first.appearancePreference = .dark
         first.languagePreference = .german
-        first.chatListWidth = ChatListWidthPolicy.minimumExpandedWidth + 16
         first.notificationPreviewMode = .senderOnly
         first.developerMode = true
         first.streamingDebugMode = true
@@ -286,7 +283,6 @@ struct StorageRootIsolationTests {
         let relaunched = WorkspaceState(preferences: AppPreferencesStore(defaults: defaults))
         #expect(relaunched.appearancePreference == .dark)
         #expect(relaunched.languagePreference == .german)
-        #expect(relaunched.chatListWidth == ChatListWidthPolicy.minimumExpandedWidth + 16)
         #expect(relaunched.notificationPreviewMode == .senderOnly)
         #expect(relaunched.developerMode == true)
         #expect(relaunched.streamingDebugMode == true)

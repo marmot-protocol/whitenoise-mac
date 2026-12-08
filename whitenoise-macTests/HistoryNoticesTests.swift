@@ -1,4 +1,6 @@
+import AppKit
 import MarmotKit
+import SwiftUI
 import Testing
 
 @testable import whitenoise_mac
@@ -27,6 +29,49 @@ struct HistoryNoticesTests: WorkspaceTestSupport {
             accountIdHex: Self.account.accountIdHex,
             runtime: runtime
         )
+    }
+
+    @Test func sidebarNoticesScrollWithTheEmptyChatListAndReleaseTheirSpaceWhenCleared() async throws {
+        let workspace = WorkspaceState.preview()
+        workspace.chatListFilter = .archived
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let history = makeModel(runtime)
+        let recovery = AccountRecoveryStatusViewModel(
+            accountRef: Self.account.accountRef, accountIdHex: Self.account.accountIdHex,
+            runtime: runtime, showDelay: .zero)
+        runtime.historyNoticeRecords = [Self.accountNotice]
+        runtime.inboxCatchingUp = true
+        await history.refresh()
+        await recovery.refresh()
+
+        let host = HostedViewWindow(
+            ChatListDrawerView(historyNotices: history, recoveryStatus: recovery)
+                .environment(workspace),
+            size: CGSize(width: 300, height: 260))
+        defer { host.close() }
+        try #require(await host.settleDrawing { DrawnText.contains("History May Be Incomplete", in: $0) } != nil)
+
+        func list(in view: NSView) -> NSTableView? {
+            if let table = view as? NSTableView { return table }
+            return view.subviews.lazy.compactMap { list(in: $0) }.first
+        }
+        let content = try #require(host.window.contentView)
+        let table = try #require(list(in: content))
+        let rowsWithNotices = table.numberOfRows
+        try #require(rowsWithNotices >= 3)
+        table.scrollRowToVisible(rowsWithNotices - 1)
+        try #require(await host.settleDrawing { DrawnText.contains("No archived chats", in: $0) } != nil)
+
+        // Clearing one notice leaves the other in the list. Clearing both gives the empty
+        // state the space back instead of leaving two blank rows above it.
+        try #require(await history.dismiss([Self.accountNotice.noticeId]))
+        try #require(await host.settle { table.numberOfRows == rowsWithNotices - 1 })
+        table.scrollRowToVisible(0)
+        try #require(await host.settleDrawing { DrawnText.contains("Catching up on messages", in: $0) } != nil)
+        runtime.inboxCatchingUp = false
+        await recovery.refresh()
+        try #require(await host.settle { table.numberOfRows == rowsWithNotices - 2 })
+        #expect(await host.settleDrawing { DrawnText.contains("No archived chats", in: $0) } != nil)
     }
 
     @Test func accountNoticesExcludeGroupScopedOnes() async {

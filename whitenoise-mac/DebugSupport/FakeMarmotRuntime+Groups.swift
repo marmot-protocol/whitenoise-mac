@@ -114,7 +114,8 @@
                 managementState ?? defaultGroupManagementState(for: details)
         }
         func quarantinedGroups(accountRef: String) async throws -> [AppQuarantinedGroupFfi] {
-            quarantinedGroupRecords
+            await beforeReadingQuarantinedGroups?()
+            return quarantinedGroupRecords
         }
         func retryHydrateQuarantinedGroup(accountRef: String, groupIdHex: String) async throws -> Bool {
             let wasPresent = quarantinedGroupRecords.contains { $0.groupIdHex == groupIdHex }
@@ -288,35 +289,93 @@
             createdGroupMemberRefs = selected
             createdGroupName = name
             createdGroupDescription = description
-            groups = [
-                AppGroupRecordFfi(
-                    groupIdHex: "created-group",
-                    endpoint: "",
-                    name: name,
-                    description: description ?? "",
-                    admins: [],
-                    relays: MarmotClient.seedRelays,
-                    nostrGroupIdHex: "",
-                    avatarUrl: nil,
-                    avatarDim: nil,
-                    avatarThumbhash: nil,
-                    imageHashHex: nil,
-                    encryptedMedia: encryptedMediaComponent(),
-                    disappearingMessageSecs: retentionSecs,
-                    archived: false,
-                    pendingConfirmation: false,
-                    selfMembership: .member,
-                    welcomerAccountIdHex: nil,
-                    viaWelcomeMessageIdHex: nil
-                )
-            ]
-            if let group = groups.first {
-                let details = GroupDetailsFfi(group: group, members: [])
-                groupDetailsById[group.groupIdHex] = details
-                groupManagementStateById[group.groupIdHex] = defaultGroupManagementState(for: details)
+            let group = AppGroupRecordFfi(
+                groupIdHex: "created-group",
+                endpoint: "",
+                name: name,
+                description: description ?? "",
+                admins: [],
+                relays: MarmotClient.seedRelays,
+                nostrGroupIdHex: "",
+                avatarUrl: nil,
+                avatarDim: nil,
+                avatarThumbhash: nil,
+                imageHashHex: nil,
+                encryptedMedia: encryptedMediaComponent(),
+                disappearingMessageSecs: retentionSecs,
+                archived: false,
+                pendingConfirmation: false,
+                selfMembership: .member,
+                welcomerAccountIdHex: nil,
+                viaWelcomeMessageIdHex: nil
+            )
+            installGroupDetailsRecord(GroupDetailsFfi(group: group, members: []))
+            // As in MDK, a group just founded has a conversation window to open: an empty one.
+            // Without it the projection's open fails and the new chat's transcript is left on
+            // "Loading messages…" (the demo's New Chat and Settings → Support → Start Chat).
+            if conversationWindowInitialSnapshots[group.groupIdHex] == nil {
+                conversationWindowInitialSnapshots[group.groupIdHex] = Self.emptyConversationWindow(
+                    title: name, groupIdHex: group.groupIdHex)
             }
             await createGroupGate.passIfArmed()
             return GroupCreationResultFfi(groupIdHex: "created-group", memberOutcomes: outcomes)
+        }
+
+        /// The window MDK opens on a group with no messages yet.
+        private static func emptyConversationWindow(title: String, groupIdHex: String) -> ConversationWindowSnapshotFfi
+        {
+            ConversationWindowSnapshotFfi(
+                revision: ConversationWindowRevisionFfi(generation: "fake-\(groupIdHex)", sequence: 1),
+                header: ConversationHeaderFfi(
+                    selected: ConversationPresentationFfi(
+                        title: .literal(text: title),
+                        avatar: .placeholder(stableSeed: groupIdHex, source: .groupFallback),
+                        titleSource: .group,
+                        avatarSource: .groupFallback,
+                        peerId: nil,
+                        resolution: .cached
+                    ),
+                    memberCount: 2,
+                    archived: false,
+                    epoch: 1,
+                    lifecycle: .stable,
+                    disbanding: false,
+                    unrecoverable: false,
+                    capabilities: ConversationCapabilitiesFfi(
+                        participation: .active,
+                        isSelfAdmin: true,
+                        isLastAdmin: false,
+                        canSend: true,
+                        canInvite: true,
+                        canEditGroup: true,
+                        canLeave: true,
+                        requiresSelfDemoteBeforeLeave: false,
+                        canCancelLeave: false,
+                        canEnableDisbanding: false,
+                        canDisband: false
+                    ),
+                    avatarAsset: nil
+                ),
+                messages: [],
+                identities: [],
+                readState: ConversationOpenReadStateFfi(
+                    initialized: true,
+                    lastReadMessageIdHex: nil,
+                    lastReadTimelineAt: nil,
+                    manuallyMarkedUnread: false,
+                    unreadCount: 0,
+                    unreadMentionCount: 0,
+                    firstUnreadMessageIdHex: nil
+                ),
+                draft: SelectedMessageDraftFfi(
+                    revision: MessageDraftRevisionFfi(noPointer: .init()),
+                    draft: nil
+                ),
+                pendingConfirmation: false,
+                anchor: ConversationAnchorOutcomeFfi(kind: .latest, index: nil),
+                hasMoreBefore: false,
+                hasMoreAfter: false
+            )
         }
         /// Mirrors MDK: the timer, picture and founding admins are written into the founding state,
         /// so the created group already carries them and no follow-up commit follows.

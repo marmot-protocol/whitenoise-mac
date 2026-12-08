@@ -2,7 +2,8 @@
 //  GroupDeveloperSection.swift
 //  whitenoise-mac
 //
-//  Group info's developer-mode section: transcript export and the raw group state.
+//  Group info's developer-mode section: transcript export and the raw group state, folded away
+//  behind one row until asked for.
 //
 
 import SwiftUI
@@ -13,9 +14,27 @@ struct GroupDeveloperSection: View {
     /// The MLS epoch from the live conversation header, so it advances with every commit
     /// without a separate `groupMlsState` read. `nil` until the window's header arrives.
     let epoch: UInt64?
+    /// Folded away like Relays: it is a long list nobody but a developer reads.
+    @State private var isExpanded = false
 
     var body: some View {
-        Section(L10n.string("Developer")) {
+        Section {
+            DetailsExpandableRow(title: L10n.string("Developer"), isExpanded: $isExpanded)
+            if isExpanded {
+                GroupDeveloperRows(snapshot: snapshot, epoch: epoch)
+            }
+        }
+    }
+}
+
+/// The developer rows: transcript export and the raw group state.
+private struct GroupDeveloperRows: View {
+    @Environment(WorkspaceState.self) private var workspace
+    let snapshot: GroupDetailsSnapshot
+    let epoch: UInt64?
+
+    var body: some View {
+        Group {
             HStack(spacing: 10) {
                 Button {
                     workspace.startExportSelectedGroupTranscript()

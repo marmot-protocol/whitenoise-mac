@@ -460,6 +460,7 @@
         func setAccountInboxRelays(accountRef: String, relays: [String], bootstrapRelays: [String]) async throws
             -> AccountRelayListsFfi
         {
+            if let error = relayPublishErrors[.inbox] { throw error }
             lastSetInboxBootstrapRelays = bootstrapRelays
             relayLists.inbox = RelayListFfi(kind: relayLists.inbox.kind, relays: relays)
             // Snapshot before the gate so a held older save returns its account's lists.
@@ -470,6 +471,7 @@
         func setAccountNip65Relays(accountRef: String, relays: [String], bootstrapRelays: [String]) async throws
             -> AccountRelayListsFfi
         {
+            if let error = relayPublishErrors[.profile] { throw error }
             lastSetNip65BootstrapRelays = bootstrapRelays
             relayLists.nip65 = RelayListFfi(kind: relayLists.nip65.kind, relays: relays)
             let result = relayLists

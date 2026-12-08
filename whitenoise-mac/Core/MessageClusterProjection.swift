@@ -56,14 +56,16 @@ nonisolated enum MessageClusterProjection {
         }
 
         /// The entry for a transcript message, or nil for a row that never groups (notices,
-        /// membership changes, a malformed poll). Chat bubbles, poll cards and unsupported-event
-        /// cards group, as on iOS.
+        /// membership changes, a malformed poll, a message an admin removed, which is drawn as a
+        /// centred caption). Chat bubbles, poll cards and unsupported-event cards group, as on iOS.
         init?(message: MessageItem, followsBoundary: Bool) {
             let groups =
                 message.presentation.isChatBubble
                 || (message.presentation == .poll && message.poll != nil)
                 || message.unsupportedEvent != nil
-            guard groups else { return nil }
+            let isAdminDeletionCaption =
+                message.presentation.isChatBubble && message.isDeleted && message.deletionSource == .admin
+            guard groups, !isAdminDeletionCaption else { return nil }
             self.init(
                 author: message.isOutgoing ? .me : .peer(message.senderAccountIdHex.lowercased()),
                 sentAt: message.sentAt,

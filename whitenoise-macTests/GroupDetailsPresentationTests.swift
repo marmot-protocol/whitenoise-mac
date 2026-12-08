@@ -236,20 +236,9 @@ struct GroupDetailsPermissionsTests {
 
         #expect(permissions.canEditGroup)
         #expect(!permissions.canEditProfile)
-        #expect(!permissions.showsAdminOnlyNote)
     }
 
-    /// Both people in a DM are meant to be admins; the peer of one founded before that rule is
-    /// the one member who still can't add anyone, and is owed the same reason a group gives.
-    @Test func aDirectChatPeerWhoCannotInviteIsToldWhy() {
-        let permissions = GroupDetailsPermissions(
-            snapshot: snapshot(isSelfAdmin: false, canInvite: false), capabilities: nil, isDirect: true)
-
-        #expect(!permissions.canInvite)
-        #expect(permissions.showsAdminOnlyNote)
-    }
-
-    @Test func aFormerMemberCanChangeNothingAndIsToldNothingAboutAdmins() {
+    @Test func aFormerMemberCanChangeNothing() {
         let permissions = GroupDetailsPermissions(
             snapshot: snapshot(isSelfAdmin: true, canInvite: true, membership: .removed),
             capabilities: capabilities(canEditGroup: true),
@@ -258,15 +247,6 @@ struct GroupDetailsPermissionsTests {
 
         #expect(!permissions.canEditGroup)
         #expect(!permissions.canInvite)
-        #expect(!permissions.showsAdminOnlyNote)
-    }
-
-    @Test func aMemberWhoCannotInviteIsToldWhy() {
-        let permissions = GroupDetailsPermissions(
-            snapshot: snapshot(isSelfAdmin: false, canInvite: false), capabilities: nil, isDirect: false)
-
-        #expect(!permissions.canInvite)
-        #expect(permissions.showsAdminOnlyNote)
     }
 
     /// The status section says group changes are off while a group ends, so nothing may be offered
@@ -284,8 +264,6 @@ struct GroupDetailsPermissionsTests {
                 #expect(!permissions.canEditGroup)
                 #expect(!permissions.canEditProfile)
                 #expect(!permissions.canInvite)
-                // Nobody can add anyone, so "only admins can" is not the reason to give.
-                #expect(!permissions.showsAdminOnlyNote)
             }
         }
     }
@@ -336,50 +314,6 @@ struct GroupDetailsPermissionsTests {
             canEnableDisbanding: false,
             canDisband: false
         )
-    }
-}
-
-struct DisappearingCustomDurationTests {
-    @Test func opensOnTheLargestWholeUnitOfTheCurrentTimer() {
-        let fourWeeks = DisappearingCustomDuration(seconds: 4 * 604_800)
-        #expect(fourWeeks.text == "4")
-        #expect(fourWeeks.unit == .weeks)
-
-        let off = DisappearingCustomDuration(seconds: 0)
-        #expect(off.text == "1")
-        #expect(off.unit == .days)
-    }
-
-    @Test func rejectsWhatIsNotAPositiveWholeCount() {
-        for text in ["", "0", "-1", "1.5", "abc"] {
-            var duration = DisappearingCustomDuration(seconds: 0)
-            duration.text = text
-            #expect(duration.seconds == nil, "\(text)")
-        }
-    }
-
-    @Test func rejectsATotalThatOverflowsRatherThanClamping() {
-        var duration = DisappearingCustomDuration(seconds: 0)
-        duration.text = String(UInt64.max)
-        duration.unit = .weeks
-        #expect(duration.seconds == nil)
-
-        duration.unit = .seconds
-        #expect(duration.seconds == UInt64.max)
-    }
-
-    @Test func stepsSaturateAtTheirBounds() {
-        var duration = DisappearingCustomDuration(seconds: 0)
-        duration.decrement()
-        #expect(duration.text == "1")
-
-        duration.text = String(UInt64.max)
-        duration.increment()
-        #expect(duration.text == String(UInt64.max))
-
-        duration.text = "7"
-        duration.increment()
-        #expect(duration.text == "8")
     }
 }
 

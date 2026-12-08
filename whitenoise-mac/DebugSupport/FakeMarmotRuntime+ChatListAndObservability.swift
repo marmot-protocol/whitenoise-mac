@@ -417,6 +417,7 @@
         }
         func presentedChatList(accountRef: String, includeArchived: Bool) async throws -> PresentedChatListSnapshotFfi {
             recordedStateLock.withLock { _chatListSubscriptionCount += 1 }
+            await presentedChatListGate.passIfArmed()
             if chatListSubscriptionDelayNanoseconds > 0 {
                 try await Task.sleep(nanoseconds: chatListSubscriptionDelayNanoseconds)
             }

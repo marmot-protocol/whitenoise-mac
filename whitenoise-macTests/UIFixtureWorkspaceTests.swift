@@ -106,7 +106,6 @@ struct UIFixtureWorkspaceTests: WorkspaceTestSupport {
             WorkspaceState.activeAccountKey,
             WorkspaceState.appearancePreferenceKey,
             AppLanguage.storageKey,
-            WorkspaceState.chatListWidthKey,
             WorkspaceState.notificationPreviewModeKey,
             WorkspaceState.developerModeKey,
             WorkspaceState.streamingDebugModeKey,
@@ -133,7 +132,6 @@ struct UIFixtureWorkspaceTests: WorkspaceTestSupport {
             #expect(state.activeAccount != nil)
             #expect(state.appearancePreference == .system)
             #expect(state.languagePreference == .system)
-            #expect(state.chatListWidth == ChatListWidthPolicy.defaultWidth)
             #expect(state.notificationPreviewMode == .full)
             #expect(!state.developerMode)
             #expect(!state.streamingDebugMode)
@@ -148,7 +146,6 @@ struct UIFixtureWorkspaceTests: WorkspaceTestSupport {
             // Mutate every preference and verify all writes land in the fixture's ephemeral domain.
             state.appearancePreference = .light
             state.languagePreference = .german
-            state.chatListWidth = ChatListWidthPolicy.minimumExpandedWidth
             state.notificationPreviewMode = .senderOnly
             state.developerMode = true
             state.streamingDebugMode = true
@@ -169,9 +166,6 @@ struct UIFixtureWorkspaceTests: WorkspaceTestSupport {
                 fixtureDefaults.string(forKey: WorkspaceState.appearancePreferenceKey)
                     == AppearancePreference.light.rawValue)
             #expect(fixtureDefaults.string(forKey: AppLanguage.storageKey) == AppLanguage.german.rawValue)
-            #expect(
-                fixtureDefaults.object(forKey: WorkspaceState.chatListWidthKey) as? Double
-                    == Double(ChatListWidthPolicy.minimumExpandedWidth))
             #expect(
                 fixtureDefaults.string(forKey: WorkspaceState.notificationPreviewModeKey)
                     == NotificationPreviewMode.senderOnly.rawValue)

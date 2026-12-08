@@ -1,38 +1,9 @@
+import AppKit
 import MarmotKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// How a reply that carries images or videos is laid out: one bubble, quote on top, then the
-/// media, then the caption — the iOS client's rich-media bubble. Audio and documents keep their
-/// own rows above the bubble, as they do on iOS.
-nonisolated enum MessageReplyMediaLayout {
-    /// The gap between the bubble's edge and the media it wraps.
-    static let outerInset: CGFloat = 6
-
-    /// The wrapped media's corner radius: concentric with the bubble's, so the rim of bubble fill
-    /// around the media is as thick at the corners as along the edges.
-    static let innerCornerRadius = MessageBubbleShape.cornerRadius - outerInset
-
-    static func embedsVisualMedia(hasReply: Bool, visualMediaCount: Int) -> Bool {
-        hasReply && visualMediaCount > 0
-    }
-}
-
 extension View {
-    /// Chrome shared by every non-visual attachment presentation: the audio player, the
-    /// download/failed status rows, and the document row. See `AttachmentRowPalette` for why the
-    /// outgoing fill is the opaque accent rather than a wash over whatever sits behind the row.
-    func attachmentRowChrome(isOutgoing: Bool) -> some View {
-        foregroundStyle(AttachmentRowPalette.content(isOutgoing: isOutgoing))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .frame(width: 260, alignment: .leading)
-            .background {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(AttachmentRowPalette.fill(isOutgoing: isOutgoing))
-            }
-    }
-
     func autoDownloadMediaAttachment(
         _ downloadState: MediaDownloadStateStore,
         attachment: MessageMediaAttachment,
@@ -114,8 +85,95 @@ private struct AutomaticMediaDownloadModifier: ViewModifier {
     }
 }
 
-/// Resolves a native macOS file-type icon via `UTType` and `NSWorkspace.shared.icon(for:)` (D02).
-/// Used only for loaded document cards — never in place of a meaningful failed or loading state.
+/// The media shell: one bubble holding the quote, then the media, then the caption — the iOS
+/// client's rich-media bubble (M-197). Every part sits 6 pt in from the bubble's edge.
+nonisolated enum MessageReplyMediaLayout {
+    /// The gap between the bubble's edge and the media it wraps.
+    static let outerInset: CGFloat = 6
+
+    /// The wrapped media's corner radius: concentric with the bubble's, so the rim of bubble fill
+    /// around the media is as thick at the corners as along the edges.
+    static let innerCornerRadius = MessageBubbleShape.cornerRadius - outerInset
+}
+
+/// A message's attachments, split the way iOS's media bubble draws them: photos and videos as one
+/// album, then GIFs, voice notes and files in their own rows, all inside the bubble's 6 pt shell.
+struct MessageBubbleMedia {
+    /// Photos and videos, drawn by `MessageVisualMediaGrid`.
+    let album: [MessageMediaAttachment]
+    /// GIFs, audio and files, under the album.
+    let inline: [MessageMediaAttachment]
+
+    init(_ attachments: [MessageMediaAttachment]) {
+        var album: [MessageMediaAttachment] = []
+        var inline: [MessageMediaAttachment] = []
+        for attachment in attachments {
+            switch attachment.kind {
+            case .image where AttachmentGIF.isGIF(mediaType: attachment.mediaType): inline.append(attachment)
+            case .image, .video: album.append(attachment)
+            case .file, .audio: inline.append(attachment)
+            }
+        }
+        self.album = album
+        self.inline = inline
+    }
+
+    func isGIF(_ attachment: MessageMediaAttachment) -> Bool {
+        attachment.kind == .image && AttachmentGIF.isGIF(mediaType: attachment.mediaType)
+    }
+
+    /// Whether the bubble wraps media at all, so draws even with no text.
+    var fillsShell: Bool {
+        !album.isEmpty || !inline.isEmpty
+    }
+
+    /// Files and nothing visual: the shell follows its widest part rather than the album's width.
+    var isFilesOnly: Bool {
+        album.isEmpty && !inline.isEmpty && inline.allSatisfy { $0.kind == .file }
+    }
+
+    /// The narrowest a file card gets, so a short name still reads as a card, not a chip.
+    static let fileCardMinWidth: CGFloat = 200
+
+    /// A files-only card's width, from the message's file name alone: the card's insets, symbol,
+    /// gaps and the trailing slot every state reserves, around the name in the card's semibold
+    /// body, between `fileCardMinWidth` and the album's width. Narrower panes still offer less,
+    /// and the card then takes what it is offered.
+    static func fileCardWidth(fileName: String) -> CGFloat {
+        let font = NSFont.systemFont(
+            ofSize: NSFont.preferredFont(forTextStyle: .body).pointSize, weight: .semibold)
+        let nameWidth = (fileName as NSString).size(withAttributes: [.font: font]).width.rounded(.up)
+        let chrome =
+            MessageAttachmentStatusRow.horizontalPadding * 2 + MessageAttachmentStatusRow.symbolWidth
+            + MessageAttachmentStatusRow.spacing * 2 + MessageAttachmentStatusRow.trailingSlotWidth
+        return min(max(nameWidth + chrome, fileCardMinWidth), MessageVisualMediaGrid.width)
+    }
+
+    /// The widest a files-only shell's content grows: the album's width, as every other shell.
+    var fileShellMaxWidth: CGFloat? {
+        isFilesOnly ? MessageVisualMediaGrid.width : nil
+    }
+
+    /// The shell's content width: a lone photo or video at its own width, as iOS's
+    /// `MessageVisualMediaBubblePresentation.contentWidth`, else the album's full width. Nil for a
+    /// bubble with no media, which hugs its text.
+    var shellWidth: CGFloat? {
+        guard fillsShell, !isFilesOnly else { return nil }
+        // Voice notes alone keep the compact player's width, a caption wrapping inside it.
+        if album.isEmpty, inline.allSatisfy({ $0.kind == .audio }) {
+            return MessageAudioRow<EmptyView, EmptyView>.shellContentWidth
+        }
+        // A GIF, file or voice note under a lone photo spans the album's width, so the photo does
+        // not narrow it.
+        if album.count == 1, inline.isEmpty {
+            return MessageVisualMediaGrid.layout(for: album).size.width
+        }
+        return MessageVisualMediaGrid.width
+    }
+}
+
+/// Resolves a native macOS file-type icon via `UTType` and `NSWorkspace.shared.icon(for:)` (D02),
+/// for Shared Media's file list. A file in the transcript uses `AttachmentFileSymbol` instead.
 nonisolated enum AttachmentFileTypeIcon {
     static func contentType(mediaType: String, fileName: String) -> UTType {
         AttachmentContentType.resolve(mediaType: mediaType, fileName: fileName)
@@ -147,15 +205,16 @@ struct MessageDocumentAttachmentRow: View {
             Task { await openAttachment() }
         } label: {
             MessageAttachmentStatusRow(
-                systemImage: "doc",
-                fileIcon: AttachmentFileTypeIcon.icon(mediaType: resolvedMediaType, fileName: resolvedFileName),
+                systemImage: AttachmentFileSymbol.name(mediaType: resolvedMediaType, fileName: resolvedFileName),
                 title: resolvedFileName,
                 detail: mediaDetail,
                 isOutgoing: isOutgoing,
-                isLoading: isOpening
+                isLoading: isOpening,
+                showsDisclosure: true
             )
         }
         .buttonStyle(.plain)
+        .pointerStyle(.link)
         .help(L10n.string("Open"))
         // A copy still being written for a row that scrolled away is cancelled through its control,
         // never by cancelling the task awaiting it — that could drop a finished lease.
@@ -226,97 +285,103 @@ struct MessageDocumentAttachmentRow: View {
     private static let cleanupDelaySeconds: TimeInterval = 30
 }
 
+/// A file inside the bubble, as iOS's document card: the kind's SF Symbol, the name over "PDF •
+/// 1.2 MB", and at the trailing end a chevron to open it, a spinner while it loads, or Retry. A
+/// 12 pt card in the bubble's own ink at 0.16 on a sent bubble and 0.09 on a received one,
+/// spanning the media shell.
 struct MessageAttachmentStatusRow: View {
     let systemImage: String
-    /// Native macOS file-type icon for loaded documents (`D02`). Nil for loading, failed, or
-    /// rejected rows so status glyphs are never replaced by a generic file thumbnail.
-    var fileIcon: NSImage? = nil
     let title: String
     let detail: String
     let isOutgoing: Bool
     var isLoading = false
+    /// A loaded document that opens on click shows the chevron.
+    var showsDisclosure = false
     var retryAction: (() -> Void)?
 
+    static let horizontalPadding: CGFloat = 10
+    static let symbolWidth: CGFloat = 24
+    static let spacing: CGFloat = 8
+    /// The trailing glyph's 20 × 24 slot and its 4 pt inset, reserved in every state — chevron,
+    /// spinner, Retry or nothing — so a card never changes width as a file loads or lands.
+    static let trailingSlotWidth: CGFloat = 24
+
     var body: some View {
-        HStack(spacing: 10) {
-            if !isLoading, let fileIcon {
-                Image(nsImage: fileIcon)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 30, height: 30)
-                    .accessibilityHidden(true)
-            } else {
-                ZStack {
-                    Circle()
-                        .fill(AttachmentRowPalette.controlFill(isOutgoing: isOutgoing))
-                        .frame(width: 30, height: 30)
-                    if isLoading {
-                        ProgressView()
-                            .controlSize(.small)
-                            .tint(AttachmentRowPalette.content(isOutgoing: isOutgoing))
-                    } else {
-                        Image(systemName: systemImage)
-                            .font(.subheadline.weight(.semibold))
-                    }
-                }
-            }
+        HStack(spacing: Self.spacing) {
+            Image(systemName: systemImage)
+                .font(.title2.weight(.medium))
+                .frame(width: Self.symbolWidth, alignment: .leading)
+                .accessibilityHidden(true)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.subheadline.weight(.semibold))
+                    .font(MessageTypography.bodySemibold)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Text(detail)
-                    .font(.caption)
+                    .font(.subheadline)
                     .foregroundStyle(AttachmentRowPalette.detailContent(isOutgoing: isOutgoing))
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            if let retryAction {
-                Button(action: retryAction) {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.subheadline.weight(.semibold))
+            Group {
+                if isLoading {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(AttachmentRowPalette.content(isOutgoing: isOutgoing))
+                } else if let retryAction {
+                    Button(action: retryAction) {
+                        MessageAttachmentTrailingGlyph(systemName: "arrow.clockwise")
+                    }
+                    .buttonStyle(.plain)
+                    .help(L10n.string("Retry"))
+                    .accessibilityLabel(L10n.string("Retry"))
+                } else if showsDisclosure {
+                    MessageAttachmentTrailingGlyph(systemName: "chevron.right")
                 }
-                .buttonStyle(.plain)
-                .help(L10n.string("Retry"))
-                .accessibilityLabel(L10n.string("Retry"))
             }
+            .frame(width: Self.trailingSlotWidth, alignment: .leading)
         }
-        .attachmentRowChrome(isOutgoing: isOutgoing)
+        .foregroundStyle(AttachmentRowPalette.content(isOutgoing: isOutgoing))
+        // Clear of the card's 12 pt corners on both sides.
+        .padding(.horizontal, Self.horizontalPadding)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            MessageBubblePolarity(isOutgoing: isOutgoing).cardFill,
+            in: .rect(cornerRadius: MessageReplyMediaLayout.innerCornerRadius, style: .continuous)
+        )
     }
 }
 
-#if DEBUG
-    #Preview("Attachment rows – Polarities") {
-        VStack(alignment: .leading, spacing: 12) {
-            MessageAttachmentStatusRow(
-                systemImage: "doc",
-                fileIcon: AttachmentFileTypeIcon.icon(mediaType: "application/pdf", fileName: "architecture.pdf"),
-                title: "architecture.pdf",
-                detail: "2.4 MB",
-                isOutgoing: false
-            )
-            MessageAttachmentStatusRow(
-                systemImage: "doc",
-                fileIcon: AttachmentFileTypeIcon.icon(mediaType: "application/pdf", fileName: "architecture.pdf"),
-                title: "architecture.pdf",
-                detail: "2.4 MB",
-                isOutgoing: true
-            )
-            MessageAttachmentStatusRow(
-                systemImage: "exclamationmark.triangle",
-                title: "missing.zip",
-                detail: L10n.string("Attachment unavailable"),
-                isOutgoing: false,
-                retryAction: {}
-            )
-            MessageAudioAttachmentPlaceholder(
-                isOutgoing: true,
-                accessibilityLabel: "Voice message"
-            )
-        }
-        .padding()
-        .background(WNColor.backgroundPrimary)
+/// A file card's trailing glyph, in iOS's 20 × 24 slot 4 pt in from the card's edge.
+struct MessageAttachmentTrailingGlyph: View {
+    let systemName: String
+
+    var body: some View {
+        Image(systemName: systemName)
+            .font(.caption.weight(.semibold))
+            .frame(width: 20, height: 24)
+            .padding(.trailing, 4)
     }
-#endif
+}
+
+/// The monochrome SF Symbol for a file's kind, by extension, as iOS's document card picks it.
+nonisolated enum AttachmentFileSymbol {
+    static func name(mediaType: String, fileName: String) -> String {
+        let nameExtension = (fileName as NSString).pathExtension.lowercased()
+        let ext =
+            nameExtension.isEmpty
+            ? AttachmentContentType.fileExtensionKind(mediaType: mediaType, fileName: fileName)?.lowercased()
+            : nameExtension
+        switch ext {
+        case "pdf": return "doc.richtext"
+        case "doc", "docx", "txt": return "doc.text"
+        case "xls", "xlsx": return "tablecells"
+        case "zip": return "archivebox"
+        case "vcf", "vcard": return "person.crop.circle"
+        default: return "doc"
+        }
+    }
+}

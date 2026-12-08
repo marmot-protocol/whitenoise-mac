@@ -206,7 +206,7 @@ import Vision
     }
 
     /// Done is strict: the decline was not recorded, so the sheet stays up with the error.
-    @Test func doneAfterAFailedDeclineLeavesTheSheetUp() async throws {
+    @Test func doneAfterAFailedDeclineStaysOpenAndCanRetry() async throws {
         let runtime = FakeMarmotRuntime(accounts: [])
         runtime.setUsageDiagnosticsConsentError = MarmotKitError.Io(details: "disk")
         let model = DiagnosticsSettingsViewModel(runtime: runtime)
@@ -225,10 +225,45 @@ import Vision
         _ = await host.settle(timeout: .milliseconds(200)) { false }
         #expect(closeCount == 0)
         #expect(runtime.usageSettings.decision == .acceptanceRequired)
+
+        runtime.setUsageDiagnosticsConsentError = nil
+        host.click(at: done)
+        try #require(await host.settle { closeCount == 1 })
+        #expect(runtime.usageSettings.decision == .declined)
     }
 
-    /// ✕ always closes, even when the decline keeps failing, so nobody is trapped under a modal.
-    /// The receipt stays pending, and the next first entry asks again.
+    @Test func onlyAFailedDoneOffersHeaderCloseAndPreservesThePendingReceipt() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.setUsageDiagnosticsConsentError = MarmotKitError.Io(details: "disk")
+        let model = DiagnosticsSettingsViewModel(runtime: runtime)
+        var closeCount = 0
+        let host = HostedViewWindow(
+            HelpImproveWhiteNoiseSheet(model: model, onClose: { closeCount += 1 }), size: Self.size)
+        defer { host.close() }
+
+        try #require(await host.settle { model.settings != nil && !model.isLoading })
+        await model.setEnabled(true)
+        try #require(model.error != nil)
+        let close = CGPoint(x: Self.size.width - 16 - 14, y: 12 + 14)
+        let drawn = try #require(await host.steadyDrawing())
+        host.click(at: close)
+        #expect(await host.settle(timeout: .milliseconds(200)) { closeCount != 0 } == false)
+
+        let link = try #require(Self.center(ofLineContaining: "shared", below: 80, in: drawn))
+        host.click(at: link)
+        let disclosure = try #require(await host.settleDrawing { DrawnText.contains("Data retention", in: $0) })
+        let done = try #require(Self.center(ofLineContaining: "done", below: Self.size.height - 80, in: disclosure))
+        host.click(at: done)
+        // The choices return only once Done has failed, exposing its error and the header Close.
+        _ = try #require(await host.settleDrawing { DrawnText.contains("Share usage and telemetry", in: $0) })
+        #expect(closeCount == 0)
+        host.click(at: close)
+        try #require(await host.settle { closeCount == 1 })
+        #expect(runtime.usageSettings.decision == .acceptanceRequired)
+    }
+
+    /// Escape always closes, even when the decline keeps failing, so nobody is trapped under a
+    /// modal. The receipt stays pending, and the next first entry asks again.
     @Test func closeAfterAFailedDeclineStillDismisses() async throws {
         let runtime = FakeMarmotRuntime(accounts: [])
         runtime.setUsageDiagnosticsConsentError = MarmotKitError.Io(details: "disk")
@@ -239,7 +274,7 @@ import Vision
         defer { host.close() }
 
         #expect(await host.settle { model.settings != nil && !model.isLoading })
-        host.click(at: Self.headerClose)
+        Self.pressEscape(in: host.window)
 
         #expect(await host.settle { closeCount == 1 })
         #expect(runtime.usageSettings.decision == .acceptanceRequired)
@@ -252,7 +287,17 @@ import Vision
     /// The header's leading and trailing 28pt circles, inside 16pt of horizontal and 12pt of
     /// vertical padding.
     private static let headerBack = CGPoint(x: 16 + 14, y: 12 + 14)
-    private static let headerClose = CGPoint(x: size.width - 16 - 14, y: 12 + 14)
+
+    /// Escape, as the key equivalent SwiftUI's `.cancelAction` shortcut answers.
+    private static func pressEscape(in window: NSWindow) {
+        guard
+            let event = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil, characters: "\u{1b}",
+                charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)
+        else { return }
+        _ = window.performKeyEquivalent(with: event)
+    }
 
     /// The centre, in window points, of the first recognized line at or below `top` that contains
     /// `word`. Located from the drawing so the test follows the copy rather than a pixel offset.

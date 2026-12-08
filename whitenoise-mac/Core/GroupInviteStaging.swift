@@ -37,13 +37,11 @@ enum GroupInviteStaging {
         }
     }
 
-    /// Whether Return commits the invite. Not while a name search is in the field: someone typing a
-    /// name and pressing Return means the person they are looking for, and inviting the staged
-    /// roster without them would drop that person silently. Return is intentionally inert there —
-    /// it does not stage the top match either; pick the row. Clicking Invite still commits, with
-    /// the name search ignored.
-    static func returnInvites(query: String, isIdentifier: Bool) -> Bool {
-        query.isEmpty || isIdentifier
+    /// The search field owns Return when the arrow keys have reached a row. With no reached row,
+    /// Return can send the staged roster or fold in a typed identifier. A name query alone
+    /// doesn't identify a recipient.
+    static func returnInvites(query: String, isIdentifier: Bool, hasHighlightedRow: Bool) -> Bool {
+        !hasHighlightedRow && (query.isEmpty || isIdentifier)
     }
 
     /// Fold whatever is still typed in the search field into `staged` before an invite commits.

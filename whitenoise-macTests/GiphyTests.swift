@@ -31,7 +31,8 @@ struct GiphyTests: WorkspaceTestSupport {
 
     @Test func attachmentMenuStringsResolveThroughTheCatalog() {
         let spanish = Locale(identifier: "es")
-        #expect(L10n.string(ComposerAttachmentOption.files.titleKey, locale: spanish) == "Archivos")
+        // "…": the + menu's Files entry opens a panel.
+        #expect(L10n.string(ComposerAttachmentOption.files.titleKey, locale: spanish) == "Archivos…")
         #expect(L10n.string(ComposerAttachmentOption.gifs.titleKey, locale: spanish) == "GIFs")
         #expect(L10n.string("Add attachment", locale: spanish) == "Añadir adjunto")
         #expect(L10n.string("Add attachment", locale: Locale(identifier: "de")) == "Anhang hinzufügen")
@@ -961,6 +962,32 @@ struct GiphyTests: WorkspaceTestSupport {
         model.query = " "
         await model.searchAfterDebounce()
         #expect(model.results.isEmpty)
+    }
+
+    @MainActor
+    @Test func cancelledTileCannotEraseTheReplacementTilesUnsupportedResult() async {
+        let calls = PrepareCallCounter()
+        let gate = PrepareGate()
+        let result = Self.result(id: "reused")
+        let model = GiphySearchViewModel(
+            search: { _ in [] }, send: { _ in },
+            prepare: { _ in
+                if await calls.increment() == 1 {
+                    await gate.wait()
+                    throw CancellationError()
+                }
+                throw GiphySearchError.unsupportedMedia
+            },
+            cache: GiphyPlaybackCache(), debounce: .zero)
+
+        let firstTile = Task { await model.loadPreview(for: result) }
+        #expect(await Self.waitForPrepareCount(1, in: calls))
+        firstTile.cancel()
+        await model.loadPreview(for: result)
+        #expect(model.preview(for: result) == .unsupported)
+        await gate.open()
+        await firstTile.value
+        #expect(model.preview(for: result) == .unsupported)
     }
 
     /// Erase App Data clears the shared GIF cache while a picker preview may still be downloading.

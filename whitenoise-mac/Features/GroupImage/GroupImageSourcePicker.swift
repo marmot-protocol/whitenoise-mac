@@ -141,7 +141,7 @@ private struct GroupImageWebSearchSheet<Avatar: View>: View {
             onCancel: onClose,
             onNext: crop
         ) {
-            WebImageSearchHeader(title: L10n.string("Find image on web"), onClose: onClose) {
+            WebImageSearchHeader(title: L10n.string("Find Image on Web")) {
                 avatar()
             }
         }

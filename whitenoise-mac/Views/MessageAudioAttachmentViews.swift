@@ -1,5 +1,4 @@
 import AVFoundation
-import MarmotKit
 import SwiftUI
 
 private extension View {
@@ -12,12 +11,13 @@ private extension View {
                 Circle()
                     .fill(AttachmentRowPalette.controlFill(isOutgoing: isOutgoing))
             }
+            .contentShape(Circle())
     }
 
-    /// The pill behind an audio row's playback-speed label, a capsule counterpart to
+    /// The 34 × 22 pt pill behind an audio row's playback-speed label, a capsule counterpart to
     /// `audioRowControlChrome`. Its width is fixed rather than hugging the label because the three
-    /// labels are not the same width: at the 10pt rung `1x` lays out at 12pt and `1.5x` at 22pt, so
-    /// a self-sizing pill would shove the waveform sideways on every click of the badge.
+    /// labels are not the same width, so a self-sizing pill would shove the waveform sideways on
+    /// every click of the badge.
     func audioRowSpeedChrome(isOutgoing: Bool) -> some View {
         frame(width: 34, height: 22)
             .background {
@@ -27,14 +27,17 @@ private extension View {
     }
 }
 
-/// The geometry every audio attachment row shares, whatever its download state: a circular
-/// control, then the waveform with the duration beneath it.
+/// The geometry every audio attachment row shares, whatever its download state: the Mac's compact
+/// player — a 30 pt circular control, then the 24 pt waveform with the duration beneath it, and the
+/// speed capsule — 10 pt in from the shell's sides and 8 pt from its top and bottom.
 ///
 /// The placeholder and the loaded player both render through this so the row cannot reflow as a
 /// download finishes — only the control's glyph changes. Nothing here shows the file name; an
 /// audio attachment is almost always a voice recording whose name the sender never chose.
 struct MessageAudioRow<Control: View, SpeedControl: View>: View {
     static var waveformHeight: CGFloat { 24 }
+    /// The player's content width inside the 6 pt shell: a 260 pt bubble for a voice note alone.
+    static var shellContentWidth: CGFloat { 260 - 2 * MessageReplyMediaLayout.outerInset }
 
     let bars: [ComposerAudioWaveformBar]
     let progress: CGFloat
@@ -45,10 +48,8 @@ struct MessageAudioRow<Control: View, SpeedControl: View>: View {
 
     var body: some View {
         // Aligned on the waveform's own midline rather than on the row box. The duration label
-        // hangs below the bars, so the box's centre sits about half a line lower than they do —
-        // enough that a centred play button read as riding low against the waveform beside it.
-        // Only the middle column needs to state its guide; the control and the badge fall back to
-        // their own centres, which is exactly where they should meet the bars.
+        // hangs below the bars, so the box's centre sits lower than they do; only the middle column
+        // states its guide, and the control and the badge meet the bars at their own centres.
         HStack(alignment: .audioRowWaveformCenter, spacing: 10) {
             control
 
@@ -71,7 +72,10 @@ struct MessageAudioRow<Control: View, SpeedControl: View>: View {
 
             speedControl
         }
-        .attachmentRowChrome(isOutgoing: isOutgoing)
+        .padding(.horizontal, 10 - MessageReplyMediaLayout.outerInset)
+        .padding(.vertical, 8 - MessageReplyMediaLayout.outerInset)
+        .foregroundStyle(AttachmentRowPalette.content(isOutgoing: isOutgoing))
+        .frame(minWidth: Self.shellContentWidth, maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -132,6 +136,8 @@ struct MessageAudioAttachmentPlaceholder: View {
     var retryAction: (() -> Void)?
     /// What the retry control's tooltip says. A download is retried; a send that never left is not.
     var retryHelp: String = L10n.string("Retry download")
+    /// Shows an idle play glyph for failed sends and for audio covered by a shared progress indicator.
+    var isSettled = false
 
     var body: some View {
         MessageAudioRow(
@@ -147,7 +153,15 @@ struct MessageAudioAttachmentPlaceholder: View {
                             .audioRowControlChrome(isOutgoing: isOutgoing)
                     }
                     .buttonStyle(.plain)
+                    .pointerStyle(.link)
                     .help(retryHelp)
+                    .accessibilityLabel(retryHelp)
+                } else if isSettled {
+                    Image(systemName: "play.fill")
+                        .font(.subheadline.weight(.bold))
+                        .opacity(0.4)
+                        .audioRowControlChrome(isOutgoing: isOutgoing)
+                        .accessibilityHidden(true)
                 } else {
                     ProgressView()
                         .controlSize(.small)
@@ -211,18 +225,22 @@ struct MessageAudioAttachmentPlayer: View {
                 Button {
                     Task { await togglePlayback() }
                 } label: {
+                    // Stop rather than iOS's pause: playback here starts over each time.
                     Image(systemName: isPlaying || isPreparingPlayback ? "stop.fill" : "play.fill")
                         .font(.subheadline.weight(.bold))
                         .audioRowControlChrome(isOutgoing: isOutgoing)
                 }
                 .buttonStyle(.plain)
+                .pointerStyle(.link)
                 .help(isPlaying || isPreparingPlayback ? L10n.string("Stop") : L10n.string("Play"))
+                .accessibilityLabel(isPlaying || isPreparingPlayback ? L10n.string("Stop") : L10n.string("Play"))
             },
             speedControl: {
                 Button(action: cycleSpeed) {
                     MessageAudioSpeedBadge(speed: speed, isOutgoing: isOutgoing)
                 }
                 .buttonStyle(.plain)
+                .pointerStyle(.link)
                 .help(L10n.string("Playback speed"))
                 .accessibilityLabel(L10n.string("Playback speed"))
                 .accessibilityValue(speed.label(locale: locale))
@@ -273,9 +291,10 @@ struct MessageAudioAttachmentPlayer: View {
         )
     }
 
+    /// The time left to play, as iOS counts it down.
     private var durationLabel: String {
         if let durationSeconds = visibleMetadata?.durationSeconds {
-            return MediaDurationLabel.string(for: durationSeconds)
+            return MediaDurationLabel.string(for: durationSeconds * (1 - Double(playbackProgress)))
         }
         return download.sizeLabel
     }

@@ -530,6 +530,11 @@ final class DeviceLinkingViewModel {
         }
     }
 
+    /// The roster refresh after the shared name writer finishes supplies this Mac’s saved label.
+    func waitForThisDeviceNameWrite() async {
+        await thisDeviceLabelTask?.value
+    }
+
     func update(
         slotIdHex: String, addToAllChats: Bool? = nil, bringHistory: Bool? = nil, keepWhileInactive: Bool? = nil
     ) async {

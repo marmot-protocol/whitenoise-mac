@@ -60,73 +60,70 @@ struct SignOutSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            SignOutSheetHeader(isBusy: stage != nil, onClose: { dismiss() })
+        // A small version of the onboarding card (M-108): the clear glass ✕ in the header row,
+        // the profile centred under it, the one option, then one large action at the bottom.
+        VStack(spacing: 20) {
+            // A running teardown cannot be walked away from; the sheet also refuses interactive
+            // dismissal then.
+            ClearGlassCardHeader(title: L10n.string("Sign Out"), isCloseDisabled: stage != nil, onClose: { dismiss() })
 
             SignOutAccountIdentity(account: account)
 
-            Divider()
+            VStack(alignment: .leading, spacing: 16) {
+                // An option of this one sign-out, not a setting, so a checkbox rather than a switch,
+                // worded like the explanation under it and the red button it turns on. The
+                // explanation is part of the checkbox's label, so it lines up with the label's text
+                // rather than with the box, and the tint stays monochrome (M-22). It describes what
+                // checking the box does and stays the same either way; the button title already
+                // shows the state. The option sits in the card's gray box (M-146).
+                WNToggle(isOn: $wipesLocalData, presentation: .checkbox) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(L10n.string("Erase data from this Mac"))
 
-            VStack(alignment: .leading, spacing: 8) {
-                WNToggle(isOn: $wipesLocalData) {
-                    Text(L10n.string("Wipe Data From This Device"))
-                        .font(.body)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .disabled(stage != nil)
-
-                SettingsFooterText(
-                    wipesLocalData
-                        ? L10n.string(
-                            "This account and all of its local data will be permanently removed from this Mac. Previous chats won't return."
+                        SettingsFooterText(
+                            L10n.string(
+                                "Removes this account and all of its local data from this Mac. This can’t be undone.")
                         )
-                        : L10n.string(
-                            "The account and its local data will stay on this Mac so you can sign in again later.")
-                )
-                if wipesLocalData, handsOffToLinkedDevices {
-                    SettingsFooterText(L10n.string(LinkedDeviceHandOff.note))
-                }
-            }
-
-            if wipesLocalData {
-                SignOutWipeConfirmationField(
-                    challenge: challenge,
-                    confirmationInput: $confirmationInput,
-                    isDisabled: stage != nil
-                )
-            }
-
-            HStack(spacing: 10) {
-                Spacer(minLength: 0)
-
-                Button(L10n.string("Cancel")) {
-                    dismiss()
-                }
-                .wnSecondaryButtonStyle()
-                .keyboardShortcut(.cancelAction)
-                .disabled(stage != nil)
-
-                Button(role: .destructive) {
-                    Task { await signOut() }
-                } label: {
-                    HStack(spacing: 8) {
-                        if stage != nil {
-                            ProgressView().controlSize(.small)
+                        if wipesLocalData, handsOffToLinkedDevices {
+                            SettingsFooterText(L10n.string(LinkedDeviceHandOff.note))
                         }
-                        Text(L10n.string("Sign Out"))
                     }
                 }
-                .accessibilityValue(stage.map { Text(L10n.string($0.labelKey)) } ?? Text(verbatim: ""))
-                .wnDestructiveButtonStyle()
-                .disabled(stage == nil && !canSignOut)
-            }
+                .disabled(stage != nil)
+                .confirmationCardBox()
 
-            if let error = settings?.lastError {
-                SettingsErrorView(error: error)
+                VStack(alignment: .leading, spacing: 12) {
+                    if wipesLocalData {
+                        SignOutWipeConfirmationField(
+                            challenge: challenge,
+                            confirmationInput: $confirmationInput,
+                            isDisabled: stage != nil
+                        )
+                    }
+
+                    // Above the button, so the action stays the sheet's last row.
+                    if let error = settings?.lastError {
+                        SettingsErrorView(error: error)
+                    }
+
+                    // The one action, full width at the onboarding buttons' size (M-108), as tall
+                    // as the field over it and close under it (M-146). No Cancel: the ✕ and Escape
+                    // close the sheet.
+                    SignOutConfirmButton(
+                        wipesLocalData: wipesLocalData,
+                        isBusy: stage != nil,
+                        busyLabel: stage.map { L10n.string($0.labelKey) },
+                        action: { Task { await signOut() } }
+                    )
+                    .disabled(stage == nil && !canSignOut)
+                    .wnButtonShape(.capsule)
+                    .controlSize(.extraLarge)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(20)
-        .frame(width: 420)
+        .frame(width: 380)
         .interactiveDismissDisabled(stage != nil)
         .onAppear {
             workspace.setSettingsError(nil)
@@ -181,45 +178,88 @@ struct SignOutSheet: View {
     }
 }
 
-private struct SignOutSheetHeader: View {
+/// The sheet's task button. Signing out keeps this Mac's data and can be undone by signing in
+/// again, so it is a clear glass button with Return (M-136), never ink; only a wipe, which cannot
+/// be undone, turns it red and takes Return away (M-22, M-31).
+private struct SignOutConfirmButton: View {
+    let wipesLocalData: Bool
     let isBusy: Bool
-    let onClose: () -> Void
+    /// What is running, read out as the button's value while it runs.
+    let busyLabel: String?
+    let action: () -> Void
 
     var body: some View {
-        HStack {
-            Text(L10n.string("Sign Out"))
-                .font(.headline)
-            Spacer()
-            Button(action: onClose) {
-                Image(systemName: "xmark")
+        if wipesLocalData {
+            Button(role: .destructive, action: action) {
+                SignOutConfirmLabel(title: L10n.string("Sign Out and Erase Data"), isBusy: isBusy)
             }
-            .buttonStyle(.borderless)
-            .disabled(isBusy)
-            .accessibilityLabel(Text(L10n.string("Close")))
+            .accessibilityValue(Text(busyLabel ?? ""))
+            .wnDestructiveButtonStyle()
+        } else {
+            Button(action: action) {
+                SignOutConfirmLabel(title: L10n.string("Sign Out"), isBusy: isBusy)
+            }
+            .accessibilityValue(Text(busyLabel ?? ""))
+            .modifier(SignOutSecondaryChrome())
+            .keyboardShortcut(.defaultAction)
         }
     }
 }
 
+/// Onboarding's secondary tier (M-108, M-136): clear glass on macOS 26 with the primary label
+/// colour, the native bordered button before it.
+private struct SignOutSecondaryChrome: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content
+                .foregroundStyle(WNColor.textPrimary)
+                .buttonStyle(.glass)
+        } else {
+            content.buttonStyle(.bordered)
+        }
+    }
+}
+
+private struct SignOutConfirmLabel: View {
+    /// Names the erase when the sheet wipes this Mac's data, so the red button says all it does.
+    let title: String
+    let isBusy: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if isBusy {
+                ProgressView().controlSize(.small)
+            }
+            Text(title)
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+/// The profile being signed out, centred under the header like the onboarding card's hero.
 private struct SignOutAccountIdentity: View {
     let account: AccountItem
 
     var body: some View {
-        HStack(spacing: 12) {
+        VStack(spacing: 12) {
             ProfileImageAvatarView(
                 seed: account.accountIdHex,
-                initials: account.initials,
+                // The display name, as the Profile page passes it, so the monogram is the same two
+                // letters wherever this account is shown.
+                initials: account.displayName,
                 sanitizedPictureURL: account.sanitizedPictureURL,
-                size: 48,
+                size: 72,
                 isSelected: false
             )
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(spacing: 4) {
                 Text(account.displayName)
-                    .font(.headline)
+                    .font(.title3.weight(.semibold))
                     .lineLimit(1)
                 CopyableKeyLabel(accountIdHex: account.accountIdHex, showsCopyButton: false)
             }
         }
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -229,15 +269,25 @@ private struct SignOutWipeConfirmationField: View {
     let isDisabled: Bool
 
     var body: some View {
+        // The phrase to type is named in the sentence under the field, started over its text
+        // (M-146); the field's own prompt stays neutral, so an empty field never looks as though
+        // the name is already typed.
         VStack(alignment: .leading, spacing: 8) {
-            TextField(challenge, text: $confirmationInput)
-                .textFieldStyle(.roundedBorder)
-                .autocorrectionDisabled()
-                .disabled(isDisabled)
-                .accessibilityLabel(Text(L10n.string("Wipe Data From This Device")))
+            TextField(
+                L10n.string("Erase data from this Mac"),
+                text: $confirmationInput,
+                prompt: Text(L10n.string("Profile name"))
+            )
+            .labelsHidden()
+            // The drawn pill at the Sign Out button's height, as Delete Profile's card has it
+            // (M-145, M-146).
+            .wnPillField(.drawn)
+            .controlSize(.large)
+            .autocorrectionDisabled()
+            .disabled(isDisabled)
 
-            SettingsFooterText(
-                String(
+            PillFieldNote(
+                text: String(
                     format: L10n.string(
                         "Type “%@” to confirm permanent removal of this account and its local data."),
                     challenge)
@@ -250,4 +300,26 @@ private struct SignOutWipeConfirmationField: View {
     SignOutSheet(account: AccountItem.samples[0])
         .environment(WorkspaceState.preview())
         .environment(SessionState())
+}
+
+#Preview("Sign out buttons") {
+    VStack(spacing: 12) {
+        SignOutConfirmButton(wipesLocalData: false, isBusy: false, busyLabel: nil, action: {})
+        SignOutConfirmButton(wipesLocalData: true, isBusy: false, busyLabel: nil, action: {})
+        SignOutConfirmButton(wipesLocalData: true, isBusy: true, busyLabel: "Signing out…", action: {})
+    }
+    .wnButtonShape(.capsule)
+    .controlSize(.extraLarge)
+    .frame(width: 340)
+    .padding()
+}
+
+#Preview("Sign out header and identity") {
+    VStack(spacing: 20) {
+        ClearGlassCardHeader(title: "Sign Out", onClose: {})
+        SignOutAccountIdentity(account: AccountItem.samples[0])
+    }
+    .environment(WorkspaceState.preview())
+    .frame(width: 340)
+    .padding(20)
 }

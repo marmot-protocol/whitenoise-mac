@@ -26,6 +26,15 @@ nonisolated enum EmojiSetPresentation {
         return L10n.string("Emoji Set")
     }
 
+    /// The Remove confirmation's title names the set (M-31); the generic question when it has
+    /// neither a title nor an identifier to show.
+    static func removalTitle(_ set: EmojiSetFfi) -> String {
+        guard PeerDisplayText.sanitize(set.title) != nil || PeerDisplayText.sanitize(set.identifier) != nil else {
+            return L10n.string("Remove this emoji set?")
+        }
+        return String(format: L10n.string("Remove the emoji set “%@”?"), PeerDisplayText.templateFragment(title(set)))
+    }
+
     static func description(_ set: EmojiSetFfi) -> String? {
         PeerDisplayText.sanitize(set.description).map { String($0.prefix(500)) }
     }

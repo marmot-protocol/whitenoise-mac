@@ -10,10 +10,16 @@ import Foundation
 struct MessageMediaDownloadAction {
     /// What to call the gesture, phrased for the number of files it will actually save.
     let title: String
+    /// The title in a menu: with an ellipsis when "Always ask where to save" is on, because a save
+    /// panel follows the choice (M-30).
+    let menuTitle: String
     /// Whether this message already has a download running. One gesture per message: a second
     /// click must not leave two copies of the same photo in the folder.
     let isInFlight: Bool
     let perform: @MainActor () -> Void
+    /// The same gesture, awaited: whether every file was saved, `nil` when nothing ran (another
+    /// download on this message, or a cancelled panel). The hover strip shows it briefly (E06).
+    let run: @MainActor () async -> Bool?
 
     /// Every attachment on the message — the hover strip and the right-click menu.
     init?(message: MessageItem, workspace: WorkspaceState) {
@@ -24,9 +30,28 @@ struct MessageMediaDownloadAction {
     init?(message: MessageItem, attachments: [MessageMediaAttachment], workspace: WorkspaceState) {
         guard message.canDownloadMediaAttachments, !attachments.isEmpty else { return nil }
         title = MessageItem.mediaDownloadActionTitle(forAttachmentCount: attachments.count)
-        isInFlight = workspace.isDownloadingMediaAttachments(for: message)
-        perform = {
-            Task { await workspace.downloadMediaAttachments(attachments, for: message) }
+        if workspace.mediaDownloadDestinationStore.alwaysAsksWhereToSave {
+            menuTitle =
+                attachments.count > 1
+                ? L10n.string("Download attachments…")
+                : L10n.string("Download…")
+        } else {
+            menuTitle = title
         }
+        isInFlight = workspace.isDownloadingMediaAttachments(for: message)
+        let download: @MainActor () async -> Bool? = {
+            let accountID = workspace.activeAccountId
+            return await workspace.downloadMediaAttachments(attachments, for: message) { saved, failed in
+                guard workspace.activeAccountId == accountID, workspace.selection == .chat(message.groupIdHex)
+                else { return }
+                let failure = L10n.plural("%lld files couldn't be downloaded", Int64(failed))
+                let savedCount = L10n.plural("%lld files downloaded", Int64(saved))
+                workspace.chatActionAlert = ChatActionAlert(
+                    title: L10n.string("Download"),
+                    message: saved == 0 ? failure : [savedCount, failure].joined(separator: "\n"))
+            }
+        }
+        run = download
+        perform = { Task { await download() } }
     }
 }

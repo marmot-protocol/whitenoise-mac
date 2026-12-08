@@ -265,7 +265,6 @@ struct MessageReactionsTests: WorkspaceTestSupport {
     // MARK: Picking from the details
 
     /// The window fills its slots by popularity, so the viewer's own kind can be one it left out.
-    /// The popover's React control marks and resolves against the complete list, which still has it.
     private static let ownKindOnlyInTheRead = (
         projected: MessageReactionDetails(
             reactions: [preview("👍", count: 3, senders: [account(2), account(3)])],
@@ -276,29 +275,13 @@ struct MessageReactionsTests: WorkspaceTestSupport {
             + [reaction(0x11, "🎉", at: 4)]
     )
 
-    @Test func theDetailsPickerMarksAnOwnKindOnlyTheCompleteReadLists() throws {
-        let fixture = Self.ownKindOnlyInTheRead
-        let details = Presentation.completeDetails(fixture.reactions, projected: fixture.projected, me: Self.me)
-        let own = try #require(details.reactions.first { $0.emoji == "🎉" })
-
-        #expect(MessageReactionPick.selectedEmojis(in: fixture.projected.reactions).isEmpty)
-        #expect(details.selectedEmojis == ["🎉"])
-        #expect(details.pick("🎉") == .remove(own))
-        #expect(details.pick("👍") == .add("👍"))
-        // Against the preview the same pick would re-send the reaction, a no-op in the core.
-        #expect(MessageReactionPick.resolve(emoji: "🎉", reactions: fixture.projected.reactions) == .add("🎉"))
-    }
-
     @Test func aDetailsRemovalIsConfirmedAgainstTheCompleteRead() throws {
         let fixture = Self.ownKindOnlyInTheRead
         let content = Presentation.content(
             phase: .loaded, hasLoaded: true, reactions: fixture.reactions, projected: fixture.projected, me: Self.me)
-        guard case .details(let details, _) = content else {
-            Issue.record("expected details, got \(content)")
-            return
-        }
-        let pick = details.pick("🎉")
         let listed = try #require(content.listedReactions)
+        let own = try #require(listed.first { $0.emoji == "🎉" && $0.canRemoveOwnReaction })
+        let pick = MessageReactionPick.remove(own)
 
         #expect(pick.confirmedRemoval(in: listed) == pick)
         // The preview never listed 🎉, so checking it there would close the dialog sending nothing.

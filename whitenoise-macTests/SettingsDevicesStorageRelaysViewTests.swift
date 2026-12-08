@@ -103,6 +103,84 @@ struct SettingsDevicesStorageRelaysViewTests {
         #expect(missing.height > 40)
     }
 
+    @Test func aRefusedRenameKeepsTheEditedDeviceNameForRetry() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.deviceGroupsEnabled = true
+        let slot = String(repeating: "b", count: 64)
+        runtime.deviceLinking.devices = [
+            LinkedDeviceFfi(
+                slotIdHex: slot, isThisDevice: false, label: "Phone", client: "whitenoise", platform: "iOS",
+                linkedAt: 1_760_100_000, linkedBySlotIdHex: nil, status: .active, addToAllChats: true,
+                bringHistory: false, keepWhileInactive: false, lastActiveAt: nil, inactive: false,
+                removalPending: false)
+        ]
+        let model = DeviceLinkingViewModel(accountRef: "a", accountIdHex: "a", runtime: runtime)
+        await model.refreshAll()
+        let host = HostedViewWindow(
+            LinkedDeviceSheet(model: model, slotIdHex: slot, profileName: "Alice"),
+            size: CGSize(width: 460, height: 550))
+        defer { host.close() }
+        let content = try #require(host.window.contentView)
+        func nameField() -> NSTextField? {
+            Self.descendants(of: content, as: NSTextField.self).first { $0.isEditable }
+        }
+        try #require(await host.settle { nameField()?.stringValue == "Phone" })
+        let field = try #require(nameField())
+        try #require(host.window.makeFirstResponder(field))
+        let editor = try #require(field.currentEditor() as? NSTextView)
+        editor.selectAll(nil)
+        editor.insertText("Travel phone", replacementRange: editor.selectedRange())
+
+        runtime.deviceLinking.renameError = MarmotKitError.Runtime(details: "rename refused")
+        try #require(await host.clickLabel("Done"))
+        try #require(await host.settle { model.actionError != nil && nameField()?.isEnabled == true })
+        _ = await host.steadyDrawing()
+        #expect(model.device(slotIdHex: slot)?.label == "Phone")
+        #expect(nameField()?.stringValue == "Travel phone")
+        runtime.deviceLinking.renameError = nil
+        let refresh = runtime.deviceLinking.devicesReadGate
+        refresh.isEnabled = true
+        defer { refresh.release() }
+        try #require(await host.clickLabel("Done"))
+        try #require(await host.settle { refresh.didReach && !runtime.deviceLinking.renames.isEmpty })
+        // The rename succeeded, but Done still awaits the roster before closing the sheet.
+        _ = await host.steadyDrawing()
+        #expect(nameField()?.isEnabled != true)
+        refresh.release()
+        try #require(await host.settle { model.device(slotIdHex: slot)?.label == "Travel phone" })
+        #expect(runtime.deviceLinking.renames.map(\.slotIdHex) == [slot])
+    }
+
+    @Test func deferringASignInKeepsTheSeparateDeviceWarning() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.deviceGroupsEnabled = true
+        let slot = String(repeating: "e", count: 64)
+        runtime.deviceLinking.signIns = [
+            UnrecognizedSignInFfi(
+                slotIdHex: slot, client: "whitenoise", appearedAt: 1_760_000_000, lastSeenAt: 1_760_000_000,
+                beforeThisDevice: false, signedIn: true, state: .prompt, linkedBySlotIdHex: nil,
+                previouslyLinkedHere: true)
+        ]
+        runtime.deviceLinking.compromiseItems = [
+            CompromiseWarningItemFfi(
+                reason: .rejectedSignIn, slotIdHex: String(repeating: "c", count: 64), keyPackageRefHex: nil,
+                occurredAt: 1_760_000_000)
+        ]
+        let model = DeviceLinkingViewModel(accountRef: "a", accountIdHex: "a", runtime: runtime)
+        let host = HostedViewWindow(
+            DevicesSettingsView(model: model, profileName: "Alice").frame(width: 760, height: 980),
+            size: CGSize(width: 760, height: 980))
+        defer { host.close() }
+
+        try #require(await host.clickLabel("Not Now"))
+        try #require(await host.settle { model.signIns.first?.state == .notNow })
+        #expect(runtime.deviceLinking.answers.map(\.slotIdHex) == [slot])
+        #expect(runtime.deviceLinking.answers.first?.response == .notNow)
+        #expect(runtime.deviceLinking.compromiseDismissCount == 0)
+        #expect(
+            await host.settleDrawing { DrawnText.contains("Someone Else May Have Your Private Key", in: $0) } != nil)
+    }
+
     @Test func groupLinkedDevicesStatusSectionRendersAutomaticActivationShortcutAndBlockers() async {
         // Group Info unified status section:
         // - `.eligible`: "Turning on automatically" + optional "Turn On Now…" admin shortcut
@@ -191,22 +269,27 @@ struct SettingsDevicesStorageRelaysViewTests {
             accountRef: account.accountIdHex, accountIdHex: account.accountIdHex, runtime: runtime)
         await model.refreshAll()
 
-        let host = HostedViewWindow(
-            PostLinkChatsNoticeBanner(model: model, onOpenDevicesSettings: {})
-                .frame(width: 320),
-            size: CGSize(width: 320, height: 180)
-        )
+        var openedDevices = false
+        let banner = PostLinkChatsNoticeBanner(model: model, onOpenDevicesSettings: { openedDevices = true })
+            .frame(width: 320)
+        let bannerSize = Self.hostedSize(banner)
+        let host = HostedViewWindow(banner, size: bannerSize)
         defer { host.close() }
         #expect(await host.settle { model.showsPostLinkChatsNotice })
         if let drawing = host.snapshot() {
             #expect(DrawnText.contains("Missing older chats?", in: drawing))
-            #expect(DrawnText.contains("Got It", in: drawing))
         } else {
             Issue.record("Expected snapshot of PostLinkChatsNoticeBanner")
         }
 
-        model.dismissPostLinkChatsNotice()
-        #expect(!model.showsPostLinkChatsNotice)
+        // Open Devices is the last line of the card, below the wrapping explanation.
+        host.click(at: CGPoint(x: 65, y: bannerSize.height - 23))
+        #expect(await host.settle { openedDevices })
+        #expect(model.showsPostLinkChatsNotice)
+
+        // The 18 pt dismiss control is inside the callout’s top trailing padding.
+        host.click(at: CGPoint(x: 303, y: 25))
+        #expect(await host.settle { !model.showsPostLinkChatsNotice })
         #expect(Self.hostedSize(PostLinkChatsNoticeBanner(model: model, onOpenDevicesSettings: {})).height == 0)
 
         // When MDK reports live chat progress with closed chats, the banner shows the exact counts.
@@ -327,10 +410,12 @@ struct SettingsDevicesStorageRelaysViewTests {
 
         let windowHeight: CGFloat = 640
         let host = HostedViewWindow(
-            MessengerShellView(settings: SettingsWindowCoordinator(workspace: workspace))
-                .environment(workspace)
-                .environment(session)
-                .frame(width: 1040, height: windowHeight),
+            MessengerShellView(
+                settings: SettingsWindowCoordinator(workspace: workspace), addProfile: AddProfileSheetModel()
+            )
+            .environment(workspace)
+            .environment(session)
+            .frame(width: 1040, height: windowHeight),
             size: CGSize(width: 1040, height: windowHeight)
         )
         defer { host.close() }
@@ -364,7 +449,7 @@ struct SettingsDevicesStorageRelaysViewTests {
                 safetyModel: scope.safetyModel(groupIdHex: chatId),
                 disbandModel: scope.disbandModel(groupIdHex: chatId),
                 accountDevicesModel: accountDevices,
-                isBlocked: { _ in false },
+                blockedUsersModel: scope.blockedUsers,
                 onOpenSharedMediaLibrary: {},
                 onOpenSharedMediaViewer: { _ in }
             )
@@ -406,8 +491,8 @@ struct SettingsDevicesStorageRelaysViewTests {
             DrawnText.contains("Missing older chats?", in: $0)
         }) {
             #expect(DrawnText.contains("updates White Noise", in: sidebarDrawing))
-            #expect(DrawnText.contains("Got It", in: sidebarDrawing))
-            #expect(DrawnText.contains("Devices", in: sidebarDrawing))
+            // Dismissal is the × in the notice's corner, which draws no text.
+            #expect(DrawnText.contains("Open Devices", in: sidebarDrawing))
         } else {
             let text = sidebarHost.snapshot().map { DrawnText.recognized(in: $0) } ?? "<no snapshot>"
             Issue.record("Expected untruncated PostLinkChatsNoticeBanner in ChatListDrawerView; saw: \(text)")
@@ -554,7 +639,7 @@ struct SettingsDevicesStorageRelaysViewTests {
         await model.load()
 
         let host = HostedViewWindow(
-            ManageStorageLargestAttachmentsView(model: model, nicknames: .none) {}
+            ManageStorageLargestAttachmentsView(model: model, nicknames: .none)
                 .environment(WorkspaceState.preview())
                 .frame(width: 760, height: 520),
             size: CGSize(width: 760, height: 520)
@@ -607,7 +692,8 @@ struct SettingsDevicesStorageRelaysViewTests {
 
         let sheetSize = Self.hostedSize(AddRelaySheet(model: model))
         #expect(sheetSize.width >= 440)
-        #expect(sheetSize.height >= 360)
+        // Title, the URL field with its helper, and the footer: no longer the Use For group.
+        #expect(sheetSize.height >= 140)
     }
 
     @Test func developerModeKeyPackagesQuarantinedGroupsAndAIAgentsRenderCleanly() async {

@@ -2,24 +2,26 @@
 //  ProfileSettingsView.swift
 //  whitenoise-mac
 //
-//  The Profile page: native grouped form preserving identity, privacy explanation, editable
-//  fields, inline validation, and Save/Cancel actions (S04, G01, C10).
+//  The Profile page: native grouped form preserving identity, editable fields, inline
+//  validation, the privacy explanation under them, and Save/Cancel actions (S04, G01, C10).
 //
 
 import SwiftUI
 
 struct ProfileSettingsView: View {
     @Environment(WorkspaceState.self) private var workspace
+    @State private var privacyDisclosure = ProfilePrivacyDisclosure()
 
     var body: some View {
         @Bindable var workspace = workspace
 
-        SettingsScaffold(
-            title: L10n.string("Profile"),
-            subtitle: L10n.string("Publish the profile other people see for this identity.")
-        ) {
+        SettingsScaffold(title: L10n.string("Profile")) {
             if let account = workspace.activeAccount {
-                SettingsSection {
+                // A header-only section, so the avatar and its photo menu sit on the window
+                // background rather than in a card of their own, and scroll with the form.
+                Section {
+                    EmptyView()
+                } header: {
                     ProfileIdentityHeaderView(
                         account: account,
                         displayName: profilePreviewName(fallback: account)
@@ -27,36 +29,36 @@ struct ProfileSettingsView: View {
                 }
             }
 
-            SettingsSection {
-                ProfilePrivacyNote(showsContainer: false)
-            }
-
-            SettingsSection {
-                TextField(
-                    L10n.string("Name"),
-                    text: $workspace.profileDraft.displayName,
-                    prompt: Text(L10n.string("Enter your name"))
-                )
-                .disabled(!workspace.isProfileFormEnabled)
-                .accessibilityIdentifier("settings.profile.name")
+            Section {
+                // The label beside an unlabeled field: a grouped form right-aligns a labeled
+                // `TextField`'s text whatever its alignment says, and these read as text boxes.
+                LabeledContent(L10n.string("Name")) {
+                    TextField(
+                        L10n.string("Name"),
+                        text: $workspace.profileDraft.displayName,
+                        prompt: Text(L10n.string("Enter your name"))
+                    )
+                    .labelsHidden()
+                    .wnRoundedField()
+                    .multilineTextAlignment(.leading)
+                    .disabled(!workspace.isProfileFormEnabled)
+                    .accessibilityIdentifier("settings.profile.name")
+                }
 
                 ProfileNostrAddressField()
 
-                TextField(
-                    L10n.string("About"),
-                    text: $workspace.profileDraft.about,
-                    prompt: Text(L10n.string("Introduce yourself")),
-                    axis: .vertical
-                )
-                .lineLimit(OnboardingLayout.aboutFieldLineLimit...6)
-                .disabled(!workspace.isProfileFormEnabled)
-                .accessibilityIdentifier("settings.profile.about")
+                ProfileAboutField(text: $workspace.profileDraft.about, isEnabled: workspace.isProfileFormEnabled)
             }
 
-            if workspace.hasUnsavedProfileEdits || workspace.isLoadingSettings {
-                SettingsSection {
-                    ProfileEditingActions()
-                }
+            // What publishing means, in a card of its own under the fields it is about, then Save
+            // and Cancel, shown once there is an edit to keep or discard, or while the published
+            // profile is still loading. They stay last on the page, under the note, as before.
+            SettingsSection(
+                showsFooterActions: workspace.hasUnsavedProfileEdits || workspace.isLoadingSettings
+            ) {
+                ProfilePrivacyNoteContent(disclosure: $privacyDisclosure, showsContainer: false)
+            } footerActions: {
+                ProfileEditingActions()
             }
         }
         .sheet(isPresented: $workspace.isProfileImagePickerPresented) {
@@ -73,6 +75,37 @@ struct ProfileSettingsView: View {
     }
 }
 
+/// About, a paragraph rather than a value: its label above and the text below it, leading-aligned
+/// across the row, so a wrapped biography reads as prose being edited instead of a value pushed to
+/// the row's trailing edge. Same draft and Save as the fields above it.
+struct ProfileAboutField: View {
+    @Binding var text: String
+    let isEnabled: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L10n.string("About"))
+                .accessibilityHidden(true)
+
+            TextField(
+                L10n.string("About"),
+                text: $text,
+                prompt: Text(L10n.string("Introduce yourself")),
+                axis: .vertical
+            )
+            .labelsHidden()
+            .multilineTextAlignment(.leading)
+            // A text box: three lines at rest, growing to six, then scrolling. No resize handle.
+            .lineLimit(3...6)
+            // Apple's rounded field, growing with its lines (C15).
+            .wnRoundedField()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .disabled(!isEnabled)
+            .accessibilityIdentifier("settings.profile.about")
+        }
+    }
+}
+
 /// The address field and its verification seal / inline validation feedback.
 struct ProfileNostrAddressField: View {
     @Environment(WorkspaceState.self) private var workspace
@@ -81,18 +114,33 @@ struct ProfileNostrAddressField: View {
         @Bindable var workspace = workspace
 
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                TextField(
-                    L10n.string("Verified Nostr Address"),
-                    text: $workspace.profileDraft.nip05,
-                    prompt: Text(L10n.string("name@example.com"))
-                )
-                .autocorrectionDisabled()
-                .disabled(!workspace.isProfileFormEnabled)
-                .accessibilityValue(Text(accessibilityValue))
-                .accessibilityIdentifier("settings.profile.nostr-address")
+            LabeledContent(L10n.string("Nostr address")) {
+                HStack(spacing: 8) {
+                    // "Optional" rather than an example address: an example in the value slot reads
+                    // as a saved address. The expected format is named by the validation line.
+                    // Unlabeled inside the row, so its text stays leading (see the Name field).
+                    TextField(
+                        L10n.string("Nostr address"),
+                        text: $workspace.profileDraft.nip05,
+                        prompt: Text(L10n.string("Optional"))
+                    )
+                    .labelsHidden()
+                    .wnRoundedField()
+                    .multilineTextAlignment(.leading)
+                    .autocorrectionDisabled()
+                    .disabled(!workspace.isProfileFormEnabled)
+                    .accessibilityValue(Text(accessibilityValue))
+                    .accessibilityIdentifier("settings.profile.nostr-address")
 
-                VerifiedNostrAddressSeal(verification: workspace.profileNostrAddressSeal)
+                    if isSavedAddressUnverified {
+                        Text(L10n.string("Not verified"))
+                            .foregroundStyle(WNColor.backgroundContentSecondary)
+                            .fixedSize()
+                            .accessibilityHidden(true)
+                    } else {
+                        VerifiedNostrAddressSeal(verification: workspace.profileNostrAddressSeal)
+                    }
+                }
             }
 
             if let validationMessage {
@@ -102,6 +150,18 @@ struct ProfileNostrAddressField: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    /// The published address failed its check. A draft that differs from it is also
+    /// `.unverified` (nothing has checked it yet), so the status is shown only while the field
+    /// still holds the saved address.
+    private var isSavedAddressUnverified: Bool {
+        guard workspace.profileNostrAddressSeal == .unverified,
+            let published = workspace.publishedProfile
+        else { return false }
+        let draft = workspace.profileDraft.nip05.trimmingCharacters(in: .whitespacesAndNewlines)
+        let stored = published.nip05.trimmingCharacters(in: .whitespacesAndNewlines)
+        return draft.caseInsensitiveCompare(stored) == .orderedSame
     }
 
     private var validationMessage: String? {
@@ -119,6 +179,7 @@ struct ProfileNostrAddressField: View {
         case .verified:
             return "\(address), \(L10n.string("Verified"))"
         case .unverified:
+            guard isSavedAddressUnverified else { return address }
             return "\(address), \(L10n.string("Not verified"))"
         }
     }
@@ -155,7 +216,6 @@ private struct VerifiedNostrAddressSealContent: View {
     }
 }
 
-/// Trailing-aligned Cancel and Save actions shown once the draft differs from what is published.
 struct ProfileEditingActions: View {
     @Environment(WorkspaceState.self) private var workspace
 
@@ -164,13 +224,11 @@ struct ProfileEditingActions: View {
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack {
             if workspace.isLoadingSettings {
                 ProgressView()
                     .controlSize(.small)
             }
-
-            Spacer(minLength: 0)
 
             if workspace.hasUnsavedProfileEdits {
                 Button(L10n.string("Cancel")) {
@@ -190,7 +248,7 @@ struct ProfileEditingActions: View {
                         }
                         Text(
                             workspace.isSavingProfile
-                                ? L10n.string("Saving...") : L10n.string("Save")
+                                ? L10n.string("Saving…") : L10n.string("Save")
                         )
                     }
                 }
@@ -202,7 +260,8 @@ struct ProfileEditingActions: View {
     }
 }
 
-/// The top of the profile form: avatar and the native photo source control.
+/// The top of the profile form: avatar and the native photo source control, drawn as a section
+/// header so no card surrounds it.
 struct ProfileIdentityHeaderView: View {
     @Environment(WorkspaceState.self) private var workspace
     let account: AccountItem
@@ -226,12 +285,14 @@ struct ProfileIdentityHeaderView: View {
 
             ProfileImageSourceMenu(
                 destination: .activeAccount,
-                appearance: .pushButton,
                 isEnabled: workspace.isProfileFormEnabled && !workspace.isUploadingProfileImage
             ) {
-                Text(L10n.string(hasPhoto ? "Change photo" : "Add photo"))
+                Text(L10n.string(hasPhoto ? "Change Photo" : "Add Photo"))
             }
+            // A Settings text button (M-4): the regular neutral capsule, visible at rest. The crop
+            // sheet it presents sets its own footer capsules.
             .wnSecondaryButtonStyle()
+            .wnSettingsRowButton()
             .accessibilityIdentifier("settings.profile.photo")
 
             if workspace.isUploadingProfileImage {
@@ -241,7 +302,22 @@ struct ProfileIdentityHeaderView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 6)
+        // A form header sets its own case, weight and colour; the menu and its label keep the
+        // regular control voice.
+        .textCase(nil)
+        .font(.body)
+        .fontWeight(.regular)
+        .foregroundStyle(.primary)
     }
+}
+
+#Preview("About field") {
+    @Previewable @State var about = "Building private messaging for everyone."
+    Form {
+        ProfileAboutField(text: $about, isEnabled: true)
+    }
+    .formStyle(.grouped)
+    .frame(width: 520)
 }
 
 #Preview("Profile settings") {

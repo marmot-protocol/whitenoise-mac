@@ -4,6 +4,7 @@
 //
 
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import whitenoise_mac
@@ -20,7 +21,7 @@ struct WebImageSearchViewModelTests {
         let model = WebImageSearchViewModel(client: client)
 
         model.query = "   "
-        await model.search()
+        await model.search()?.value
 
         #expect(await client.requests.isEmpty)
         #expect(model.phase == .idle)
@@ -32,7 +33,9 @@ struct WebImageSearchViewModelTests {
         let model = WebImageSearchViewModel(client: client)
 
         model.query = "  marmot  "
-        await model.search()
+        let submitted = model.search()
+        model.query = "private draft"
+        await submitted?.value
 
         #expect(await client.requests == [.init(query: "marmot", page: 1)])
         #expect(model.results.map(\.id) == ["a", "b"])
@@ -48,7 +51,7 @@ struct WebImageSearchViewModelTests {
         #expect(!model.hasAnsweredCurrentQuery)
 
         model.query = "marmot"
-        await model.search()
+        await model.search()?.value
 
         #expect(model.results.isEmpty)
         #expect(model.hasAnsweredCurrentQuery)
@@ -63,13 +66,50 @@ struct WebImageSearchViewModelTests {
         let model = WebImageSearchViewModel(client: FakeGroupImageSearchClient(results: [Self.result("a")]))
 
         model.query = "marmot"
-        await model.search()
+        await model.search()?.value
         model.query = ""
-        await model.search()
+        await model.search()?.value
 
         #expect(model.results.isEmpty)
         #expect(model.answeredQuery == nil)
         #expect(model.phase == .idle)
+    }
+
+    @Test func clearingTheSearchFieldCancelsItsRequestAndKeepsTheHeldPicture() async throws {
+        let client = GatedImageSearchClient()
+        let model = WebImageSearchViewModel(client: client)
+        model.query = "mountain"
+        let initial = model.search()
+        await client.waitForRequests(1)
+        await client.answer(query: "mountain", with: [Self.result("selected")])
+        await initial?.value
+        let held = try #require(model.results.first)
+        model.select(held)
+
+        model.query = "marmot"
+        let search = model.search()
+        await client.waitForRequests(2)
+        var isShowingSearch = false
+        let sheet = WebImageSearchSheet(model: model, onCancel: {}, onNext: { _ in }) {
+            EmptyView()
+        } sources: {
+            EmptyView()
+        }
+        .onAppear { isShowingSearch = true }
+        let host = HostedViewWindow(sheet, size: CGSize(width: 620, height: 600))
+        defer { host.close() }
+        #expect(await host.settle { isShowingSearch })
+
+        model.query = ""
+        #expect(await host.settle { model.phase == .idle })
+        await client.answer(query: "marmot", with: [Self.result("late")])
+        await search?.value
+
+        #expect(model.results.isEmpty)
+        #expect(model.phase == .idle)
+        #expect(model.answeredQuery == nil)
+        #expect(model.selection == held)
+        #expect(await client.requestCount == 2)
     }
 
     /// Last request wins: a slow earlier search that resolves after a newer one must not replace
@@ -79,17 +119,17 @@ struct WebImageSearchViewModelTests {
         let model = WebImageSearchViewModel(client: client)
 
         model.query = "slow"
-        let slow = Task { await model.search() }
+        let slow = model.search()
         await client.waitForRequests(1)
 
         model.query = "fast"
-        let fast = Task { await model.search() }
+        let fast = model.search()
         await client.waitForRequests(2)
 
         await client.answer(query: "fast", with: [Self.result("fast-1")])
-        await fast.value
+        await fast?.value
         await client.answer(query: "slow", with: [Self.result("slow-1")])
-        await slow.value
+        await slow?.value
 
         #expect(model.results.map(\.id) == ["fast-1"])
         #expect(model.answeredQuery == "fast")
@@ -106,9 +146,10 @@ struct WebImageSearchViewModelTests {
         let model = WebImageSearchViewModel(client: client)
 
         model.query = "marmot"
-        await model.search()
+        await model.search()?.value
         #expect(model.hasMorePages)
 
+        model.query = "private draft"
         await model.loadNextPage()
 
         #expect(model.results.map(\.id) == ["a", "b", "c"])
@@ -133,7 +174,7 @@ struct WebImageSearchViewModelTests {
             ]))
 
         model.query = "marmot"
-        await model.search()
+        await model.search()?.value
         await model.loadNextPage()
 
         #expect(model.results.map(\.id) == ["a", "b", "c"])
@@ -154,10 +195,10 @@ struct WebImageSearchViewModelTests {
         let model = WebImageSearchViewModel(client: client)
 
         model.query = "marmot"
-        await model.search()
+        await model.search()?.value
         await model.loadNextPage()
         model.query = "alpine"
-        await model.search()
+        await model.search()?.value
 
         #expect(model.results.map(\.id) == ["a"])
         #expect(model.hasMorePages)
@@ -173,7 +214,7 @@ struct WebImageSearchViewModelTests {
         let model = WebImageSearchViewModel(client: client)
 
         model.query = "marmot"
-        await model.search()
+        await model.search()?.value
 
         guard case .failed(let message) = model.phase else {
             Issue.record("expected a failed phase, got \(model.phase)")
@@ -183,10 +224,12 @@ struct WebImageSearchViewModelTests {
         #expect(!model.hasAnsweredCurrentQuery)
         #expect(model.results.isEmpty)
 
+        model.query = "private draft"
         await model.retry()
 
         #expect(model.phase == .loaded)
         #expect(model.results.map(\.id) == ["a"])
+        #expect(await client.requests == [.init(query: "marmot", page: 1), .init(query: "marmot", page: 1)])
     }
 
     /// A later page failing keeps everything already shown, and its retry asks for that page again.
@@ -198,7 +241,7 @@ struct WebImageSearchViewModelTests {
         let model = WebImageSearchViewModel(client: client)
 
         model.query = "marmot"
-        await model.search()
+        await model.search()?.value
         await model.loadNextPage()
 
         #expect(model.pagingError != nil)
@@ -206,6 +249,7 @@ struct WebImageSearchViewModelTests {
         #expect(model.results.map(\.id) == ["a"])
         #expect(!model.isLoadingMorePages)
 
+        model.query = "private draft"
         await model.retry()
 
         #expect(model.pagingError == nil)
@@ -223,12 +267,12 @@ struct WebImageSearchViewModelTests {
         let model = WebImageSearchViewModel(client: client)
 
         model.query = "marmot"
-        let search = Task { await model.search() }
+        let search = model.search()
         await client.waitForRequests(1)
 
         model.cancel()
         await client.answer(query: "marmot", with: [Self.result("a")])
-        await search.value
+        await search?.value
 
         #expect(model.results.isEmpty)
         #expect(model.phase == .idle)
@@ -260,7 +304,7 @@ struct WebImageSearchViewModelTests {
 
         model.select(held)
         model.query = "marmot"
-        await model.search()
+        await model.search()?.value
 
         #expect(model.selection == held)
     }
@@ -271,7 +315,7 @@ struct WebImageSearchViewModelTests {
         let row = WebImageSearchViewModel.columnCount
 
         model.query = "marmot"
-        await model.search()
+        await model.search()?.value
 
         // Nothing held: any arrow lands on the first result.
         #expect(model.moveSelection(by: 1))
@@ -323,7 +367,7 @@ struct WebImageSearchViewModelTests {
 /// made to resolve in the opposite order to the one they were issued in.
 private actor GatedImageSearchClient: GroupImageSearchClient {
     private var pending: [(query: String, continuation: CheckedContinuation<GroupImageSearchPage, Never>)] = []
-    private var requestCount = 0
+    private(set) var requestCount = 0
     private var requestWaiters: [(count: Int, continuation: CheckedContinuation<Void, Never>)] = []
 
     func searchImages(query: String, page: Int) async throws -> GroupImageSearchPage {

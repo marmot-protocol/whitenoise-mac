@@ -75,6 +75,7 @@ final class ComposerDictationController {
         var session: DictationSession?
         var stopRequestedWhileStarting = false
         var onFinish: ((DictationResult) -> Void)?
+        var restoreDraft: (() -> Void)?
     }
 
     @ObservationIgnored private let engine: DictationEngine
@@ -100,10 +101,14 @@ final class ComposerDictationController {
 
     /// Starts listening. `onFinish` receives the recognized text once the person stops (or the
     /// duration limit does); nothing is delivered for a cancelled run or a failed start.
-    func begin(localeIdentifiers: [String], onFinish: @escaping (DictationResult) -> Void) {
+    func begin(
+        localeIdentifiers: [String], restoreDraft: (() -> Void)? = nil,
+        onFinish: @escaping (DictationResult) -> Void
+    ) {
         guard state == .idle else { return }
         let attempt = Attempt()
         attempt.onFinish = onFinish
+        attempt.restoreDraft = restoreDraft
         current = attempt
         state = .starting
         transcript = DictationTranscript()
@@ -159,9 +164,10 @@ final class ComposerDictationController {
     }
 
     /// Discards the run, including one whose last words are still settling.
-    func cancel() {
-        guard state.isActive else { return }
+    func cancel(restoringDraft: Bool = false) {
+        guard let attempt = current else { return }
         reset()
+        if restoringDraft { attempt.restoreDraft?() }
     }
 
     func dismissNotice() {

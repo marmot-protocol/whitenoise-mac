@@ -84,7 +84,11 @@
         func nextAttachmentTransferSnapshot(subscription: AttachmentTransferSubscription) async throws
             -> AttachmentTransferSnapshotFfi?
         {
-            try await subscription.next()
+            let snapshot = try await subscription.next()
+            if snapshot?.items.contains(where: { $0.state == .ready }) == true {
+                await attachmentReadyGate.passIfArmed()
+            }
+            return snapshot
         }
         func cancelAttachmentTransfers(subscription: AttachmentTransferSubscription) {
             attachmentTransferCancellationCount += 1
@@ -116,6 +120,7 @@
         func readAttachmentAsset(accountRef: String, reference: String, offset: UInt64, limit: UInt32) async throws
             -> AttachmentLocalBytesFfi
         {
+            await attachmentAssetReadHook?(reference)
             guard let bytes = attachmentBytesByReference[reference], offset <= UInt64(bytes.count) else {
                 return AttachmentLocalBytesFfi(available: false, bytes: Data())
             }

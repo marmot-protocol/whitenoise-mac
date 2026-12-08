@@ -1,3 +1,5 @@
+import AVFoundation
+import AppKit
 import MarmotKit
 import SwiftUI
 
@@ -7,13 +9,18 @@ import SwiftUI
 /// to stay crisp. 1.5 keeps the common 4:3/3:2 photo ratios sharp while decoding
 /// ~44% fewer pixels than the previous 2× factor, which also lets ~2× more tiles
 /// fit in the cost-bounded decoded-image cache.
-private let mediaThumbnailOversample: CGFloat = 1.5
+let mediaThumbnailOversample: CGFloat = 1.5
 
 struct MessageImageGalleryPresentation: Identifiable, Equatable {
     let id: String
     let message: MessageItem
+    /// The clicked video's download, held while the shell looks up its place in the library.
+    var transcriptVideo: MessageMediaDownload?
+    /// The message's photos, or for a video's Full Screen button that video alone.
     let imageAttachments: [MessageMediaAttachment]
     let initialIndex: Int
+    /// Remains playing until the shell has a viewer ready for this exact video.
+    private(set) weak var inlineVideoPlayer: AVPlayer?
 
     init?(message: MessageItem, initialAttachment: MessageMediaAttachment) {
         let imageAttachments = message.contentMediaAttachments.filter { $0.kind == .image }
@@ -22,6 +29,16 @@ struct MessageImageGalleryPresentation: Identifiable, Equatable {
         self.message = message
         self.imageAttachments = imageAttachments
         self.initialIndex = imageAttachments.firstIndex(of: initialAttachment) ?? 0
+    }
+
+    /// A video's Full Screen button: the viewer opened on that video alone. The shell routes it
+    /// like a photo, so the chat's shared media opens positioned on the video.
+    init(message: MessageItem, video: MessageMediaAttachment, inlineVideoPlayer: AVPlayer? = nil) {
+        self.inlineVideoPlayer = inlineVideoPlayer
+        self.id = "\(message.id)-video-\(video.id)"
+        self.message = message
+        self.imageAttachments = [video]
+        self.initialIndex = 0
     }
 }
 
@@ -34,105 +51,94 @@ enum MessageVisualMediaTileTapAction: Equatable {
 enum MessageVisualMediaTileInteraction {
     static func tapAction(
         downloadState: MediaDownloadState,
-        attachmentKind: MessageMediaKind
+        attachmentKind: MessageMediaKind,
+        hasOverflowImage: Bool = false
     ) -> MessageVisualMediaTileTapAction {
+        if hasOverflowImage { return .openImageGallery }
         if case .failed = downloadState { return .retryDownload }
         return attachmentKind == .image ? .openImageGallery : .none
     }
 
-    static func accessibilityLabel(for action: MessageVisualMediaTileTapAction) -> String? {
+    static func accessibilityLabel(for action: MessageVisualMediaTileTapAction, isGIF: Bool = false) -> String? {
         switch action {
         case .retryDownload:
             return L10n.string("Retry download")
         case .openImageGallery:
-            return L10n.string("Open image")
+            return isGIF ? L10n.string("Open GIF") : L10n.string("Open image")
         case .none:
             return nil
         }
     }
 }
 
+/// A message's photos and videos as one album inside its bubble: the iOS gallery frames at the
+/// Mac's width, 2 pt seams, and one 12 pt clip concentric with the bubble (M-197).
 struct MessageVisualMediaGrid: View {
     @Environment(WorkspaceState.self) private var workspace
     let message: MessageItem
     let attachments: [MessageMediaAttachment]
     let isOutgoing: Bool
     let onOpenImageGallery: (MessageImageGalleryPresentation) -> Void
-    /// A standalone grid's own rounding; a bubble wrapping the grid passes its concentric radius.
-    var cornerRadius: CGFloat = 10
 
-    /// The grid's fixed width; a reply bubble that embeds the grid takes it as its content width.
+    /// The widest an album draws; a bubble holding media takes it as its content width.
     static let width: CGFloat = 360
 
-    private let maxWidth = Self.width
-    private let spacing: CGFloat = 3
-
-    private var visibleAttachments: [MessageMediaAttachment] {
-        Array(attachments.prefix(MessageMediaGridPresentation.visibleCount(totalCount: attachments.count)))
-    }
-
-    private var hiddenCount: Int {
-        MessageMediaGridPresentation.hiddenCount(totalCount: attachments.count)
-    }
-
-    private var gridHeight: CGFloat {
-        MessageMediaGridPresentation.gridHeight(totalCount: attachments.count, maxWidth: maxWidth, spacing: spacing)
-    }
-
-    private var rows: [MediaGridRow] {
-        let visible = visibleAttachments
-        return MessageMediaGridPresentation.rowRanges(totalCount: attachments.count)
-            .enumerated()
-            .compactMap { index, range in
-                guard !range.isEmpty, range.upperBound <= visible.count else { return nil }
-                return MediaGridRow(
-                    id: index,
-                    side: MessageMediaGridPresentation.tileSide(
-                        rowCount: range.count,
-                        maxWidth: maxWidth,
-                        spacing: spacing
-                    ),
-                    attachments: Array(visible[range])
-                )
-            }
+    static func layout(for attachments: [MessageMediaAttachment]) -> MessageMediaGridLayout {
+        MessageMediaGridPresentation.layout(
+            totalCount: attachments.count, width: width, singleItemDim: attachments.first?.reference.dim)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: spacing) {
-            ForEach(rows) { row in
-                HStack(spacing: spacing) {
-                    ForEach(row.attachments) { attachment in
-                        tile(for: attachment, side: row.side)
-                    }
-                }
+        let layout = Self.layout(for: attachments)
+        let visible = Array(attachments.prefix(layout.frames.count))
+        // The "+N" tile opens the album at the first hidden photo when it is a video itself, so
+        // the count never promises photos its click cannot reach.
+        let firstHiddenImage = attachments.dropFirst(visible.count).first { $0.kind == .image }
+        ZStack(alignment: .topLeading) {
+            ForEach(Array(visible.enumerated()), id: \.element.id) { index, attachment in
+                let frame = layout.frames[index]
+                MessageVisualMediaTile(
+                    downloadState: workspace.mediaDownloadStateStore(for: message, attachment: attachment),
+                    message: message,
+                    attachment: attachment,
+                    isOutgoing: isOutgoing,
+                    size: frame.size,
+                    hiddenCount: index == visible.count - 1 ? layout.overflowCount : 0,
+                    overflowImage: index == visible.count - 1 ? firstHiddenImage : nil,
+                    onOpenImageGallery: onOpenImageGallery
+                )
+                .position(x: frame.midX, y: frame.midY)
             }
         }
-        .frame(width: maxWidth, height: gridHeight, alignment: .topLeading)
-        .clipShape(.rect(cornerRadius: cornerRadius, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .strokeBorder(WNColor.borderTertiary, lineWidth: 1)
-        }
+        .frame(width: layout.size.width, height: layout.size.height, alignment: .topLeading)
+        .clipShape(.rect(cornerRadius: MessageReplyMediaLayout.innerCornerRadius, style: .continuous))
     }
+}
 
-    private func tile(for attachment: MessageMediaAttachment, side: CGFloat) -> some View {
-        let isLastVisible = attachment.id == visibleAttachments.last?.id
-        return MessageVisualMediaTile(
+/// An animated GIF attachment: its own tile under the album rather than one of its cells, as on
+/// iOS (`tile(item, size: CGSize(width: maxWidth, height: 188))` at 256 pt, so 360 × 264 here).
+/// It opens in the viewer like any image.
+struct MessageGIFAttachmentTile: View {
+    @Environment(WorkspaceState.self) private var workspace
+    let message: MessageItem
+    let attachment: MessageMediaAttachment
+    let isOutgoing: Bool
+    let onOpenImageGallery: (MessageImageGalleryPresentation) -> Void
+
+    static let size = CGSize(width: MessageVisualMediaGrid.width, height: 264)
+
+    var body: some View {
+        MessageVisualMediaTile(
             downloadState: workspace.mediaDownloadStateStore(for: message, attachment: attachment),
             message: message,
             attachment: attachment,
             isOutgoing: isOutgoing,
-            sideLength: side,
-            hiddenCount: isLastVisible ? hiddenCount : 0,
+            size: Self.size,
+            hiddenCount: 0,
             onOpenImageGallery: onOpenImageGallery
         )
+        .clipShape(.rect(cornerRadius: MessageReplyMediaLayout.innerCornerRadius, style: .continuous))
     }
-}
-
-private struct MediaGridRow: Identifiable {
-    let id: Int
-    let side: CGFloat
-    let attachments: [MessageMediaAttachment]
 }
 
 struct MessageVisualMediaTile: View {
@@ -142,18 +148,17 @@ struct MessageVisualMediaTile: View {
     let message: MessageItem
     let attachment: MessageMediaAttachment
     let isOutgoing: Bool
-    let sideLength: CGFloat
+    let size: CGSize
     let hiddenCount: Int
+    /// On the "+N" tile, the first photo it hides: where the album opens when this tile is a video.
+    var overflowImage: MessageMediaAttachment? = nil
     let onOpenImageGallery: (MessageImageGalleryPresentation) -> Void
 
     /// Only a GIF reads this: an off-screen tile stops animating.
     @State private var isVisible = false
 
     var body: some View {
-        let tapAction = MessageVisualMediaTileInteraction.tapAction(
-            downloadState: downloadState.state,
-            attachmentKind: attachment.kind
-        )
+        let tapAction = self.tapAction
         Group {
             if tapAction == .none {
                 tileBody
@@ -162,9 +167,21 @@ struct MessageVisualMediaTile: View {
                     tileBody
                 }
                 .buttonStyle(.plain)
+                .pointerStyle(.link)
                 .accessibilityLabel(
-                    MessageVisualMediaTileInteraction.accessibilityLabel(for: tapAction) ?? ""
+                    MessageVisualMediaTileInteraction.accessibilityLabel(
+                        for: tapAction, isGIF: AttachmentGIF.isGIF(mediaType: attachment.mediaType)) ?? ""
                 )
+                .accessibilityValue(hiddenCount > 0 ? Text(verbatim: "+\(hiddenCount)") : Text(verbatim: ""))
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if attachment.kind == .video, overflowImage != nil, case .failed = downloadState.state {
+                Button(L10n.string("Retry"), systemImage: "arrow.clockwise") {
+                    Task { await workspace.loadMediaAttachment(attachment, for: message) }
+                }
+                .wnSecondaryButtonStyle()
+                .padding(4)
             }
         }
         .accessibilityIdentifier("message.media.visualTile.\(attachment.id)")
@@ -173,26 +190,36 @@ struct MessageVisualMediaTile: View {
 
     private var tileBody: some View {
         ZStack {
-            MessageVisualMediaTileContent(
-                downloadState: downloadState.state,
-                attachment: attachment,
-                isOutgoing: isOutgoing,
-                sideLength: sideLength,
-                displayScale: displayScale,
-                isVisible: isVisible
-            )
+            if overflowImage != nil, case .failed = downloadState.state {
+                WNColor.backgroundTertiary
+            } else {
+                content
+            }
 
-            if hiddenCount > 0 {
+            if hiddenCount > 0 && tapAction == .openImageGallery {
                 // Chrome over media: `overlayTertiary` is the palette's scrim, and content on it
                 // takes `fillContentQuaternary` — white in both appearances, because the scrim is
-                // dark in both.
+                // dark in both. iOS's 22 pt medium count, which is the Mac's `.title`.
                 WNColor.overlayTertiary
                 Text(verbatim: "+\(hiddenCount)")
-                    .font(.title3.weight(.bold))
+                    .font(.title.weight(.medium))
                     .foregroundStyle(WNColor.fillContentQuaternary)
+            } else if hiddenCount > 0 {
+                // Keep the count clear of the tile’s playback or retry control.
+                Text(verbatim: "+\(hiddenCount)")
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(WNColor.fillContentQuaternary)
+                    .padding(.horizontal, 5)
+                    .background(WNColor.overlayTertiary, in: .capsule)
+                    .padding(4)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .allowsHitTesting(false)
+            } else if showsGIFBadge {
+                MessageGIFBadge()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             }
         }
-        .frame(width: sideLength, height: sideLength)
+        .frame(width: size.width, height: size.height)
         .contentShape(Rectangle())
         .clipped()
         .autoDownloadMediaAttachment(
@@ -202,49 +229,63 @@ struct MessageVisualMediaTile: View {
         )
     }
 
-    private func performPrimaryAction() {
-        switch MessageVisualMediaTileInteraction.tapAction(
+    /// iOS labels a GIF once it has loaded, never over its placeholder.
+    private var showsGIFBadge: Bool {
+        guard AttachmentGIF.isGIF(mediaType: attachment.mediaType), case .loaded = downloadState.state else {
+            return false
+        }
+        return true
+    }
+
+    private var tapAction: MessageVisualMediaTileTapAction {
+        MessageVisualMediaTileInteraction.tapAction(
             downloadState: downloadState.state,
-            attachmentKind: attachment.kind
-        ) {
+            attachmentKind: attachment.kind, hasOverflowImage: overflowImage != nil
+        )
+    }
+
+    /// Full Screen on a video. Nil while MDK holds no slot for it (an own send still going out):
+    /// the viewer pages through the chat's shared media and would not find it there.
+    private var openVideoViewer: ((AVPlayer?) -> Void)? {
+        guard attachment.localTarget(in: message) != nil else { return nil }
+        let message = message
+        let attachment = attachment
+        let open = onOpenImageGallery
+        return { open(MessageImageGalleryPresentation(message: message, video: attachment, inlineVideoPlayer: $0)) }
+    }
+
+    private func performPrimaryAction() {
+        switch tapAction {
         case .retryDownload:
             Task { await workspace.loadMediaAttachment(attachment, for: message) }
         case .openImageGallery:
-            if let gallery = MessageImageGalleryPresentation(
-                message: message,
-                initialAttachment: attachment
-            ) {
+            let initial: MessageMediaAttachment
+            if let overflowImage, case .failed = downloadState.state {
+                initial = overflowImage
+            } else {
+                initial = attachment.kind == .image ? attachment : (overflowImage ?? attachment)
+            }
+            if let gallery = MessageImageGalleryPresentation(message: message, initialAttachment: initial) {
                 onOpenImageGallery(gallery)
             }
         case .none:
             break
         }
     }
-}
 
-private struct MessageVisualMediaTileContent: View {
-    let downloadState: MediaDownloadState
-    let attachment: MessageMediaAttachment
-    let isOutgoing: Bool
-    let sideLength: CGFloat
-    let displayScale: CGFloat
-    let isVisible: Bool
-
-    var body: some View {
-        switch downloadState {
+    @ViewBuilder
+    private var content: some View {
+        switch downloadState.state {
         case .idle, .loading:
-            MessageVisualMediaPlaceholder(
-                systemImage: attachment.kind == .video ? "play.rectangle" : "photo",
-                isLoading: true
-            )
+            placeholder(systemImage: attachment.kind == .video ? "play.rectangle" : "photo", isLoading: true)
         case .failed:
-            MessageVisualMediaPlaceholder(systemImage: "arrow.clockwise", isLoading: false)
+            MessageMediaDownloadFailedPlaceholder(isVideo: attachment.kind == .video)
         case .loaded(let download):
             switch attachment.kind {
             case .image:
                 DownsampledDataImage(
                     payload: download.payload,
-                    maxPixelSize: sideLength * max(1, displayScale) * mediaThumbnailOversample
+                    maxPixelSize: max(size.width, size.height) * max(1, displayScale) * mediaThumbnailOversample
                 ) { image in
                     AttachmentGIFPlayback(
                         contentID: download.payload.id,
@@ -254,32 +295,34 @@ private struct MessageVisualMediaTileContent: View {
                         (frame ?? image)
                             .resizable()
                             .scaledToFill()
-                            .frame(width: sideLength, height: sideLength)
+                            .frame(width: size.width, height: size.height)
                             .clipped()
                             .accessibilityLabel(attachment.fileName)
                     }
                 } placeholder: {
-                    MessageVisualMediaPlaceholder(systemImage: "photo", isLoading: false)
+                    placeholder(systemImage: "photo", isLoading: false)
                 }
             case .video:
-                MessageVideoAttachmentPlayer(
-                    download: download,
-                    attachment: attachment,
-                    isOutgoing: isOutgoing,
-                    sideLength: sideLength
-                )
+                if overflowImage != nil {
+                    MessageVideoPoster(download: download, attachment: attachment, size: size)
+                        .id(download.payload.id)
+                } else {
+                    MessageVideoAttachmentPlayer(
+                        download: download,
+                        attachment: attachment,
+                        isOutgoing: isOutgoing,
+                        size: size,
+                        onOpenViewer: openVideoViewer
+                    )
+                }
             case .audio, .file:
-                MessageVisualMediaPlaceholder(systemImage: attachment.kind.systemImageName, isLoading: false)
+                placeholder(systemImage: attachment.kind.systemImageName, isLoading: false)
             }
         }
     }
-}
 
-private struct MessageVisualMediaPlaceholder: View {
-    let systemImage: String
-    let isLoading: Bool
-
-    var body: some View {
+    /// A spinner while loading and the media glyph when no preview is available.
+    private func placeholder(systemImage: String, isLoading: Bool) -> some View {
         ZStack {
             WNColor.backgroundTertiary
             if isLoading {
@@ -287,11 +330,93 @@ private struct MessageVisualMediaPlaceholder: View {
                     .controlSize(.small)
             } else {
                 Image(systemName: systemImage)
-                    .font(.title2.weight(.semibold))
+                    .font(.title2)
                     .foregroundStyle(WNColor.messageReceivedSecondaryContent)
             }
         }
     }
+}
+
+/// A photo or video that would not download: what went wrong, then Retry, on the tile's own
+/// placeholder fill and in its fixed frame, so the row keeps its height. The whole tile retries
+/// (`MessageVisualMediaTileTapAction.retryDownload`); the small Retry capsule says where to click
+/// without being a second target.
+struct MessageMediaDownloadFailedPlaceholder: View {
+    let isVideo: Bool
+
+    var body: some View {
+        ZStack {
+            WNColor.backgroundTertiary
+            VStack(spacing: 8) {
+                Text(isVideo ? L10n.string("Couldn't download video") : L10n.string("Couldn't download photo"))
+                    .font(.subheadline)
+                    .foregroundStyle(WNColor.messageReceivedSecondaryContent)
+                    .multilineTextAlignment(.center)
+                Label(L10n.string("Retry"), systemImage: "arrow.clockwise")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(WNColor.textPrimary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    // The page colour on the tile's tertiary fill: `fillTertiary` is transparent at rest.
+                    .background(WNColor.backgroundPrimary, in: .capsule)
+            }
+            .padding(12)
+        }
+    }
+}
+
+#Preview("Media download failed") {
+    MessageMediaDownloadFailedPlaceholder(isVideo: false)
+        .frame(width: 360, height: 240)
+        .clipShape(.rect(cornerRadius: 10))
+        .padding()
+}
+
+/// The "GIF" label at a loaded GIF's bottom-leading corner: iOS's 12 pt caption (the Mac's
+/// `.callout`), 7 × 3 pt padding, white on black at 0.6, 7 pt in from the corner.
+struct MessageGIFBadge: View {
+    var body: some View {
+        Text(verbatim: "GIF")
+            .font(.callout)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .foregroundStyle(WNColor.fillContentQuaternary)
+            .background(Color.black.opacity(0.6), in: .capsule)
+            .padding(7)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+#Preview("GIF badge") {
+    MessageGIFBadge()
+        .frame(width: 180, height: 132, alignment: .bottomLeading)
+        .background(Color.gray)
+}
+
+#Preview("GIF tile and file card glyphs") {
+    let gif = MessageMediaAttachment(
+        id: "gif",
+        reference: MediaAttachmentReferenceFfi(
+            locators: [], ciphertextSha256: "", plaintextSha256: "", nonceHex: "", fileName: "loop.gif",
+            mediaType: "image/gif", version: .v2, sourceEpoch: 0, dim: "480x352", thumbhash: nil)
+    )
+    VStack(alignment: .leading, spacing: 6) {
+        MessageGIFAttachmentTile(
+            message: MessageItem(
+                id: "preview", senderName: "Avery", body: "", sentAt: Date(), isOutgoing: false,
+                mediaAttachments: [gif]),
+            attachment: gif,
+            isOutgoing: false,
+            onOpenImageGallery: { _ in }
+        )
+        HStack {
+            MessageAttachmentTrailingGlyph(systemName: "chevron.right")
+            MessageAttachmentTrailingGlyph(systemName: "arrow.clockwise")
+        }
+    }
+    .padding()
+    .environment(WorkspaceState.preview())
 }
 
 struct MessageMediaAttachmentView: View {
@@ -325,7 +450,7 @@ struct MessageMediaAttachmentView: View {
                         )
                     } else {
                         MessageAttachmentStatusRow(
-                            systemImage: "arrow.down.circle",
+                            systemImage: fileSymbol,
                             title: attachment.fileName,
                             detail: AttachmentContentType.kindLabel(
                                 mediaType: attachment.mediaType,
@@ -347,7 +472,7 @@ struct MessageMediaAttachmentView: View {
                         }
                     } else {
                         MessageAttachmentStatusRow(
-                            systemImage: "exclamationmark.triangle",
+                            systemImage: fileSymbol,
                             title: attachment.fileName,
                             detail: L10n.string("Attachment unavailable"),
                             isOutgoing: isOutgoing,
@@ -400,7 +525,7 @@ struct MessageMediaAttachmentView: View {
                 download: download,
                 attachment: attachment,
                 isOutgoing: isOutgoing,
-                sideLength: 260
+                size: CGSize(width: 260, height: 260)
             )
         case .file:
             MessageDocumentAttachmentRow(
@@ -440,17 +565,8 @@ struct MessageMediaAttachmentView: View {
     private func mediaDetail(_ download: MessageMediaDownload) -> String {
         download.detailText(fallbackMediaType: attachment.mediaType, fallbackFileName: attachment.fileName)
     }
-}
 
-#if DEBUG
-    #Preview("Visual media placeholder") {
-        HStack(spacing: 12) {
-            MessageVisualMediaPlaceholder(systemImage: "photo", isLoading: true)
-                .frame(width: 120, height: 120)
-            MessageVisualMediaPlaceholder(systemImage: "arrow.clockwise", isLoading: false)
-                .frame(width: 120, height: 120)
-        }
-        .padding()
-        .background(WNColor.backgroundPrimary)
+    private var fileSymbol: String {
+        AttachmentFileSymbol.name(mediaType: attachment.mediaType, fileName: attachment.fileName)
     }
-#endif
+}

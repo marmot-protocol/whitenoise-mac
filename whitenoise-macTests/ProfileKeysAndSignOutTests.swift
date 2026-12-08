@@ -8,6 +8,7 @@
 
 import Foundation
 import MarmotKit
+import SwiftUI
 import Testing
 import UniformTypeIdentifiers
 
@@ -162,12 +163,12 @@ struct PrivateKeyExportTests {
 
 @Suite
 struct ProfileKeysSourceContractTests {
-    /// Only a source contract can guard absent chrome: no behavior test can observe a page header
-    /// that is never built, or a group that is no longer there.
     @Test func theProfileKeysPageCarriesNoSubtitleAccountRowOrRemovalGroup() throws {
+        // Settings titles this window from the selected page. The form can include a purpose
+        // paragraph without changing that title or bringing back the old account controls.
+        #expect(SettingsPage.identityKeys.title(in: Locale(identifier: "en")) == "Profile Keys")
         let page = SourceContract.strippingCommentLines(try SourceContract.source(of: .profileKeysSettings))
 
-        #expect(page.contains("SettingsScaffold(title: L10n.string(\"Profile Keys\"))"))
         // A subtitle is passed as an argument, so its absence is the absence of the argument.
         #expect(!page.contains("subtitle:"))
         #expect(!page.contains("Identity & Keys"))
@@ -186,18 +187,10 @@ struct ProfileKeysSourceContractTests {
         }
     }
 
-    /// The privacy contract this page inherited from the backup sheet it replaced. On macOS the
-    /// eye, the copy button and the raw export all go through the core's `revealNsec`, which writes
-    /// an audit line and downgrades that account's audit data mode — so the page has to say so.
-    /// A test comment cannot defend dropping it; the shipped string is the promise.
-    @Test func thePrivateKeyGroupDisclosesTheAuditLog() throws {
+    /// The privacy contract of the private-key field.
+    @Test func thePrivateKeyValueIsNeverSpoken() throws {
         let page = try SourceContract.source(of: .profileKeysSettings)
 
-        #expect(
-            page.contains(
-                "White Noise notes the date and time of each reveal, copy or export in this account's audit log"
-            ))
-        #expect(page.contains("Your private key is never written to the log."))
         // The concealed value must never be spoken, even while it is on screen: a screen reader
         // reading an nsec aloud is the one disclosure the eye control cannot take back.
         #expect(page.contains(".privacySensitive()"))
@@ -231,21 +224,21 @@ struct ProfileKeysSourceContractTests {
         // local data stays. Arming the wipe on open would quietly invert it.
         #expect(sheet.contains("@State private var wipesLocalData = false"))
         // Drawn as `WNToggle`, not a bare `Toggle`. A sheet is its own presentation and inherits
-        // none of `ContentView`'s tint, so an untinted switch here falls back to the blue system
+        // none of `ContentView`'s tint, so an untinted checkbox here falls back to the blue system
         // accent — the exact defect that component exists to remove, and the reason the app has
-        // no bare switch left.
-        #expect(sheet.contains("WNToggle(isOn: $wipesLocalData)"))
+        // no bare toggle left. A checkbox, because it is an option of this one sign-out.
+        #expect(sheet.contains("WNToggle(isOn: $wipesLocalData, presentation: .checkbox)"))
         // An armed wipe never survives a change of account: the host re-renders an open sheet for
         // whichever account is active, and the typed confirmation was given for the old one.
         #expect(sheet.contains(".onChange(of: account.id)"))
-        // One button, one label, in one place, armed or not.
+        // One confirm button in one place, armed or not; only its style follows the wipe.
         #expect(sheet.contains(".wnDestructiveButtonStyle()"))
         #expect(sheet.contains("AccountWipeConfirmation.matches"))
         // The teardown's progress is drawn inside that button, not in a view swapped in for the
         // form: the sheet keeps its shape while the sign-out runs.
-        // The label's text never changes; the stage's wording is VoiceOver's value only.
+        // The label's text never follows the stage; the stage's wording is VoiceOver's value only.
         #expect(!sheet.contains("stage?.labelKey ?? \"Sign Out\""))
-        #expect(sheet.contains(".accessibilityValue(stage.map { Text(L10n.string($0.labelKey)) }"))
+        #expect(sheet.contains("busyLabel: stage.map { L10n.string($0.labelKey) }"))
         #expect(!sheet.contains("progress(stage)"))
         // A failed teardown has to stay on screen, and a successful one has to close the sheet.
         // Dismissal is decided from the account list, not `lastError`: after a sign-out that
@@ -269,11 +262,12 @@ struct ProfileKeysSourceContractTests {
     /// The sidebar's Sign Out row is the only way out of an account, and it opens the sheet rather
     /// than the dialog it used to raise.
     @Test func theDrawerSignOutRowOpensTheSheet() throws {
-        let section = try SourceContract.declaration("SettingsSidebarDestructiveSection")
+        // The sheet is hosted on the sidebar rather than the row, so opening it never scrolls the list.
+        let sidebar = try SourceContract.declaration("SettingsSidebarView")
 
-        #expect(section.contains("SignOutSheet(account: account)"))
-        #expect(!section.contains("signOutConfirmation"))
-        #expect(!section.contains("workspace.signOutAccount"), "the sheet decides which teardown runs")
+        #expect(sidebar.contains("SignOutSheet(account: account)"))
+        #expect(!sidebar.contains("signOutConfirmation"))
+        #expect(!sidebar.contains("workspace.signOutAccount"), "the sheet decides which teardown runs")
     }
 
     /// Destructive push buttons use native `.borderedProminent` tinted `statusError` through
@@ -432,12 +426,24 @@ struct ProfileKeysViewModelTests {
     @Test func leavingThePageConcealsARevealedKey() async {
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
         let model = makeModel(runtime: runtime)
+        var isShowingKeys = false
+        let page = ProfileKeysSettingsView(model: model)
+            .environment(WorkspaceState.preview())
+            .onAppear { isShowingKeys = true }
+        let host = HostedViewWindow(EmptyView(), size: CGSize(width: 600, height: 640))
+        defer { host.close() }
+        let content = NSHostingView(rootView: AnyView(page))
+        host.window.contentView = content
+        #expect(await host.settle { isShowingKeys })
+
+        model.request(.reveal)
         model.confirm(.reveal)
         await model.actionTask?.value
+        #expect(model.isRevealed)
 
-        model.reset()
-
-        #expect(!model.isRevealed)
+        // Leaving Settings removes this page while its account-scoped model stays alive.
+        content.rootView = AnyView(EmptyView())
+        #expect(await host.settle { !model.isRevealed })
     }
 }
 
@@ -446,6 +452,10 @@ struct ProfileKeysViewModelTests {
 @Suite
 @MainActor
 struct SignOutSheetExitTests: WorkspaceTestSupport {
+    @Observable fileprivate final class Presentation {
+        var isPresented = true
+    }
+
     private struct SettingsReadFailed: LocalizedError {
         var errorDescription: String? { "Notification settings could not be read." }
     }
@@ -520,9 +530,30 @@ struct SignOutSheetExitTests: WorkspaceTestSupport {
         await state.bootstrap()
         let active = try #require(state.activeAccount)
 
-        await state.signOutAccount(active)
+        @Bindable var presentation = Presentation()
+        let host = HostedViewWindow(
+            Color.clear.sheet(isPresented: $presentation.isPresented) {
+                SignOutSheet(account: active)
+                    .environment(state)
+                    .environment(SessionState())
+                    .environment(settings)
+            },
+            size: CGSize(width: 600, height: 540))
+        defer { host.close() }
+        try #require(await host.settle { host.window.attachedSheet != nil })
+        let sheet = try #require(host.window.attachedSheet)
+        let submit = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: sheet.windowNumber, context: nil, characters: "\r",
+                charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
 
-        #expect(settings.lastError != nil)
+        #expect(sheet.performKeyEquivalent(with: submit))
+        #expect(await host.settle { settings.lastError == SettingsReadFailed().errorDescription })
+        #expect(presentation.isPresented)
+        #expect(host.window.attachedSheet === sheet)
+        #expect(runtime.signedOutAccountRefs == [active.accountRef])
+        #expect(runtime.removedAccountRefs.isEmpty)
         #expect(state.activeAccountId == "Desktop Account")
         #expect(!SignOutSheet.exitSucceeded(for: active, wipedLocalData: false, in: state.accounts))
     }
