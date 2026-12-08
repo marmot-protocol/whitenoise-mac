@@ -348,26 +348,67 @@ import Testing
         #expect(selectable.count == 1, "Only the version footer should be selectable, not a menu row; texts: \(texts)")
     }
 
-    /// Guard the `renderedTexts(in:)` probe itself across AppKit view backings: enabled selectable
-    /// `Text` must report `isEnabled == true` on every macOS version (including macOS 27's
-    /// `AppKitTextInteractionView`, whose inherited `NSView.isAccessibilityEnabled()` is `false`),
-    /// while a disabled selectable `NSTextField` (the macOS 15–26 hang trigger) must still report
-    /// `isEnabled == false`.
+    /// Guard the `renderedTexts(in:)` probe itself across AppKit view backings using a hosted
+    /// SwiftUI form with both an enabled section and a `.disabled(true)` section:
+    /// - On macOS 15–26 (where SwiftUI backs selectable `Text` with `NSTextField` and disabling a
+    ///   section triggers the AppKit mouse-tracking hang), the hosted disabled section MUST report
+    ///   `isEnabled == false` while the enabled section reports `isEnabled == true`.
+    /// - On macOS 27+ (where SwiftUI decoupled selectable `Text` from `NSControl` into
+    ///   `AppKitTextInteractionView`), the runtime no longer exposes a disabled control state on
+    ///   selectable `Text`: verify no disabled `NSTextField` backs the hosted disabled section,
+    ///   verify enabled selectable `Text` reports `isEnabled == true` (not `NSView`'s default
+    ///   `isAccessibilityEnabled() == false`), and still verify a disabled selectable `NSTextField`
+    ///   reports `isEnabled == false`.
     @Test func renderedTextsProbeDistinguishesEnabledSelectableTextAndDisabledTextField() async {
         let host = HostedViewWindow(
-            Text(verbatim: "Enabled selectable text")
-                .textSelection(.enabled),
-            size: CGSize(width: 320, height: 100)
+            Form {
+                Section {
+                    Text(verbatim: "Enabled selectable text")
+                }
+                Section {
+                    Text(verbatim: "Disabled selectable text")
+                }
+                .disabled(true)
+            }
+            .formStyle(.grouped)
+            .textSelection(.enabled),
+            size: CGSize(width: 420, height: 220)
         )
         defer { host.close() }
         _ = await host.steadyDrawing()
 
-        let hosted = Self.renderedTexts(in: host.window.contentView!)
-        let enabledSelectable = hosted.filter { $0.isSelectable && $0.isEnabled }
+        let contentView = host.window.contentView!
+        let hosted = Self.renderedTexts(in: contentView)
+        let enabledEntry = hosted.first { $0.text.contains("Enabled selectable text") }
+        let disabledEntry = hosted.first { $0.text.contains("Disabled selectable text") }
         #expect(
-            enabledSelectable.contains { $0.text.contains("Enabled selectable text") },
-            "Enabled selectable Text must report isEnabled == true; texts: \(hosted)"
+            enabledEntry?.isSelectable == true && enabledEntry?.isEnabled == true,
+            "Enabled selectable Text must report isSelectable && isEnabled; texts: \(hosted)"
         )
+        #expect(
+            disabledEntry?.isSelectable == true,
+            "Hosted disabled section text must still be discovered by the probe; texts: \(hosted)"
+        )
+
+        let usesTextFieldBacking = Self.textFields(in: contentView).contains {
+            $0.stringValue.contains("Disabled selectable text")
+        }
+        if usesTextFieldBacking {
+            #expect(
+                disabledEntry?.isEnabled == false,
+                "On NSTextField-backed runtimes (macOS 15–26), a disabled section must report isEnabled == false; texts: \(hosted)"
+            )
+        } else {
+            let disabledTextFields = Self.textFields(in: contentView).filter { $0.isSelectable && !$0.isEnabled }
+            #expect(
+                disabledTextFields.isEmpty,
+                "AppKitTextInteractionView-backed runtimes must not leave a disabled selectable NSTextField behind"
+            )
+            #expect(
+                disabledEntry?.isEnabled == true,
+                "AppKitTextInteractionView is non-NSControl and stays interactive under .disabled(true); texts: \(hosted)"
+            )
+        }
 
         let disabledField = NSTextField(labelWithString: "Disabled selectable field")
         disabledField.isSelectable = true
