@@ -50,14 +50,24 @@ final class CustomEmojiImageStore {
     @ObservationIgnored private let limiter: MediaAttachmentDownloadLimiter
     @ObservationIgnored private let retryDelays: [Duration]
     @ObservationIgnored private let now: () -> Date
-    @ObservationIgnored private var loading: [String: Task<Void, Never>] = [:]
-    @ObservationIgnored private var downloads: [String: Task<MediaDownloadResultFfi, Error>] = [:]
-    @ObservationIgnored private var retries: [String: Task<Void, Never>] = [:]
+    /// Monotonic ownership tokens for `loading`, `downloads`, `retries`, and `reactionLookup`.
+    /// Cancelling a task in `cancelAll()` or `adopt(_:plaintextSha256:)` is asynchronous: the
+    /// store drops the dictionary entry immediately so a subsequent `load` or `loadReactions` can
+    /// register a replacement before the cancelled task unwinds its `defer` block or resumes past
+    /// an `await`. Checking `Task.isCancelled` alone cannot stop an unwinding task from clearing
+    /// or overwriting the replacement's state; each task compares its token before mutating or
+    /// cleaning up.
+    @ObservationIgnored private var nextTaskToken: UInt64 = 0
+    @ObservationIgnored private var loading: [String: (token: UInt64, task: Task<Void, Never>)] = [:]
+    @ObservationIgnored private var downloads: [String: (token: UInt64, task: Task<MediaDownloadResultFfi, Error>)] =
+        [:]
+    @ObservationIgnored private var retries: [String: (token: UInt64, task: Task<Void, Never>)] = [:]
     @ObservationIgnored private var attempts: [String: Int] = [:]
     @ObservationIgnored private var permanentlyFailed: Set<String> = []
     @ObservationIgnored private var pendingReactionIds: Set<String> = []
+    @ObservationIgnored private var inFlightReactionId: String?
     @ObservationIgnored private var unresolvedReactionIds: [String: Date] = [:]
-    @ObservationIgnored private var reactionLookup: Task<Void, Never>?
+    @ObservationIgnored private var reactionLookup: (token: UInt64, task: Task<Void, Never>)?
 
     init(
         accountId: String,
@@ -137,9 +147,13 @@ final class CustomEmojiImageStore {
             images[key] = builtin
             return
         }
-        loading[key] = Task { [weak self] in
-            await self?.fetch(reference, key: key)
-        }
+        let token = issueTaskToken()
+        loading[key] = (
+            token: token,
+            task: Task { [weak self] in
+                await self?.fetch(reference, key: key, token: token)
+            }
+        )
     }
 
     /// Draws `plaintext` for every attachment with this digest, with no download: the bytes of an
@@ -151,10 +165,12 @@ final class CustomEmojiImageStore {
         guard images[key] == nil else { return }
         let payload = DownloadedMediaPayload(id: "custom-emoji-\(UUID().uuidString)", data: plaintext)
         guard let loaded = await RemoteImageLoader.shared.image(for: payload, maxPixelSize: Self.maxPixelSize),
+            !Task.isCancelled,
             images[key] == nil
         else { return }
-        retries[key]?.cancel()
-        retries[key] = nil
+        loading.removeValue(forKey: key)?.task.cancel()
+        downloads.removeValue(forKey: key)?.task.cancel()
+        retries.removeValue(forKey: key)?.task.cancel()
         attempts[key] = nil
         permanentlyFailed.remove(key)
         unavailable.remove(key)
@@ -163,15 +179,16 @@ final class CustomEmojiImageStore {
 
     /// Stops every download, retry and lookup. The conversation is going away, or its account is.
     func cancelAll() {
-        for task in loading.values { task.cancel() }
-        for task in downloads.values { task.cancel() }
-        for task in retries.values { task.cancel() }
-        reactionLookup?.cancel()
+        for entry in loading.values { entry.task.cancel() }
+        for entry in downloads.values { entry.task.cancel() }
+        for entry in retries.values { entry.task.cancel() }
+        reactionLookup?.task.cancel()
         loading.removeAll()
         downloads.removeAll()
         retries.removeAll()
         reactionLookup = nil
         pendingReactionIds.removeAll()
+        inFlightReactionId = nil
         // A download cut short is not a failure: let the next `load` start over.
         unavailable.formIntersection(permanentlyFailed)
     }
@@ -188,33 +205,54 @@ final class CustomEmojiImageStore {
                 now().timeIntervalSince(missedAt) < Self.unresolvedReactionRetryInterval
             {
                 continue
+            } else if messageIdHex == inFlightReactionId {
+                continue
             } else {
                 pendingReactionIds.insert(messageIdHex)
             }
         }
         guard !pendingReactionIds.isEmpty, reactionLookup == nil else { return }
-        reactionLookup = Task { [weak self] in
-            await self?.resolvePendingReactions()
-        }
+        let token = issueTaskToken()
+        reactionLookup = (
+            token: token,
+            task: Task { [weak self] in
+                await self?.resolvePendingReactions(token: token)
+            }
+        )
+    }
+
+    private func issueTaskToken() -> UInt64 {
+        nextTaskToken &+= 1
+        return nextTaskToken
     }
 
     /// Reads each requested reaction's artwork, one at a time, until none is left waiting. Ids
     /// requested while a read is in flight are picked up by the next pass.
-    private func resolvePendingReactions() async {
-        defer { reactionLookup = nil }
-        while let reactionMessageIdHex = pendingReactionIds.first, !Task.isCancelled {
+    private func resolvePendingReactions(token: UInt64) async {
+        defer {
+            if reactionLookup?.token == token {
+                reactionLookup = nil
+                inFlightReactionId = nil
+            }
+        }
+        while !Task.isCancelled, reactionLookup?.token == token, let reactionMessageIdHex = pendingReactionIds.first {
             pendingReactionIds.remove(reactionMessageIdHex)
+            guard reactionReferences[reactionMessageIdHex] == nil else { continue }
+            inFlightReactionId = reactionMessageIdHex
             let entry: AttachmentEntryFfi?
             do {
                 entry = try await runtime.reactionAttachment(
                     accountRef: accountRef, groupIdHex: groupIdHex, reactionMessageIdHex: reactionMessageIdHex)
             } catch {
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, reactionLookup?.token == token else { return }
+                inFlightReactionId = nil
                 unresolvedReactionIds[reactionMessageIdHex] = now()
                 continue
             }
+            guard !Task.isCancelled, reactionLookup?.token == token else { return }
+            inFlightReactionId = nil
             // Recorded by this device's own send while the read was in flight.
-            guard !Task.isCancelled, reactionReferences[reactionMessageIdHex] == nil else { continue }
+            guard reactionReferences[reactionMessageIdHex] == nil else { continue }
             if let reference = Self.reactionReference(entry, reactionMessageIdHex: reactionMessageIdHex) {
                 unresolvedReactionIds[reactionMessageIdHex] = nil
                 reactionsWithoutArtwork.remove(reactionMessageIdHex)
@@ -241,39 +279,48 @@ final class CustomEmojiImageStore {
         return reference
     }
 
-    private func fetch(_ reference: MediaAttachmentReferenceFfi, key: String) async {
-        defer { loading[key] = nil }
-        let payload: DownloadedMediaPayload
+    private func fetch(_ reference: MediaAttachmentReferenceFfi, key: String, token: UInt64) async {
+        defer {
+            if loading[key]?.token == token { loading[key] = nil }
+        }
+        guard !Task.isCancelled, loading[key]?.token == token else { return }
         let cacheKey = MessageMediaDiskCacheKey(accountId: accountId, groupIdHex: groupIdHex, reference: reference)
-        if let cached = await diskCache.cachedDownload(for: cacheKey) {
+        let cached = await diskCache.cachedDownload(for: cacheKey)
+        guard !Task.isCancelled, loading[key]?.token == token else { return }
+        let payload: DownloadedMediaPayload
+        if let cached {
             payload = cached.payload
         } else {
             let download = startDownload(reference, key: key)
             do {
                 // The timeout waits on the download rather than holding its permit, so a timed-out
                 // FFI call keeps its slot until it actually returns.
-                let result = try await withMediaAttachmentDownloadTimeout { try await download.value }
-                downloads[key] = nil
+                let result = try await withMediaAttachmentDownloadTimeout { try await download.task.value }
+                if downloads[key]?.token == download.token { downloads[key] = nil }
+                guard !Task.isCancelled, loading[key]?.token == token else { return }
                 payload = DownloadedMediaPayload(id: "custom-emoji-\(UUID().uuidString)", data: result.plaintext)
             } catch is CancellationError {
+                if downloads[key]?.token == download.token { downloads[key] = nil }
                 return
             } catch {
-                downloads[key] = nil
+                if downloads[key]?.token == download.token { downloads[key] = nil }
+                guard !Task.isCancelled, loading[key]?.token == token else { return }
                 scheduleRetry(reference, key: key)
                 return
             }
         }
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, loading[key]?.token == token else { return }
         guard
             let loaded = await RemoteImageLoader.shared.image(for: payload, maxPixelSize: Self.maxPixelSize)
         else {
-            // The bytes arrived and are not an image: no retry will change that.
-            guard images[key] == nil else { return }
+            // `RemoteImageLoader` returns nil on cancellation too; never permanently fail a valid
+            // custom emoji just because the conversation stopped mid-decode.
+            guard !Task.isCancelled, loading[key]?.token == token, images[key] == nil else { return }
             permanentlyFailed.insert(key)
             unavailable.insert(key)
             return
         }
-        guard !Task.isCancelled else { return }
+        guard !Task.isCancelled, loading[key]?.token == token else { return }
         attempts[key] = nil
         images[key] = loaded.nsImage
     }
@@ -281,16 +328,18 @@ final class CustomEmojiImageStore {
     private func startDownload(
         _ reference: MediaAttachmentReferenceFfi,
         key: String
-    ) -> Task<MediaDownloadResultFfi, Error> {
-        if let existing = downloads[key] { return existing }
+    ) -> (token: UInt64, task: Task<MediaDownloadResultFfi, Error>) {
+        if let existing = downloads[key], !existing.task.isCancelled { return existing }
+        let token = issueTaskToken()
         let task = Task.detached(priority: .userInitiated) {
             [runtime, accountRef, groupIdHex, limiter] in
             try await limiter.withPermit {
                 try await runtime.downloadMedia(accountRef: accountRef, groupIdHex: groupIdHex, reference: reference)
             }
         }
-        downloads[key] = task
-        return task
+        let entry = (token: token, task: task)
+        downloads[key] = entry
+        return entry
     }
 
     /// Shows the literal shortcode while the next attempt waits, then tries again; gives up once
@@ -306,12 +355,17 @@ final class CustomEmojiImageStore {
         }
         attempts[key] = attempt + 1
         let delay = retryDelays[attempt]
-        retries[key] = Task { [weak self] in
-            try? await Task.sleep(for: delay)
-            guard !Task.isCancelled, let self else { return }
-            self.retries[key] = nil
-            self.unavailable.remove(key)
-            self.load(reference)
-        }
+        let token = issueTaskToken()
+        retries[key]?.task.cancel()
+        retries[key] = (
+            token: token,
+            task: Task { [weak self] in
+                try? await Task.sleep(for: delay)
+                guard !Task.isCancelled, let self, self.retries[key]?.token == token else { return }
+                self.retries[key] = nil
+                self.unavailable.remove(key)
+                self.load(reference)
+            }
+        )
     }
 }
