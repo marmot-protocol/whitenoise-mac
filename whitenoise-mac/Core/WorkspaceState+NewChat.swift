@@ -14,25 +14,34 @@ import Observation
 import SwiftUI
 import UserNotifications
 
+enum NewChatQueryResolution: Equatable {
+    case resolved(NewChatRecipient)
+    case invalid(String)
+    case ignored
+
+    var recipient: NewChatRecipient? {
+        if case .resolved(let recipient) = self { return recipient }
+        return nil
+    }
+
+    var errorMessage: String? {
+        if case .invalid(let message) = self { return message }
+        return nil
+    }
+}
+
 @MainActor
 extension WorkspaceState {
-    /// `reportingErrors: false` leaves `lastError` alone, for a field that isn't the screen's own —
-    /// the add-members sheet, whose parent pane renders `lastError` behind it.
-    // TODO(arch): `reportingErrors` drops with `lastError` as a global channel.
     @discardableResult
-    func resolveNewChatQuery(reportingErrors: Bool = true) async -> NewChatRecipient? {
+    func resolveNewChatQuery() async -> NewChatQueryResolution {
         let query = newChatQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard client != nil else { return nil }
+        guard client != nil else { return .ignored }
         guard !query.isEmpty else {
             invalidateNewChatLookup()
             newChatRecipient = nil
-            if reportingErrors {
-                lastError = L10n.string("Enter a NIP-05, npub, profile link, or public key.")
-            }
-            return nil
+            return .invalid(L10n.string("Enter a NIP-05, npub, profile link, or public key."))
         }
 
-        if reportingErrors { lastError = nil }
         let lookupGeneration = beginNewChatLookup()
         isResolvingNewChat = true
         defer {
@@ -49,21 +58,18 @@ extension WorkspaceState {
         }
 
         do {
-            guard let recipient = try await resolveNewChatRecipient(for: query) else { return nil }
+            guard let recipient = try await resolveNewChatRecipient(for: query) else { return .ignored }
             guard isCurrentNewChatLookup(generation: lookupGeneration, query: query) else {
-                return nil
+                return .ignored
             }
             newChatRecipient = recipient
-            return recipient
+            return .resolved(recipient)
         } catch {
             guard isCurrentNewChatLookup(generation: lookupGeneration, query: query) else {
-                return nil
+                return .ignored
             }
             newChatRecipient = nil
-            if reportingErrors {
-                lastError = L10n.string("Enter a valid NIP-05, npub, profile link, or hex public key.")
-            }
-            return nil
+            return .invalid(L10n.string("Enter a valid NIP-05, npub, profile link, or hex public key."))
         }
     }
 
@@ -107,23 +113,24 @@ extension WorkspaceState {
         )
     }
 
-    // TODO(arch): `reportingErrors` drops with `lastError` as a global channel.
-    func resolveNewChatQueryIfReady(reportingErrors: Bool = true) async {
+    @discardableResult
+    func resolveNewChatQueryIfReady() async -> NewChatQueryResolution {
         let query = newChatQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else {
             invalidateNewChatLookup()
             newChatRecipient = nil
-            if reportingErrors { lastError = nil }
-            return
+            return .ignored
         }
         guard looksLikeMemberRef(query) else {
             invalidateNewChatLookup()
             newChatRecipient = nil
-            return
+            return .ignored
         }
-        guard resolvedNewChatRecipient == nil else { return }
+        if let resolved = resolvedNewChatRecipient {
+            return .resolved(resolved)
+        }
 
-        await resolveNewChatQuery(reportingErrors: reportingErrors)
+        return await resolveNewChatQuery()
     }
 
     /// Resolve the current query (if needed) and move that recipient into the
@@ -134,7 +141,15 @@ extension WorkspaceState {
         if let resolvedNewChatRecipient {
             recipient = resolvedNewChatRecipient
         } else {
-            recipient = await resolveNewChatQuery()
+            switch await resolveNewChatQuery() {
+            case .resolved(let resolved):
+                recipient = resolved
+            case .invalid(let message):
+                lastError = message
+                recipient = nil
+            case .ignored:
+                recipient = nil
+            }
         }
         guard let recipient else { return false }
 
@@ -197,9 +212,16 @@ extension WorkspaceState {
                 recipients.append(resolvedNewChatRecipient)
             }
         } else if !newChatQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            guard let resolved = await resolveNewChatQuery() else { return }
-            if !recipients.contains(where: { $0.accountIdHex == resolved.accountIdHex }) {
-                recipients.append(resolved)
+            switch await resolveNewChatQuery() {
+            case .resolved(let resolved):
+                if !recipients.contains(where: { $0.accountIdHex == resolved.accountIdHex }) {
+                    recipients.append(resolved)
+                }
+            case .invalid(let message):
+                lastError = message
+                return
+            case .ignored:
+                return
             }
         }
         guard let primary = recipients.first else { return }

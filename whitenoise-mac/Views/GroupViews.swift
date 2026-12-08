@@ -266,6 +266,8 @@ struct GroupImagePickerSheet: View {
     @State private var model: WebImageSearchViewModel
     @State private var isFileImporterPresented = false
     @State private var cropModel: AvatarCropViewModel?
+    @State private var actionError: String?
+    @State private var clearTask: Task<Void, Never>?
     /// One prompter per host: Remove asks from this sheet, a crop commit from the crop sheet over it.
     @State private var clearAdvisory = GroupChangeAdvisoryPrompter()
     @State private var cropAdvisory = GroupChangeAdvisoryPrompter()
@@ -284,9 +286,10 @@ struct GroupImagePickerSheet: View {
         WebImageSearchSheet(
             model: model,
             isCommitting: workspace.isSavingGroupImage || isGroupCommitInFlight,
-            hostError: workspace.lastError,
+            hostError: actionError,
             onCancel: { workspace.closeGroupImagePicker() },
             onNext: { result in
+                actionError = nil
                 let loader = workspace.groupImageSourceLoader
                 crop { try await AvatarImageCropSource.data(for: result, using: loader) }
             },
@@ -313,8 +316,19 @@ struct GroupImagePickerSheet: View {
                     hasImage: workspace.selectedChat.map { $0.pictureURL != nil || $0.groupImageHashHex != nil }
                         ?? false,
                     isDisabled: isGroupCommitInFlight,
-                    onChooseFile: { isFileImporterPresented = true },
-                    onRemove: { Task { await workspace.clearGroupImage(advisory: clearAdvisory) } }
+                    onChooseFile: {
+                        actionError = nil
+                        isFileImporterPresented = true
+                    },
+                    onRemove: {
+                        clearTask?.cancel()
+                        actionError = nil
+                        clearTask = Task {
+                            let error = await workspace.clearGroupImage(advisory: clearAdvisory)
+                            guard !Task.isCancelled else { return }
+                            actionError = error
+                        }
+                    }
                 )
             }
         )
@@ -328,12 +342,14 @@ struct GroupImagePickerSheet: View {
                 guard let url = urls.first else { return }
                 crop { try await AvatarImageCropSource.data(fromFileURL: url) }
             case .failure(let error):
-                workspace.reportUserActionError(UserFacingError.message(for: error))
+                actionError = UserFacingError.message(for: error)
             }
         }
         .avatarCropSheet($cropModel, advisory: cropAdvisory)
         .groupChangeAdvisoryAlert(clearAdvisory)
         .onDisappear {
+            clearTask?.cancel()
+            clearTask = nil
             clearAdvisory.cancelPending()
             cropAdvisory.cancelPending()
         }

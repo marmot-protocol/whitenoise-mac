@@ -19,6 +19,7 @@ struct SharedMediaViewerOverlay: View {
     @State private var zoom = ImageZoomState()
     @State private var isSaving = false
     @State private var saveError: String?
+    @State private var saveTask: Task<Void, Never>?
 
     init(presentation: SharedMediaViewerPresentation, model: AttachmentViewModel, onClose: @escaping () -> Void) {
         self.presentation = presentation
@@ -90,19 +91,29 @@ struct SharedMediaViewerOverlay: View {
         .onExitCommand(perform: onClose)
         // Each page starts fitted, as in the message gallery.
         .onChange(of: selectedIndex) { zoom.reset() }
+        .onDisappear {
+            saveTask?.cancel()
+            saveTask = nil
+        }
         .retainedAttachmentErrorAlert($saveError)
     }
 
     /// Saves the item on screen, not the whole message — as the message gallery's button does.
     private func save() {
+        guard !isSaving else { return }
         let item = selectedItem
-        Task {
+        saveTask?.cancel()
+        saveTask = Task {
             isSaving = true
-            defer { isSaving = false }
+            defer {
+                isSaving = false
+                saveTask = nil
+            }
             do {
                 try await saveRetainedAttachment(item, model: model)
             } catch is CancellationError {
             } catch {
+                guard !Task.isCancelled else { return }
                 saveError = UserFacingError.message(for: error)
             }
         }
@@ -207,6 +218,12 @@ private struct SharedMediaViewerPage: View {
     @State private var phase = Phase.loading
     @State private var player: AVPlayer?
     @State private var videoURL: URL?
+    @State private var retryNonce = 0
+
+    private struct LoadKey: Equatable {
+        let retainedReference: String?
+        let retryNonce: Int
+    }
 
     private enum Phase {
         case loading
@@ -241,11 +258,11 @@ private struct SharedMediaViewerPage: View {
                 }
             case .failed:
                 SharedMediaViewerUnavailable {
-                    Task { await load(downloadingIfNeeded: true) }
+                    retryNonce &+= 1
                 }
             }
         }
-        .task(id: retainedReference) {
+        .task(id: LoadKey(retainedReference: retainedReference, retryNonce: retryNonce)) {
             await load(downloadingIfNeeded: true)
         }
         .onDisappear(perform: releaseVideo)

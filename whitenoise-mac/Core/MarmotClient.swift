@@ -1,6 +1,12 @@
 import Foundation
 import MarmotKit
+import OSLog
 import Security
+
+private nonisolated let marmotStorageLogger = Logger(
+    subsystem: "com.whitenoise.storage",
+    category: "MarmotStorageRoot"
+)
 
 // The project defaults to `@MainActor` isolation, but every MarmotRuntime method is a
 // thread-safe bridge into the Rust core. Marking the protocol `nonisolated` lets these
@@ -655,7 +661,13 @@ nonisolated final class MarmotClient: MarmotRuntime, @unchecked Sendable {
         // invalid destination whole, and a bad build setting must hide the report-to-White-Noise
         // options, never stop the runtime from opening.
         if let moderationReportConfig = ModerationReportBuildConfig.current() {
-            try? marmot.configureModerationReporting(config: moderationReportConfig.ffi)
+            do {
+                try marmot.configureModerationReporting(config: moderationReportConfig.ffi)
+            } catch {
+                marmotStorageLogger.error(
+                    "Failed to configure moderation reporting: \(error.localizedDescription, privacy: .public)"
+                )
+            }
         }
     }
 
@@ -2329,7 +2341,13 @@ nonisolated enum MarmotStorageRoot {
         var url = url
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
-        try? url.setResourceValues(values)
+        do {
+            try url.setResourceValues(values)
+        } catch {
+            marmotStorageLogger.error(
+                "Failed to exclude Marmot storage root from backups: \(error.localizedDescription, privacy: .public)"
+            )
+        }
     }
 
     // Best-effort display label used before bootstrap; resolve() is the authoritative path.

@@ -7,6 +7,12 @@
 
 import CryptoKit
 import Foundation
+import OSLog
+
+private nonisolated let protectedLocalMetadataLogger = Logger(
+    subsystem: "com.whitenoise.storage",
+    category: "ProtectedLocalMetadata"
+)
 
 nonisolated final class ProtectedLocalMetadataFileStore<Record: Codable> {
     private let directoryName: String
@@ -32,13 +38,25 @@ nonisolated final class ProtectedLocalMetadataFileStore<Record: Codable> {
             options: [.skipsHiddenFiles]
         )
         return urls.compactMap { url in
-            guard
-                url.pathExtension == "json",
-                let values = try? url.resourceValues(forKeys: [.isRegularFileKey]),
-                values.isRegularFile == true,
-                let data = try? Data(contentsOf: url)
-            else { return nil }
-            return try? JSONDecoder().decode(Record.self, from: data)
+            guard url.pathExtension == "json" else { return nil }
+            do {
+                let values = try url.resourceValues(forKeys: [.isRegularFileKey])
+                guard values.isRegularFile == true else { return nil }
+                let data = try Data(contentsOf: url)
+                return try JSONDecoder().decode(Record.self, from: data)
+            } catch {
+                let nsError = error as NSError
+                let isNotFound =
+                    (nsError.domain == NSCocoaErrorDomain
+                        && (nsError.code == NSFileReadNoSuchFileError || nsError.code == NSFileNoSuchFileError))
+                    || (nsError.domain == NSPOSIXErrorDomain && nsError.code == Int(ENOENT))
+                if !isNotFound {
+                    protectedLocalMetadataLogger.error(
+                        "Failed to read or decode local metadata record in \(self.directoryName, privacy: .public): \(error.localizedDescription, privacy: .public)"
+                    )
+                }
+                return nil
+            }
         }
     }
 
@@ -49,10 +67,16 @@ nonisolated final class ProtectedLocalMetadataFileStore<Record: Codable> {
         encoder.outputFormatting = [.sortedKeys]
         let data = try encoder.encode(record)
         try data.write(to: url, options: [.atomic, .completeFileProtection])
-        try? fileManager.setAttributes(
-            [.protectionKey: FileProtectionType.complete],
-            ofItemAtPath: url.path
-        )
+        do {
+            try fileManager.setAttributes(
+                [.protectionKey: FileProtectionType.complete],
+                ofItemAtPath: url.path
+            )
+        } catch {
+            protectedLocalMetadataLogger.error(
+                "Failed to set complete file protection on local metadata file in \(self.directoryName, privacy: .public): \(error.localizedDescription, privacy: .public)"
+            )
+        }
         try excludeFromBackup(url)
     }
 
@@ -86,10 +110,16 @@ nonisolated final class ProtectedLocalMetadataFileStore<Record: Codable> {
     private func preparedDirectoryURL() throws -> URL {
         let directory = try directoryURL()
         try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
-        try? fileManager.setAttributes(
-            [.protectionKey: FileProtectionType.complete],
-            ofItemAtPath: directory.path
-        )
+        do {
+            try fileManager.setAttributes(
+                [.protectionKey: FileProtectionType.complete],
+                ofItemAtPath: directory.path
+            )
+        } catch {
+            protectedLocalMetadataLogger.error(
+                "Failed to set complete file protection on local metadata directory \(self.directoryName, privacy: .public): \(error.localizedDescription, privacy: .public)"
+            )
+        }
         try excludeFromBackup(directory)
         return directory
     }

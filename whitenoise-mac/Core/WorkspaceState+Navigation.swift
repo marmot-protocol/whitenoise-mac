@@ -99,15 +99,11 @@ extension WorkspaceState {
     /// back). Releasing the people search here rather than waiting for the view's `.task(id:)` to
     /// notice keeps a relay traversal from outliving the panel that asked for it.
     /// `closeNewChatComposer()` is covered too, via `resetNewChatComposer()`.
-    /// `preservingLastError` is for a search that doesn't own `lastError` — the add-members sheet,
-    /// whose parent pane may be showing an unrelated error.
-    // TODO(arch): `preservingLastError` drops with `lastError` as a global channel.
-    func clearComposeSearch(preservingLastError: Bool = false) {
+    func clearComposeSearch() {
         invalidateNewChatLookup()
         invalidateUserDiscovery()
         newChatQuery = ""
         newChatRecipient = nil
-        if !preservingLastError { lastError = nil }
         // Scoped to the row that failed, so it goes with the results. The group draft's
         // unreachable marks are *not* cleared here — they survive chooseMembers ↔ nameGroup
         // hops exactly like the rest of the draft.
@@ -117,11 +113,10 @@ extension WorkspaceState {
     func showSettings(_ page: SettingsPage = .profile) {
         leaveActiveConversation()
         clearEnteredLoginIdentity()
-        // `lastError` is scoped to the user action on the current screen, but every settings
-        // pane renders it through the shared `SettingsScaffold`. Without clearing it here a
-        // failure raised in one pane (notification permission, relay save, …) follows the user
-        // into every other pane and stays there until some unrelated action overwrites it.
-        lastError = nil
+        // Settings errors live on `SettingsWindowCoordinator`, not global `lastError`, so clearing
+        // here keeps a failure from one Settings pane from following the user into another without
+        // disturbing main-window errors.
+        setSettingsError(nil)
         selection = .settings(page)
         closeNewChatComposer()
         pruneMessageCache(keeping: nil)

@@ -48,11 +48,7 @@ struct GroupAddMembersSheet: View {
             GroupAddMembersHeader(onCancel: { dismiss() })
             Divider()
             VStack(spacing: 10) {
-                // Off `lastError`: the group details pane behind the sheet renders it for its own
-                // actions, so the search field must not paint a red line there, nor wipe one.
-                // Invite itself still goes through `inviteMembers`, which does both; that goes
-                // away with `lastError` as a global channel.
-                MemberSearchField(accessibilityIdentifier: "addMembers.search", reportsErrors: false)
+                MemberSearchField(accessibilityIdentifier: "addMembers.search")
                     // Invite has committed to the text it is resolving; an edit now would be
                     // ambiguous between "invite that one too" and "not that one". Focus comes back
                     // when the resolve ends, so an error can be fixed in place.
@@ -109,14 +105,14 @@ struct GroupAddMembersSheet: View {
         // and is released on close, so no traversal outlives the sheet.
         .task {
             workspace.resetInviteRefusals()
-            workspace.clearComposeSearch(preservingLastError: true)
+            workspace.clearComposeSearch()
             await workspace.refreshComposeContacts()
         }
         .groupChangeAdvisoryAlert(advisory)
         .onDisappear {
             advisory.cancelPending()
             inviteTask?.cancel()
-            workspace.clearComposeSearch(preservingLastError: true)
+            workspace.clearComposeSearch()
         }
         // The error was about the text it was raised for; editing that text retires it.
         .onChange(of: workspace.newChatQuery) { inviteError = nil }
@@ -162,7 +158,7 @@ struct GroupAddMembersSheet: View {
         } else {
             staged.append(recipient)
             // As `toggleComposeMember` does: the field is ready for the next paste.
-            workspace.clearComposeSearch(preservingLastError: true)
+            workspace.clearComposeSearch()
         }
     }
 
@@ -199,26 +195,28 @@ struct GroupAddMembersSheet: View {
             // The field is disabled while the identifier resolves, but a result row picked meanwhile
             // clears it; only clear the text this press folded in.
             if workspace.newChatQuery.trimmingCharacters(in: .whitespacesAndNewlines) == query {
-                workspace.clearComposeSearch(preservingLastError: true)
+                workspace.clearComposeSearch()
             }
         }
         guard !reachableStaged.isEmpty else { return }
         inviteError = nil
         unreachableNotice = nil
-        // `inviteMembers` can refuse before it clears `lastError`, which may still hold the group
-        // pane's own error; only an error this press raised is the sheet's to show.
-        let errorBefore = workspace.lastError
-        if await workspace.inviteMembers(staged, advisory: advisory) {
+        switch await workspace.inviteMembers(staged, advisory: advisory) {
+        case .invited:
             dismiss()
-            return
-        }
-        // One press learns every refusal, so this names all of them at once — and the plain error
-        // line is kept for failures that aren't about who these people are.
-        let refused = workspace.unreachableInviteRecipients(staged)
-        unreachableNotice = unreachableMessage(for: refused)
-        if unreachableNotice == nil {
-            let raised = workspace.lastError != errorBefore ? workspace.lastError : nil
-            inviteError = raised ?? L10n.string("Couldn't add members.")
+        case .unreachable:
+            let refused = workspace.unreachableInviteRecipients(staged)
+            unreachableNotice = unreachableMessage(for: refused)
+        case .failed(let message):
+            // One press learns every refusal, so this names all of them at once — and the plain error
+            // line is kept for failures that aren't about who these people are.
+            let refused = workspace.unreachableInviteRecipients(staged)
+            unreachableNotice = unreachableMessage(for: refused)
+            if unreachableNotice == nil {
+                inviteError = message
+            }
+        case .ignored:
+            break
         }
     }
 

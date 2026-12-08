@@ -202,6 +202,7 @@ private struct StickerPickerPage: View {
     @State private var selectedPack: String?
     @State private var sending: StickerKey?
     @State private var sendError: String?
+    @State private var sendTask: Task<Void, Never>?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -258,6 +259,10 @@ private struct StickerPickerPage: View {
             try? await library.sync()
             await library.installDefaultPacksIfNeeded()
         }
+        .onDisappear {
+            sendTask?.cancel()
+            sendTask = nil
+        }
     }
 
     private var currentPack: StickerPackFfi? {
@@ -268,14 +273,20 @@ private struct StickerPickerPage: View {
         guard sending == nil else { return }
         sending = StickerKey(sticker)
         sendError = nil
-        Task {
-            defer { sending = nil }
+        sendTask?.cancel()
+        sendTask = Task {
+            defer {
+                sending = nil
+                sendTask = nil
+            }
             do {
                 try await send(sticker)
+                guard !Task.isCancelled else { return }
                 onDismiss()
             } catch is CancellationError {
                 return
             } catch {
+                guard !Task.isCancelled else { return }
                 sendError = UserFacingError.message(for: error)
             }
         }
@@ -678,6 +689,7 @@ struct StickerPackDetailPage: View {
     @State private var errorMessage: String?
     @State private var didCopyLink = false
     @State private var copyResetTask: Task<Void, Never>?
+    @State private var installTask: Task<Void, Never>?
 
     var body: some View {
         let isInstalled = library.isInstalled(pack.coordinate)
@@ -735,6 +747,8 @@ struct StickerPackDetailPage: View {
         .onDisappear {
             copyResetTask?.cancel()
             copyResetTask = nil
+            installTask?.cancel()
+            installTask = nil
         }
     }
 
@@ -760,8 +774,12 @@ struct StickerPackDetailPage: View {
         guard !isWorking else { return }
         isWorking = true
         errorMessage = nil
-        Task {
-            defer { isWorking = false }
+        installTask?.cancel()
+        installTask = Task {
+            defer {
+                isWorking = false
+                installTask = nil
+            }
             do {
                 if installing {
                     try await library.install(pack)
@@ -771,6 +789,7 @@ struct StickerPackDetailPage: View {
             } catch is CancellationError {
                 return
             } catch {
+                guard !Task.isCancelled else { return }
                 errorMessage = UserFacingError.message(for: error)
             }
         }

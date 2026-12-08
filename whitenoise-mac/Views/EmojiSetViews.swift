@@ -482,6 +482,7 @@ struct EmojiSetDetailPage: View {
     @State private var isWorking = false
     @State private var errorMessage: String?
     @State private var confirmingRemove = false
+    @State private var actionTask: Task<Void, Never>?
 
     init(library: EmojiSetLibrary, initialSet: EmojiSetFfi, onBack: @escaping () -> Void) {
         self.library = library
@@ -549,6 +550,10 @@ struct EmojiSetDetailPage: View {
         } message: {
             Text(L10n.string("Its emoji leave your picker. Messages you already sent keep them."))
         }
+        .onDisappear {
+            actionTask?.cancel()
+            actionTask = nil
+        }
     }
 
     /// Emoji this device already stored, by shortcode, read locally instead of contacting the
@@ -565,26 +570,35 @@ struct EmojiSetDetailPage: View {
         isWorking = true
         errorMessage = nil
         let shown = set
-        Task {
-            defer { isWorking = false }
+        actionTask?.cancel()
+        actionTask = Task {
+            defer {
+                isWorking = false
+                actionTask = nil
+            }
             do {
                 switch action {
                 case .install, .update:
                     // The install's own progress drives the header from here.
                     isWorking = false
                     let result = try await library.install(shown)
+                    guard !Task.isCancelled else { return }
                     set = result.set
                     if !result.skipped.isEmpty {
                         errorMessage = L10n.plural("%lld emoji couldn’t be installed.", Int64(result.skipped.count))
                     }
                 case .remove:
                     try await library.uninstall(shown.coordinate)
-                    if let current = try? await library.current(shown.coordinate) { set = current }
+                    guard !Task.isCancelled else { return }
+                    if let current = try? await library.current(shown.coordinate), !Task.isCancelled {
+                        set = current
+                    }
                 }
             } catch {
-                if EmojiSetPresentation.isCancellation(error) { return }
+                if Task.isCancelled || EmojiSetPresentation.isCancellation(error) { return }
                 if EmojiSetPresentation.changedVersion(error) != nil,
-                    let current = try? await library.current(shown.coordinate)
+                    let current = try? await library.current(shown.coordinate),
+                    !Task.isCancelled
                 {
                     set = current
                 }

@@ -61,12 +61,16 @@ extension WorkspaceState {
                 invalidateNewChatLookup()
                 newChatRecipient = nil
                 newChatQuery = query
-                _ = await resolveNewChatQuery()
+                if case .invalid(let message) = await resolveNewChatQuery() {
+                    lastError = message
+                }
             }
         } else {
             showNewChat()
             newChatQuery = query
-            _ = await resolveNewChatQuery()
+            if case .invalid(let message) = await resolveNewChatQuery() {
+                lastError = message
+            }
         }
     }
 

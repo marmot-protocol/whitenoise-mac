@@ -125,6 +125,7 @@
         var avatarBytes: [AvatarBytesFfi] = []
         private(set) var requestedAvatarTargetBatches: [[String]] = []
         private(set) var readAvatarReferenceBatches: [[String]] = []
+        let readAvatarAssetsGate = AsyncFfiGate()
         private(set) var didClearAvatarCache = false
         /// Bytes `downloadProfileImage` serves, by URL. Any other URL fails like an unreachable host.
         var profileImageBytesByURL: [String: Data] = [:]
@@ -1953,6 +1954,7 @@
                 throw MarmotKitError.InvalidMediaReference(details: "invalid avatar byte budget")
             }
             readAvatarReferenceBatches.append(references)
+            await readAvatarAssetsGate.passIfArmed()
             return avatarBytes.filter { references.contains($0.reference) }
         }
 

@@ -390,8 +390,6 @@ extension WorkspaceState {
     func scheduleSidebarMessageSearch() {
         sidebarMessageSearchTask?.cancel()
         sidebarMessageSearchTask = nil
-        sidebarMessageSearchGeneration &+= 1
-        let generation = sidebarMessageSearchGeneration
         sidebarMessageSearchResultsByGroupId = [:]
         sidebarMessageSearchResultQuery = ""
 
@@ -412,7 +410,7 @@ extension WorkspaceState {
         sidebarMessageSearchTask = Task { [weak self] in
             do {
                 try await Task.sleep(for: .milliseconds(250))
-                guard let self else { return }
+                guard let self, !Task.isCancelled else { return }
                 let results = try await FFIExecutor.runCancellable { checkCancellation in
                     try GlobalMessageSearchEngine.searchLatestByChat(
                         client: client,
@@ -425,7 +423,7 @@ extension WorkspaceState {
                         checkCancellation: checkCancellation
                     )
                 }
-                guard self.sidebarMessageSearchGeneration == generation,
+                guard !Task.isCancelled,
                     self.activeAccountId == account.id,
                     Set(self.sidebarMessageSearchScopes.map(\.groupId)) == visibleGroupIds,
                     self.searchText == query
@@ -439,7 +437,7 @@ extension WorkspaceState {
             } catch is CancellationError {
                 return
             } catch {
-                guard let self, self.sidebarMessageSearchGeneration == generation else { return }
+                guard let self, !Task.isCancelled else { return }
                 self.isSearchingSidebarMessages = false
                 self.sidebarMessageSearchTask = nil
             }
@@ -449,7 +447,6 @@ extension WorkspaceState {
     func invalidateSidebarMessageSearch(clearQuery: Bool, restart: Bool = false) {
         sidebarMessageSearchTask?.cancel()
         sidebarMessageSearchTask = nil
-        sidebarMessageSearchGeneration &+= 1
         sidebarMessageSearchResultsByGroupId = [:]
         sidebarMessageSearchResultQuery = ""
         isSearchingSidebarMessages = false

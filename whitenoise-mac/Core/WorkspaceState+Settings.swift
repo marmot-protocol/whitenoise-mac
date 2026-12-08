@@ -77,13 +77,12 @@ extension WorkspaceState {
     func loadSettingsData() async {
         guard let activeAccount else {
             // No active account: cancel any in-flight load and reset to defaults synchronously.
-            // The cancelled task may be suspended mid-flight; its `defer` will see a newer
-            // generation (bumped below) and decline to touch `isLoadingSettings`, so this path
-            // owns clearing the spinner — otherwise it would stay stuck `true` forever (issue #4).
+            // The cancelled task's `defer` sees `Task.isCancelled` and declines to touch
+            // `isLoadingSettings`, so this path owns clearing the spinner — otherwise it would
+            // stay stuck `true` forever (issue #4).
             settingsLoadTask?.cancel()
             settingsLoadTask = nil
             settingsLoadAccountId = nil
-            settingsLoadGeneration &+= 1
             isLoadingSettings = false
             profileDraft = ProfileDraft()
             resetProfileEditingState()
@@ -102,11 +101,9 @@ extension WorkspaceState {
         // A request for a different account supersedes the stale in-flight load.
         settingsLoadTask?.cancel()
 
-        settingsLoadGeneration &+= 1
-        let generation = settingsLoadGeneration
         let task = Task<Void, Never> { [weak self] in
             guard let self else { return }
-            await self.performSettingsLoad(accountId: accountId, generation: generation)
+            await self.performSettingsLoad(accountId: accountId)
         }
         settingsLoadTask = task
         settingsLoadAccountId = accountId
@@ -123,21 +120,18 @@ extension WorkspaceState {
     /// Performs the actual settings fetches for `accountId`. Guarded so that if the active account
     /// changes (or the task is canceled) mid-flight, no stale results are written to the UI.
     ///
-    /// `generation` is the monotonic token assigned when this load was started. The `defer` clears
-    /// `isLoadingSettings` only while this is still the current generation. If a newer load has
-    /// since superseded this one, that newer load owns the spinner and we must not dismiss it; if
-    /// instead the load was cancelled with no replacement (active account cleared), the
-    /// no-active-account branch in `loadSettingsData()` has already cleared the spinner. Keying on
-    /// the generation rather than `activeAccountId` also handles a rapid A→B→A switch, where the
-    /// account id alone would spuriously match.
-    func performSettingsLoad(accountId: String, generation: UInt64) async {
+    /// Only invoked inside `settingsLoadTask`, which `loadSettingsData()` and account wipe cancel
+    /// synchronously before superseding or clearing `isLoadingSettings`. Checking `!Task.isCancelled`
+    /// in `defer` therefore ensures a superseded load never dismisses a newer load's spinner,
+    /// including across a rapid A→B→A account switch.
+    private func performSettingsLoad(accountId: String) async {
         guard let client, let activeAccount, activeAccount.id == accountId else { return }
 
         isLoadingSettings = true
         defer {
-            // Only the still-current owner clears the loading flag, so a superseded stale load
+            // Only the still-active owner clears the loading flag, so a superseded stale load
             // cannot prematurely dismiss the spinner for the newer account's load.
-            if settingsLoadGeneration == generation {
+            if !Task.isCancelled {
                 isLoadingSettings = false
             }
         }
@@ -436,10 +430,7 @@ extension WorkspaceState {
         }
     }
 
-    func refreshProfileNostrAddressVerification() async {
-        profileNostrAddressCheckGeneration &+= 1
-        let generation = profileNostrAddressCheckGeneration
-
+    private func refreshProfileNostrAddressVerification() async {
         guard let activeAccount else {
             publishedNostrAddressVerification = .none
             return
@@ -476,10 +467,7 @@ extension WorkspaceState {
             // to publish just now.
             verdict = .unverified
         }
-        guard !Task.isCancelled,
-            activeAccountId == accountId,
-            profileNostrAddressCheckGeneration == generation
-        else { return }
+        guard !Task.isCancelled, activeAccountId == accountId else { return }
         publishedNostrAddressVerification = verdict
     }
 
@@ -514,7 +502,6 @@ extension WorkspaceState {
     func resetProfileEditingState() {
         profileNostrAddressCheckTask?.cancel()
         profileNostrAddressCheckTask = nil
-        profileNostrAddressCheckGeneration &+= 1
         publishedNostrAddressVerification = .none
         publishedProfile = nil
     }
