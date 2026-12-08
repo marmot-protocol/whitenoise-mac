@@ -141,12 +141,15 @@ nonisolated struct MessageReplyContext: Hashable {
     /// re-projecting the timeline. See `MessageItem.applyingSenderNickname(_:)`.
     var senderName: String
     let body: String
+    /// The quoted author's account, so a quote of the viewer's own message can say "You". Nil
+    /// where the quote is built without one (a reply draft, a preview).
+    var senderAccountIdHex: String? = nil
 }
 
 nonisolated struct MessageEditContext: Hashable {
     let targetMessageId: String
     let senderName: String
-    let originalBody: String
+    let originalWireBody: String
     let preservedDraft: String
     let preservedMentionSelections: [ComposerMentionSelection]
     let preservedReplyContext: MessageReplyContext?

@@ -4,6 +4,20 @@ import SwiftUI
 struct BlockedUsersSettingsView: View {
     let model: BlockedUsersViewModel?
 
+    /// The explanation the page gives for blocking: the empty state's description, and the list's
+    /// footer once there is someone on it.
+    private var explanation: String {
+        L10n.string(
+            "Blocking hides someone’s messages and prevents sending to them in direct chats. Existing history is retained."
+        )
+    }
+
+    /// Empty only after a read has said so: a load in flight or a failed first read is not "no one".
+    private var isKnownEmpty: Bool {
+        guard let model else { return false }
+        return model.isLoaded && model.users.isEmpty && model.error == nil
+    }
+
     var body: some View {
         SettingsScaffold(
             title: L10n.string("Blocked Users"),
@@ -12,61 +26,72 @@ struct BlockedUsersSettingsView: View {
                 help: "Back to settings"
             )
         ) {
-            SettingsSection(
-                footer: L10n.string(
-                    "Blocking hides this person’s messages and prevents sending to them in direct chats. Existing history is retained."
-                )
-            ) {
-                if model?.users.isEmpty != false {
-                    Label(L10n.string("No blocked users"), systemImage: "checkmark.shield")
-                        .foregroundStyle(WNColor.backgroundContentSecondary)
-                } else {
-                    ForEach(model?.users ?? [], id: \.publicKey) { user in
-                        BlockedUserSettingsRow(
-                            user: user,
-                            isSaving: model?.mutatingUserIDs.contains(user.publicKey.lowercased()) == true,
-                            onUnblock: {
-                                Task { await model?.setBlocked(false, accountID: user.publicKey) }
-                            }
-                        )
+            if !isKnownEmpty {
+                SettingsSection(footer: explanation) {
+                    // One state at a time: the list, a failed first read, or a spinner until a
+                    // read has answered.
+                    if let model, !model.users.isEmpty {
+                        ForEach(model.users, id: \.publicKey) { user in
+                            BlockedUserSettingsRow(
+                                user: user,
+                                isSaving: model.mutatingUserIDs.contains(user.publicKey.lowercased()),
+                                onUnblock: {
+                                    Task { await model.setBlocked(false, accountID: user.publicKey) }
+                                }
+                            )
+                        }
+                    } else if let error = model?.error {
+                        SettingsErrorView(error: error)
+                    } else {
+                        ProgressView()
+                            .controlSize(.small)
                     }
                 }
             }
 
-            if let error = model?.error {
+            // Keep a populated list visible beside its error. An empty list shows its error above.
+            if let model, !model.users.isEmpty, let error = model.error {
                 SettingsSection {
                     SettingsErrorView(error: error)
                 }
             }
         }
+        // Nothing to list and nothing to add from here, so the pane's own empty state, centred
+        // in the pane (E01) rather than a lone row in a card; no button.
+        .overlay {
+            if isKnownEmpty {
+                WNEmptyStateView(
+                    title: L10n.string("No Blocked Users"),
+                    description: explanation,
+                    systemImage: "hand.raised"
+                )
+            }
+        }
     }
 }
 
+/// One blocked account: its key, as the page has always identified it, and the one action,
+/// text only and trailing (M-33). No glyph — the page title already says who these are.
 private struct BlockedUserSettingsRow: View {
     let user: BlockedUserFfi
     let isSaving: Bool
     let onUnblock: () -> Void
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "person.crop.circle.badge.xmark")
-                .font(.title3)
-
-            Text(DisplayText.short(user.publicKey, head: 12, tail: 8))
-                .font(.callout.monospaced())
-                .textSelection(.enabled)
-
-            Spacer(minLength: 12)
-
+        LabeledContent {
             Button(action: onUnblock) {
-                SettingsBusyLabel(
-                    title: L10n.string("Unblock User"),
-                    systemImage: "person.crop.circle.badge.checkmark",
-                    isBusy: isSaving
-                )
+                SettingsBusyLabel(title: L10n.string("Unblock"), isBusy: isSaving)
             }
             .wnSecondaryButtonStyle()
             .disabled(isSaving)
+        } label: {
+            // The whole key, cut by layout rather than in the string, so selecting and copying it
+            // copies the real value.
+            Text(user.publicKey)
+                .font(.callout)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .textSelection(.enabled)
         }
     }
 }

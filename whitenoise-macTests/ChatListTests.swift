@@ -487,6 +487,64 @@ struct ChatListTests: WorkspaceTestSupport {
                     for: Date(timeIntervalSince1970: TimeInterval(sentAt)), now: now))
     }
 
+    /// M-21: a chat row names yesterday and the weekdays of the week before in words, and dates
+    /// anything older numerically, so a row a week old never reads as today's weekday.
+    @Test func chatRowTimestampUsesDayWordsWithinAWeekAndANumericDateAfter() throws {
+        let calendar = Calendar.autoupdatingCurrent
+        let locale = Locale(identifier: "en_US")
+        let now = try #require(calendar.date(byAdding: .hour, value: 12, to: calendar.startOfDay(for: Date())))
+        func daysAgo(_ days: Int) throws -> Date {
+            try #require(calendar.date(byAdding: .day, value: -days, to: now))
+        }
+
+        #expect(DisplayText.relativeTimestamp(for: try daysAgo(1), now: now, locale: locale) == "Yesterday")
+        let sixDaysAgo = try daysAgo(6)
+        #expect(
+            DisplayText.relativeTimestamp(for: sixDaysAgo, now: now, locale: locale)
+                == sixDaysAgo.formatted(Date.FormatStyle.dateTime.weekday(.wide).locale(locale)))
+        let aWeekAgo = try daysAgo(7)
+        #expect(
+            DisplayText.relativeTimestamp(for: aWeekAgo, now: now, locale: locale)
+                == aWeekAgo.formatted(Date.FormatStyle(date: .numeric, time: .omitted).locale(locale)))
+
+        // Calendar days, not 24-hour spans: twenty minutes across midnight is already yesterday.
+        let justAfterMidnight = try #require(
+            calendar.date(byAdding: .minute, value: 10, to: calendar.startOfDay(for: now)))
+        let justBeforeMidnight = try #require(calendar.date(byAdding: .minute, value: -20, to: justAfterMidnight))
+        #expect(
+            DisplayText.relativeTimestamp(for: justBeforeMidnight, now: justAfterMidnight, locale: locale)
+                == "Yesterday")
+
+        // A day that starts at 01:00 (Chile's clocks went forward at midnight on 2026-09-06) is
+        // still the day after the one before it.
+        var santiago = Calendar(identifier: .gregorian)
+        santiago.timeZone = try #require(TimeZone(identifier: "America/Santiago"))
+        let lateOnSaturday = try #require(
+            santiago.date(from: DateComponents(year: 2026, month: 9, day: 5, hour: 23, minute: 50)))
+        let earlyOnSunday = try #require(
+            santiago.date(from: DateComponents(year: 2026, month: 9, day: 6, hour: 1, minute: 10)))
+        #expect(
+            DisplayText.relativeTimestamp(for: lateOnSaturday, now: earlyOnSunday, calendar: santiago, locale: locale)
+                == "Yesterday")
+
+        // The Chinese calendar's leap sixth month began on July 25, 2025, immediately after the
+        // regular sixth month. Both months have number six.
+        var chinese = Calendar(identifier: .chinese)
+        chinese.timeZone = .gmt
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = .gmt
+        let july24 = try #require(gregorian.date(from: DateComponents(year: 2025, month: 7, day: 24, hour: 12)))
+        let july25 = try #require(gregorian.date(from: DateComponents(year: 2025, month: 7, day: 25, hour: 12)))
+        #expect(
+            DisplayText.relativeTimestamp(for: july24, now: july25, calendar: chinese, locale: locale) == "Yesterday")
+
+        // A later day (a skewed clock) is dated, never named as a weekday.
+        let twoDaysAhead = try daysAgo(-2)
+        #expect(
+            DisplayText.relativeTimestamp(for: twoDaysAhead, now: now, locale: locale)
+                == twoDaysAhead.formatted(Date.FormatStyle(date: .numeric, time: .omitted).locale(locale)))
+    }
+
     /// Membership rows count as unread activity only in a chat MarmotKit classifies as `.group`.
     /// An unnamed chat the other person left is reclassified `.group` while the app still
     /// remembers that peer and calls it direct, so the read marker must follow MarmotKit's kind,
@@ -1725,7 +1783,10 @@ struct ChatListTests: WorkspaceTestSupport {
         let runtime = FakeMarmotRuntime(accounts: [desktopAccount()])
         state.client = runtime
         let query = "fullhistoryneedle616"
-        let sender = try #require(state.activeAccount).accountIdHex
+        let account = try #require(state.activeAccount)
+        let sender = account.accountIdHex
+        let visibleId = String(repeating: "6", count: 64)
+        let hiddenId = String(repeating: "7", count: 64)
         let target = try #require(state.activeChats.last)
         #expect(
             !state.activeChats.contains {
@@ -1737,28 +1798,35 @@ struct ChatListTests: WorkspaceTestSupport {
             return TimelinePageFfi(
                 messages: [
                     timelineMessage(
-                        id: String(repeating: "6", count: 64),
+                        id: visibleId,
                         groupIdHex: groupId,
                         sender: sender,
                         plaintext: groupId == target.id
                             ? "A buried message contains \(query)"
                             : "An unrelated message",
                         recordedAt: 10
-                    )
+                    ),
+                    timelineMessage(
+                        id: hiddenId, groupIdHex: groupId, sender: sender,
+                        plaintext: groupId == target.id ? "Hidden \(query)" : "Unrelated", recordedAt: 20),
                 ],
                 hasMoreBefore: false,
                 hasMoreAfter: false
             )
         }
 
+        state.hideMessageLocally(accountId: account.id, groupIdHex: target.id, messageId: hiddenId)
         state.searchText = query
-        state.scheduleSidebarMessageSearch()
+        state.scheduleSidebarMessageSearch(scopes: [.init(groupId: target.id, title: target.title)])
 
         #expect(
             await waitFor {
                 !state.isSearchingSidebarMessages && !state.sidebarMessageSearchResultsByGroupId.isEmpty
             })
         #expect(state.sidebarMessageSearchResult(for: target)?.snippet.match == query)
+        #expect(state.sidebarMessageSearchResult(for: target)?.messageId == visibleId)
+        state.hideMessageLocally(accountId: account.id, groupIdHex: target.id, messageId: visibleId)
+        #expect(state.sidebarMessageSearchResult(for: target) == nil)
     }
 
     @MainActor
@@ -3359,7 +3427,7 @@ struct ChatListTests: WorkspaceTestSupport {
         #expect(!state.hasNoChats)
 
         // Archiving can empty the active drawer while leaving something to select, which is
-        // what keeps the empty detail pane on "Select a chat" instead of inviting a first
+        // what keeps the empty detail pane on "No Chat Selected" instead of inviting a first
         // conversation the account has already had.
         await state.setChatArchived(chat, archived: true)
         #expect(!state.archivedChats.isEmpty)

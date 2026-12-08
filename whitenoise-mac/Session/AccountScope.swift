@@ -212,8 +212,9 @@ final class AccountScope {
             recoveryStatus.stop()
             refusedIntents.stop()
             deviceLinking.stop()
-            // A pending prompt belongs to this account's change: Wait it out rather than strand it.
-            groupChangeAdvisory.cancelPending()
+            // Close this retired account's prompter so a waiting or late advisory never strands
+            // an in-flight group commit after the alert host switches to another account.
+            groupChangeAdvisory.close()
             productAnalytics.deactivate()
             settingsModel.deactivate()
             moderationReporter.stop()

@@ -25,15 +25,20 @@ import SwiftUI
 /// - **Empty and error (E01, E03, C13).** Nothing searched, nothing found, and the search failing
 ///   are three different states. A failed first page offers Try Again in place; a failed later
 ///   page keeps the results and offers it under them.
-/// - **Keyboard (K05).** The field takes focus on open. Down Arrow moves into the grid, the arrow
-///   keys move the selection a column or a row at a time, Return continues with it, and Escape
-///   cancels.
+/// - **Keyboard (K05, M-31).** Nothing is focused on open; the field is the first stop for Tab.
+///   Down Arrow moves into the grid, the arrow keys move the selection a column or a row at a time,
+///   Return continues with it, and Escape cancels. Return in the field searches; anywhere else it
+///   is Next.
+/// - **Chrome (M-4, M-31).** No dividers and no close button: the one way out is Cancel (or
+///   Escape), and the footer's pair are matched large capsules.
 /// - **Attribution.** The footer names the selected image, its creator and its licence; the title
 ///   opens the page it was published on and the licence opens the deed.
 struct WebImageSearchSheet<Header: View, Sources: View>: View {
     @Bindable var model: WebImageSearchViewModel
     /// True while the host is saving a picture; the sheet holds still until it is done.
     var isCommitting = false
+    /// Other group changes can disable image editing while leaving Cancel available.
+    var isEditingUnavailable = false
     /// An error the host owns — a file that would not open, a save that failed — shown under the
     /// search. The search's own failures are the model's.
     var hostError: String?
@@ -52,13 +57,11 @@ struct WebImageSearchSheet<Header: View, Sources: View>: View {
         VStack(spacing: 0) {
             header()
 
-            Divider()
-
             VStack(alignment: .leading, spacing: 12) {
                 WebImageSearchField(
                     model: model,
                     focus: $focus,
-                    isDisabled: isCommitting
+                    isDisabled: isCommitting || isEditingUnavailable
                 )
 
                 sources()
@@ -75,26 +78,27 @@ struct WebImageSearchSheet<Header: View, Sources: View>: View {
             WebImageSearchResults(
                 model: model,
                 focus: $focus,
-                isDisabled: isCommitting,
+                isDisabled: isCommitting || isEditingUnavailable,
                 onNext: next
             )
-
-            Divider()
 
             WebImageSearchFooter(
                 selection: model.selection,
                 isCommitting: isCommitting,
+                isEditingUnavailable: isEditingUnavailable,
+                claimsReturn: focus != .search,
                 onCancel: onCancel,
                 onNext: next
             )
         }
         .frame(width: Self.sheetWidth, height: Self.sheetHeight)
-        .defaultFocus($focus, .search)
+        // Nothing is focused on open (M-31); the search field is still the first stop for Tab.
+        .opensWithoutFieldFocus()
         .onDisappear { model.cancel() }
     }
 
     private func next() {
-        guard !isCommitting, let selection = model.selection else { return }
+        guard !isCommitting, !isEditingUnavailable, let selection = model.selection else { return }
         onNext(selection)
     }
 }
@@ -129,7 +133,6 @@ enum WebImageSearchFocus: Hashable {
 struct WebImageSearchHeader<Avatar: View>: View {
     let title: String
     var subtitle: String = L10n.string("Search for a picture, then pick one.")
-    let onClose: () -> Void
     @ViewBuilder var avatar: () -> Avatar
 
     var body: some View {
@@ -138,7 +141,7 @@ struct WebImageSearchHeader<Avatar: View>: View {
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.headline)
+                    .font(.title3.weight(.semibold))
                     .lineLimit(1)
                 Text(subtitle)
                     .font(.caption)
@@ -147,14 +150,13 @@ struct WebImageSearchHeader<Avatar: View>: View {
             }
 
             Spacer()
-
-            GlassCircleCloseButton(appearance: .outline, action: onClose)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 16)
     }
 }
 
+/// A web search starts when the person presses Return in the field.
 private struct WebImageSearchField: View {
     @Bindable var model: WebImageSearchViewModel
     var focus: FocusState<WebImageSearchFocus?>.Binding
@@ -162,8 +164,12 @@ private struct WebImageSearchField: View {
 
     var body: some View {
         HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(WNColor.backgroundContentSecondary)
+                .accessibilityHidden(true)
+
             TextField(L10n.string("Search images"), text: $model.query)
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.plain)
                 .focused(focus, equals: .search)
                 .onSubmit(search)
                 // Into the grid without reaching for the mouse or tabbing past the buttons.
@@ -173,20 +179,21 @@ private struct WebImageSearchField: View {
                     focus.wrappedValue = .grid
                     return .handled
                 }
-
-            Button(action: search) {
-                Label(L10n.string("Search"), systemImage: "magnifyingglass")
-            }
-            .wnPrimaryButtonStyle()
-            .disabled(!model.canSearch)
-            .help(L10n.string("Search"))
         }
+        .padding(.horizontal, WNPillFieldMetrics.horizontalPadding)
+        .frame(minHeight: WNPillFieldMetrics.height(for: .extraLarge))
+        .contentShape(Capsule(style: .continuous))
+        .wnFloatingGlass(in: Capsule(style: .continuous))
+        .wnFocusHalo(focus.wrappedValue == .search)
         .disabled(isDisabled)
+        .onChange(of: model.trimmedQuery.isEmpty) { _, isEmpty in
+            if isEmpty { model.clearResults() }
+        }
     }
 
     private func search() {
         guard model.canSearch else { return }
-        Task { await model.search() }
+        model.search()
     }
 }
 
@@ -381,8 +388,15 @@ private struct WebImageSearchEmptyState: View {
 private struct WebImageSearchFooter: View {
     let selection: GroupImageSearchResult?
     let isCommitting: Bool
+    let isEditingUnavailable: Bool
+    /// False while the search field has focus, so Return there still runs the search.
+    let claimsReturn: Bool
     let onCancel: () -> Void
     let onNext: () -> Void
+
+    private var canContinue: Bool {
+        selection != nil && !isCommitting && !isEditingUnavailable
+    }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -397,16 +411,26 @@ private struct WebImageSearchFooter: View {
                     .controlSize(.small)
             }
 
-            Button(L10n.string("Cancel"), action: onCancel)
-                .wnSecondaryButtonStyle()
-                .keyboardShortcut(.cancelAction)
-                .disabled(isCommitting)
+            // The sheet's one way out is Cancel (or Esc); one minimum for both, so the pair reads as
+            // matched capsules (M-4, M-31).
+            Button(action: onCancel) {
+                Text(L10n.string("Cancel")).frame(minWidth: 72)
+            }
+            .wnSecondaryButtonStyle()
+            .keyboardShortcut(.cancelAction)
+            .disabled(isCommitting)
 
-            Button(L10n.string("Next"), action: onNext)
-                .wnPrimaryButtonStyle()
-                .disabled(selection == nil || isCommitting)
-                .accessibilityIdentifier("profile-image-picker.done")
+            Button(action: onNext) {
+                Text(L10n.string("Next")).frame(minWidth: 72)
+            }
+            .wnPrimaryButtonStyle()
+            .keyboardShortcut(canContinue && claimsReturn ? .defaultAction : nil)
+            .disabled(!canContinue)
+            .accessibilityIdentifier("profile-image-picker.done")
         }
+        // Sheet footer capsules (M-4, M-31): one large capsule height for the pair.
+        .wnButtonShape(.capsule)
+        .controlSize(.large)
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
     }
@@ -507,13 +531,13 @@ private struct PreviewImageSearchClient: GroupImageSearchClient {
         onCancel: {},
         onNext: { _ in },
         header: {
-            WebImageSearchHeader(title: L10n.string("Find image on web"), onClose: {}) {
+            WebImageSearchHeader(title: L10n.string("Find Image on Web")) {
                 AvatarView(seed: "preview", initials: "Preview", size: 46, isSelected: false)
             }
         }
     )
     .task {
         model.query = "marmot"
-        await model.search()
+        await model.search()?.value
     }
 }

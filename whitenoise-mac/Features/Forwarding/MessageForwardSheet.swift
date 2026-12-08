@@ -12,8 +12,10 @@ struct MessageForwardSheet: View {
     let chats: [ChatItem]
     let onClose: () -> Void
     @State private var query = ""
+    @State private var showsSkipped = true
 
     var body: some View {
+        let deadline = model.nextDeliveryDeadline
         let targets = chats.filter { chat in
             let searchMatches = query.isEmpty || chat.title.localizedStandardContains(query)
             return chat.canUseComposer && !chat.isBlockedDirectPeer && searchMatches
@@ -25,10 +27,31 @@ struct MessageForwardSheet: View {
                     .font(.headline)
                     .foregroundStyle(WNColor.textPrimary)
 
+                if !model.skippedMessages.isEmpty {
+                    DisclosureGroup(L10n.string("Skipped"), isExpanded: $showsSkipped) {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 4) {
+                                ForEach(model.skippedMessages) { message in
+                                    LabeledContent {
+                                        Text(message.sentAt, style: .time)
+                                    } label: {
+                                        switch message.preview {
+                                        case .deleted: Text(L10n.string("Message deleted")).lineLimit(1)
+                                        case .text(let text): Text(text).lineLimit(1)
+                                        case nil: EmptyView()
+                                        }
+                                        Text(message.senderName)
+                                    }
+                                }
+                            }
+                        }
+                        .frame(maxHeight: 88)
+                    }
+                }
+
                 MessagesSearchField(
                     text: $query,
-                    placeholder: L10n.string("Search chats"),
-                    autofocus: true
+                    placeholder: L10n.string("Search chats")
                 )
             }
             .padding(.horizontal, 20)
@@ -50,7 +73,7 @@ struct MessageForwardSheet: View {
                             MessageForwardTargetRow(
                                 chat: chat,
                                 isBusy: model.busyChatId == chat.id,
-                                isDisabled: model.isBusy,
+                                isDisabled: model.isBusy || model.messages.isEmpty,
                                 action: { model.forward(to: chat) }
                             )
                         }
@@ -73,11 +96,25 @@ struct MessageForwardSheet: View {
                 .keyboardShortcut(.cancelAction)
                 .disabled(model.isSending)
             }
+            .wnSheetFooterButtons()
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
         }
         .frame(width: 420, height: 520)
+        .opensWithoutFieldFocus()
         .interactiveDismissDisabled(model.isSending)
+        .onChange(of: model.selectionChange, initial: true) { _, change in
+            if change != nil { model.refreshPresentedSelection() }
+        }
+        .task(id: deadline) {
+            guard let deadline else { return }
+            do {
+                try await Task.sleep(for: .seconds(max(0, deadline.timeIntervalSinceNow)))
+            } catch {
+                return
+            }
+            model.refreshPresentedSelection()
+        }
         .alert(
             L10n.string("Files unavailable"),
             isPresented: Binding(

@@ -23,7 +23,7 @@ struct MediaDetailTextTests {
         let detail = download(fileName: "report.pdf", mediaType: "application/pdf")
             .detailText(fallbackMediaType: "application/octet-stream", fallbackFileName: "report.pdf")
 
-        #expect(detail.hasPrefix("PDF - "))
+        #expect(detail.hasPrefix("PDF • "))
         #expect(!detail.contains("application/pdf"))
     }
 
@@ -31,7 +31,7 @@ struct MediaDetailTextTests {
         let detail = download(fileName: "notes", mediaType: "  ")
             .detailText(fallbackMediaType: "application/pdf", fallbackFileName: "notes")
 
-        #expect(detail.hasPrefix("PDF - "))
+        #expect(detail.hasPrefix("PDF • "))
     }
 
     @Test func blankFileNameUsesTheFallbackFileName() {
@@ -39,7 +39,7 @@ struct MediaDetailTextTests {
         let detail = download(fileName: " ", mediaType: "application/x-wn-unknown")
             .detailText(fallbackMediaType: "application/octet-stream", fallbackFileName: "report.xyz")
 
-        #expect(detail.hasPrefix("XYZ - "))
+        #expect(detail.hasPrefix("XYZ • "))
     }
 
     @Test func kindLabelPrefersTheTypesExtension() {
@@ -89,7 +89,7 @@ struct MediaDetailTextTests {
             .detailText(fallbackMediaType: attachment.mediaType, fallbackFileName: attachment.fileName)
 
         #expect(loadingDetail == "SKETCH")
-        #expect(loadedDetail.hasPrefix(loadingDetail + " - "))
+        #expect(loadedDetail.hasPrefix(loadingDetail + " • "))
     }
 
     @Test func mimeTypeWithParametersFallsBackToTheFileExtension() {
@@ -113,6 +113,6 @@ struct MediaDetailTextTests {
         let detail = download(fileName: "", mediaType: "")
             .detailText(fallbackMediaType: " ", fallbackFileName: "")
 
-        #expect(detail.hasPrefix(L10n.string("File") + " - "))
+        #expect(detail.hasPrefix(L10n.string("File") + " • "))
     }
 }

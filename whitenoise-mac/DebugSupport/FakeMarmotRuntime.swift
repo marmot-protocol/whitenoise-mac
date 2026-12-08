@@ -95,6 +95,7 @@
         var attachmentLocalAssetResults: [AttachmentLocalAssetFfi] = []
         var attachmentLocalAssetsHook: (@Sendable () async -> Void)?
         var attachmentTransferSnapshots: [AttachmentTransferSnapshotFfi] = []
+        let attachmentReadyGate = AsyncFfiGate()
         var attachmentTransferDelayNanoseconds: UInt64 = 0
         var attachmentTransferSubscriptionCount = 0
         var attachmentTransferCancellationCount = 0
@@ -110,6 +111,7 @@
         var explicitAttachmentRequestTargets: [AttachmentLocalTargetFfi] = []
         var attachmentControlResult = true
         var attachmentBytesByReference: [String: Data] = [:]
+        var attachmentAssetReadHook: (@Sendable (String) async -> Void)?
         var avatarAssets: [AvatarAssetFfi] = []
         var avatarBytes: [AvatarBytesFfi] = []
         var requestedAvatarTargetBatches: [[String]] = []
@@ -145,6 +147,7 @@
         var blockedUserSnapshots: [BlockListSnapshotFfi] = []
         var blockUserError: Error?
         var unblockUserError: Error?
+        var beforeReadingQuarantinedGroups: (@Sendable () async -> Void)?
         var quarantinedGroupRecords: [AppQuarantinedGroupFfi] = []
         /// Whether the fake reports device linking as available (`deviceGroupsEnabled`).
         var deviceGroupsEnabled = false
@@ -694,6 +697,7 @@
         var uploadedProfileImageMediaType: String?
         var uploadedProfileImageBlossomServer: String?
         var uploadedProfileImageURL = "https://blossom.example/profile-image.jpg"
+        var relayPublishErrors: [RelayRole: Error] = [:]
         var lastSetInboxBootstrapRelays: [String] = []
         var lastSetNip65BootstrapRelays: [String] = []
         var refreshedProfileIds: [String] {
@@ -740,6 +744,8 @@
         }
         var _notificationSubscriptionCount = 0
         var chatListStreamEndsAfterUpdates = false
+        /// Pauses a snapshot read while a test runs another operation.
+        let presentedChatListGate = AsyncFfiGate()
         /// Simulates async relay/runtime latency before a chat-list subscription is ready.
         var chatListSubscriptionDelayNanoseconds: UInt64 = 0
         /// Ordered script of web-of-trust search updates every `searchUsers` subscription replays.

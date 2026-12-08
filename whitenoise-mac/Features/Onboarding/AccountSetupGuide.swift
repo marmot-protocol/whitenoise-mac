@@ -48,7 +48,10 @@ struct AccountSetupGuide: Equatable {
             case .pending, .checking: "circle"
             case .passed: "checkmark.circle.fill"
             case .skipped: "minus.circle"
-            case .optionalReview, .acknowledgment: "exclamationmark.triangle.fill"
+            // Skippable, so nothing about it reads as a fault: the warning triangle is kept for
+            // the one consent the user has to give, and the red cross for a fix.
+            case .optionalReview: "arrow.forward.circle.fill"
+            case .acknowledgment: "exclamationmark.triangle.fill"
             case .requiredFix: "xmark.circle.fill"
             }
         }
@@ -130,11 +133,11 @@ struct AccountSetupGuide: Equatable {
 
     var titleKey: String {
         switch phase {
-        case .recovery: "Sign-in setup needs recovery"
-        case .attention: "A little more to do"
-        case .cancelling: "Closing sign-in"
-        case .ready: "You’re ready to chat"
-        case .working: "Getting ready to chat"
+        case .recovery: "Sign-In Setup Needs Recovery"
+        case .attention: "A Little More to Do"
+        case .cancelling: "Closing Sign-In"
+        case .ready: "You’re Ready to Chat"
+        case .working: "Getting Ready to Chat"
         }
     }
 
@@ -148,14 +151,33 @@ struct AccountSetupGuide: Equatable {
         }
     }
 
+    /// Whether the header draws `subtitleKey` under the title. Not once setup is ready: the title
+    /// and the Open Chats button under it already say all there is to say.
+    var showsSubtitle: Bool {
+        phase != .ready
+    }
+
+    /// The step's checklist row label, in sentence case like every row label.
     static func titleKey(_ step: OnboardingStepFfi) -> String {
         switch step {
         case .profile: "Your profile"
         case .follows: "People you follow"
         case .relays: "Your relays"
         case .inboxRelays: "Message inbox"
-        case .singleDevice: "Chats on this device"
+        case .singleDevice: "Chats on this Mac"
         case .keyPackage: "Secure messaging"
+        }
+    }
+
+    /// The same name as the heading of the step's own screen, in title case like every heading.
+    static func headingKey(_ step: OnboardingStepFfi) -> String {
+        switch step {
+        case .profile: "Your Profile"
+        case .follows: "People You Follow"
+        case .relays: "Your Relays"
+        case .inboxRelays: "Message Inbox"
+        case .singleDevice: "Chats on This Mac"
+        case .keyPackage: "Secure Messaging"
         }
     }
 
@@ -178,7 +200,7 @@ struct AccountSetupGuide: Equatable {
 
     /// The single-device step's consent button: plain Continue when nothing else was found.
     static func deviceActionKey(_ discovery: OnboardingDeviceDiscoveryFfi?) -> String {
-        discovery == .noneFound ? "Continue" : "Continue anyway"
+        discovery == .noneFound ? "Continue" : "Continue Anyway"
     }
 
     static func deviceNoticeKey(_ discovery: OnboardingDeviceDiscoveryFfi) -> String {

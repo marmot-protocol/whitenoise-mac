@@ -10,32 +10,18 @@
 
 import SwiftUI
 
-/// The outline a push button's ground is cut to.
-///
-/// Two shapes rather than a free radius, because the choice is not per-button taste: it is which
-/// *screen* a button is standing on. Everything inside the app's chrome draws `rounded` — a
-/// sheet's confirm, an invite's `Accept`, a row's action — because that is `WnButton`
-/// (`lib/widgets/wn_button.dart`), and those buttons sit among cards and fields that are all cut
-/// the same way.
-///
-/// `capsule` is the onboarding shape, and it comes from `wn-ios-prototype`'s `WelcomeView`, which
-/// reaches for `.buttonStyle(.glass)` and `.glassProminent` and then names **no**
-/// `buttonBorderShape` at all. That omission is the design: Liquid Glass's own default border
-/// shape is a capsule, so the prototype's two welcome actions are pills. The mac pane used to
-/// override that back to a 12pt rounded rectangle, which is the whole of the mismatch.
-///
-/// Not `nonisolated` on purpose — see `WNButtonMetrics` below.
+/// Shared push-button shapes (C15). Text buttons use capsules by default.
 enum WNButtonShape: Sendable {
-    /// The app's default: a rounded rectangle at `WNButtonMetrics.cornerRadius(for:)`.
+    /// An explicit rounded rectangle at `WNButtonMetrics.cornerRadius(for:)`.
     case rounded
-    /// A pill. The onboarding pane, and anywhere else a button stands alone on a bare surface.
+    /// The standard shape for a text button.
     case capsule
     /// A circle. Icon-only controls in the composer, voice recording, and dictation bars.
     case circle
 }
 
 private struct WNButtonShapeKey: EnvironmentKey {
-    static let defaultValue: WNButtonShape = .rounded
+    static let defaultValue: WNButtonShape = .capsule  // C15, M-80: every push button is a pill.
 }
 
 extension EnvironmentValues {
@@ -64,7 +50,7 @@ extension View {
 /// Metrics shared by the push-button tiers.
 ///
 /// The shape lives here rather than in any one tier because the tiers are almost always seen
-/// *together*: an invite is answered with `Accept` beside `Decline`, a contact's profile leads
+/// *together*: an invite is answered with `Decline` beside `Accept`, a contact's profile leads
 /// with `Follow` beside `Message`, and onboarding stacks `Sign In` over `Sign Up`. Each tier used
 /// to name its own radius, and primary buttons that previously bypassed `WNButtonMetrics` picked up
 /// an unmatched capsule beside an 8pt rounded rectangle in the same row.
@@ -119,14 +105,47 @@ enum WNButtonMetrics {
     }
 }
 
+/// A Settings row's text button (M-4): a regular-size capsule, neutral or primary alike.
+///
+/// Sets the shape and size the push-button tiers read rather than a style, so it goes on the
+/// button itself (or on the row that holds only buttons) and leaves the switch or picker beside
+/// it alone. The Settings scaffolds already cut every tier under them to a capsule; this is for a
+/// Settings-style button standing anywhere else, and for a row that overrides the size.
+struct WNSettingsRowButton: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .wnButtonShape(.capsule)
+            // Also the native shape, so a plain `.bordered` button gets the capsule without a WN
+            // style; the WN styles read `wnButtonShape` and agree with it.
+            .buttonBorderShape(.capsule)
+            .controlSize(.regular)
+    }
+}
+
 extension View {
-    /// Native primary push button (`.borderedProminent`) with scoped monochrome tint (C01).
+    /// A sheet's footer action row: large native capsules, so Cancel and the task verb beside it
+    /// share one height and shape (M-4, M-31). Apply to the row, not to one of its buttons; each
+    /// button keeps its own tier (`wnPrimaryButtonStyle()` and so on), and a plain `Button` in the
+    /// row draws as the neutral `.bordered` capsule. macOS 15.6 keeps native push-button geometry.
+    func wnSheetFooterButtons() -> some View {
+        modifier(WNSheetFooterButtons())
+    }
+
+    /// Apply directly to a Settings row's text button, leaving its neighboring controls alone.
+    func wnSettingsRowButton() -> some View {
+        modifier(WNSettingsRowButton())
+    }
+
+    /// Native primary push button (`.borderedProminent`) with scoped monochrome tint (C01). Disabled,
+    /// it draws the secondary tier's neutral bezel with a dimmed label, never full ink; in a window
+    /// that is not key, the neutral bezel with the primary label, like Apple's default button.
     func wnPrimaryButtonStyle() -> some View {
         modifier(WNPrimaryButtonChrome())
     }
 
     /// Native neutral secondary push button (`.bordered`), letting AppKit own hover, pressed,
-    /// disabled, focus ring, and non-key window appearance (C02).
+    /// focus ring, and non-key window appearance (C02). Disabled, its label takes
+    /// `WNColor.fillContentDisabled` so it reads dimmed yet legible in both appearances.
     func wnSecondaryButtonStyle() -> some View {
         modifier(WNSecondaryButtonChrome())
     }
@@ -138,6 +157,17 @@ extension View {
     }
 }
 
+/// Large native capsules for a sheet's footer row (M-4, M-31); see `wnSheetFooterButtons()`.
+private struct WNSheetFooterButtons: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .wnButtonShape(.capsule)
+            .controlSize(.large)
+    }
+}
+
 /// Applies native primary monochrome chrome with scoped `.tint(WNColor.fillPrimary)`.
 private struct WNPrimaryButtonChrome: ViewModifier {
     @Environment(\.controlSize) private var controlSize
@@ -146,13 +176,11 @@ private struct WNPrimaryButtonChrome: ViewModifier {
     func body(content: Content) -> some View {
         content
             .buttonBorderShape(WNButtonMetrics.borderShape(shape, for: controlSize))
-            .tint(WNColor.fillPrimary)
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(WNPushButtonStyle(tier: .primary))
     }
 }
 
-/// Applies native neutral `.bordered` chrome, matching `\.wnButtonShape` when a pane requests
-/// capsules (e.g. onboarding) while letting macOS own all control states.
+/// Applies native neutral `.bordered` chrome, using the shape selected by `\.wnButtonShape`.
 private struct WNSecondaryButtonChrome: ViewModifier {
     @Environment(\.controlSize) private var controlSize
     @Environment(\.wnButtonShape) private var shape
@@ -160,7 +188,61 @@ private struct WNSecondaryButtonChrome: ViewModifier {
     func body(content: Content) -> some View {
         content
             .buttonBorderShape(WNButtonMetrics.borderShape(shape, for: controlSize))
-            .buttonStyle(.bordered)
+            .buttonStyle(WNPushButtonStyle(tier: .secondary))
+    }
+}
+
+/// The primary and secondary tiers, decided per button rather than per container.
+///
+/// A style rather than a modifier because the tiers are often set on a container (a footer's row
+/// of actions, a sheet's button bar) while `.disabled` sits on one button inside it. Only a
+/// button style's body sees that button's own `isEnabled`.
+private struct WNPushButtonStyle: PrimitiveButtonStyle {
+    enum Tier {
+        case primary
+        case secondary
+    }
+
+    let tier: Tier
+
+    func makeBody(configuration: Configuration) -> some View {
+        WNPushButtonBody(configuration: configuration, tier: tier)
+    }
+}
+
+/// One push button of either tier.
+///
+/// Enabled, each tier is the plain native style it always was. Disabled, both draw the neutral
+/// `.bordered` bezel with the disabled label colour: a disabled primary never keeps full ink
+/// (`.borderedProminent` greys a white Dark-appearance fill to a light capsule that out-contrasts
+/// an enabled secondary beside it), and the disabled label is dimmed but stays legible, which the
+/// native Dark disabled label is not.
+///
+/// In a window that is not key, an enabled primary also draws the neutral `.bordered` bezel with
+/// the primary label, the way Apple's default button stops being accent-filled in an inactive
+/// window. Left to itself, `.borderedProminent` tinted ink fades to a light grey capsule with a
+/// white label there, which is barely legible. It turns ink again as soon as the window is key.
+private struct WNPushButtonBody: View {
+    let configuration: PrimitiveButtonStyleConfiguration
+    let tier: WNPushButtonStyle.Tier
+
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.appearsActive) private var appearsActive
+
+    var body: some View {
+        if tier == .primary && isEnabled && appearsActive {
+            Button(configuration)
+                .tint(WNColor.fillPrimary)
+                .buttonStyle(.borderedProminent)
+        } else if isEnabled {
+            // Leave the native label alone, including the colour of a destructive role.
+            Button(configuration)
+                .buttonStyle(.bordered)
+        } else {
+            Button(configuration)
+                .foregroundStyle(WNColor.fillContentDisabled)
+                .buttonStyle(.bordered)
+        }
     }
 }
 
@@ -176,4 +258,28 @@ private struct WNDestructiveButtonChrome: ViewModifier {
             .tint(WNColor.statusError)
             .buttonStyle(.borderedProminent)
     }
+}
+
+#Preview("Settings row buttons") {
+    Form {
+        LabeledContent {
+            HStack {
+                Button {
+                } label: {
+                    Text(verbatim: "Clear…")
+                }
+                .wnSecondaryButtonStyle()
+                Button {
+                } label: {
+                    Text(verbatim: "Save")
+                }
+                .wnPrimaryButtonStyle()
+            }
+            .wnSettingsRowButton()
+        } label: {
+            Text(verbatim: "Cache")
+        }
+    }
+    .formStyle(.grouped)
+    .frame(width: 480)
 }

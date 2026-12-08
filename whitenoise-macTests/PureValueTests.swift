@@ -19,6 +19,19 @@ import UserNotifications
 
 @Suite(.serialized)
 struct PureValueTests {
+    @Test func transcriptLabelsYesterdayAtTheStartOfALeapMonth() throws {
+        var chinese = Calendar(identifier: .chinese)
+        chinese.timeZone = .gmt
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = .gmt
+        // The leap sixth month of 2025 began on July 25, immediately after the regular sixth month.
+        let previous = try #require(gregorian.date(from: DateComponents(year: 2025, month: 7, day: 24, hour: 12)))
+        let today = try #require(gregorian.date(from: DateComponents(year: 2025, month: 7, day: 25, hour: 12)))
+        #expect(
+            DisplayText.timelineDayLabel(for: previous, now: today, calendar: chinese, locale: Locale(identifier: "en"))
+                == "Yesterday")
+    }
+
     @Test func missingRelayListKindDisplayLabelMatchesRelayRoleVocabulary() {
         #expect(MissingRelayListKindFfi.nip65.displayLabel == RelayRole.profile.label)
         #expect(MissingRelayListKindFfi.inbox.displayLabel == RelayRole.inbox.label)
@@ -480,6 +493,29 @@ struct PureValueTests {
 
         #expect(handled)
         #expect(accepts == 1)
+    }
+
+    @MainActor
+    @Test func markedMentionTextLeavesTabAndArrowsToTheInputMethod() {
+        var commands: [ComposerMentionCommand] = []
+        let (coordinator, textView) = tabTestCoordinator(
+            text: "@", acceptResult: true, commandCalls: { commands.append($0) }, acceptCalls: {}
+        )
+        textView.setMarkedText(
+            "a", selectedRange: NSRange(location: 1, length: 0), replacementRange: textView.selectedRange())
+        #expect(textView.hasMarkedText())
+        for selector in [
+            #selector(NSResponder.insertTab(_:)),
+            #selector(NSResponder.moveUp(_:)),
+            #selector(NSResponder.moveDown(_:)),
+        ] {
+            #expect(!coordinator.textView(textView, doCommandBy: selector))
+        }
+        #expect(commands.isEmpty)
+
+        textView.unmarkText()
+        #expect(coordinator.textView(textView, doCommandBy: #selector(NSResponder.insertTab(_:))))
+        #expect(commands == [.accept])
     }
 
     @MainActor
@@ -1644,6 +1680,33 @@ struct PureValueTests {
     }
 
     @MainActor
+    @Test func restoringDictatedTextKeepsTheChosenMentionIdentity() async {
+        let textView = NSTextView()
+        textView.string = "hello"
+        let mention = ComposerMentionSelection(
+            range: NSRange(location: 0, length: 5), displayText: "@Alex", npub: "npub1selected")
+        let restore = ComposerEmojiInsertion(
+            emoji: "@Alex", range: NSRange(location: 0, length: 5), restoredMentions: [mention])
+        var selections: [ComposerMentionSelection] = []
+
+        var consumedID: UUID?
+        let coordinator = ComposerMessageTextViewRepresentable.Coordinator(
+            text: .constant("hello"), measuredHeight: .constant(0),
+            mentionSelections: Binding(get: { selections }, set: { selections = $0 }),
+            mentionContextScope: nil, onPasteMedia: { _ in }, onSend: {},
+            onEmojiInsertionConsumed: { consumedID = $0 }
+        )
+        coordinator.scheduleEmojiInsertion(restore, into: textView)
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+
+        #expect(consumedID == restore.id)
+        #expect(textView.string == "@Alex")
+        #expect(selections == [mention])
+    }
+
+    @MainActor
     @Test func emojiInsertionDefersObservableWritesUntilAfterViewUpdate() async {
         var boundText = ""
         var measuredHeight: CGFloat = -1
@@ -1761,6 +1824,39 @@ struct PureValueTests {
         await drainMainQueue()
         #expect(window.firstResponder !== textView)
 
+        // An action that finishes while Settings is in front must not move the background
+        // conversation’s insertion point. Returning to the conversation accepts a fresh request.
+        let settingsWindow = ShellTestWindow()
+        settingsWindow.key = true
+        SettingsWindowIdentity.window = settingsWindow
+        defer { SettingsWindowIdentity.window = nil }
+        let settingsCaret = NSRange(location: 1, length: 0)
+        textView.setSelectedRange(settingsCaret)
+        requester.request()
+        coordinator.scheduleFocus(requester.requestID, in: textView)
+        await drainMainQueue()
+        #expect(window.firstResponder !== textView)
+        #expect(requester.requestID == nil)
+        #expect(textView.selectedRange() == settingsCaret)
+        settingsWindow.key = false
+
+        // Crop is presented from the profile-picture sheet. A completed chat action cannot
+        // move the insertion point behind that second sheet either.
+        let picker = ShellTestWindow()
+        let crop = ShellTestWindow()
+        settingsWindow.testSheet = picker
+        picker.testSheet = crop
+        crop.key = true
+        let cropCaret = NSRange(location: 3, length: 0)
+        textView.setSelectedRange(cropCaret)
+        requester.request()
+        coordinator.scheduleFocus(requester.requestID, in: textView)
+        await drainMainQueue()
+        #expect(window.firstResponder !== textView)
+        #expect(requester.requestID == nil)
+        #expect(textView.selectedRange() == cropCaret)
+        crop.key = false
+
         // A fresh request (Reply clicked again) focuses again.
         requester.request()
         coordinator.scheduleFocus(requester.requestID, in: textView)
@@ -1806,6 +1902,15 @@ struct PureValueTests {
         #expect(ChatEmojiSearch.results(in: catalog, query: "LAUGH").map(\.emoji) == ["😂"])
         #expect(ChatEmojiSearch.results(in: catalog, query: "red").map(\.emoji) == ["❤️"])
         #expect(ChatEmojiSearch.results(in: catalog, query: "face").map(\.emoji) == ["😂", "😀"])
+    }
+
+    @Test func quickAndRecentEmojiKeepSelectedVariantsMissingFromTheCatalog() {
+        let catalog = ChatEmojiCatalog(entries: [
+            ChatEmojiCatalogEntry(emoji: "👍", name: "thumbs up", group: 1, keywords: [])
+        ])
+
+        #expect(catalog.quickReactions(from: ["👍🏽", "👍"]).map(\.emoji) == ["👍🏽", "👍"])
+        #expect(catalog.recents(from: ["👍🏽", "👍", "missing"]).map(\.emoji) == ["👍🏽", "👍"])
     }
 
     @Test func emojiCatalogPreservesEntriesPartitionsByGroupAndToleratesDuplicateEmojiKeys() {
@@ -4432,11 +4537,11 @@ struct PureValueTests {
         #expect(links(in: mention).map(\.absoluteString) == ["nostr:\(npub)"])
         #expect(underlineStyles(in: mention) == [nil])
 
-        // A mention is bold, carries no background chip, and no color of its own: it draws in the
-        // bubble's content color through the tint, as on iOS.
+        // A mention carries no background, weight or color of its own in the model: the bubble
+        // text draws it semibold on a pill in its content color (`MessageLinkText`), as on iOS.
+        // An attribute here would also make the selectable copy disagree with the drawn one.
         #expect(mention.runs.allSatisfy { $0.backgroundColor == nil })
-        #expect(
-            mention.runs.first?.inlinePresentationIntent?.contains(.stronglyEmphasized) == true)
+        #expect(mention.runs.first?.inlinePresentationIntent == nil)
         #expect(mention.runs.first?.foregroundColor == nil)
 
         // An `nprofile` is TLV-encoded rather than a bare key, so it identifies no one this side
@@ -4447,9 +4552,7 @@ struct PureValueTests {
             remainingDepth: 32
         )
         #expect(nprofileMention.runs.first?.foregroundColor == nil)
-        #expect(
-            nprofileMention.runs.first?.inlinePresentationIntent?.contains(.stronglyEmphasized)
-                == true)
+        #expect(underlineStyles(in: nprofileMention) == [nil])
 
         let note = "note1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq0l5v8"
         let noteReference = MarkdownDisplayInlineBuilder.attributedString(

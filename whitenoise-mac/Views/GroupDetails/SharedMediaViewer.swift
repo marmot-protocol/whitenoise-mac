@@ -2,30 +2,44 @@
 //  SharedMediaViewer.swift
 //  whitenoise-mac
 //
-//  The full-pane viewer a shared-media tile opens: the photo or video at full size over a dark
-//  backdrop, paging through the rest of what group info has loaded. It is the message gallery's
-//  presentation — same backdrop, chrome, and keys — fed from retained attachments instead.
+//  The viewer a shared-media tile opens, over the whole window and its title bar: the photo or
+//  video fitted on an opaque black backdrop, its sender and date above it, Close in the top-left
+//  corner and Save in the top-right, and paging through the rest of what Chat Info has loaded. Fed from retained attachments.
 //
 
 import AVKit
+import Combine
+import ImageIO
 import MarmotKit
 import SwiftUI
 
 struct SharedMediaViewerOverlay: View {
     let presentation: SharedMediaViewerPresentation
     let model: AttachmentViewModel
+    let senders: [String: SharedMediaViewerSender]
     let onClose: () -> Void
     @State private var selectedIndex: Int
+    @State private var initialPlayback: SharedMediaViewerPresentation.VideoPlayback?
     @State private var zoom = ImageZoomState()
     @State private var isSaving = false
     @State private var saveError: String?
+    /// The item's own size once its page has read it, so the caption can sit on the media's
+    /// leading edge; `nil` while it loads or when it cannot be shown.
+    @State private var mediaSize: CGSize?
     @State private var saveTask: Task<Void, Never>?
 
-    init(presentation: SharedMediaViewerPresentation, model: AttachmentViewModel, onClose: @escaping () -> Void) {
+    init(
+        presentation: SharedMediaViewerPresentation,
+        model: AttachmentViewModel,
+        senders: [String: SharedMediaViewerSender],
+        onClose: @escaping () -> Void
+    ) {
         self.presentation = presentation
         self.model = model
+        self.senders = senders
         self.onClose = onClose
         _selectedIndex = State(initialValue: presentation.initialIndex)
+        _initialPlayback = State(initialValue: presentation.initialPlayback)
     }
 
     private var selectedItem: RetainedAttachmentItem {
@@ -38,28 +52,59 @@ struct SharedMediaViewerOverlay: View {
 
     var body: some View {
         GeometryReader { geometry in
-            ZStack {
-                // The message gallery's backdrop: the palette's black at viewer strength, so the
-                // pane behind does not read through the photo.
-                WNColor.shadow.opacity(0.92)
+            let pageID = selectedItem.id
+            let mediaBox = SharedMediaViewerLayout.mediaBox(in: geometry.size)
+            let mediaRect = SharedMediaViewerLayout.fittedRect(for: mediaSize, in: mediaBox)
+
+            ZStack(alignment: .topLeading) {
+                // Opaque black in both appearances: nothing of the app shows behind the media.
+                // A click on it closes the viewer.
+                WNColor.shadow
+                    .contentShape(Rectangle())
                     .onTapGesture(perform: onClose)
+                    .frame(width: geometry.size.width, height: geometry.size.height)
 
-                SharedMediaViewerPage(item: selectedItem, model: model, zoom: $zoom)
-                    .id(selectedItem.id)
-                    .frame(
-                        maxWidth: max(1, geometry.size.width - 104),
-                        maxHeight: max(1, geometry.size.height - 120)
-                    )
+                SharedMediaViewerPage(
+                    item: selectedItem, model: model,
+                    transcriptDownload: selectedIndex == presentation.initialIndex ? presentation.initialDownload : nil,
+                    initialPlayback: selectedIndex == presentation.initialIndex ? initialPlayback : nil,
+                    zoom: $zoom
+                ) { size in
+                    if selectedItem.id == pageID { mediaSize = size }
+                }
+                .id(selectedItem.id)
+                .frame(width: mediaBox.width, height: mediaBox.height)
+                .alignmentGuide(.leading) { _ in -mediaBox.minX }
+                .alignmentGuide(.top) { _ in -mediaBox.minY }
 
-                VStack {
-                    SharedMediaViewerTopBar(
-                        title: selectedItem.reference?.fileName ?? L10n.string("Attachment"),
-                        position: canNavigate ? (selectedIndex + 1, presentation.items.count) : nil,
-                        download: selectedItem.target == nil
-                            ? nil : SharedMediaViewerDownload(isInFlight: isSaving, perform: save),
-                        onClose: onClose
+                // Above the media, on its leading edge, and never under Save.
+                SharedMediaViewerCaption(
+                    sender: senders[selectedItem.sender.lowercased()],
+                    fallbackTitle: selectedItem.reference?.fileName ?? L10n.string("Attachment"),
+                    sentAt: selectedItem.timelineAt > 0
+                        ? Date(timeIntervalSince1970: TimeInterval(selectedItem.timelineAt)) : nil
+                )
+                .frame(
+                    maxWidth: max(
+                        0, geometry.size.width - mediaRect.minX - SharedMediaViewerLayout.trailingControlsWidth),
+                    alignment: .leading
+                )
+                .alignmentGuide(.leading) { _ in -mediaRect.minX }
+                .alignmentGuide(.top) { dimensions in
+                    dimensions[.bottom] - (mediaRect.minY - SharedMediaViewerLayout.captionGap)
+                }
+
+                // Close in the window's top-left corner, where a window's own close button sits.
+                SharedMediaViewerCircleButton(systemName: "xmark", label: L10n.string("Close"), action: onClose)
+                    // Escape closes the viewer wherever keyboard focus is, not only from inside it.
+                    .keyboardShortcut(.cancelAction)
+                    .padding(SharedMediaViewerLayout.edgeInset)
+
+                if selectedItem.target != nil {
+                    SharedMediaViewerSaveButton(
+                        download: SharedMediaViewerDownload(isInFlight: isSaving, perform: save)
                     )
-                    Spacer()
+                    .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topTrailing)
                 }
 
                 if canNavigate {
@@ -84,13 +129,20 @@ struct SharedMediaViewerOverlay: View {
                         }
                         .keyboardShortcut(.rightArrow, modifiers: [])
                     }
-                    .padding(.horizontal, 22)
+                    .padding(.horizontal, SharedMediaViewerLayout.edgeInset)
+                    .frame(width: geometry.size.width, height: geometry.size.height)
                 }
             }
         }
-        .onExitCommand(perform: onClose)
+        // Over the title bar too: the window's toolbar and buttons are hidden while the viewer is
+        // up, so the black runs to every edge of the window.
+        .ignoresSafeArea()
         // Each page starts fitted, as in the message gallery.
-        .onChange(of: selectedIndex) { zoom.reset() }
+        .onChange(of: selectedIndex) {
+            initialPlayback = nil
+            zoom.reset()
+            mediaSize = nil
+        }
         .onDisappear {
             saveTask?.cancel()
             saveTask = nil
@@ -123,70 +175,134 @@ struct SharedMediaViewerOverlay: View {
     }
 }
 
-/// The top bar's download button: what it does, and whether a save is already running.
+/// The viewer's geometry. The media keeps one margin on every side — the controls' inset, their
+/// size and a clear gap — so it never runs under Close, Save or the paging arrows, and the
+/// caption above it has room in the top margin.
+private enum SharedMediaViewerLayout {
+    /// The controls' inset from the window edge.
+    static let edgeInset: CGFloat = 20
+    /// Close, Save and the paging arrows share one size.
+    static let buttonSide: CGFloat = 34
+    /// Clear space between a control and the media.
+    static let controlClearance: CGFloat = 12
+    /// Between the caption and the top of the media.
+    static let captionGap: CGFloat = 8
+    static let mediaMargin: CGFloat = edgeInset + buttonSide + controlClearance
+    /// The top-right width the caption leaves to Save.
+    static let trailingControlsWidth: CGFloat = edgeInset + buttonSide + 16
+
+    /// Where the page is laid out: the window less the margin on every side.
+    static func mediaBox(in size: CGSize) -> CGRect {
+        CGRect(
+            x: mediaMargin,
+            y: mediaMargin,
+            width: max(1, size.width - 2 * mediaMargin),
+            height: max(1, size.height - 2 * mediaMargin)
+        )
+    }
+
+    /// Where the media is drawn inside `box` once fitted to it, centred as the page centres it;
+    /// the whole box while its size is unknown.
+    static func fittedRect(for mediaSize: CGSize?, in box: CGRect) -> CGRect {
+        guard let mediaSize, mediaSize.width > 0, mediaSize.height > 0 else { return box }
+        let scale = min(box.width / mediaSize.width, box.height / mediaSize.height)
+        let width = mediaSize.width * scale
+        let height = mediaSize.height * scale
+        return CGRect(x: box.midX - width / 2, y: box.midY - height / 2, width: width, height: height)
+    }
+}
+
+/// The sender's avatar beside their name over the date, in white on the black backdrop. A sender
+/// the roster does not know (one who left) keeps the name line alone.
+private struct SharedMediaViewerCaption: View {
+    /// As tall as the name and date together, so the avatar does not push the media down.
+    private static let avatarSize: CGFloat = 32
+
+    let sender: SharedMediaViewerSender?
+    let fallbackTitle: String
+    let sentAt: Date?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            if let sender {
+                ProfileImageAvatarView(
+                    seed: sender.accountIdHex,
+                    initials: sender.displayName,
+                    sanitizedPictureURL: sender.pictureURL,
+                    size: Self.avatarSize,
+                    isSelected: false
+                )
+                .accessibilityHidden(true)
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                Text(sender?.displayName ?? fallbackTitle)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(WNColor.fillContentQuaternary)
+                if let sentAt {
+                    Text(sentAt, format: .dateTime.day().month().year().hour().minute())
+                        .font(.caption)
+                        .foregroundStyle(WNColor.fillContentQuaternary.opacity(0.72))
+                }
+            }
+            .lineLimit(1)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The Save As button: what it does, and whether a save is already running.
 private struct SharedMediaViewerDownload {
     let isInFlight: Bool
     let perform: () -> Void
 }
 
-private struct SharedMediaViewerTopBar: View {
-    let title: String
-    /// One-based index and total; `nil` when there is only one item.
-    let position: (Int, Int)?
-    /// `nil` when the item on screen has nothing the core could fetch.
-    let download: SharedMediaViewerDownload?
-    let onClose: () -> Void
+/// Save As, top right, a secondary glass circle like Close.
+private struct SharedMediaViewerSaveButton: View {
+    let download: SharedMediaViewerDownload
 
     var body: some View {
-        HStack(spacing: 12) {
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(WNColor.fillContentQuaternary)
-                .lineLimit(1)
+        // It opens a save panel to pick a name and place, so it is named like the menu command
+        // that does the same.
+        SharedMediaViewerCircleButton(
+            systemName: "square.and.arrow.down",
+            label: L10n.string("Save As…"),
+            isInFlight: download.isInFlight,
+            action: download.perform
+        )
+        .disabled(download.isInFlight)
+        .padding(SharedMediaViewerLayout.edgeInset)
+    }
+}
 
-            Spacer()
+/// One of the viewer's round icon controls: clear glass on macOS 26, a material disc before it,
+/// in the dark appearance whatever the app's, since it always sits on black.
+private struct SharedMediaViewerCircleButton: View {
+    let systemName: String
+    let label: String
+    var isInFlight = false
+    let action: () -> Void
 
-            if let (index, total) = position {
-                Text(verbatim: "\(index) / \(total)")
-                    .font(.caption.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(WNColor.fillContentQuaternary.opacity(0.72))
-            }
-
-            if let download {
-                Button(action: download.perform) {
-                    Group {
-                        if download.isInFlight {
-                            ProgressView()
-                                .controlSize(.small)
-                                .tint(WNColor.fillContentQuaternary)
-                        } else {
-                            Image(systemName: "square.and.arrow.down")
-                                .font(.body.weight(.bold))
-                        }
-                    }
-                    .frame(width: 34, height: 34)
-                    .background(WNColor.fillContentQuaternary.opacity(0.14), in: Circle())
+    var body: some View {
+        Button(action: action) {
+            Group {
+                if isInFlight {
+                    ProgressView()
+                        .controlSize(.small)
+                        .tint(WNColor.fillContentQuaternary)
+                } else {
+                    Image(systemName: systemName)
+                        .font(.body.weight(.semibold))
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(WNColor.fillContentQuaternary)
-                .disabled(download.isInFlight)
-                .help(L10n.string("Download"))
-                .accessibilityLabel(L10n.string("Download"))
             }
-
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.body.weight(.bold))
-                    .frame(width: 34, height: 34)
-                    .background(WNColor.fillContentQuaternary.opacity(0.14), in: Circle())
-            }
-            .buttonStyle(.plain)
             .foregroundStyle(WNColor.fillContentQuaternary)
-            .help(L10n.string("Close"))
-            .accessibilityLabel(L10n.string("Close"))
+            .frame(width: SharedMediaViewerLayout.buttonSide, height: SharedMediaViewerLayout.buttonSide)
+            .contentShape(Circle())
+            .wnFloatingGlass(in: Circle(), interactive: true)
         }
-        .padding(.horizontal, 22)
-        .padding(.top, 18)
+        .buttonStyle(.plain)
+        .environment(\.colorScheme, .dark)
+        .help(label)
+        .accessibilityLabel(label)
     }
 }
 
@@ -197,35 +313,34 @@ private struct SharedMediaViewerNavigationButton: View {
     let action: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            Image(systemName: systemName)
-                .font(.title.weight(.bold))
-                .frame(width: 54, height: 54)
-                .background(WNColor.fillContentQuaternary.opacity(isEnabled ? 0.16 : 0.06), in: Circle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(WNColor.fillContentQuaternary.opacity(isEnabled ? 0.96 : 0.28))
-        .disabled(!isEnabled)
-        .help(accessibilityLabel)
-        .accessibilityLabel(accessibilityLabel)
+        SharedMediaViewerCircleButton(systemName: systemName, label: accessibilityLabel, action: action)
+            .disabled(!isEnabled)
+            // An arrow that can't page (the first or last item, or a zoomed photo) is not drawn at
+            // all rather than left as a faint disc; it keeps its place so the other one doesn't move.
+            .opacity(isEnabled ? 1 : 0)
+            .accessibilityHidden(!isEnabled)
     }
 }
 
 /// One photo or video in the viewer. Opening it is an explicit request, so an attachment the
-/// automatic policy left alone is downloaded here; the page then waits for the retained bytes to
-/// appear in the model's asset map.
+/// automatic policy left alone is downloaded here; the page waits for that item's retained bytes.
 private struct SharedMediaViewerPage: View {
     let item: RetainedAttachmentItem
     let model: AttachmentViewModel
+    let transcriptDownload: MessageMediaDownload?
+    let initialPlayback: SharedMediaViewerPresentation.VideoPlayback?
     @Binding var zoom: ImageZoomState
+    /// The media's own size once it is known, `nil` while it loads or when it fails.
+    let onMediaSize: (CGSize?) -> Void
     @State private var phase = Phase.loading
     @State private var player: AVPlayer?
     @State private var videoURL: URL?
-    @State private var retryNonce = 0
+    @State private var isHoveringVideo = false
+    @State private var retryID = 0
 
-    private struct LoadKey: Equatable {
-        let retainedReference: String?
-        let retryNonce: Int
+    private struct LoadRequest: Equatable {
+        let reference: String?
+        let retryID: Int
     }
 
     private enum Phase {
@@ -257,16 +372,50 @@ private struct SharedMediaViewerPage: View {
             case .video:
                 if let player {
                     VideoPlayer(player: player)
-                        .onAppear { player.play() }
+                        .overlay {
+                            VideoHoverPlayPauseButton(player: player, isHovering: isHoveringVideo, size: .viewer)
+                        }
+                        .onHover { isHoveringVideo = $0 }
+                        .task(id: ObjectIdentifier(player)) {
+                            if let initialPlayback {
+                                guard let item = player.currentItem else { return }
+                                for await status in item.publisher(for: \.status, options: [.initial, .new]).values {
+                                    guard !Task.isCancelled else { return }
+                                    if status == .failed {
+                                        phase = .failed
+                                        return
+                                    }
+                                    if status == .readyToPlay { break }
+                                }
+                                guard !Task.isCancelled, item.status == .readyToPlay else { return }
+                                let position = CMTime(seconds: initialPlayback.seconds, preferredTimescale: 600)
+                                guard await player.seek(to: position, toleranceBefore: .zero, toleranceAfter: .zero),
+                                    !initialPlayback.isPaused
+                                else { return }
+                            }
+                            if !Task.isCancelled { player.play() }
+                        }
+                        .onReceive(
+                            NotificationCenter.default.publisher(
+                                for: AVPlayerItem.didPlayToEndTimeNotification,
+                                object: player.currentItem
+                            ).receive(on: DispatchQueue.main)
+                        ) { notification in
+                            guard self.player === player, let item = notification.object as? AVPlayerItem,
+                                player.currentItem === item
+                            else { return }
+                            player.seek(to: .zero)
+                        }
                 }
             case .failed:
                 SharedMediaViewerUnavailable {
-                    retryNonce &+= 1
+                    phase = .loading
+                    retryID += 1
                 }
             }
         }
-        .task(id: LoadKey(retainedReference: retainedReference, retryNonce: retryNonce)) {
-            await load(downloadingIfNeeded: true)
+        .task(id: LoadRequest(reference: transcriptDownload == nil ? retainedReference : nil, retryID: retryID)) {
+            await load()
         }
         .onDisappear(perform: releaseVideo)
     }
@@ -283,58 +432,106 @@ private struct SharedMediaViewerPage: View {
         videoURL = nil
     }
 
-    private func load(downloadingIfNeeded: Bool) async {
+    private func load() async {
         guard let target = item.target, let reference = item.reference else {
             phase = .failed
+            onMediaSize(nil)
             return
         }
-        guard let asset = model.localAssetsByTarget[target], let retained = asset.reference else {
-            guard downloadingIfNeeded else { return }
-            phase = .loading
-            do {
-                _ = try await model.downloadExplicitly(target)
-            } catch is CancellationError {
-                return
-            } catch {
-                phase = .failed
-            }
-            // A finished download changes `retainedReference`, which reruns this task.
+        let attachment = MessageMediaAttachment(id: item.id, reference: reference)
+        if let transcriptDownload {
+            await present(transcriptDownload, attachment: attachment)
             return
         }
         do {
+            let asset: AttachmentLocalAssetFfi
+            if let cached = model.localAssetsByTarget[target], cached.reference != nil {
+                asset = cached
+            } else {
+                phase = .loading
+                onMediaSize(nil)
+                asset = try await model.assetForViewer(target)
+            }
+            try Task.checkCancellation()
+            guard let retained = asset.reference else { throw AttachmentFeatureError.assetBecameUnavailable }
             let bytes = try await model.readRetainedAsset(reference: retained, byteCount: asset.byteCount)
             try Task.checkCancellation()
             let payload = DownloadedMediaPayload(id: "retained:\(retained)", data: bytes)
-            guard item.category == .video else {
-                phase = .image(payload)
-                return
-            }
-            let attachment = MessageMediaAttachment(id: item.id, reference: reference)
             let download = MessageMediaDownload(
                 payload: payload,
                 fileName: attachment.fileName,
                 mediaType: attachment.mediaType,
                 sizeBytes: UInt64(payload.byteCount)
             )
-            guard let url = await MessageMediaPlaybackFileStore.fileURL(attachment: attachment, download: download)
-            else {
-                phase = .failed
-                return
-            }
-            guard !Task.isCancelled else {
-                // Not attached to the page yet, so nothing else would ever remove it.
-                MessageMediaPlaybackFileStore.remove(at: url)
-                return
-            }
-            // A new retained reference reruns this load over a video already on screen.
-            releaseVideo()
-            videoURL = url
-            player = AVPlayer(url: url)
-            phase = .video
+            await present(download, attachment: attachment)
         } catch is CancellationError {
             return
         } catch {
+            guard !Task.isCancelled else { return }
             phase = .failed
+            onMediaSize(nil)
+        }
+    }
+
+    private func present(_ download: MessageMediaDownload, attachment: MessageMediaAttachment) async {
+        guard item.category == .video else {
+            phase = .image(download.payload)
+            onMediaSize(SharedMediaViewerMediaSize.image(download.payload.data))
+            return
+        }
+        guard let url = await MessageMediaPlaybackFileStore.fileURL(attachment: attachment, download: download)
+        else {
+            phase = .failed
+            onMediaSize(nil)
+            return
+        }
+        guard !Task.isCancelled else {
+            // Not attached to the page yet, so nothing else would ever remove it.
+            MessageMediaPlaybackFileStore.remove(at: url)
+            return
+        }
+        // A new retained reference reruns this load over a video already on screen.
+        releaseVideo()
+        videoURL = url
+        player = AVPlayer.attachmentPlayer(url: url)
+        phase = .video
+        let size = await SharedMediaViewerMediaSize.video(at: url)
+        guard !Task.isCancelled else { return }
+        onMediaSize(size)
+    }
+}
+
+/// The natural size of what the viewer shows, read without decoding it, so the caption can be
+/// placed on the media's edge.
+nonisolated private enum SharedMediaViewerMediaSize {
+    /// From the image header, turned for an EXIF orientation that swaps width and height.
+    static func image(_ data: Data) -> CGSize? {
+        let options = [kCGImageSourceShouldCache: false] as CFDictionary
+        guard
+            let source = CGImageSourceCreateWithData(data as CFData, options),
+            let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, options) as? [CFString: Any],
+            let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
+            let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
+            width > 0, height > 0
+        else { return nil }
+        let orientation = (properties[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
+        return (5...8).contains(orientation)
+            ? CGSize(width: height, height: width) : CGSize(width: width, height: height)
+    }
+
+    /// From the video track, turned by its preferred transform.
+    static func video(at url: URL) async -> CGSize? {
+        do {
+            guard let track = try await AVURLAsset(url: url).loadTracks(withMediaType: .video).first else {
+                return nil
+            }
+            let (size, transform) = try await track.load(.naturalSize, .preferredTransform)
+            let turned = size.applying(transform)
+            let width = abs(turned.width)
+            let height = abs(turned.height)
+            return width > 0 && height > 0 ? CGSize(width: width, height: height) : nil
+        } catch {
+            return nil
         }
     }
 }
@@ -349,9 +546,18 @@ private struct SharedMediaViewerUnavailable: View {
             Text(L10n.string("Attachment unavailable"))
                 .font(.callout.weight(.semibold))
             if let onRetry {
+                // Drawn like the viewer's other controls on the dark backdrop: a light tinted
+                // capsule the height of its round buttons, not a default bezel.
                 Button(action: onRetry) {
                     Label(L10n.string("Retry"), systemImage: "arrow.clockwise")
+                        .font(.callout.weight(.semibold))
+                        .padding(.horizontal, 14)
+                        .frame(height: SharedMediaViewerLayout.buttonSide)
+                        .background(WNColor.fillContentQuaternary.opacity(0.14), in: Capsule())
+                        .contentShape(Capsule())
                 }
+                .buttonStyle(.plain)
+                .foregroundStyle(WNColor.fillContentQuaternary)
             }
         }
         .foregroundStyle(WNColor.fillContentQuaternary)
@@ -360,18 +566,20 @@ private struct SharedMediaViewerUnavailable: View {
 }
 
 #Preview("Chrome") {
-    ZStack {
-        WNColor.shadow.opacity(0.92)
+    ZStack(alignment: .topLeading) {
+        WNColor.shadow
         SharedMediaViewerUnavailable(onRetry: {})
-        VStack {
-            SharedMediaViewerTopBar(
-                title: "IMG_2041.jpg",
-                position: (3, 9),
-                download: SharedMediaViewerDownload(isInFlight: false, perform: {}),
-                onClose: {}
-            )
-            Spacer()
-        }
+        SharedMediaViewerCaption(
+            sender: SharedMediaViewerSender(accountIdHex: "a1ce", displayName: "Alice", pictureURL: nil),
+            fallbackTitle: "IMG_2041.jpg",
+            sentAt: Date(timeIntervalSince1970: 1_796_000_000)
+        )
+        .padding(.leading, SharedMediaViewerLayout.mediaMargin)
+        .padding(.top, SharedMediaViewerLayout.edgeInset)
+        SharedMediaViewerCircleButton(systemName: "xmark", label: "Close", action: {})
+            .padding(SharedMediaViewerLayout.edgeInset)
+        SharedMediaViewerSaveButton(download: SharedMediaViewerDownload(isInFlight: false, perform: {}))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
         HStack {
             SharedMediaViewerNavigationButton(
                 systemName: "chevron.left", accessibilityLabel: "Previous image", isEnabled: true, action: {})
@@ -379,7 +587,8 @@ private struct SharedMediaViewerUnavailable: View {
             SharedMediaViewerNavigationButton(
                 systemName: "chevron.right", accessibilityLabel: "Next image", isEnabled: false, action: {})
         }
-        .padding(.horizontal, 22)
+        .padding(.horizontal, SharedMediaViewerLayout.edgeInset)
+        .frame(maxHeight: .infinity)
     }
     .frame(width: 720, height: 480)
 }

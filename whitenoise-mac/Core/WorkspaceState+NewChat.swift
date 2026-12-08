@@ -377,7 +377,8 @@ extension WorkspaceState {
         title: String,
         avatarSeed: String,
         pictureURL: String?,
-        isDirect: Bool = true
+        isDirect: Bool = true,
+        isArchived: Bool = false
     ) {
         guard let activeAccountId else { return }
         guard chatItem(accountId: activeAccountId, chatId: groupIdHex) == nil else { return }
@@ -393,7 +394,11 @@ extension WorkspaceState {
             unreadCount: 0,
             isDirect: isDirect
         )
-        upsertChat(chat, forAccountId: activeAccountId)
+        if isArchived {
+            upsertArchivedChat(chat, forAccountId: activeAccountId)
+        } else {
+            upsertChat(chat, forAccountId: activeAccountId)
+        }
     }
 
     func looksLikeMemberRef(_ value: String) -> Bool {
@@ -704,29 +709,37 @@ extension WorkspaceState {
     ///
     /// `expectedAccountId`, when given, is the account the request was made under: if another
     /// account is active by the time this runs, nothing is created.
+    /// A caller that presents its own result can receive the chat ID without selecting it or changing New Chat’s draft and error UI.
+    @discardableResult
     func startDirectChat(
         with recipient: NewChatRecipient,
         reusingExisting: Bool = true,
-        expectedAccountId: String? = nil
-    ) async {
+        expectedAccountId: String? = nil,
+        presentResult: Bool = true
+    ) async -> String? {
         if reusingExisting, let existing = existingDirectChat(peerAccountIdHex: recipient.accountIdHex) {
-            // An archived chat comes back into the chat list first, as the chooser's open path
-            // does, or the user lands in a chat the sidebar is not showing.
+            // Support keeps an existing conversation in its current list and presents it itself.
+            if !presentResult { return existing.id }
+            // The New Chat chooser brings an archived conversation back to the sidebar before selecting it.
             if existing.isArchived {
                 // Re-checked after the await so a mid-unarchive account switch cannot select this
                 // account's chat id under the next one.
                 let accountId = activeAccountId
-                guard await setChatArchived(existing.chat, archived: false), activeAccountId == accountId else {
-                    return
+                guard await setChatArchived(existing.chat, archived: false),
+                    activeAccountId == accountId
+                else {
+                    return nil
                 }
             }
             selectChat(existing.chat)
-            return
+            return existing.id
         }
-        guard let client, let activeAccount, !isCreatingChat else { return }
-        if let expectedAccountId, activeAccount.id != expectedAccountId { return }
-        lastError = nil
-        startChatInvitePrompt = nil
+        guard let client, let activeAccount, !isCreatingChat else { return nil }
+        if let expectedAccountId, activeAccount.id != expectedAccountId { return nil }
+        if presentResult {
+            lastError = nil
+            startChatInvitePrompt = nil
+        }
         isCreatingChat = true
         creatingDirectChatIdHex = recipient.accountIdHex
         defer {
@@ -762,39 +775,56 @@ extension WorkspaceState {
                         initialAdmins: [memberRef]
                     )
                 )
-                guard activeAccountId == accountId else { return }
+                guard activeAccountId == accountId else { return nil }
                 // MDK creates nothing when the one member it was asked for is unavailable, and
                 // reports why in the outcomes rather than throwing.
                 guard let created = result.groupIdHex else {
-                    applyNothingAdded(
-                        MemberResolutionReport(outcomes: result.memberOutcomes, recipients: [recipient]),
-                        recipients: [recipient],
-                        surface: .directChat
-                    )
-                    return
+                    if presentResult {
+                        applyNothingAdded(
+                            MemberResolutionReport(outcomes: result.memberOutcomes, recipients: [recipient]),
+                            recipients: [recipient],
+                            surface: .directChat
+                        )
+                    }
+                    return nil
                 }
                 groupIdHex = created
             }
-            await reloadChats(forceFreshSnapshot: true)
-            guard activeAccountId == accountId else { return }
+            guard activeAccountId == accountId else { return nil }
+            var isArchived = false
+            if presentResult {
+                await reloadChats(forceFreshSnapshot: true)
+            } else if chatItem(accountId: accountId, chatId: groupIdHex) == nil {
+                // Start can return an archived conversation before the sidebar has its snapshot.
+                // Read just that record so opening it never moves it between lists.
+                let row = try? await client.presentedChatListRow(
+                    accountRef: activeAccount.accountRef, groupIdHex: groupIdHex)
+                isArchived = row?.row.archived == true
+            }
+            guard activeAccountId == accountId else { return nil }
             // `startDirectConversation` may answer with an archived chat the lookup above did not
-            // match to this peer. It comes back into the chat list first, as that path does.
-            if let archived = archivedChatItem(accountId: accountId, chatId: groupIdHex) {
-                guard await setChatArchived(archived, archived: false), activeAccountId == accountId else { return }
+            // match to this peer. The ordinary New Chat path returns it to the active list.
+            if presentResult, let archived = archivedChatItem(accountId: accountId, chatId: groupIdHex) {
+                guard await setChatArchived(archived, archived: false),
+                    activeAccountId == accountId
+                else { return nil }
             }
             insertCreatedChatIfNeeded(
                 groupIdHex: groupIdHex,
                 title: recipient.title,
                 avatarSeed: recipient.accountIdHex,
                 pictureURL: recipient.pictureURL,
-                isDirect: true
+                isDirect: true, isArchived: isArchived
             )
+            guard presentResult else { return groupIdHex }
             selection = .chat(groupIdHex)
             closeNewChatComposer()
             beginTimelineInitialLoadIfNeeded(groupIdHex: groupIdHex)
+            return groupIdHex
         } catch {
-            guard activeAccountId == accountId else { return }
-            applyChatCreationFailure(error, recipients: [recipient], surface: .directChat)
+            guard activeAccountId == accountId else { return nil }
+            if presentResult { applyChatCreationFailure(error, recipients: [recipient], surface: .directChat) }
+            return nil
         }
     }
 

@@ -295,7 +295,7 @@ struct TranscriptPerformanceRows: View {
     /// The transcript width the rows are laid out in, and the inset each row sits at inside it.
     /// Render tests that probe a pixel column read these instead of restating the layout.
     static let width: CGFloat = 760
-    static let horizontalPadding: CGFloat = 28
+    static let horizontalPadding: CGFloat = TranscriptRowHighlight.transcriptSideMargin
 
     let messages: [MessageItem]
     let safetyModel = GroupSafetyViewModel(

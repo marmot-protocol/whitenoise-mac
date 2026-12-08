@@ -115,6 +115,20 @@ struct MessageClusterProjectionTests {
         #expect(MessageClusterProjection.Entry(message: malformedPoll, followsBoundary: false) == nil)
         #expect(MessageClusterProjection.Entry(message: chat, followsBoundary: false)?.author == .peer("alice"))
     }
+
+    /// An admin's removal is drawn as a centred caption, not a bubble, so it cannot carry the
+    /// run's sender name or avatar: the bubbles around it start and end runs of their own. The
+    /// author's own deletion stays a bubble in the run.
+    @Test func anAdminRemovalBreaksTheRunButTheAuthorsOwnDeletionDoesNot() {
+        let removedByAdmin = MessageItem(
+            id: "a", senderAccountIdHex: "alice", senderName: "Alice", body: "Removed by an admin",
+            sentAt: Self.start, isDeleted: true, deletionSource: .admin, isOutgoing: false)
+        let deletedByAuthor = MessageItem(
+            id: "b", senderAccountIdHex: "alice", senderName: "Alice", body: "Deleted", sentAt: Self.start,
+            isDeleted: true, deletionSource: .author, isOutgoing: false)
+        #expect(MessageClusterProjection.Entry(message: removedByAdmin, followsBoundary: false) == nil)
+        #expect(MessageClusterProjection.Entry(message: deletedByAuthor, followsBoundary: false) != nil)
+    }
 }
 
 struct MessageClusterFooterTests {

@@ -40,6 +40,9 @@ struct whitenoise_macApp: App {
     @State private var workspace: WorkspaceState
     @State private var session: SessionState
     @State private var settings: SettingsWindowCoordinator
+    /// Add Profile from a signed-in workspace. App-owned rather than the window's, so a request
+    /// made from Settings survives the main window being reopened to show it.
+    @State private var addProfile: AddProfileSheetModel
     @State private var dockBadge = DockBadgeController()
     @State private var conversationProjection = ConversationProjectionCoordinator()
     @State private var accountUpdate: Task<Void, Never>?
@@ -55,13 +58,19 @@ struct whitenoise_macApp: App {
     static let mainWindowID = "main"
 
     init() {
+        ThinOverlayScroller.installAppWide()
         let configuration = AppLaunchConfiguration.current
         let workspace = configuration.makeWorkspace()
         let session = SessionState()
         _workspace = State(initialValue: workspace)
         _session = State(initialValue: session)
         let settings = SettingsWindowCoordinator(workspace: workspace)
+        let addProfile = AddProfileSheetModel()
+        settings.installAddProfileAction { [weak workspace] in
+            if let workspace { addProfile.begin(in: workspace) }
+        }
         _settings = State(initialValue: settings)
+        _addProfile = State(initialValue: addProfile)
         let notificationResponses = NotificationResponseRouter(
             workspace: workspace,
             onOpenSettingsPage: { [weak settings] page in
@@ -83,7 +92,7 @@ struct whitenoise_macApp: App {
     var body: some Scene {
         // The messenger keeps its single window and its existing selection, drafts and session.
         Window("White Noise", id: Self.mainWindowID) {
-            ContentView(settings: settings)
+            ContentView(settings: settings, addProfile: addProfile)
                 .environment(workspace)
                 .environment(session)
                 .task {
@@ -137,6 +146,7 @@ struct whitenoise_macApp: App {
         // window. Both windows use the same scope and observe the same account event streams.
         .onChange(of: workspace.phase) {
             settings.synchronize()
+            addProfile.synchronize(with: workspace)
             notificationResponses.phaseDidChange()
         }
         .onChange(of: workspace.showsMessengerChrome, initial: true) { settings.synchronize() }
@@ -144,7 +154,10 @@ struct whitenoise_macApp: App {
             session.updateConnectivity(available: !workspace.isOffline)
         }
         .onChange(of: workspace.developerMode) { settings.synchronize() }
-        .onChange(of: workspace.signedInAccounts.map(\.id)) { settings.synchronize() }
+        .onChange(of: workspace.signedInAccounts.map(\.id)) {
+            settings.synchronize()
+            addProfile.synchronize(with: workspace)
+        }
         .onChange(of: applicationBadgeCount, initial: true) { _, count in
             dockBadge.apply(count: count)
         }
@@ -220,6 +233,14 @@ struct whitenoise_macApp: App {
             MessengerCommands(
                 locale: workspace.preferredLocale, endingGroupIDs: session.accountScope?.endingGroupIds ?? [])
         }
+
+        Settings {
+            SettingsWindowView(coordinator: settings, workspace: workspace, session: session)
+        }
+        // The window takes the view's fixed size and cannot be resized (M-33). Unified, so the
+        // history arrows sit beside the page title (see `SettingsWindowRegistration`).
+        .windowResizability(.contentSize)
+        .windowToolbarStyle(.unified(showsTitle: true))
     }
 
     private var runtimeIdentity: ObjectIdentifier? {

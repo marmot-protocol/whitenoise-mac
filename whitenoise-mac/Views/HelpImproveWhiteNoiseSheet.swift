@@ -11,7 +11,9 @@
 //  they are flipped, so there is no Save and no Cancel — only closing, which records "leave both
 //  off" as a decline when nothing was chosen, so MarmotKit's receipt stops being pending and a
 //  second account signed up on this Mac is not asked again. Done stays up if that write fails;
-//  ✕ closes regardless, leaving the receipt pending, so the sheet can always be dismissed.
+//  Escape closes regardless, leaving the receipt pending, so the sheet can always be dismissed.
+//  Back and Done are the visible actions in the normal sheet (board round 2026-12-04f).
+//  If Done cannot record the decline, the header also offers Close while Done can retry.
 //
 //  The two switches are `DataSharingToggleRows`, the same rows Privacy & Security shows, so this
 //  offers exactly the settings it claims to and cannot drift from them.
@@ -25,14 +27,16 @@ struct HelpImproveWhiteNoiseSheet: View {
 
     @State private var showsSharingDetails = false
     @State private var isFinishing = false
+    @State private var didFailToFinish = false
 
     var body: some View {
         VStack(spacing: 0) {
             HelpImproveWhiteNoiseHeader(
                 showsSharingDetails: showsSharingDetails,
+                showsClose: didFailToFinish && model.isPromptPending && model.error != nil,
                 isCloseDisabled: isFinishing || !model.canFinishPrompt,
                 onBack: { showsSharingDetails = false },
-                onClose: { finish(using: model.dismissPrompt) }
+                onClose: { finish(dismissingAfterFailure: true) }
             )
             Divider()
             if showsSharingDetails {
@@ -46,35 +50,43 @@ struct HelpImproveWhiteNoiseSheet: View {
             Divider()
             HelpImproveWhiteNoiseFooter(
                 isDisabled: isFinishing || !model.canFinishPrompt,
-                onDone: { finish(using: model.finishPrompt) }
+                onDone: { finish(dismissingAfterFailure: false) }
             )
         }
         .frame(width: 480, height: 460)
+        .onChange(of: model.error) { _, error in
+            if error == nil { didFailToFinish = false }
+        }
         .task {
             if model.settings == nil { await model.load() }
         }
     }
 
-    /// Done closes only once a pending receipt has been written as declined; a failed write leaves
-    /// the sheet up with its error showing. ✕ closes even then, so a failing write cannot trap it.
-    private func finish(using attempt: @escaping @MainActor () async -> Bool) {
+    /// Done leaves a failed decline open for retry. Escape and the header Close may dismiss it.
+    private func finish(dismissingAfterFailure: Bool) {
         guard !isFinishing else { return }
         isFinishing = true
         Task {
-            let canClose = await attempt()
+            let canClose =
+                if dismissingAfterFailure { await model.dismissPrompt() } else { await model.finishPrompt() }
             isFinishing = false
-            if canClose { onClose() }
+            if canClose {
+                onClose()
+            } else if !dismissingAfterFailure {
+                didFailToFinish = model.isPromptPending && model.error != nil
+                if didFailToFinish { showsSharingDetails = false }
+            }
         }
     }
 }
 
-/// The title — or "What’s shared" with a Back chevron while the disclosure is up — and the ✕.
+/// The title — or "What’s shared" with a Back chevron while the disclosure is up.
 ///
-/// `.outline` rather than the glass disc, which reads as a primary action and would compete with
-/// `Done` below. `help:` takes the catalog *key* — `GlassCircleCloseButton` localizes it itself.
+/// Escape can dismiss the normal prompt. After a failed Done, the same action is also visible.
 private struct HelpImproveWhiteNoiseHeader: View {
     let showsSharingDetails: Bool
-    /// Only the ✕: while a write is in flight it could not close anyway, and Back is just
+    let showsClose: Bool
+    /// While a write is in flight the prompt cannot close, and Back is just
     /// navigation inside the sheet.
     let isCloseDisabled: Bool
     let onBack: () -> Void
@@ -91,8 +103,19 @@ private struct HelpImproveWhiteNoiseHeader: View {
                     .font(.headline)
             }
             Spacer()
-            GlassCircleCloseButton(appearance: .outline, action: onClose)
+            if showsClose {
+                GlassCircleCloseButton(appearance: .outline, action: onClose)
+                    .accessibilityLabel(L10n.string("Close"))
+                    .disabled(isCloseDisabled)
+            }
+        }
+        .background {
+            Button(L10n.string("Close"), action: onClose)
+                .keyboardShortcut(.cancelAction)
                 .disabled(isCloseDisabled)
+                .opacity(0)
+                .frame(width: 0, height: 0)
+                .accessibilityHidden(true)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -139,9 +162,6 @@ private struct HelpImproveWhiteNoiseChoices: View {
     }
 }
 
-/// `WNPrimaryButton` at `.small`: the component owns the type rung, padding and border shape
-/// together, and the sheet's content is two switches and a footer, so a full-height slab would
-/// claim more of the card than the decision warrants.
 private struct HelpImproveWhiteNoiseFooter: View {
     let isDisabled: Bool
     let onDone: () -> Void
@@ -149,13 +169,14 @@ private struct HelpImproveWhiteNoiseFooter: View {
     var body: some View {
         HStack {
             Spacer()
-            WNPrimaryButton(size: .small, action: onDone) {
-                Text(L10n.string("Done")).frame(minWidth: 96)
-            }
-            .keyboardShortcut(.defaultAction)
-            .disabled(isDisabled)
+            Button(L10n.string("Done"), action: onDone)
+                .wnPrimaryButtonStyle()
+                .keyboardShortcut(.defaultAction)
+                .disabled(isDisabled)
         }
-        .padding(16)
+        .wnSheetFooterButtons()
+        .padding(.horizontal, 20)
+        .padding(.vertical, 12)
     }
 }
 

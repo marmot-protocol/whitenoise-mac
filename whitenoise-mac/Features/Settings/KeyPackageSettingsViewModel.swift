@@ -17,6 +17,11 @@ enum KeyPackageSettingsError: Equatable {
 final class KeyPackageSettingsViewModel {
     private(set) var inventory: [AccountKeyPackageInventoryEntryFfi] = []
     private(set) var relayEvents: [AccountKeyPackageRelayEventFfi] = []
+    /// Whether a refresh has read the relays for this account. `relayEvents` is only filled by a
+    /// refresh, so an empty list means "not read yet" until one succeeds and "none" after. It
+    /// lives here, beside the events, so leaving the page and coming back keeps the answer.
+    private(set) var hasReadRelays = false
+    private(set) var hasLoadedInventory = false
     private(set) var isLoading = false
     private(set) var isRefreshing = false
     private(set) var error: KeyPackageSettingsError?
@@ -39,6 +44,7 @@ final class KeyPackageSettingsViewModel {
             }
             guard !Task.isCancelled else { return }
             inventory = loaded
+            hasLoadedInventory = true
             error = nil
         } catch is CancellationError {
             return
@@ -67,8 +73,10 @@ final class KeyPackageSettingsViewModel {
             )
             let (loadedInventory, loadedEvents) = try await (inventory, relayEvents)
             guard !Task.isCancelled else { return }
+            hasLoadedInventory = true
             self.inventory = loadedInventory
             self.relayEvents = loadedEvents
+            hasReadRelays = true
             error = nil
         } catch is CancellationError {
             return
@@ -78,6 +86,8 @@ final class KeyPackageSettingsViewModel {
     }
 
     static func preview() -> KeyPackageSettingsViewModel {
-        KeyPackageSettingsViewModel(accountRef: "preview", runtime: nil)
+        let model = KeyPackageSettingsViewModel(accountRef: "preview", runtime: nil)
+        model.hasLoadedInventory = true
+        return model
     }
 }

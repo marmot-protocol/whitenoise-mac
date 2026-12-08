@@ -13,8 +13,11 @@ struct GlobalMessageSearchResult: Identifiable, Equatable, Sendable {
     let groupId: String
     let chatTitle: String
     let senderName: String
+    var isOutgoing = false
     let timelineAt: UInt64
     let snippet: GlobalMessageSearchSnippet
+    /// Who wrote the match, so the sidebar can say "You:" by account rather than by display name.
+    var senderId: String = ""
 
     var id: String { "\(groupId):\(messageId)" }
 }
@@ -23,6 +26,9 @@ struct GlobalMessageSearchSnippet: Equatable, Sendable {
     let leading: String
     let match: String
     let trailing: String
+    /// The snippet starts partway into the message, so `leading` opens with an added "…". A message
+    /// that itself starts with "…" is not cut and leaves this false.
+    var omitsLeadingText = false
 }
 
 struct GlobalMessageNavigationTarget: Equatable, Sendable {
@@ -39,9 +45,10 @@ struct GlobalMessageNavigationTarget: Equatable, Sendable {
     }
 }
 
-nonisolated struct GlobalMessageSearchScope: Sendable {
+nonisolated struct GlobalMessageSearchScope: Equatable, Sendable {
     let groupId: String
     let title: String
+    var hiddenMessageIDs: Set<String>? = nil
 }
 
 nonisolated enum GlobalMessageSearchText {
@@ -135,7 +142,8 @@ nonisolated enum GlobalMessageSearchText {
         return GlobalMessageSearchSnippet(
             leading: leadingEllipsis + String(flat[leadStart..<matchRange.lowerBound]),
             match: String(flat[matchRange.lowerBound..<visibleMatchEnd]),
-            trailing: elidedMatch + String(flat[matchRange.upperBound..<tailEnd]) + trailingEllipsis
+            trailing: elidedMatch + String(flat[matchRange.upperBound..<tailEnd]) + trailingEllipsis,
+            omitsLeadingText: leadStart != flat.startIndex
         )
     }
 
@@ -237,6 +245,8 @@ nonisolated enum GlobalMessageSearchEngine {
     }
 
     static func searchLatestByChat(
+        hiddenIdsByChat: [String: Set<String>] = [:],
+        blockedSenders: Set<String> = [],
         client: any MarmotRuntime,
         accountRef: String,
         localAccountId: String,
@@ -282,6 +292,9 @@ nonisolated enum GlobalMessageSearchEngine {
                         !record.deleted,
                         record.invalidationStatus == nil,
                         GlobalMessageSearchText.matches(record.plaintext, tokens: tokens)
+                    else { continue }
+                    guard hiddenIdsByChat[scope.groupId]?.contains(record.messageIdHex) != true,
+                        !blockedSenders.contains(record.sender.lowercased())
                     else { continue }
                     newestHits.append(Hit(record: record, chatTitle: scope.title))
                     break searchScope
@@ -347,8 +360,10 @@ nonisolated enum GlobalMessageSearchEngine {
                 groupId: record.groupIdHex,
                 chatTitle: hit.chatTitle,
                 senderName: senderNames[record.sender] ?? abbreviated(record.sender),
+                isOutgoing: record.sender == localAccountId,
                 timelineAt: record.timelineAt,
-                snippet: GlobalMessageSearchText.snippet(from: record.plaintext, tokens: tokens)
+                snippet: GlobalMessageSearchText.snippet(from: record.plaintext, tokens: tokens),
+                senderId: record.sender
             )
         }
     }
@@ -387,7 +402,9 @@ nonisolated enum GlobalMessageSearchEngine {
 
 @MainActor
 extension WorkspaceState {
-    func scheduleSidebarMessageSearch() {
+    func scheduleSidebarMessageSearch(
+        scopes requestedScopes: [GlobalMessageSearchScope]? = nil, blockedSenders: Set<String> = []
+    ) {
         sidebarMessageSearchTask?.cancel()
         sidebarMessageSearchTask = nil
         sidebarMessageSearchResultsByGroupId = [:]
@@ -403,7 +420,11 @@ extension WorkspaceState {
             return
         }
 
-        let scopes = sidebarMessageSearchScopes
+        let scopes = requestedScopes ?? sidebarMessageSearchScopes
+        let hiddenIds = scopes.reduce(into: [String: Set<String>]()) { ids, scope in
+            ids[scope.groupId] =
+                scope.hiddenMessageIDs ?? hiddenMessageIds(accountId: account.id, groupIdHex: scope.groupId)
+        }
         let visibleGroupIds = Set(scopes.map(\.groupId))
         let nicknames = activeContactNicknames
         isSearchingSidebarMessages = true
@@ -413,6 +434,7 @@ extension WorkspaceState {
                 guard let self, !Task.isCancelled else { return }
                 let results = try await FFIExecutor.runCancellable { checkCancellation in
                     try GlobalMessageSearchEngine.searchLatestByChat(
+                        hiddenIdsByChat: hiddenIds, blockedSenders: blockedSenders,
                         client: client,
                         accountRef: account.accountRef,
                         localAccountId: account.accountIdHex,
@@ -425,7 +447,7 @@ extension WorkspaceState {
                 }
                 guard !Task.isCancelled,
                     self.activeAccountId == account.id,
-                    Set(self.sidebarMessageSearchScopes.map(\.groupId)) == visibleGroupIds,
+                    requestedScopes != nil || Set(self.sidebarMessageSearchScopes.map(\.groupId)) == visibleGroupIds,
                     self.searchText == query
                 else { return }
                 self.sidebarMessageSearchResultsByGroupId = Dictionary(
@@ -457,11 +479,15 @@ extension WorkspaceState {
         }
     }
 
-    func sidebarMessageSearchResult(for chat: ChatItem) -> GlobalMessageSearchResult? {
+    func sidebarMessageSearchResult(for chat: ChatItem, blockedSenders: Set<String> = []) -> GlobalMessageSearchResult?
+    {
         guard sidebarMessageSearchResultQuery == searchText,
-            !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+            let accountId = activeAccountId, let result = sidebarMessageSearchResultsByGroupId[chat.id],
+            !hiddenMessageIds(accountId: accountId, groupIdHex: chat.id).contains(result.messageId),
+            !blockedSenders.contains(result.senderId.lowercased())
         else { return nil }
-        return sidebarMessageSearchResultsByGroupId[chat.id]
+        return result
     }
 
     private var sidebarMessageSearchScopes: [GlobalMessageSearchScope] {

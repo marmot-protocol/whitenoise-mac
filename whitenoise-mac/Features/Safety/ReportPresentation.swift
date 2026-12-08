@@ -7,15 +7,15 @@ nonisolated enum ReportPresentation {
         .spam, .nudity, .malware, .profanity, .illegal, .impersonation, .other,
     ]
 
-    static func title(_ reason: ReportReasonFfi) -> String {
+    static func title(_ reason: ReportReasonFfi, locale: Locale = AppLanguage.currentLocale) -> String {
         switch reason {
-        case .spam: L10n.string("Spam")
-        case .nudity: L10n.string("Nudity")
-        case .malware: L10n.string("Malware")
-        case .profanity: L10n.string("Profanity")
-        case .illegal: L10n.string("Illegal content")
-        case .impersonation: L10n.string("Impersonation")
-        case .other: L10n.string("Other")
+        case .spam: L10n.string("Spam", locale: locale)
+        case .nudity: L10n.string("Nudity", locale: locale)
+        case .malware: L10n.string("Malware", locale: locale)
+        case .profanity: L10n.string("Profanity", locale: locale)
+        case .illegal: L10n.string("Illegal content", locale: locale)
+        case .impersonation: L10n.string("Impersonation", locale: locale)
+        case .other: L10n.string("Other", locale: locale)
         }
     }
 

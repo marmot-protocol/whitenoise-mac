@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import MarmotKit
 import UniformTypeIdentifiers
@@ -212,7 +213,7 @@ nonisolated struct MessageMediaDownload: Hashable, Sendable {
                 fileName: fileName.nilIfBlank ?? fallbackFileName
             )
         let kind = fileExtensionKind ?? AttachmentContentType.genericKindLabel
-        return "\(kind) - \(sizeLabel)"
+        return "\(kind) • \(sizeLabel)"
     }
 
     private static func sizeLabel(for sizeBytes: UInt64) -> String {
@@ -279,8 +280,25 @@ nonisolated enum AttachmentContentType {
     }
 }
 
+/// Where each visible tile of a message's photo/video album sits, in the album's own coordinates.
+nonisolated struct MessageMediaGridLayout: Equatable {
+    let size: CGSize
+    let frames: [CGRect]
+    /// Attachments past the last tile, counted on it as "+N".
+    let overflowCount: Int
+}
+
+/// The album geometry of the iOS client's `MessageMediaGridPresentation`, at the Mac's width: its
+/// 256 pt reference frames are thirds and halves of the width less fixed seams, so they are
+/// computed here from the width rather than scaled, which keeps the seams a crisp 2 pt at 360 pt
+/// where scaling would widen them to 2.81. iOS stops at five; a Mac album goes on to three over
+/// three, with "+N" on the sixth tile. Pure, so a row's height follows from the message alone.
 nonisolated enum MessageMediaGridPresentation {
     static let maxVisibleItems = 6
+    /// The gap between tiles (iOS: 2 pt at its 256 pt reference width).
+    static let seam: CGFloat = 2
+    /// A lone image is never narrower than this (iOS: `min(192, extent)`).
+    static let singleItemMinimumWidth: CGFloat = 192
 
     static func visibleCount(totalCount: Int) -> Int {
         min(max(totalCount, 0), maxVisibleItems)
@@ -290,41 +308,73 @@ nonisolated enum MessageMediaGridPresentation {
         max(0, totalCount - maxVisibleItems)
     }
 
-    static func rowCounts(totalCount: Int) -> [Int] {
+    /// 1: the image's own shape (a square without dimensions); 2: side by side; 3: one large tile
+    /// beside two stacked; 4: two by two; 5: two over three; 6 or more: three over three.
+    static func layout(
+        totalCount: Int, width: CGFloat, seam: CGFloat = seam, singleItemDim: String? = nil
+    ) -> MessageMediaGridLayout {
+        let width = max(1, width)
+        let half = (width - seam) / 2
+        let third = (width - 2 * seam) / 3
+        func row(y: CGFloat, count: Int, side: CGFloat) -> [CGRect] {
+            (0..<count).map { CGRect(x: CGFloat($0) * (side + seam), y: y, width: side, height: side) }
+        }
+        let frames: [CGRect]
         switch visibleCount(totalCount: totalCount) {
-        case 1: [1]
-        case 2: [2]
-        case 3: [3]
-        case 4: [2, 2]
-        case 5: [3, 2]
-        case 6...: [3, 3]
-        default: []
+        case 0:
+            frames = []
+        case 1:
+            frames = [CGRect(origin: .zero, size: singleItemSize(width: width, dim: singleItemDim))]
+        case 2:
+            frames = row(y: 0, count: 2, side: half)
+        case 3:
+            let large = 2 * third + seam
+            frames = [
+                CGRect(x: 0, y: 0, width: large, height: large),
+                CGRect(x: large + seam, y: 0, width: third, height: third),
+                CGRect(x: large + seam, y: third + seam, width: third, height: third),
+            ]
+        case 4:
+            frames = row(y: 0, count: 2, side: half) + row(y: half + seam, count: 2, side: half)
+        case 5:
+            frames = row(y: 0, count: 2, side: half) + row(y: half + seam, count: 3, side: third)
+        default:
+            frames = row(y: 0, count: 3, side: third) + row(y: third + seam, count: 3, side: third)
         }
+        return MessageMediaGridLayout(
+            size: CGSize(
+                width: frames.map(\.maxX).max() ?? 0,
+                height: frames.map(\.maxY).max() ?? 0
+            ),
+            frames: frames,
+            overflowCount: hiddenCount(totalCount: totalCount)
+        )
     }
 
-    static func rowRanges(totalCount: Int) -> [Range<Int>] {
-        var ranges: [Range<Int>] = []
-        var start = 0
-        for count in rowCounts(totalCount: totalCount) {
-            ranges.append(start..<(start + count))
-            start += count
-        }
-        return ranges
-    }
+    /// A lone image or video in its own proportions, as iOS's
+    /// `MessageVisualMediaBubblePresentation.displaySize`: the aspect clamped to 0.35…2.857, no
+    /// narrower than `singleItemMinimumWidth`, and a small source not blown up past that floor.
+    /// `dim` is the reference's `WIDTHxHEIGHT`; without a usable one the tile is square.
+    static func singleItemSize(width: CGFloat, dim: String?) -> CGSize {
+        let extent = max(1, width)
+        let parts = dim?.lowercased().split(separator: "x", maxSplits: 1, omittingEmptySubsequences: false)
+        guard let parts, parts.count == 2,
+            let sourceWidth = Double(parts[0].trimmingCharacters(in: .whitespaces)),
+            let sourceHeight = Double(parts[1].trimmingCharacters(in: .whitespaces)),
+            sourceWidth.isFinite, sourceHeight.isFinite, sourceWidth > 0, sourceHeight > 0
+        else { return CGSize(width: extent, height: extent) }
 
-    static func tileSide(rowCount: Int, maxWidth: CGFloat, spacing: CGFloat) -> CGFloat {
-        guard rowCount > 0 else { return 1 }
-        let totalSpacing = CGFloat(rowCount - 1) * spacing
-        return max(1, (maxWidth - totalSpacing) / CGFloat(rowCount))
-    }
-
-    static func gridHeight(totalCount: Int, maxWidth: CGFloat, spacing: CGFloat) -> CGFloat {
-        let rows = rowCounts(totalCount: totalCount)
-        guard !rows.isEmpty else { return 0 }
-        let tileHeights = rows.reduce(0) { partial, count in
-            partial + tileSide(rowCount: count, maxWidth: maxWidth, spacing: spacing)
+        let ratio = min(1 / 0.35, max(0.35, sourceWidth / sourceHeight))
+        let minimumWidth = min(singleItemMinimumWidth, extent)
+        var tileWidth = max(minimumWidth, min(extent, extent * ratio))
+        var tileHeight = min(extent, extent / ratio)
+        let shortSide = min(tileWidth, tileHeight)
+        if shortSide > minimumWidth, shortSide > min(sourceWidth, sourceHeight) {
+            let scale = minimumWidth / shortSide
+            tileWidth *= scale
+            tileHeight *= scale
         }
-        return tileHeights + CGFloat(rows.count - 1) * spacing
+        return CGSize(width: max(1, tileWidth.rounded()), height: max(1, tileHeight.rounded()))
     }
 }
 

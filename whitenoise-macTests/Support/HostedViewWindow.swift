@@ -92,12 +92,31 @@ final class HostedViewWindow {
         // Flipped, so row 0 of the bitmap is the top of the view, as `colorAt` reads it.
         context.cgContext.translateBy(x: 0, y: CGFloat(rep.pixelsHigh))
         context.cgContext.scaleBy(x: Self.scale, y: -Self.scale)
+        // Liquid Glass draws through a backdrop layer and SDF layers, which `render(in:)` cannot
+        // draw: with a backdrop in the tree the whole capture comes out blank. Those layers are
+        // hidden for the capture, so everything around the glass (a list under a glass foot) is
+        // still read. A tree with no backdrop is captured untouched.
+        let glass = Self.containsBackdrop(layer) ? Self.glassLayers(in: layer).filter { !$0.isHidden } : []
+        glass.forEach { $0.isHidden = true }
         layer.render(in: context.cgContext)
+        glass.forEach { $0.isHidden = false }
         return rep
     }
 
+    private static func glassLayers(in layer: CALayer) -> [CALayer] {
+        let name = NSStringFromClass(type(of: layer))
+        if name.contains("Backdrop") || name.contains("SDF") { return [layer] }
+        return (layer.sublayers ?? []).flatMap(glassLayers(in:))
+    }
+
+    private static func containsBackdrop(_ layer: CALayer) -> Bool {
+        NSStringFromClass(type(of: layer)).contains("Backdrop")
+            || (layer.sublayers ?? []).contains(where: containsBackdrop)
+    }
+
     /// A left click at `point`, in points from the window's top-left corner.
-    func click(at point: CGPoint) {
+    func click(at point: CGPoint, in targetWindow: NSWindow? = nil) {
+        let window = targetWindow ?? self.window
         guard let content = window.contentView else { return }
         let location = NSPoint(x: point.x, y: content.bounds.height - point.y)
         // Native buttons use the physical pointer position while tracking. A hit-tested button
@@ -127,6 +146,21 @@ final class HostedViewWindow {
             _ = NSApp.nextEvent(matching: .leftMouseUp, until: .distantPast, inMode: .default, dequeue: true)
             window.sendEvent(up)
         }
+    }
+
+    /// Click the center of a visible label, including labels drawn by SwiftUI rather than AppKit.
+    func clickLabel(_ label: String) async -> Bool {
+        var point: CGPoint?
+        let found = await settle {
+            guard let drawing = snapshot(), let box = DrawnText.bounds(of: label, in: drawing),
+                let size = window.contentView?.bounds.size
+            else { return false }
+            point = CGPoint(x: box.midX * size.width, y: (1 - box.midY) * size.height)
+            return true
+        }
+        guard found, let point else { return false }
+        click(at: point)
+        return true
     }
 
     /// A click on the trailing control of a page header (`StickerPageHeader`): 14pt in from the
@@ -260,14 +294,9 @@ enum DrawnText {
     /// spaces. Vision's own result order is not reading order, so a phrase that wraps could
     /// otherwise come back with another line spliced into it.
     static func recognized(in rep: NSBitmapImageRep, level: VNRequestTextRecognitionLevel = .accurate) -> String {
-        guard let image = rep.cgImage else { return "" }
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = level
-        request.usesLanguageCorrection = false
-        try? VNImageRequestHandler(cgImage: image).perform([request])
         // Vision's boxes are normalized with the origin at the bottom left; a row is the band of
         // height one hundredth of the image its line's middle falls in.
-        let lines = (request.results ?? []).sorted { lhs, rhs in
+        let lines = observations(in: rep, level: level).sorted { lhs, rhs in
             let lhsRow = Int((1 - lhs.boundingBox.midY) * 100)
             let rhsRow = Int((1 - rhs.boundingBox.midY) * 100)
             return lhsRow != rhsRow ? lhsRow < rhsRow : lhs.boundingBox.minX < rhs.boundingBox.minX
@@ -275,12 +304,53 @@ enum DrawnText {
         return lines.compactMap { $0.topCandidates(1).first?.string }.joined(separator: " ")
     }
 
+    /// The center of a recognized line containing the word, in the window's top-left coordinate space.
+    static func center(of word: String, in rep: NSBitmapImageRep) -> CGPoint? {
+        let target = normalized(word)
+        for level in [VNRequestTextRecognitionLevel.accurate, .fast] {
+            let hit = observations(in: rep, level: level).first { line in
+                line.topCandidates(1).first.map { normalized($0.string).contains(target) } == true
+            }
+            if let box = hit?.boundingBox {
+                return CGPoint(
+                    x: box.midX * CGFloat(rep.pixelsWide) / HostedViewWindow.scale,
+                    y: (1 - box.midY) * CGFloat(rep.pixelsHigh) / HostedViewWindow.scale)
+            }
+        }
+        return nil
+    }
+
+    /// Vision reports normalized rectangles with the origin at the image’s lower left.
+    static func bounds(of label: String, in rep: NSBitmapImageRep) -> CGRect? {
+        let target = normalized(label)
+        for level: VNRequestTextRecognitionLevel in [.accurate, .fast] {
+            if let observation = observations(in: rep, level: level).first(where: {
+                $0.topCandidates(1).first.map { normalized($0.string) == target } == true
+            }) {
+                return observation.boundingBox
+            }
+        }
+        return nil
+    }
+
+    private static func observations(in rep: NSBitmapImageRep, level: VNRequestTextRecognitionLevel)
+        -> [VNRecognizedTextObservation]
+    {
+        guard let image = rep.cgImage else { return [] }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = level
+        request.usesLanguageCorrection = false
+        try? VNImageRequestHandler(cgImage: image).perform([request])
+        return request.results ?? []
+    }
+
     /// Vertical strokes that recognition swaps in 10-point type: CI's runner read "reviewed by
     /// White Noise" as "revlewed by White Nolse". Folded to one letter on both sides of a match.
     private static let narrowGlyphs: Set<Character> = ["i", "l", "1", "|"]
 
     private static func normalized(_ text: String) -> String {
-        let folded = text.lowercased().replacingOccurrences(of: "\u{2019}", with: "'")
+        let folded = text.lowercased().replacingOccurrences(of: "…", with: "...")
+            .replacingOccurrences(of: "\u{2019}", with: "'")
             .replacingOccurrences(of: "\u{2018}", with: "'")
             .map { narrowGlyphs.contains($0) ? "i" : $0 }
         return String(folded).split(whereSeparator: \.isWhitespace).joined()

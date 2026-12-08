@@ -153,8 +153,6 @@ final class WorkspaceState {
     /// Messages with a download gesture in flight. The bubble and gallery buttons disable against
     /// it, and it serializes writes into the folder the user chose.
     var mediaDownloadingMessageIds = Set<String>()
-    /// Tally of the download gestures the visible toast covers. `nil` while no toast is up.
-    var mediaDownloadFeedback: MediaDownloadFeedback?
     /// The default download folder, as shown in Storage settings: Downloads, or the folder the user
     /// picked. Loaded on demand by `refreshMediaDownloadDestinationPath()`; `nil` while a picked
     /// folder cannot be opened (an ejected drive, say).
@@ -184,7 +182,12 @@ final class WorkspaceState {
     /// by `flushPendingDeepLinkIfReady()` from `activateReadyState()`.
     @ObservationIgnored var pendingDeepLinkProfileReference: String?
 
-    var activeAccountId: String?
+    var activeAccountId: String? {
+        didSet {
+            // Two accounts can have the very same group and message open.
+            if activeAccountId != oldValue { messagePendingEditHistory = nil }
+        }
+    }
     var selection: WorkspaceSelection? {
         didSet {
             // A pending delete-confirmation or edit-history sheet belongs to the conversation it
@@ -248,15 +251,6 @@ final class WorkspaceState {
     /// alert surface.
     var chatActionAlert: ChatActionAlert?
     var mutatingChatPreferenceIds: Set<String> = []
-    var isChatListVisible = true
-    /// The user's chosen drawer width, always one of the widths `ChatListWidthPolicy`
-    /// allows. Read `chatListDrawerWidth` for what to actually render — a pane with no
-    /// avatar-only form is floored to the narrowest full width without overwriting the
-    /// preference stored here.
-    var chatListWidth: CGFloat {
-        get { preferences.chatListWidth }
-        set { preferences.chatListWidth = newValue }
-    }
     var draftText: String {
         get {
             guard let selectedComposerDraftKey else { return "" }
@@ -538,7 +532,7 @@ final class WorkspaceState {
     /// Message ids the local account hid via "Delete for me", stored in protected, backup-excluded
     /// per-chat files so a local hide survives reprojection and restart without exposing account /
     /// group associations in preferences or filenames.
-    @ObservationIgnored var hiddenMessageIdsByChat: [HiddenMessageScope: Set<String>] = [:]
+    var hiddenMessageIdsByChat: [HiddenMessageScope: Set<String>] = [:]
     var selectedTimelineMessageIds: Set<String> = []
     /// Account/group scopes currently re-driving a committed-but-undelivered message.
     /// The core retry is group-scoped, so one guard covers every pending bubble in that chat.
@@ -853,7 +847,6 @@ final class WorkspaceState {
     static let streamingDebugModeKey = AppPreferencesStore.Key.streamingDebugMode
     static let appearancePreferenceKey = AppPreferencesStore.Key.appearancePreference
     static let notificationPreviewModeKey = AppPreferencesStore.Key.notificationPreviewMode
-    static let chatListWidthKey = AppPreferencesStore.Key.chatListWidth
     static let deliveredNotificationKeyLimit = 256
     /// Upper bound on the materialized live window, matching the runtime's
     /// `TIMELINE_WINDOW_LIMIT`. Live projection deltas grow the window up to this cap
@@ -1151,6 +1144,7 @@ final class WorkspaceState {
     {
         guard let keyWindow, keyWindow === conversationWindow else { return false }
         return keyWindow.isVisible && !keyWindow.isMiniaturized
+            && !ConversationWindowIdentity.coveredByViewer.contains(keyWindow)
     }
 
     func selectedConversationIsVisible() -> Bool {
@@ -1973,6 +1967,7 @@ extension MissingRelayListKindFfi {
 @MainActor
 enum ConversationWindowIdentity {
     static weak var window: NSWindow?
+    static let coveredByViewer = NSHashTable<NSWindow>.weakObjects()
 
     static func matches(_ object: Any?) -> Bool {
         guard let candidate = object as? NSWindow else { return false }

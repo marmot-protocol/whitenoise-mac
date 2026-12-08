@@ -1,4 +1,5 @@
 import AppKit
+import MarmotKit
 import SwiftUI
 import Testing
 
@@ -105,6 +106,23 @@ import Testing
     @Test func theRecorderDrawsTheTextUnchanged() throws {
         let text = Self.text([("Read the spec at ", nil), ("marmot.build", Self.link), (" before Friday", nil)])
         #expect(try Self.pixels(MessageLinkText(text: text, layoutID: "text")) == Self.pixels(Text(text)))
+    }
+
+    @Test func profileMentionDrawsSemiboldWithAPillInEachBubbleDirection() throws {
+        let npub = "npub1qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq0l5v8"
+        let mention = MarkdownDisplayInlineBuilder.attributedString(
+            from: [.nostrMention(entity: MarkdownNostrEntityFfi(hrp: .npub, bech32: npub))],
+            remainingDepth: 1,
+            mentionNames: [npub: "Alex"]
+        )
+        let labeled = Text.markingLinks(mention)
+        #expect(try Self.pixels(labeled) == Self.pixels(Text(mention).fontWeight(.semibold)))
+        let view = MessageLinkText(text: mention, layoutID: "mention")
+        let received = try Self.pixels(view.environment(\.messageBubblePolarity, .received))
+        let sent = try Self.pixels(view.environment(\.messageBubblePolarity, .sent))
+        #expect(received != sent)
+        #expect(try received != Self.pixels(labeled))
+        #expect(try sent != Self.pixels(labeled))
     }
 
     /// The bubble's metadata spacer still follows the text, on both the linked and plain paths.

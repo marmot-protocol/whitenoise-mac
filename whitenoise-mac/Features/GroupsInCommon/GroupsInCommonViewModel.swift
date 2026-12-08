@@ -11,7 +11,9 @@ import Observation
 
 /// Pure decisions shared by every "Groups in Common" list.
 enum GroupsInCommon {
-    /// The conversations that could be shared with someone, newest first.
+    /// The groups that could be shared with someone, newest first. A direct chat is not a group
+    /// you share with them (M-52), so its roster is never read, and a failure to read it never
+    /// reports the list as incomplete.
     ///
     /// `excludingGroupIdHex` drops the conversation the list was opened from: the group whose
     /// details are already on screen is not a group "in common", it is the group you are in.
@@ -20,7 +22,8 @@ enum GroupsInCommon {
         return
             chats
             .filter {
-                !$0.pendingConfirmation
+                !$0.isDirect
+                    && !$0.pendingConfirmation
                     && $0.selfMembership == .member
                     && $0.id.lowercased() != excludedGroupId
             }

@@ -12,6 +12,7 @@ import SwiftUI
 struct SettingsPanelView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(SessionState.self) private var session
+    @Environment(SettingsWindowCoordinator.self) private var settings: SettingsWindowCoordinator?
     let model: SettingsViewModel
     let deviceLinking: DeviceLinkingViewModel
 
@@ -36,7 +37,12 @@ struct SettingsPanelView: View {
             case .devices:
                 DevicesSettingsView(
                     model: deviceLinking,
-                    profileName: workspace.activeAccount?.displayName,
+                    // An unnamed account has no profile caption in the device sheet.
+                    profileName: workspace.activeAccount.flatMap { account in
+                        let name = AccountWipeConfirmation.challenge(
+                            displayName: account.displayName, accountRef: account.accountRef, fallback: "")
+                        return name.isEmpty ? nil : name
+                    },
                     otherProfileRequests: session.linkRequests.requests(
                         excluding: workspace.activeAccount?.accountIdHex, accounts: workspace.signedInAccounts),
                     onReviewOtherProfile: { request in
@@ -56,6 +62,7 @@ struct SettingsPanelView: View {
             case .privacySecurity:
                 PrivacySecuritySettingsView(
                     model: model.diagnostics,
+                    blockedUsers: model.blockedUsersModel,
                     gifPreference: workspace.preferences.remoteGIFLoading,
                     stickerPreference: workspace.preferences.stickerLoading,
                     linkPreviewPreference: workspace.preferences.linkPreview
@@ -74,7 +81,14 @@ struct SettingsPanelView: View {
             case .agents:
                 AIAgentsSettingsView(model: model.agentSettings)
             case .support:
-                SupportSettingsView()
+                SupportSettingsView(
+                    model: model.support,
+                    source: .workspace(
+                        workspace,
+                        isVisiting: { settings?.isPresented == true && settings?.page == .support },
+                        showMain: { settings?.showSupportConversation() }
+                    )
+                )
             case .donate:
                 DonateSettingsView()
             case .developerMode:

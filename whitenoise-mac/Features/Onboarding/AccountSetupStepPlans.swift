@@ -39,9 +39,16 @@ struct AccountSetupProfilePlan: Equatable {
     var offersNoAction: Bool { primaryAction == nil && !canSkip && !canCancelRepair }
 
     var titleKey: String {
-        if isInterrupted { return "Your profile update didn’t finish" }
-        if profile != nil { return "Review your profile" }
-        return canEdit ? "Add your profile" : "Couldn’t load your profile"
+        if isInterrupted { return "Your Profile Update Didn’t Finish" }
+        if profile != nil { return "Review Your Profile" }
+        return canEdit ? "Add Your Profile" : "Couldn’t Load Your Profile"
+    }
+
+    /// The heading over the editable form, which tells adding a profile from reviewing one; nil
+    /// when there is no form, where the screen stands under the step's own heading.
+    var headingKey: String? {
+        guard canEdit else { return nil }
+        return profile != nil ? "Review Your Profile" : "Add Your Profile"
     }
 
     /// The lines under the title, in order.
@@ -178,17 +185,17 @@ struct AccountSetupRelayPlan: Equatable {
         case .discard: "Discard Changes"
         case .edit:
             isInbox ? (proposal == nil && !isPrimary ? "Choose Inbox Relays" : "Edit Inbox Relays") : "Edit Relays"
-        case .discovery: isInbox ? "Look on Another Relay" : "Find Existing Relay Settings"
+        case .discovery: "Find My Relays"
         case .searchDefaults: "Search Default Relays"
         }
     }
 
     var statusTitleKey: String {
-        if isInterrupted { return "Your relay update didn’t finish" }
-        if proposal != nil { return "Review your relay changes" }
-        if isInbox { return "Your inbox relays" }
-        if allows(.useRecommendedRelays) { return "Set up your relays" }
-        return allows(.editRelays) ? "Your relays need attention" : "Couldn’t find your relay settings"
+        if isInterrupted { return "Your Relay Update Didn’t Finish" }
+        if proposal != nil { return "Review Your Relay Changes" }
+        if isInbox { return "Your Inbox Relays" }
+        if allows(.useRecommendedRelays) { return "No Usable Relay List Found" }
+        return allows(.editRelays) ? "Your Relays Need Attention" : "Couldn’t Find Your Relay Settings"
     }
 
     /// The explanation under the status title, in order.
@@ -206,9 +213,13 @@ struct AccountSetupRelayPlan: Equatable {
         } else if proposal != nil {
             keys.append("Check the addresses and their uses before saving.")
         } else if allows(.useRecommendedRelays) {
+            // The title says nothing usable was found and the buttons offer the search, so the
+            // callout keeps to the one thing they do not say: what using the defaults publishes.
+            // MDK merges the defaults into the checked record, keeping what is already on it.
             keys.append(
-                "We couldn’t find a usable relay list for your profile. You can use the defaults below, or search a relay you’ve used before."
+                "Use Default Relays adds the relays below to your public relay list and keeps any relays already on it."
             )
+            return keys
         } else if allows(.editRelays) {
             keys.append(
                 "Your current relay settings don’t let this profile publish information. Edit your relay list, or search another relay for your existing settings."
@@ -226,6 +237,23 @@ struct AccountSetupRelayPlan: Equatable {
         return keys
     }
 
+    /// The findings the callout lists under its message. Not a missing list where the callout's
+    /// title already says no usable list was found: the relays step with the defaults on offer.
+    /// The inbox step's title does not say it, so its list still explains why defaults are shown.
+    var listedFindings: [OnboardingFindingFfi] {
+        guard proposal == nil, !isInbox, allows(.useRecommendedRelays) else { return findings }
+        return findings.filter { $0.issue != .missing }
+    }
+
+    /// The use every listed address shares, as a catalog key, or nil when they differ or have
+    /// none. A proposal can then show the shared role without repeating it for every address.
+    static func sharedRoleKey(_ entries: [Entry]) -> String? {
+        guard let first = entries.first?.roleKey,
+            entries.allSatisfy({ $0.roleKey == first })
+        else { return nil }
+        return first
+    }
+
     /// What pressing the primary publishes, said before it is pressed.
     private var publicationKey: String? {
         switch (isInbox, proposal == nil) {
@@ -233,8 +261,6 @@ struct AccountSetupRelayPlan: Equatable {
             "Continuing adds any of these addresses that are missing to your public profile. Relays already listed there are kept."
         case (true, false):
             "Saving publishes these addresses as your inbox relay list. It replaces the previous list, removing any entries not included here."
-        case (false, true) where allows(.useRecommendedRelays):
-            "Using defaults adds any missing addresses below to your public relay list. Existing entries are kept."
         case (false, false):
             "Saving publishes this as your public relay list. It replaces the previous list, removing any entries not included here."
         default: nil
@@ -245,14 +271,14 @@ struct AccountSetupRelayPlan: Equatable {
     /// search would look on, or the defaults Use Default Relays would add.
     func addressList(defaultRelays: [String], searchRelays: [String]) -> (headerKey: String, entries: [Entry])? {
         if let proposal {
-            return (isInbox ? "Proposed inbox relays" : "Proposed relays", Self.entries(proposal, isInbox: isInbox))
+            return (isInbox ? "Proposed Inbox Relays" : "Proposed Relays", Self.entries(proposal, isInbox: isInbox))
         }
         if canSearchDefaults {
-            return ("Relays to search", searchRelays.map { Entry(address: $0, reads: false, writes: false) })
+            return ("Relays to Search", searchRelays.map { Entry(address: $0, reads: false, writes: false) })
         }
         if allows(.useRecommendedRelays) {
             return (
-                "Default relays",
+                "Default Relays",
                 defaultRelays.map { Entry(address: $0, reads: !isInbox, writes: !isInbox) }
             )
         }
@@ -337,6 +363,18 @@ struct AccountSetupRelayDraft: Equatable {
             Entry(address: $0.address, reads: isInbox || $0.reads, writes: isInbox || $0.writes)
         }
         if entries.isEmpty { entries = [Entry()] }
+    }
+
+    /// Whether this draft holds the same list as `other`: the rows with an address, in order, with
+    /// their Read and Write choices. Blank rows and row identities don't count, so a row added and
+    /// left empty is not an edit, while a partly typed address is.
+    func hasSameRelays(as other: AccountSetupRelayDraft) -> Bool {
+        let mine = entries.filter { !$0.normalizedAddress.isEmpty }
+        let theirs = other.entries.filter { !$0.normalizedAddress.isEmpty }
+        return mine.count == theirs.count
+            && zip(mine, theirs).allSatisfy {
+                $0.normalizedAddress == $1.normalizedAddress && $0.reads == $1.reads && $0.writes == $1.writes
+            }
     }
 
     /// The read and write lists to propose, or the first problem that stops them.

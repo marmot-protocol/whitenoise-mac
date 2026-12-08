@@ -9,8 +9,7 @@ import Observation
 /// Owned by `AccountScope`, so switching accounts drops the selection and cancels a batch that is
 /// still running instead of letting it finish against the next account's list.
 ///
-/// Rows read only `isActive`; the per-row checkmark reads `isSelected(_:)` from its own small view,
-/// so toggling one chat re-renders checkmarks, not the list.
+/// The row fill and context menu read the selected set in their own views.
 ///
 /// The selection is tracked against an MDK query, not the rows on screen: the view the drawer
 /// shows, plus the search filter while one is typed. When the rows are a bounded window (the
@@ -156,6 +155,14 @@ final class ChatListSelectionViewModel {
         guard isActive, !isBusy else { return }
         selectedIds = ChatListSelection.toggling(selectedIds, id: groupIdHex)
         anchorId = groupIdHex
+        // With no selection mode to stay in, deselecting the last chat ends the multi-selection,
+        // so the open chat gets its fill back and the next click opens a chat.
+        endIfEmpty()
+    }
+
+    /// A multi-selection with nothing in it (and nothing hidden by a search) is over.
+    private func endIfEmpty() {
+        if isActive, selectedIds.isEmpty, selectionHiddenBySearch.isEmpty { end() }
     }
 
     /// Shift-click: select every row between the last clicked row and this one. Outside selection
@@ -189,37 +196,14 @@ final class ChatListSelectionViewModel {
         !isWindowed || viewIds != nil
     }
 
-    var allSelected: Bool {
-        guard let selectableIds else { return false }
-        return ChatListSelection.allSelected(selectedIds, visibleIds: Set(selectableIds))
-    }
-
     /// The selection in list order, so a batch walks the chats top to bottom.
     var orderedSelection: [String] {
         ChatListSelection.ordered(selectedIds, by: selectableIds ?? visibleOrder)
     }
 
-    func toggleAll() {
-        guard isActive, !isBusy, let selectableIds else { return }
-        selectedIds = ChatListSelection.togglingAll(selectedIds, visibleIds: Set(selectableIds))
-    }
-
-    /// The Select All row's checkbox: whether none, some or every selectable chat is selected.
-    var selectAllState: ChatListSelectAllState {
-        if allSelected { return .all }
-        return selectedIds.isEmpty ? .empty : .partial
-    }
-
     func selectAll() {
         guard isActive, !isBusy, let selectableIds, !selectableIds.isEmpty else { return }
         selectedIds = Set(selectableIds)
-    }
-
-    /// Clears the selection but stays in selection mode, so the next click picks a chat instead of
-    /// opening it.
-    func deselectAll() {
-        guard isActive, !isBusy else { return }
-        selectedIds = []
     }
 
     /// The list changed under the selection — a new filter, a search, a chat that moved away.
@@ -329,7 +313,7 @@ final class ChatListSelectionViewModel {
     /// clear a chat it never looked at.
     @discardableResult
     func requestLeave(_ selected: [ChatItem]) -> Task<Void, Never>? {
-        guard isActive, !isBusy, pendingLeave == nil else { return nil }
+        guard isActive, isScopeReady, !isBusy, pendingLeave == nil else { return nil }
         let unresolved = selectedIds.subtracting(selected.map(\.id))
         guard unresolved.isEmpty else {
             alert = ChatActionAlert(
@@ -478,7 +462,7 @@ final class ChatListSelectionViewModel {
     /// so nothing is asked and the selection stays as it is.
     @discardableResult
     func requestDelete(_ selected: [ChatItem]) -> Bool {
-        guard isActive, !isBusy, pendingLeave == nil, pendingDelete == nil, !selectedIds.isEmpty else {
+        guard isActive, isScopeReady, !isBusy, pendingLeave == nil, pendingDelete == nil, !selectedIds.isEmpty else {
             return false
         }
         let resolved = selected.filter { selectedIds.contains($0.id) }
@@ -618,7 +602,7 @@ final class ChatListSelectionViewModel {
             @escaping @MainActor (any MarmotRuntime, _ accountRef: String, _ groupIdHex: String) async throws -> Void,
         failure: @escaping @MainActor (_ failedCount: Int) -> ChatActionAlert
     ) -> Task<Void, Never>? {
-        guard isActive, !isBusy, !groupIds.isEmpty else { return nil }
+        guard isActive, isScopeReady, !isBusy, !groupIds.isEmpty else { return nil }
         self.operation = operation
         let query = query
         let task = Task { [weak self] in
@@ -677,6 +661,7 @@ final class ChatListSelectionViewModel {
         if reconciled.selected != selectedIds {
             selectedIds = reconciled.selected
         }
+        endIfEmpty()
     }
 
     /// Debounces a windowed list's refresh: each row change pushes the read back by `refreshDelay`,

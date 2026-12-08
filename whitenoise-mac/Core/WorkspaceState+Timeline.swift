@@ -176,7 +176,7 @@ extension WorkspaceState {
         editingMessageContextByConversation[draftKey] = MessageEditContext(
             targetMessageId: message.id,
             senderName: message.senderName,
-            originalBody: message.body,
+            originalWireBody: message.wireBody,
             preservedDraft: preservedDraft,
             preservedMentionSelections: composerMentionSelectionsByConversation[draftKey] ?? [],
             preservedReplyContext: replyDraftContextByConversation[draftKey],
@@ -296,9 +296,9 @@ extension WorkspaceState {
     }
 
     func startForwarding(_ messages: [MessageItem]) {
-        let ids = messages.filter(\.canForward).map(\.id)
-        guard !ids.isEmpty else { return }
-        forwardingMessageIds = ids
+        guard messages.contains(where: \.canForward) else { return }
+        // Keep the requested IDs so the picker can identify any message that can no longer be forwarded.
+        forwardingMessageIds = messages.map(\.id)
         isForwardPickerPresented = true
     }
 

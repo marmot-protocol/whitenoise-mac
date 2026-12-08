@@ -48,11 +48,6 @@ import Testing
 
         #expect(Self.distance(track, expected) < 0.01)
 
-        // …and specifically not the system accent, which is the value an untinted switch takes
-        // and is blue on a default install.
-        let accent = try #require(Self.resolve(.controlAccentColor, in: appearance))
-        #expect(Self.distance(track, accent) > 0.3)
-
         // In Dark appearance the track must stay distinct from the white switch thumb; pure white
         // (`fillPrimary`) would erase the thumb on the track.
         if appearance == .darkAqua {

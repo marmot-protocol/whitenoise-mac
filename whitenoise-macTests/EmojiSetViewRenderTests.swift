@@ -290,12 +290,13 @@ import Testing
         let host = HostedViewWindow(
             ChatEmojiPicker(custom: Self.pickerContent(library), onPick: { _ in }), size: Self.pickerSize)
         defer { host.close() }
-        let picker = try #require(await host.settleDrawing { DrawnPixels.fixturePixels(in: $0) > 0 })
-        let emoji = try #require(DrawnPixels.firstFixturePoint(in: picker))
+        // The set's emoji are drawn, so the browser replacing them shows below.
+        _ = try #require(await host.settleDrawing { DrawnPixels.fixturePixels(in: $0) > 0 })
         #expect(runtime.syncEmojiSetsCallCount == 0)
 
-        // "Emoji Sets" follows the last custom group, below its one row of emoji.
-        host.click(at: CGPoint(x: emoji.x + 30, y: emoji.y + 48))
+        // "Emoji Sets" sits at the trailing end of the bottom rail: the rail's 10 pt inset and
+        // 8 pt bottom padding around its 25 pt buttons.
+        host.click(at: CGPoint(x: Self.pickerSize.width - 10 - 12.5, y: Self.pickerSize.height - 8 - 12.5))
 
         // The browser syncs relays and lists sets as text, so the emoji are gone from view.
         #expect(await host.settle { runtime.syncEmojiSetsCallCount == 1 })
@@ -333,7 +334,8 @@ import Testing
     private static let pageSize = CGSize(width: 420, height: 430)
     /// Tall enough for three browser sections and the disclosure under them.
     private static let browserSize = CGSize(width: 420, height: 600)
-    private static let pickerSize = CGSize(width: 420, height: 430)
+    /// The popover's own size, so clicks measured from the window's edges land on the picker's.
+    private static let pickerSize = CGSize(width: ChatEmojiPickerMetrics.width, height: ChatEmojiPickerMetrics.height)
     /// Narrow enough that a sentence-long explanation wraps.
     private static let noticeSize = CGSize(width: 240, height: 120)
     /// Magenta samples one 36pt grid cell's image draws: one per point, as `fixturePixels`

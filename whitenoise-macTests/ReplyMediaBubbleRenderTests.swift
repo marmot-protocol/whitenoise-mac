@@ -4,18 +4,34 @@ import Testing
 
 @testable import whitenoise_mac
 
-/// A reply carrying images draws as one bubble — the quote on top, the media under it — rather than
-/// a detached media card above a bubble holding only the quote. Rasterized, since the test host
-/// builds no accessibility tree.
+/// Images draw inside their bubble's media shell (M-197) — with a reply, the quote on top and the
+/// media under it — rather than as a detached card. Rasterized, since the test host builds no
+/// accessibility tree.
 ///
 /// `.serialized` and `@MainActor` because rasterizing switches `NSAppearance`, which off the main
 /// thread takes the test host down.
 @Suite(.serialized) @MainActor struct ReplyMediaBubbleRenderTests {
-    @Test func onlyAReplyWithVisualMediaEmbedsIt() {
-        #expect(MessageReplyMediaLayout.embedsVisualMedia(hasReply: true, visualMediaCount: 1))
-        #expect(MessageReplyMediaLayout.embedsVisualMedia(hasReply: true, visualMediaCount: 4))
-        #expect(!MessageReplyMediaLayout.embedsVisualMedia(hasReply: false, visualMediaCount: 1))
-        #expect(!MessageReplyMediaLayout.embedsVisualMedia(hasReply: true, visualMediaCount: 0))
+    @Test func photosFormTheAlbumAndGIFsVoiceNotesAndFilesTheirOwnRows() {
+        func attachment(_ id: String, _ mediaType: String, _ fileName: String) -> MessageMediaAttachment {
+            MessageMediaAttachment(
+                id: id, reference: mediaAttachmentReference(mediaType: mediaType, fileName: fileName))
+        }
+        let media = MessageBubbleMedia([
+            attachment("photo", "image/png", "photo.png"),
+            attachment("gif", "image/gif", "loop.gif"),
+            attachment("video", "video/mp4", "clip.mp4"),
+            attachment("doc", "application/pdf", "notes.pdf"),
+            attachment("voice", "audio/mp4", "voice.m4a"),
+        ])
+
+        #expect(media.album.map(\.id) == ["photo", "video"])
+        #expect(media.inline.map(\.id) == ["gif", "doc", "voice"])
+        #expect(media.fillsShell)
+        #expect(media.shellWidth == MessageVisualMediaGrid.width)
+        // A voice-only shell keeps the compact player's width.
+        let voiceOnly = MessageBubbleMedia([attachment("voice", "audio/mp4", "voice.m4a")])
+        #expect(voiceOnly.shellWidth == 260 - 2 * MessageReplyMediaLayout.outerInset)
+        #expect(MessageBubbleMedia([]).shellWidth == nil)
     }
 
     @Test(arguments: [NSAppearance.Name.aqua, NSAppearance.Name.darkAqua])
@@ -27,28 +43,39 @@ import Testing
         )
         let fill = try #require(swatch.colorAt(x: 8, y: 8)?.usingColorSpace(.sRGB))
 
-        // The outgoing bubble's trailing edge sits at the row's trailing padding; this column is
-        // inside the bubble's inset strip, beside the media. Detached, the media card fills it with
-        // its own pixels and the bubble's fill covers only the short quote.
-        let column = Int((Self.rowWidth - Self.rowPadding - MessageReplyMediaLayout.outerInset / 2) * Self.scale)
+        // The outgoing bubble's trailing edge sits at the row's trailing padding, less the column
+        // kept free for the selection mark; this column is inside the bubble's inset strip, beside
+        // the media. Detached, the media card fills it with its own pixels and the bubble's fill
+        // covers only the short quote.
+        let column = Self.bubbleInsetColumn
         let run = Self.longestRun(of: fill, inColumn: column, of: rep)
-        let gridHeight = MessageMediaGridPresentation.gridHeight(
-            totalCount: 1, maxWidth: MessageVisualMediaGrid.width, spacing: 3)
+        let gridHeight = MessageVisualMediaGrid.layout(for: Self.message(reply: true).contentMediaAttachments)
+            .size.height
 
         #expect(CGFloat(run) > gridHeight * Self.scale)
     }
 
-    @Test func aPlainImageStaysOutOfABubble() throws {
-        let rep = try Self.rasterize(Self.row(Self.message(reply: false)), in: .aqua)
-        let swatch = try Self.rasterize(
-            Rectangle().fill(MessagesPalette.bubbleFill(isOutgoing: true)).frame(width: 8, height: 8),
+    @Test func aPlainImageSitsInItsOwnBubbleToo() throws {
+        let message = Self.message(reply: false)
+        let rep = try Self.rasterize(Self.row(message), in: .aqua)
+        let photo = MessageVisualMediaGrid.layout(for: message.contentMediaAttachments).size
+        // M-197 gives a photo a 6 pt inset on all four sides. Three points from its
+        // trailing edge, the bubble's continuous corners shorten the visible run at both ends.
+        let rim: CGFloat = 6
+        let reference = try Self.rasterize(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(MessagesPalette.bubbleFill(isOutgoing: true))
+                .frame(width: photo.width + 2 * rim, height: photo.height + 2 * rim)
+                .background(WNColor.backgroundPrimary),
             in: .aqua
         )
-        let fill = try #require(swatch.colorAt(x: 8, y: 8)?.usingColorSpace(.sRGB))
-        let column = Int((Self.rowWidth - Self.rowPadding - MessageReplyMediaLayout.outerInset / 2) * Self.scale)
-
-        // The negative control: without a reply there is no bubble around the media to find.
-        #expect(Self.longestRun(of: fill, inColumn: column, of: rep) < Int(40 * Self.scale))
+        let fill = try #require(
+            reference.colorAt(x: reference.pixelsWide / 2, y: reference.pixelsHigh / 2)?.usingColorSpace(.sRGB))
+        let columnFromEdge = Int(rim / 2 * Self.scale)
+        let expected = Self.longestRun(of: fill, inColumn: reference.pixelsWide - columnFromEdge, of: reference)
+        try #require(expected > 0)
+        let actual = Self.longestRun(of: fill, inColumn: Self.bubbleInsetColumn, of: rep)
+        #expect(abs(actual - expected) <= 1)
     }
 
     // MARK: - Helpers
@@ -56,6 +83,11 @@ import Testing
     private static let scale: CGFloat = 2
     private static let rowWidth = TranscriptPerformanceRows.width
     private static let rowPadding = TranscriptPerformanceRows.horizontalPadding
+    /// A pixel column inside an outgoing bubble's inset strip, beside its media.
+    private static let bubbleInsetColumn = Int(
+        (rowWidth - rowPadding - MessageSelectionMark.contentClearance(isSelecting: false) - MessageReplyMediaLayout
+            .outerInset / 2)
+            * scale)
 
     private static func message(reply: Bool) -> MessageItem {
         MessageItem(

@@ -467,7 +467,7 @@ private struct AgentChoiceButtons: View {
                     Text(verbatim: choice.label)
                         .lineLimit(2)
                 }
-                .buttonStyle(.bordered)
+                .wnSecondaryButtonStyle()
                 .controlSize(.regular)
                 .disabled(isDisabled || actions.isSending(request))
             }
@@ -589,6 +589,7 @@ private struct AgentQuestionForm: View {
                                 }
                                 .toggleStyle(.button)
                                 .buttonStyle(.bordered)
+                                .buttonBorderShape(.capsule)
                                 .help(option.description ?? "")
                                 .accessibilityValue(isOn ? L10n.string("Selected") : "")
                             }
@@ -598,9 +599,11 @@ private struct AgentQuestionForm: View {
                         Group {
                             if asked.isSecret {
                                 SecureField(L10n.string("Answer"), text: textBinding(asked.id))
+                                    .wnRoundedField()
                             } else {
                                 TextField(L10n.string("Answer"), text: textBinding(asked.id), axis: .vertical)
                                     .lineLimit(1...5)
+                                    .wnRoundedField()
                             }
                         }
                         .textFieldStyle(.roundedBorder)
@@ -610,7 +613,7 @@ private struct AgentQuestionForm: View {
             Button(L10n.string("Send Answer")) {
                 actions.send(request)
             }
-            .buttonStyle(.borderedProminent)
+            .wnPrimaryButtonStyle()
             .disabled(isDisabled || replies.isEmpty || actions.isSending(request))
         }
     }
@@ -876,7 +879,7 @@ private struct AgentSettingMenu: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(verbatim: setting.label).font(.headline)
                         TextField(setting.label, text: $draft)
-                            .textFieldStyle(.roundedBorder)
+                            .wnRoundedField()
                             .frame(minWidth: 220)
                             .onSubmit(submitDraft)
                         HStack {

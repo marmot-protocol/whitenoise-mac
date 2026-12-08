@@ -208,7 +208,8 @@ nonisolated enum GiphyPlaybackState: Equatable, Sendable {
 /// session already has — a recycled cell, a table reload — starts out playing from
 /// `GiphyPlaybackCache`, so it never passes back through "Load GIF" or the spinner.
 struct RemoteGiphyMediaView: View {
-    static let width: CGFloat = 280
+    static let size = MessageGIFAttachmentTile.size
+    static let width: CGFloat = size.width
 
     let media: RemoteGiphyMedia
     let mayLoadAutomatically: Bool
@@ -272,24 +273,36 @@ struct RemoteGiphyMediaView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            // The attachment GIF's tile (M-206): one fixed frame from the first layout, so the row
+            // never changes height when the GIF decodes, filled and clipped to its 12 pt corners.
             ZStack {
                 Color.black
-                GiphyPlaybackContent(state: state, url: media.url, isAnimating: isVisible, cache: cache) {
+                GiphyPlaybackContent(
+                    state: state, url: media.url, isAnimating: isVisible, cache: cache,
+                    aspectRatio: displayGeometry.aspectRatio
+                ) {
                     loadingPreference.recordLoadRequest(for: media.url)
                     if state == .failed { state = .idle }
                     retryRequests &+= 1
                 }
+                .frame(width: Self.size.width, height: Self.size.height)
+                if case .playing = state {
+                    MessageGIFBadge()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                }
             }
-            .aspectRatio(displayGeometry.aspectRatio, contentMode: .fit)
-            .frame(width: Self.width)
-            .clipShape(.rect(cornerRadius: 10, style: .continuous))
+            .frame(width: Self.size.width, height: Self.size.height)
+            .clipShape(.rect(cornerRadius: MessageReplyMediaLayout.innerCornerRadius, style: .continuous))
+            .contentShape(.rect(cornerRadius: MessageReplyMediaLayout.innerCornerRadius, style: .continuous))
 
             Text(verbatim: media.creditLabel)
                 .wnFont(.medium10)
                 .foregroundStyle(WNColor.backgroundContentTertiary)
                 .lineLimit(1)
-                .frame(width: Self.width, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, MessageReplyMediaLayout.outerInset)
         }
+        .frame(width: Self.width)
         .onTranscriptVisibilityChange(threshold: 0.01) { isVisible = $0 }
         .task(id: PlaybackTaskID(url: media.url, isEligible: isVisible && shouldLoad, retryRequests: retryRequests)) {
             guard isVisible, shouldLoad else {
@@ -352,13 +365,14 @@ private struct GiphyPlaybackContent: View {
     let url: URL
     let isAnimating: Bool
     let cache: GiphyPlaybackCache
+    let aspectRatio: CGFloat
     let onLoad: () -> Void
 
     var body: some View {
         switch state {
         case .playing(let prepared):
             GiphyAnimatedImage(data: prepared.data, url: url, isAnimating: isAnimating, cache: cache)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .aspectRatio(aspectRatio, contentMode: .fill)
         case .loading:
             ProgressView()
                 .controlSize(.small)
@@ -390,7 +404,7 @@ private struct GiphyPlaybackContent: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(state == .failed ? L10n.string("This GIF couldn't be loaded.") : L10n.string("Load GIF"))
+            .help(state == .failed ? L10n.string("This GIF couldn’t be loaded.") : L10n.string("Load GIF"))
         }
     }
 }
@@ -411,18 +425,13 @@ struct GiphySearchView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                PickerSearchField(
-                    prompt: L10n.string("Search GIPHY"),
-                    text: $model.query,
-                    focusOnAppear: true,
-                    accessibilityIdentifier: "giphy.search"
-                )
-                if model.isLoading {
-                    ProgressView()
-                        .controlSize(.small)
-                }
-            }
+            // The results area carries the one progress indicator while a search runs.
+            PickerSearchField(
+                prompt: L10n.string("Search GIPHY"),
+                text: $model.query,
+                focusOnAppear: true,
+                accessibilityIdentifier: "giphy.search"
+            )
 
             Text(
                 L10n.string("Your search and IP address are sent to GIPHY. Opening a received GIF also contacts GIPHY.")
@@ -442,6 +451,7 @@ struct GiphySearchView: View {
                 GiphySearchResultsContent(model: model, columns: columns, onDismiss: onDismiss)
                     .frame(maxWidth: .infinity)
             }
+            .pickerScrollEdgeFade()
             .frame(height: 320)
 
             HStack {
@@ -469,21 +479,23 @@ private struct GiphySearchResultsContent: View {
     let onDismiss: () -> Void
 
     var body: some View {
-        if model.isLoading && model.results.isEmpty {
-            ProgressView()
-                .frame(maxWidth: .infinity, minHeight: 220)
-        } else if let errorMessage = model.errorMessage {
-            WNEmptyStateView(
-                title: L10n.string("Couldn't search GIFs"),
-                description: errorMessage,
-                systemImage: "exclamationmark.magnifyingglass"
-            )
-            .frame(maxWidth: .infinity, minHeight: 220)
-        } else if model.trimmedQuery.isEmpty {
+        if model.trimmedQuery.isEmpty {
             WNEmptyStateView(
                 title: L10n.string("Search GIPHY"),
                 description: L10n.string("Find a GIF to send to this conversation."),
                 systemImage: "magnifyingglass"
+            )
+            .frame(maxWidth: .infinity, minHeight: 220)
+        } else if !model.hasCompletedCurrentQuery || model.isLoading {
+            // One progress state from the first keystroke until this query's search lands, debounce
+            // included: never a premature "No Results", and never the previous query's GIFs to pick.
+            ProgressView()
+                .frame(maxWidth: .infinity, minHeight: 220)
+        } else if let errorMessage = model.errorMessage {
+            WNEmptyStateView(
+                title: L10n.string("Couldn’t search GIFs"),
+                description: errorMessage,
+                systemImage: "exclamationmark.magnifyingglass"
             )
             .frame(maxWidth: .infinity, minHeight: 220)
         } else if model.results.isEmpty {

@@ -7,8 +7,8 @@ import SwiftUI
 /// This is `whitenoise-ios`'s `AccountSetupView`: every step is a named row with its state, and
 /// the one step that needs the user — the first unfinished one — is a row with a chevron that
 /// opens that step's own screen, as does the pane's Review and Continue button. The screen takes
-/// the pane, as Sign In and Sign Up do, rather than opening as a sheet over it, and its header row
-/// keeps the way back to this checklist. Each screen offers what the step actually needs rather
+/// the card, as Sign In and Sign Up do, rather than opening as a sheet over it, and its card
+/// header's Back keeps the way back to this checklist. Each screen offers what the step actually needs rather
 /// than a bare retry: the profile step Sign Up's photo, name and description form; the relay steps
 /// their defaults, an editor and a search; the single-device step its consent. See
 /// `AccountSetupStepScreen`.
@@ -47,22 +47,41 @@ struct AccountSetupView: View {
 /// The setup's checklist pane: the header, every step's row, and the pane's one button.
 private struct AccountSetupChecklistPane: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.locale) private var locale
     let model: OnboardingCoordinator
     let guide: AccountSetupGuide
     @Binding var acknowledgesRecoveryRisk: Bool
+    /// Set while the Cancel Sign-In confirmation is on screen.
+    @State private var pendingCancel: PendingCancelSignIn?
+
+    private struct PendingCancelSignIn: Equatable {}
+
+    /// Hidden, not disabled, while a command runs or the cancellation finishes, since there is
+    /// nothing for the control to do; and once setup is ready, where Open Chats is the only way on
+    /// and cancelling would sign a finished profile back out.
+    private var exit: OnboardingExitControl? {
+        guard Self.canCancelSignIn(model) else { return nil }
+        return .cancelSignIn { pendingCancel = PendingCancelSignIn() }
+    }
+
+    /// Read from the model rather than this view's `guide`, so the alert's button, which runs
+    /// after the view was drawn, sees where setup stands now.
+    private static func canCancelSignIn(_ model: OnboardingCoordinator) -> Bool {
+        let guide = AccountSetupGuide(
+            snapshot: model.snapshot,
+            recoveryRequired: model.recoveryRequired,
+            acknowledgesSingleDeviceAutomatically: model.offersLinkingAfterSetup
+        )
+        return model.canStartSessionCommand && guide.phase != .ready
+    }
 
     var body: some View {
         OnboardingScaffold(
-            // Hidden, not disabled, while a command runs or the cancellation finishes: the header
-            // row keeps its height either way, and there is nothing for the control to do.
-            exit: model.canStartSessionCommand ? .cancel { Task { await model.cancel() } } : nil,
-            minimumEdgeSpacing: OnboardingLayout.signUpEdgePadding,
+            exit: exit,
             maximumHeroToContentSpacing: OnboardingLayout.accountSetupHeroToContentSpacing,
-            hero: { WhiteNoiseMarkView(width: OnboardingLayout.accountSetupMarkWidth) },
+            hero: { AccountSetupHeader(guide: guide) },
             content: {
                 VStack(spacing: OnboardingLayout.accountSetupSectionSpacing) {
-                    AccountSetupHeader(guide: guide)
-
                     if guide.phase == .recovery {
                         AccountSetupRecoveryCard(
                             acknowledgesRisk: $acknowledgesRecoveryRisk, isEnabled: !model.isBusy
@@ -93,39 +112,64 @@ private struct AccountSetupChecklistPane: View {
                 )
             }
         )
-        .controlSize(.large)
-        .wnButtonShape(.capsule)
         .animation(reduceMotion ? nil : .smooth(duration: 0.2), value: guide)
+        // Cancelling signs the profile out and drops the setup so far, so it asks first. Neither
+        // button answers Return, which must not cancel; a SwiftUI alert would make one of them the
+        // default.
+        .noDefaultConfirmation(item: $pendingCancel) { _ in
+            NoDefaultConfirmationContent(
+                title: L10n.string("Cancel Sign-In?", locale: locale),
+                message: L10n.string(
+                    "This profile won’t be signed in on this Mac, and changes already made to it are kept.",
+                    locale: locale
+                ),
+                choices: [
+                    NoDefaultConfirmationChoice(title: L10n.string("Cancel Sign-In", locale: locale)) {
+                        // Checked again where it runs: a checkpoint that arrives between the answer
+                        // and this task (setup reaching ready, say) leaves nothing to cancel.
+                        Task {
+                            guard Self.canCancelSignIn(model) else { return }
+                            await model.cancel()
+                        }
+                    }
+                ],
+                cancelTitle: L10n.string("Keep Setting Up", locale: locale)
+            )
+        }
+        // Once there is nothing left to cancel (setup reached ready, a command started, or a
+        // cancellation is already finishing), the question goes away with the header control
+        // that asked it.
+        .onChange(of: Self.canCancelSignIn(model)) { _, canCancel in
+            if !canCancel { pendingCancel = nil }
+        }
     }
 }
 
 // MARK: - Header
 
+/// The pane's hero: the mark with the heading and its line under it, grouped and spaced as Sign
+/// In's are, so the gap before the checklist is the wider one. Its own type rather than an
+/// `OnboardingMarkHero` passed straight in, so its width and heading font are the setup's own.
 private struct AccountSetupHeader: View {
     @Environment(\.locale) private var locale
     let guide: AccountSetupGuide
 
     var body: some View {
-        VStack(spacing: 6) {
-            Text(L10n.string(guide.titleKey, locale: locale))
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(Color(nsColor: .labelColor))
-            Text(L10n.string(guide.subtitleKey, locale: locale))
-                .font(.body)
-                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: .infinity)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
+        OnboardingMarkHero(
+            markWidth: OnboardingLayout.accountSetupMarkWidth,
+            title: L10n.string(guide.titleKey, locale: locale),
+            titleFont: OnboardingLayout.paneHeadingFont,
+            subtitle: guide.showsSubtitle ? L10n.string(guide.subtitleKey, locale: locale) : nil
+        )
+        .frame(maxWidth: OnboardingLayout.contentWidth)
     }
 }
 
 // MARK: - Checklist
 
-/// Every step, top to bottom, as a named row with its state — iOS's grouped list, drawn as one
-/// outlined card. The step to review is the only row that is a button.
+/// Every step, top to bottom, as a named row with its state — iOS's list, drawn free on the card
+/// with no outline or dividers between rows (M-108). The step to review is the only row that is a
+/// button, and its hover fill is the only shape drawn.
 struct AccountSetupChecklist: View {
     @Environment(\.locale) private var locale
     let guide: AccountSetupGuide
@@ -133,11 +177,8 @@ struct AccountSetupChecklist: View {
     let review: (OnboardingStepFfi) -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(guide.steps.enumerated()), id: \.element.step) { index, step in
-                if index > 0 {
-                    Divider().padding(.leading, 48)
-                }
+        VStack(spacing: 4) {
+            ForEach(guide.steps, id: \.step) { step in
                 if guide.reviewStep == step.step {
                     Button {
                         review(step.step)
@@ -152,7 +193,7 @@ struct AccountSetupChecklist: View {
                 }
             }
         }
-        .modifier(AccountSetupCardChrome(padding: 0))
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -186,7 +227,10 @@ private struct AccountSetupChecklistRow: View {
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
-        .background(isReviewable && isHovered ? WNColor.fillTertiaryHover : .clear)
+        .background(
+            isReviewable && isHovered ? WNColor.fillTertiaryHover : .clear,
+            in: .rect(cornerRadius: 10, style: .continuous)
+        )
         .contentShape(.rect)
         .onHover { hovering in
             isHovered = hovering
@@ -211,19 +255,21 @@ struct AccountSetupCheckIcon: View {
         .accessibilityHidden(true)
     }
 
+    /// Monochrome, as every other state mark in the app: the symbol's shape tells the states
+    /// apart, ink says done or waiting on the user, and only a step that blocks setup is red.
     private var color: Color {
         switch state {
-        case .passed: WNColor.intentionSuccessContent
-        case .optionalReview, .acknowledgment: WNColor.intentionWarningContent
+        case .passed, .optionalReview, .acknowledgment: Color(nsColor: .labelColor)
         case .requiredFix: WNColor.intentionErrorContent
         case .pending, .checking, .skipped: Color(nsColor: .tertiaryLabelColor)
         }
     }
 }
 
-/// The card chrome the checklist and the recovery card share: a native content container using
-/// `controlBackgroundColor` and `separatorColor` so grouped items read crisply on the window
-/// background in both Light and Dark mode (F02, G03).
+/// The card chrome the recovery card and a relay step's address list share: a
+/// native content container using `controlBackgroundColor` and `separatorColor` so grouped items
+/// read crisply on the window background in both Light and Dark mode. Status notices are not
+/// cards; see `AccountSetupCallout`.
 struct AccountSetupCardChrome: ViewModifier {
     var padding: CGFloat = 16
 
@@ -233,6 +279,8 @@ struct AccountSetupCardChrome: ViewModifier {
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color(nsColor: .controlBackgroundColor), in: shape)
+            // A row's hover fill follows the card's corners instead of squaring them off.
+            .clipShape(shape)
             .overlay(shape.strokeBorder(Color(nsColor: .separatorColor)))
     }
 }
@@ -270,6 +318,9 @@ struct AccountSetupRecoveryCard: View {
 /// The pane's one button, as on iOS: Review and Continue while a step needs the user, Open Chats
 /// once setup is done, Try Again after the checkpoint stopped answering — and a disabled spinner
 /// while MarmotKit works, held in place so the column does not jump when a check finishes.
+///
+/// Return presses it while it is enabled, except for Recover Sign-In Setup: that signs the
+/// profile out, so it takes a deliberate click.
 private struct AccountSetupPaneActions: View {
     @Environment(\.locale) private var locale
     let guide: AccountSetupGuide
@@ -288,27 +339,30 @@ private struct AccountSetupPaneActions: View {
             .disabled(!acknowledgesRecoveryRisk || model.isBusy)
         } else if guide.phase == .ready {
             OnboardingActionButton(
-                title: L10n.string(model.hasConfirmedOpenChats ? "Opening your chats…" : "Open Chats", locale: locale),
+                title: L10n.string(model.hasConfirmedOpenChats ? "Opening Chats…" : "Open Chats", locale: locale),
                 isLoading: model.hasConfirmedOpenChats
             ) {
                 model.openChats()
             }
             .disabled(model.hasConfirmedOpenChats)
+            .keyboardShortcut(model.hasConfirmedOpenChats ? nil : .defaultAction)
             .accessibilityIdentifier("onboarding.open-chats")
         } else if let step = guide.reviewStep {
             OnboardingActionButton(title: L10n.string("Review and Continue", locale: locale)) {
                 review(step)
             }
             .disabled(model.isBusy)
+            .keyboardShortcut(model.isBusy ? nil : .defaultAction)
             .accessibilityIdentifier("onboarding.review-step")
         } else if model.error != nil, guide.phase != .cancelling {
             OnboardingActionButton(title: L10n.string("Try Again", locale: locale)) {
                 model.start()
             }
             .disabled(model.isBusy)
+            .keyboardShortcut(model.isBusy ? nil : .defaultAction)
         } else {
             OnboardingActionButton(
-                title: L10n.string(guide.phase == .cancelling ? "Closing sign-in" : "Checking…", locale: locale),
+                title: L10n.string(guide.phase == .cancelling ? "Closing Sign-In…" : "Checking…", locale: locale),
                 isLoading: true
             ) {}
             .disabled(true)

@@ -4,25 +4,28 @@ import SwiftUI
 /// One "history may be incomplete" notice with the user's dismissal.
 ///
 /// A plain-value view: the caller resolves the wording and owns the dismissal, so the same
-/// banner serves the account list and a group's recovery section.
+/// banner serves the account list and a group's recovery section (Chat Info). The monochrome look
+/// below applies to both on purpose: the notice reads the same wherever it appears.
 struct HistoryNoticeBanner: View {
     let message: String
     let isDismissing: Bool
     let onDismiss: () -> Void
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 8) {
-            WNCallout(
-                title: L10n.string("History may be incomplete"),
-                message: message,
-                intent: .warning
+        // Monochrome (M-22): the neutral surface with a primary-color warning triangle; Title Case
+        // like the other sidebar notices. Dismiss is the × in the sidebar's box, and the callout's
+        // capsule elsewhere (Chat Info).
+        WNCallout(
+            title: L10n.string("History May Be Incomplete"),
+            message: message,
+            intent: .primary,
+            systemImage: "exclamationmark.triangle",
+            dismiss: WNCalloutAction(
+                title: L10n.string("Dismiss"),
+                isDisabled: isDismissing,
+                perform: onDismiss
             )
-
-            Button(L10n.string("Dismiss"), action: onDismiss)
-                .wnSecondaryButtonStyle()
-                .controlSize(.small)
-                .disabled(isDismissing)
-        }
+        )
     }
 }
 
@@ -32,11 +35,13 @@ struct HistoryNoticeBanner: View {
 /// `BackgroundStatusBanner` and the offline band.
 struct AccountHistoryNoticesView: View {
     let model: HistoryNoticesViewModel
+    @Environment(\.wnCalloutPlacement) private var placement
 
     var body: some View {
         let notices = model.accountNotices
         if !notices.isEmpty {
-            VStack(spacing: 8) {
+            // In the sidebar each box carries its own margin above and below.
+            VStack(spacing: placement == .sidebarRow ? 0 : 8) {
                 ForEach(notices, id: \.noticeId) { notice in
                     HistoryNoticeBanner(
                         message: HistoryNoticePresentation.message(for: notice.cause),
@@ -49,15 +54,27 @@ struct AccountHistoryNoticesView: View {
                         .font(.caption)
                         .foregroundStyle(WNColor.intentionErrorContent)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        // On the boxes' text column: the sidebar rows have no inset of their own.
+                        // Less the box's outset to the rows' fills (`chatRowFillOutset`).
+                        .padding(
+                            .leading,
+                            placement == .sidebarRow
+                                ? WNSidebarCallout.textColumnLeading - MessagesLayout.chatRowFillOutset : 0
+                        )
+                        .padding(
+                            .trailing,
+                            placement == .sidebarRow
+                                ? WNSidebarCallout.padding - MessagesLayout.chatRowFillOutset : 0
+                        )
+                        .padding(.bottom, placement == .sidebarRow ? WNSidebarCallout.verticalMargin : 0)
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
+            // A row of the chat list: each box's own margin is the row's only vertical padding.
         }
     }
 }
 
-#Preview("Banner") {
+#Preview("Banner, Chat Info") {
     HistoryNoticeBanner(
         message: HistoryNoticePresentation.message(for: .deliveryLoss),
         isDismissing: false,
@@ -67,14 +84,15 @@ struct AccountHistoryNoticesView: View {
     .frame(width: 320)
 }
 
-#Preview("Dismissing") {
+#Preview("Dismissing, sidebar") {
     HistoryNoticeBanner(
         message: HistoryNoticePresentation.message(for: .maintenanceBoundary),
         isDismissing: true,
         onDismiss: {}
     )
     .padding()
-    .frame(width: 320)
+    .environment(\.wnCalloutPlacement, .sidebarRow)
+    .frame(width: 300)
 }
 
 #Preview("Account notices") {
@@ -85,5 +103,6 @@ struct AccountHistoryNoticesView: View {
             HistoryNoticeFfi(noticeId: "c", cause: .epochGap, groupIdHex: "group", parkedAtMs: nil),
         ])
     )
-    .frame(width: 320)
+    .environment(\.wnCalloutPlacement, .sidebarRow)
+    .frame(width: 300)
 }

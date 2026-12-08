@@ -54,13 +54,13 @@ struct whitenoise_macTests: WorkspaceTestSupport {
             AppLanguage.refreshCachedLocale()
 
             let messageDate = Date(timeIntervalSince1970: 1_700_000_000)
-            let sameWeekNow = messageDate.addingTimeInterval(86_400)
+            let threeDaysLater = messageDate.addingTimeInterval(3 * 86_400)
             let expected = messageDate.formatted(
-                Date.FormatStyle.dateTime.weekday(.abbreviated)
+                Date.FormatStyle.dateTime.weekday(.wide)
                     .locale(Locale(identifier: AppLanguage.spanish.rawValue))
             )
 
-            #expect(DisplayText.relativeTimestamp(for: messageDate, now: sameWeekNow) == expected)
+            #expect(DisplayText.relativeTimestamp(for: messageDate, now: threeDaysLater) == expected)
         }
     }
 
@@ -419,16 +419,15 @@ struct TimelineFormattingAndAppearanceTests: WorkspaceTestSupport {
             isOutgoing: false
         )
 
-        // The chat list uses a 12-hour clock. The transcript follows the device clock.
-        let expectedChatTime = sentAt.formatted(
-            Date.FormatStyle(date: .omitted, time: .shortened).locale(Locale(identifier: "en_US@hours=h12"))
-        )
-        #expect(chat.timestampLabel(at: sameDayNow, locale: locale) == expectedChatTime)
-        #expect(chat.timestampLabel(at: nextDayNow, locale: locale) != expectedChatTime)
-        #expect(message.timeLabel(at: nextDayNow, locale: locale) == expectedDateTime)
+        // The chat list and the transcript both follow the device clock (T13).
+        #expect(chat.timestampLabel(at: sameDayNow, locale: locale) == expectedTime)
+        #expect(chat.timestampLabel(at: nextDayNow, locale: locale) != expectedTime)
+        // A transcript footer keeps the bare time on later days: the day header above it names the
+        // day, and the full date is the time's hover help.
+        #expect(message.timeLabel(at: nextDayNow, locale: locale) == expectedTime)
         #expect(
             message.metadataLabel(at: nextDayNow, locale: locale)
-                == "\(expectedDateTime)  \(L10n.string("Edited"))"
+                == "\(expectedTime)  \(L10n.string("Edited"))"
         )
     }
 

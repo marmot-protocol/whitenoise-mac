@@ -940,6 +940,38 @@ struct ProjectionMigrationTests {
         #expect(model.error == nil)
     }
 
+    @Test func reopeningQuarantinedGroupsDuringACancelledFirstReadOffersAnExplicitRetry() async throws {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        let (release, signal) = AsyncStream<Void>.makeStream()
+        let firstRead = Task { for await _ in release { break } }
+        runtime.beforeReadingQuarantinedGroups = { await firstRead.value }
+        runtime.quarantinedGroupRecords = [
+            AppQuarantinedGroupFfi(groupIdHex: "first", reason: .openMlsGroupMissing)
+        ]
+        let model = QuarantinedGroupsViewModel(accountRef: "account", runtime: runtime)
+        let firstVisit = Task { await model.load() }
+        defer { signal.finish() }
+        for _ in 0..<1_000 where !model.isLoading { await Task.yield() }
+        try #require(model.isLoading)
+        firstVisit.cancel()
+
+        typealias EmptyListState = QuarantinedGroupsSettingsView.EmptyListState
+        #expect(EmptyListState(model: model, requested: true) == .loading)
+        Task { signal.finish() }
+        await model.load()
+        await firstVisit.value
+        #expect(model.groups.isEmpty)
+        #expect(EmptyListState(model: model, requested: true) == .retry)
+
+        await model.load()
+        #expect(model.groups.map(\.groupIdHex) == ["first"])
+
+        runtime.quarantinedGroupRecords = []
+        await model.load()
+        #expect(model.groups.isEmpty)
+        #expect(EmptyListState(model: model, requested: true) == .empty)
+    }
+
     /// MarmotKit 0.16.0: only the next account open can restore a failed rewind, and
     /// `retryHydrateQuarantinedGroup` always answers `false` for it, so no Retry is offered.
     /// MarmotKit 0.23.0: an unsupported ciphersuite also cannot be retried in-process, and
@@ -1904,6 +1936,33 @@ struct ProjectionMigrationTests {
         #expect(item.editCount == 3)
         #expect(item.deletionSource == .admin)
         #expect(item.body == L10n.string("This message was deleted by an admin."))
+    }
+
+    @Test func timelineKeepsAvailableEditHistoryWhenOnlyTheVersionCountChanges() throws {
+        func item(versions: UInt64) throws -> MessageItem {
+            var record = timelineMessage(
+                id: "edited", groupIdHex: "group", sender: "alice", plaintext: "Same text", recordedAt: 20)
+            record.edit = TimelineEditSummaryFfi(
+                editCount: versions, latestEditMessageIdHex: "latest-edit", editedAt: 20)
+            return try #require(
+                MessageItem.timeline(
+                    from: TimelinePageFfi(messages: [record], hasMoreBefore: false, hasMoreAfter: false),
+                    activeAccountIdHex: "self"
+                ).first)
+        }
+        let store = MessageTimelineStore()
+        store.replace(with: [try item(versions: 1)])
+        _ = store.applyProjection(
+            upserts: [try item(versions: 2)], removals: [], anchoredToNewest: true, windowLimit: 10)
+        #expect(store.lookup["edited"]?.editCount == 2)
+
+        let edit = MessageEditOverlay(
+            targetMessageIdHex: "edited", editMessageIdHex: "overlay", sender: "alice",
+            plaintext: "Updated text", timelineAt: 21)
+        _ = store.applyProjection(
+            upserts: [], removals: [], editMutations: [.upsert(edit)], anchoredToNewest: true, windowLimit: 10)
+        #expect(store.lookup["edited"]?.body == "Updated text")
+        #expect(store.lookup["edited"]?.editCount == 2)
     }
 
     /// Regression: an edited record used to drop its Markdown, so a pasted Markdown message turned

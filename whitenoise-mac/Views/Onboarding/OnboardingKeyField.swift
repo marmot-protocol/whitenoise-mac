@@ -9,22 +9,18 @@
 import AppKit
 import SwiftUI
 
-/// The private-key field: reveal inside it, paste-or-clear beside it.
+/// The private-key field: reveal, and paste-or-clear, inside its trailing edge.
 ///
-/// Laid out the way `whitenoise-ios`'s `ImportIdentityView` lays it out. Beside the field sits one
-/// disc, the app's secondary circle control, that pastes while the field is empty and clears it
-/// once it is not — always there, so the field keeps one width from the first keystroke to the
-/// last. Inside the trailing edge is only the show/hide-key toggle, once there is a key to show.
-/// (iOS's disc scans a QR code while the field is empty and dismisses the keyboard while it is
-/// focused; a Mac has neither, so here it is paste and clear.)
+/// The trailing edge carries the show/hide-key toggle, once there is a key to show, and one plain
+/// secondary symbol that pastes while the field is empty and clears it once it is not — the
+/// capsule search fields' Paste and Clear (M-42). Both live inside the box, so the field fills the
+/// column and lines up with the button under it. (iOS scans a QR code where this pastes; a Mac
+/// pastes.)
 ///
 /// The mac differences:
 ///
-/// * **The ground is `fillSecondary`, not `.secondarySystemFill`.** Same intent, drawn from the
-///   palette. It is deliberately *not* the raised button's ground: this is an input you type into,
-///   the button below it is a surface you press, and the prototype separates them the same way —
-///   `.secondarySystemFill` here against `.buttonStyle(.glass)` there. What the two do share is
-///   the column width and the shape.
+/// * **The ground is `fillSecondary`**, the same as `WNInput`'s, so the key field and a name
+///   field are one family.
 /// * **The shape is whatever the pane asked its buttons for**, read from `\.wnButtonShape` rather
 ///   than named here. The rule this field actually obeys is "match the button directly below me",
 ///   because a capsule above a rounded rectangle is two shapes in one column — so the way to keep
@@ -37,55 +33,114 @@ import SwiftUI
 /// * **Revealing swaps the field.** AppKit has no secure-entry toggle on a live field the way
 ///   UIKit does, so a revealed key is a plain `TextField` in the `SecureField`'s place, focus
 ///   carried across. Emptying the field hides the key again, as iOS does, so the next key pasted
-///   in starts out hidden.
+///   in starts out hidden; so does starting a sign-in.
+/// * **Focus comes back after a failed attempt.** The field is turned off while a sign-in runs and
+///   emptied when it fails, so when it is turned on again empty it takes focus, and the next key
+///   can be pasted without a click.
 struct OnboardingKeyField: View {
     @Binding var text: String
     var isEnabled = true
+    /// Take keyboard focus when the field appears, on a pane the user opened to type into it.
+    var focusOnAppear = false
     let onSubmit: () -> Void
 
     @Environment(\.wnButtonShape) private var buttonShape
     @FocusState private var isFocused: Bool
     @State private var isRevealed = false
+    /// A pending request to put the caret back in the field, after a failed attempt emptied it.
+    @State private var focusRequest: UUID?
+    /// Whether AppKit has reported the field being edited yet. Until it has, a "not editing" report
+    /// is the bridge's first look, not focus leaving, and must not undo the arrival focus.
+    @State private var hasAppKitEdited = false
+    /// Selection to restore in the replacement field when Show or Hide swaps its native editor.
+    @State private var selectionOnFocus: NSRange?
 
     private var isEmpty: Bool {
         text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var body: some View {
-        HStack(spacing: 8) {
-            OnboardingKeyInput(
-                text: $text,
-                isEmpty: isEmpty,
-                isRevealed: $isRevealed,
-                isFocused: $isFocused,
-                shape: shape,
-                onSubmit: onSubmit
-            )
-
-            // Native bordered circular accessory beside the input (C02/C03): pastes when empty,
-            // clears when filled, letting AppKit own hover, pressed, focus ring, and disabled state.
-            Button {
+        OnboardingKeyInput(
+            text: $text,
+            isEmpty: isEmpty,
+            isRevealed: $isRevealed,
+            isFocused: $isFocused,
+            isEnabled: isEnabled,
+            shape: shape,
+            onSubmit: onSubmit,
+            onToggleReveal: {
+                if isFocused {
+                    let editor = NSApp.keyWindow?.firstResponder as? NSTextView
+                    requestFocus(selection: editor?.isFieldEditor == true ? editor?.selectedRange() : nil)
+                }
+                isRevealed.toggle()
+            },
+            onPasteOrClear: {
                 if isEmpty {
                     pasteFromClipboard()
                 } else {
+                    // The caret goes back in, so the next key can be pasted straight away.
+                    isRevealed = false
                     text = ""
+                    requestFocus()
                 }
-            } label: {
-                Image(systemName: isEmpty ? "doc.on.clipboard" : "xmark")
-                    .font(.subheadline.weight(.semibold))
-                    .frame(width: 14, height: 14)
             }
-            .buttonStyle(.bordered)
-            .buttonBorderShape(.circle)
-            .controlSize(.regular)
-            .help(L10n.string(isEmpty ? "Paste" : "Clear"))
-            .accessibilityLabel(L10n.string(isEmpty ? "Paste" : "Clear"))
-            .accessibilityIdentifier("onboarding.key-field.accessory")
-        }
+        )
         .onChange(of: isEmpty) { _, isEmpty in
-            if isEmpty { isRevealed = false }
+            if isEmpty && isRevealed {
+                isRevealed = false
+                if isFocused && isEnabled { requestFocus() }
+            }
+        }
+        // The field is turned off while a sign-in runs, and its reveal toggle with it, so a key
+        // left showing could not be hidden again until the attempt ended. Masking it the moment
+        // the attempt starts covers Return and the Sign In button alike.
+        .onChange(of: isEnabled) { _, isEnabled in
+            if !isEnabled {
+                focusRequest = nil
+                selectionOnFocus = nil
+                isRevealed = false
+            } else if isEmpty {
+                // A failed attempt left the field empty: put the caret back so the next key can
+                // be pasted without a click.
+                requestFocus()
+            }
         }
         .disabled(!isEnabled)
+        // Focus set from SwiftUI as the pane appears is dropped: the pane crossfades in, and the
+        // AppKit field is not in the window yet. The bridge makes the field first responder once
+        // it is attached, and again for each request; the focus cue follows AppKit's real focus.
+        .background {
+            SearchFieldFirstResponderBridge(
+                wantsInitialFocus: isEnabled && focusOnAppear && !hasAppKitEdited,
+                focusRequest: isEnabled ? focusRequest : nil,
+                selectionOnFocus: selectionOnFocus,
+                onFocusRequestHandled: { handled in
+                    if focusRequest == handled { focusRequest = nil }
+                },
+                onEditingChanged: { editing in
+                    if editing {
+                        isFocused = true
+                        hasAppKitEdited = true
+                    } else if hasAppKitEdited && focusRequest == nil {
+                        // AppKit moved first responder elsewhere (the toolbar, a sheet, the window
+                        // itself): drop SwiftUI's focus too, so the halo cannot stay lit on a field
+                        // nobody is typing in.
+                        isFocused = false
+                    }
+                }
+            )
+            // Revealing swaps the AppKit field, and the bridge holds on to the one it found, so a
+            // new bridge finds the replacement: otherwise a Clear while revealed focuses the field
+            // being taken away, and editing the revealed key reads as not editing. Arrival focus
+            // is not asked for again once the field has been edited.
+            .id(isRevealed)
+        }
+    }
+
+    private func requestFocus(selection: NSRange? = nil) {
+        selectionOnFocus = selection
+        focusRequest = UUID()
     }
 
     private func pasteFromClipboard() {
@@ -120,28 +175,24 @@ struct OnboardingKeyField: View {
         WNButtonMetrics.backgroundShape(buttonShape, for: .large)
     }
 
-    fileprivate enum Metrics {
-        /// Tall enough to sit above a `.large` push button without looking like a smaller control
-        /// than the one that submits it.
-        static let height: CGFloat = 40
-    }
-
-    /// Where the key's first character sits, measured from the pill's leading edge. The pane
-    /// insets the field's label and the hint-or-error line under it by the same amount, so all
-    /// three start on one line — the way `whitenoise-ios` lines up its section label, its field
-    /// text and its footer.
-    static let textInset: CGFloat = 12
+    /// Where the key's first character sits, measured from the pill's leading edge: `WNInput`'s
+    /// inset, so a key field and a name field line their text up.
+    static let textInset: CGFloat = WNInputMetrics.horizontalPadding
 }
 
-/// The pill itself: the key, and the show/hide toggle in its trailing edge.
+/// The pill itself: the key, and the show/hide toggle and paste-or-clear in its trailing edge.
 private struct OnboardingKeyInput: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Binding var text: String
     let isEmpty: Bool
     @Binding var isRevealed: Bool
     var isFocused: FocusState<Bool>.Binding
+    /// Off while a sign-in runs: the masked key stays, its trailing controls go.
+    let isEnabled: Bool
     let shape: AnyShape
     let onSubmit: () -> Void
+    let onToggleReveal: () -> Void
+    let onPasteOrClear: () -> Void
 
     /// The field never holds a line break, however it gets one: a ⌘V of several lines would
     /// otherwise draw the key on two or more lines inside a one-line pill.
@@ -156,51 +207,84 @@ private struct OnboardingKeyInput: View {
         L10n.string(isRevealed ? "Hide private key" : "Show private key")
     }
 
+    private var pasteOrClearTitle: String {
+        L10n.string(isEmpty ? "Paste" : "Clear")
+    }
+
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: WNInputMetrics.accessorySpacing) {
             Group {
                 if isRevealed {
-                    TextField(L10n.string("nsec1..."), text: singleLineText)
+                    // A revealed key in the regular font, like every key in the app (M-133).
+                    TextField(L10n.string("nsec1…"), text: singleLineText)
                         .autocorrectionDisabled()
+                        .font(.body)
                 } else {
-                    SecureField(L10n.string("nsec1..."), text: singleLineText)
+                    SecureField(L10n.string("nsec1…"), text: singleLineText)
+                        .font(.body)
                 }
             }
             .lineLimit(1)
             .textFieldStyle(.plain)
-            .font(.body)
             .privacySensitive()
+            // An ink caret rather than the system accent (M-22), matching the sign-up fields.
+            .tint(WNColor.textPrimary)
             .focused(isFocused)
             .onSubmit(onSubmit)
             .accessibilityIdentifier("onboarding.key-field")
+            // An unfocused field draws the key from its start and cuts it at its trailing edge,
+            // which halves a dot right beside the eye. Fading the last few points ends a key
+            // too long for the field softly instead. Not while focused: AppKit then scrolls the
+            // text to keep the caret in view at that same edge.
+            .mask { OnboardingKeyTrailingFade(isActive: !isFocused.wrappedValue) }
 
-            Button(action: toggleReveal) {
+            Button(action: onToggleReveal) {
                 Image(systemName: isRevealed ? "eye.slash" : "eye")
                     .contentTransition(.symbolEffect(.replace))
-                    .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-                    .frame(width: 24, height: 24)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 20, height: 20)
                     .contentShape(.rect)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.borderless)
             .help(revealTitle)
             .accessibilityLabel(revealTitle)
             .accessibilityIdentifier("onboarding.key-field.reveal")
             // Hidden rather than removed while there is nothing to reveal, so the text area keeps
             // its width on the keystroke that fills the field.
-            .opacity(isEmpty ? 0 : 1)
+            .opacity(isEmpty || !isEnabled ? 0 : 1)
             .disabled(isEmpty)
-            .accessibilityHidden(isEmpty)
+            .accessibilityHidden(isEmpty || !isEnabled)
             // Scoped to the toggle rather than applied to the whole row. The row contains a live
             // `NSSecureTextField`: an implicit animation up there wraps the *editor* in an
             // animated transaction on the very keystroke that inserts text, which is not something
             // an AppKit field editor is asked to survive.
             .animation(reduceMotion ? nil : .smooth(duration: 0.15), value: isEmpty)
             .animation(reduceMotion ? nil : .smooth(duration: 0.15), value: isRevealed)
+
+            // Pastes while the field is empty, clears it once it is not: always there, so the
+            // text area keeps one width from the first keystroke to the last.
+            Button(action: onPasteOrClear) {
+                Image(systemName: isEmpty ? "doc.on.clipboard" : "xmark.circle.fill")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .frame(width: 20, height: 20)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.borderless)
+            .help(pasteOrClearTitle)
+            .accessibilityLabel(pasteOrClearTitle)
+            .accessibilityIdentifier("onboarding.key-field.accessory")
+            // Hidden while a sign-in runs, for the same width-keeping reason as the toggle: a
+            // dimmed Paste or Clear beside a key being signed in with offers an action the field
+            // cannot take.
+            .opacity(isEnabled ? 1 : 0)
+            .accessibilityHidden(!isEnabled)
         }
         .padding(.leading, OnboardingKeyField.textInset)
-        .padding(.trailing, 6)
-        .frame(height: OnboardingKeyField.Metrics.height)
-        .background { shape.fill(Color(nsColor: .controlBackgroundColor)) }
+        .padding(.trailing, 10)
+        .frame(height: WNInputMetrics.singleLineHeight)
+        .background { shape.fill(WNColor.fillSecondary) }
         // The field owns its own edge, rather than trusting the one AppKit happens to give it.
         //
         // A focused `SecureField` is drawn by a field editor — an `NSSecureTextView` that AppKit
@@ -219,48 +303,33 @@ private struct OnboardingKeyInput: View {
         // editor's visible text is inside the pill either way — and it is the difference between
         // the input having an edge and the input borrowing one.
         .clipShape(shape)
-        // `WNInput`'s outline, so the key field and the name field stay one family.
-        .wnInputOutline(shape, isFocused: isFocused.wrappedValue)
+        // `WNInput`'s edge and focus cue, so the key field and the name field stay one family.
+        .wnInputFocusIndicator(shape, isFocused: isFocused.wrappedValue)
     }
+}
 
-    /// The swap replaces the field, and the new one does not inherit focus on its own; hand it
-    /// back on the next turn, once the replacement exists to take it.
-    ///
-    /// Focus alone is not enough. An `NSTextField` that becomes first responder selects its whole
-    /// contents, so the swapped-in field came up with the key highlighted and no caret — the
-    /// insertion point is not drawn over a selection. So the caret is read off the field editor
-    /// before the swap and put back once the replacement's editor is up.
-    private func toggleReveal() {
-        let wasFocused = isFocused.wrappedValue
-        let caret = Self.focusedFieldEditor()?.selectedRange()
-        isRevealed.toggle()
-        guard wasFocused else { return }
-        let revealed = isRevealed
-        Task {
-            isFocused.wrappedValue = true
-            // The replacement field is created and focused on a later pass of the run loop, not
-            // within this task, so wait for its editor rather than assume a number of turns.
-            for _ in 0..<20 {
-                try? await Task.sleep(for: .milliseconds(10))
-                guard let editor = Self.focusedFieldEditor(),
-                    let field = editor.delegate as? NSTextField,
-                    (field is NSSecureTextField) == !revealed
-                else { continue }
-                let length = (editor.string as NSString).length
-                let location = min(caret?.location ?? length, length)
-                let selectionLength = min(caret?.length ?? 0, length - location)
-                editor.setSelectedRange(NSRange(location: location, length: selectionLength))
-                return
-            }
+/// The key text's mask: opaque, with a short fade to clear at its trailing edge while `isActive`.
+private struct OnboardingKeyTrailingFade: View {
+    let isActive: Bool
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Color.black
+            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
+                .frame(width: isActive ? Self.width : 0)
         }
     }
 
-    /// The text view AppKit edits the focused field through, if a field is being edited.
-    private static func focusedFieldEditor() -> NSTextView? {
-        guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView, editor.isFieldEditor
-        else { return nil }
-        return editor
-    }
+    static let width: CGFloat = 16
+}
+
+#Preview("Trailing fade") {
+    Text(String(repeating: "•", count: 60))
+        .lineLimit(1)
+        .frame(width: 200, alignment: .leading)
+        .clipped()
+        .mask { OnboardingKeyTrailingFade(isActive: true) }
+        .padding()
 }
 
 #Preview("Empty") {

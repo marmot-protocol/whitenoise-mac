@@ -96,14 +96,14 @@ struct DisplayCopyTests {
         #expect(Set(filters).count == filters.count)
     }
 
-    /// The chat-list filter and the inspector's membership status share the English word "Left",
-    /// but Spanish names the filter as a collection ("Abandonados") and the status as a verb
-    /// ("Salió"), so they are separate catalog keys.
+    /// The chat-list filter names a collection ("Left Chats", Spanish "Chats abandonados") while the
+    /// inspector's membership status is a verb ("Salió"), so they are separate catalog keys and a
+    /// translation can never collapse the two.
     @Test func leftFilterAndLeftStatusAreLocalizedSeparately() {
         let english = Locale(identifier: "en")
         let spanish = Locale(identifier: "es")
-        #expect(L10n.string("Left chats", locale: english) == "Left")
-        #expect(L10n.string("Left chats", locale: spanish) == "Abandonados")
+        #expect(L10n.string("Left Chats", locale: english) == "Left Chats")
+        #expect(L10n.string("Left Chats", locale: spanish) == "Chats abandonados")
         #expect(L10n.string("Left", locale: spanish) == "Salió")
     }
 

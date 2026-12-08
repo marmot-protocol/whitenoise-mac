@@ -13,8 +13,12 @@ import MarmotKit
 /// it, so the two apps say the same thing and reuse the same translations.
 nonisolated enum UserFacingError {
     static func message(for error: Error) -> String {
+        message(for: error, fallback: nil)
+    }
+
+    static func message(for error: Error, fallback: String?) -> String {
         if let error = error as? MarmotKitError {
-            return message(for: error)
+            return message(for: error, fallback: fallback)
         }
         if let error = error as? Nip46ErrorFfi {
             return nip46Message(error)
@@ -23,13 +27,18 @@ nonisolated enum UserFacingError {
         // description is diagnostic English — a panic's message verbatim. Since 0.16.0 the generated
         // subscription receives throw these, so they reach the same surfaces core errors do.
         if String(reflecting: type(of: error)).hasPrefix("MarmotKit.") {
-            return L10n.string("Something went wrong. Please try again.")
+            return fallback ?? L10n.string("Something went wrong. Please try again.")
         }
+        if let fallback { return fallback }
         let text = sanitized(error.localizedDescription)
         return text.isEmpty ? L10n.string("Please try again.") : text
     }
 
     static func message(for error: MarmotKitError) -> String {
+        message(for: error, fallback: nil)
+    }
+
+    private static func message(for error: MarmotKitError, fallback: String?) -> String {
         switch error {
         // MARK: Blocking and reporting
         case .UserBlocked:
@@ -259,7 +268,7 @@ nonisolated enum UserFacingError {
             .ChatWindowClosed, .ChatWindowQuery, .ConversationWindowInvalidLimit, .ConversationWindowStale,
             .ConversationWindowWrongGeneration, .ConversationWindowClosed, .ConversationWindowQuery,
             .ConversationWindowPresentation, .Runtime:
-            L10n.string("Something went wrong. Please try again.")
+            fallback ?? L10n.string("Something went wrong. Please try again.")
         }
     }
 

@@ -26,6 +26,12 @@ nonisolated enum WNColor {
 
     static let messageReceivedSecondaryContent = Color(nsColor: WNNSColor.messageReceivedSecondaryContent)
 
+    // MARK: - Reaction pills
+
+    static let reactionChipFill = Color(nsColor: WNNSColor.reactionChipFill)
+    static let reactionChipOwnFill = Color(nsColor: WNNSColor.reactionChipOwnFill)
+    static let reactionChipBorder = Color(nsColor: WNNSColor.reactionChipBorder)
+
     // MARK: - Legacy shared-palette backgrounds (retained for unmigrated callers)
 
     static let backgroundPrimary = Color(nsColor: WNNSColor.backgroundPrimary)

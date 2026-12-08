@@ -42,12 +42,10 @@ struct GroupInfoEditSheet<CurrentAvatar: View>: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(alignment: .leading, spacing: 16) {
             Text(L10n.string("Edit Group Info"))
                 .font(.headline)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 20)
-                .padding(.top, 16)
 
             GroupInfoEditAvatarPicker(
                 name: model.name,
@@ -62,22 +60,37 @@ struct GroupInfoEditSheet<CurrentAvatar: View>: View {
                 onPickError: { [model] in model.reportPickError($0) },
                 onRemove: { model.removeImage() }
             )
-            .padding(.top, 12)
+            .frame(maxWidth: .infinity)
 
-            Form {
-                SettingsSection(
-                    footer: L10n.string(
+            // The fields stand on the sheet itself, full width, rather than in a grouped box inside
+            // the sheet. Each sits under its own label, its text leading, so the description reads
+            // as something to write in rather than a value pinned to the trailing edge.
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L10n.string("Group name"))
+                    TextField(L10n.string("Group name"), text: $model.name)
+                        .labelsHidden()
+                        .wnRoundedField()
+                }
+                // The label stays "Description"; the prompt only fills an empty field (M-12). Three
+                // lines high whatever it holds, so there is room to write before it scrolls.
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(L10n.string("Description"))
+                    TextField(
+                        L10n.string("Description"), text: $model.description,
+                        prompt: Text(L10n.string("Add a description")), axis: .vertical
+                    )
+                    .labelsHidden()
+                    .lineLimit(3, reservesSpace: true)
+                    .wnRoundedField()
+                }
+                SettingsFooterText(
+                    L10n.string(
                         "Everyone in the group will see this name and description. Leave the description blank to remove it."
                     )
-                ) {
-                    TextField(L10n.string("Group name"), text: $model.name)
-                    TextField(L10n.string("Description"), text: $model.description, axis: .vertical)
-                        .lineLimit(3...6)
-                    SettingsErrorView(error: model.error)
-                }
+                )
+                SettingsErrorView(error: model.error)
             }
-            .formStyle(.grouped)
-            .scrollDisabled(true)
             .disabled(model.isSaving)
 
             GroupInfoEditFooter(
@@ -91,6 +104,9 @@ struct GroupInfoEditSheet<CurrentAvatar: View>: View {
                 }
             )
         }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 16)
+        .opensWithoutFieldFocus()
         .frame(width: 440)
         .interactiveDismissDisabled(model.isSaving)
         .groupChangeAdvisoryAlert(model.advisory)
@@ -201,17 +217,19 @@ private struct GroupInfoEditFooter: View {
                 ProgressView()
                     .controlSize(.small)
             }
-            Button(L10n.string("Cancel"), role: .cancel, action: onCancel)
-                .wnSecondaryButtonStyle()
-                .keyboardShortcut(.cancelAction)
-                .disabled(isSaving)
-            Button(L10n.string("Save"), action: onSave)
-                .wnPrimaryButtonStyle()
-                .keyboardShortcut(.defaultAction)
-                .disabled(!canSave)
+            Button(role: .cancel, action: onCancel) {
+                Text(L10n.string("Cancel")).frame(minWidth: 72)
+            }
+            .wnSecondaryButtonStyle()
+            .keyboardShortcut(.cancelAction)
+            .disabled(isSaving)
+            Button(action: onSave) {
+                Text(L10n.string("Save")).frame(minWidth: 72)
+            }
+            .wnPrimaryButtonStyle()
+            .keyboardShortcut(.defaultAction)
+            .disabled(!canSave)
         }
-        .padding(.horizontal, 20)
-        .padding(.bottom, 16)
     }
 }
 

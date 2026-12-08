@@ -16,9 +16,8 @@ import Testing
 /// tint — so an untinted prominent button would fall back to the system accent and draw **blue**,
 /// the one hue the palette reserves for links and search hits.
 ///
-/// Every render below is deliberately given **no** tint, because that is the condition a sheet
-/// actually presents under. A harness that helpfully supplied one is how the defect shipped
-/// looking correct.
+/// Exercise both an inherited blue tint and a presentation with no ambient tint. The app's
+/// monochrome AccentColor can otherwise hide a missing local tint on a Multicolor Mac.
 ///
 /// `.serialized` and `@MainActor` because these switch `NSAppearance` to rasterize:
 /// `performAsCurrentDrawingAppearance` off the main thread takes the test host down with it.
@@ -30,7 +29,7 @@ import Testing
     /// is chroma: every value `fillPrimary` resolves to is a neutral, and the accent it used to
     /// fall back to is saturated blue.
     @Test(arguments: [NSAppearance.Name.aqua, NSAppearance.Name.darkAqua])
-    func thePrimaryDrawsFillPrimaryWithNoAmbientTint(appearance: NSAppearance.Name) throws {
+    func thePrimaryStaysMonochromeWithAnInheritedBlueTint(appearance: NSAppearance.Name) throws {
         let fill = try Self.fillOfButton(appearance: appearance) {
             WNPrimaryButton(size: .large) {
                 // Nothing to do: these tests measure the chrome, never the action.
@@ -38,15 +37,10 @@ import Testing
                 Text("Done").frame(minWidth: 96)
             }
             .wnButtonShape(.capsule)
+            .tint(.blue)
         }
 
         #expect(Self.chroma(fill) < 0.06)
-
-        // The specific regression: an untinted `.borderedProminent` falls back to the control
-        // accent, which on a default install is blue — the one hue this palette reserves for links.
-        let accent = try #require(NSColor.controlAccentColor.usingColorSpace(.sRGB))
-        #expect(Self.chroma(accent) > 0.2)
-        #expect(Self.distance(fill, accent) > 0.3)
 
         // …and on the correct side of the ramp for the appearance: near-black in Light, white in
         // Dark. A neutral alone would still pass if the tier inverted.
@@ -89,6 +83,29 @@ import Testing
 
         #expect(Self.distance(fill, pane) > 0.03, "secondary bezel is indistinguishable from the pane")
         #expect(Self.chroma(fill) < 0.06)
+    }
+
+    /// A primary action in an inactive window uses the same neutral bezel as its secondary action.
+    @Test(arguments: [NSAppearance.Name.aqua, NSAppearance.Name.darkAqua])
+    func inactivePrimaryUsesTheNeutralBezel(appearance: NSAppearance.Name) throws {
+        let primary = try Self.fillOfButton(appearance: appearance) {
+            Button {
+            } label: {
+                Text("Save").frame(minWidth: 96).padding(8)
+            }
+            .wnPrimaryButtonStyle()
+            .environment(\.appearsActive, false)
+        }
+        let secondary = try Self.fillOfButton(appearance: appearance) {
+            Button {
+            } label: {
+                Text("Save").frame(minWidth: 96).padding(8)
+            }
+            .wnSecondaryButtonStyle()
+            .environment(\.appearsActive, false)
+        }
+
+        #expect(Self.distance(primary, secondary) < 0.06)
     }
 
     /// Native `.wnDestructiveButtonStyle()` renders systemRed when enabled and dims when disabled
@@ -144,6 +161,7 @@ import Testing
                 .padding(8)
                 .background(WNColor.backgroundPrimary)
                 .environment(\.colorScheme, scheme)
+                .environment(\.appearsActive, true)
         )
         renderer.scale = 2
 

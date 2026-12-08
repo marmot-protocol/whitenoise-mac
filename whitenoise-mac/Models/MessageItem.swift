@@ -213,12 +213,21 @@ nonisolated struct MessageItem: Identifiable, Hashable {
         PeerDisplayText.strippingBidiControls(body)
     }
 
-    /// Re-derives the date-sensitive portion of the label after a calendar-day change.
+    /// The footer's time. Time only on every day: the day header above the row names the day, and
+    /// `timestampHelp` gives the full date on hover. `now` stays so callers keep one signature
+    /// with the delivery state, which is time-sensitive.
     nonisolated func timeLabel(
         at now: Date,
         locale: Locale = AppLanguage.currentLocale
     ) -> String {
-        DisplayText.messageTimestamp(for: sentAt, now: now, locale: locale)
+        DisplayText.messageTime(for: sentAt, locale: locale)
+    }
+
+    /// Hover help for the footer's time: the full date and time, then when the message disappears.
+    nonisolated func timestampHelp(locale: Locale = AppLanguage.currentLocale) -> String {
+        let dateTime = DisplayText.messageDateTime(for: sentAt, locale: locale)
+        guard let retention = retentionExpirationLabel(locale: locale) else { return dateTime }
+        return "\(dateTime)\n\(retention)"
     }
 
     /// Spoken counterpart of the delivery marker, so VoiceOver says "Sending" while the icon is a
@@ -249,9 +258,7 @@ nonisolated struct MessageItem: Identifiable, Hashable {
         metadataLabel(at: now, indicator: deliveryIndicator(at: now), locale: locale)
     }
 
-    /// Variant for the bubble, which resolves the marker on its own schedule: the timestamp is
-    /// only re-derived on calendar-day changes, while the delivery marker flips on a much shorter
-    /// timer, so the two cannot share one reference date.
+    /// The bubble supplies its scheduled delivery marker. The timestamp shows the send time.
     nonisolated func metadataLabel(
         at now: Date,
         indicator: MessageDeliveryIndicator,
@@ -392,7 +399,7 @@ nonisolated struct MessageItem: Identifiable, Hashable {
         self.poll = presentation == .poll ? poll : nil
         self.unsupportedEvent = presentation == .unsupported ? unsupportedEvent : nil
         self.groupSystemType = groupSystemType
-        let timeLabel = DisplayText.messageTimestamp(for: sentAt)
+        let timeLabel = DisplayText.messageTime(for: sentAt)
         self.timeLabel = timeLabel
         let statusLabel: String?
         if presentation.isChatBubble {
@@ -468,6 +475,7 @@ nonisolated struct MessageItem: Identifiable, Hashable {
             hasReports: hasReports,
             invalidationStatus: invalidationStatus,
             isEdited: true,
+            editCount: editCount,
             isOutgoing: isOutgoing,
             reactions: reactions,
             reactionTotalCount: reactionTotalCount,
@@ -590,6 +598,21 @@ nonisolated struct MessageItem: Identifiable, Hashable {
         return deliveryIndicator(at: now) == .failed
     }
 
+    /// An own send nobody has received: its marker reads failed (an in-flight retry included, which
+    /// the workspace folds back to "Sending"). Such a row offers only what still works on it —
+    /// Retry where the core can re-drive it, Copy Text, and Delete or Remove — and none of the
+    /// actions that would answer a message the group never had (react, reply, edit, forward).
+    func isUndeliveredSend(at now: Date) -> Bool {
+        isOutgoing && deliveryIndicator(at: now) == .failed
+    }
+
+    /// Whether Retry is worth offering: a send the core still holds as pending. A
+    /// `local_publish_failed` row wears the same marker, but `retryGroupConvergence` cannot revive
+    /// it (see `canRetryDelivery`), so it gets no Retry control rather than one that cannot work.
+    func offersDeliveryRetry(at now: Date) -> Bool {
+        canRetryDelivery(at: now) && !isLocalPublishFailure
+    }
+
     /// The core's own verdict that this send never left the device — the one invalidation that is
     /// a real send failure rather than convergence retiring a message some members may still have.
     nonisolated var isLocalPublishFailure: Bool {
@@ -668,8 +691,10 @@ nonisolated struct MessageItem: Identifiable, Hashable {
     /// Text, a captioned attachment and an attachment-only message all forward: the text goes out
     /// as text and every attachment through the destination's attachment send. Custom emoji drawn
     /// inline are not content attachments, so they never make an otherwise empty message forwardable.
-    var canForward: Bool {
-        isActionableChatBubble && (hasCopyableBody || !contentMediaAttachments.isEmpty)
+    var canForward: Bool { canForward(at: .now) }
+
+    func canForward(at now: Date) -> Bool {
+        isActionableChatBubble && (hasCopyableBody || !contentMediaAttachments.isEmpty) && !isUndeliveredSend(at: now)
     }
 
     var canEdit: Bool {
@@ -733,6 +758,7 @@ extension MessageItem {
             && lhs.isDeleted == rhs.isDeleted
             && lhs.invalidationStatus == rhs.invalidationStatus
             && lhs.isEdited == rhs.isEdited
+            && lhs.editCount == rhs.editCount
             && lhs.isOutgoing == rhs.isOutgoing
             && lhs.reactions == rhs.reactions
             && lhs.replyContext == rhs.replyContext

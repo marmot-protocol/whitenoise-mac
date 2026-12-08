@@ -7,13 +7,8 @@
 
 import SwiftUI
 
-/// The sign-in pane.
-///
-/// `wn-ios-prototype` pushes this onto a `NavigationStack` — a titled screen with a `Private Key`
-/// section, the key field, a line of hint-or-error under it, and the CTA pinned to the bottom
-/// edge. Everything but the push survives the port: this is the same column in the same order,
-/// inside `OnboardingScaffold`, which keeps the mark above it and puts a back control where the
-/// nav bar's would have been.
+/// Sign In keeps the Welcome mark and name above the private-key field. The card header holds
+/// Back and the pane title. A hint or error sits under the field, above the Sign In button.
 ///
 /// Like the prototype, the field takes a private key only — `LoginIdentityDraft` decides that,
 /// and an `npub1…` is refused there rather than handed to the core. The QR scanner the prototype
@@ -22,6 +17,8 @@ import SwiftUI
 struct OnboardingSignInView: View {
     @Environment(WorkspaceState.self) private var workspace
     @Environment(SessionState.self) private var session
+
+    var addProfile: AddProfileSheetModel?
 
     private var draft: LoginIdentityDraft {
         LoginIdentityDraft(workspace.loginIdentity)
@@ -41,7 +38,7 @@ struct OnboardingSignInView: View {
     /// is no longer about what is in the field.
     private var message: String? {
         if draft == .invalid {
-            return L10n.string("That private key isn't valid. Check it and try again.")
+            return L10n.string("That private key isn’t valid. Check it and try again.")
         }
         return draft.showsLastAttemptError ? workspace.lastError : nil
     }
@@ -49,18 +46,33 @@ struct OnboardingSignInView: View {
     var body: some View {
         @Bindable var workspace = workspace
 
-        OnboardingScaffold(exit: .back { workspace.cancelLogin() }) {
-            VStack(alignment: .leading, spacing: 8) {
-                // Primary, and inset to the key's first character, as `whitenoise-ios` draws its
-                // section label. The hint-or-error line below takes the same inset.
+        OnboardingScaffold(
+            exit: .back { workspace.cancelLogin() },
+            // Back would pull the pane away from an attempt that is still running.
+            isExitEnabled: !workspace.isAuthenticating,
+            // The pane's name in the card's header row, so the hero can stay Welcome's (M-108).
+            title: L10n.string("Sign In"),
+            maximumHeroToContentSpacing: OnboardingLayout.titledHeroToContentSpacing
+        ) {
+            OnboardingMarkHero(
+                title: L10n.string("White Noise"),
+                subtitle: L10n.string("End-to-end encrypted group messaging.")
+            )
+        } content: {
+            // Laid out as `WNInput` lays out a field: a flush label, the box, and the hint-or-error
+            // line under it, so the key field and the sign-up fields are one family.
+            VStack(alignment: .leading, spacing: WNInputMetrics.labelSpacing) {
+                // The label and the line under the field start where the field's text does.
                 Text(L10n.string("Private Key"))
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Color(nsColor: .labelColor))
+                    .foregroundStyle(WNColor.textPrimary)
                     .padding(.leading, OnboardingKeyField.textInset)
 
                 OnboardingKeyField(
                     text: $workspace.loginIdentity,
                     isEnabled: !workspace.isAuthenticating,
+                    // The pane is opened to paste a key, so typing starts without a click.
+                    focusOnAppear: true,
                     onSubmit: submit
                 )
 
@@ -73,17 +85,17 @@ struct OnboardingSignInView: View {
             }
         } actions: {
             OnboardingActionButton(
-                title: L10n.string(isLoggingIn ? "Logging in..." : "Sign In"),
+                title: L10n.string(isLoggingIn ? "Signing In…" : "Sign In"),
                 tier: .primary,
                 isLoading: isLoggingIn,
                 action: submit
             )
             .keyboardShortcut(.defaultAction)
-            .disabled(!draft.isSubmittable || workspace.isAuthenticating)
+            // Enabled while signing in, so it keeps its ink with the spinner on it; it takes no
+            // clicks then (see `OnboardingActionButton`).
+            .disabled(!isLoggingIn && (!draft.isSubmittable || workspace.isAuthenticating))
             .accessibilityIdentifier("onboarding.submit-key")
         }
-        .controlSize(.large)
-        .wnButtonShape(.capsule)
         .onExitCommand {
             guard !workspace.isAuthenticating else { return }
             workspace.cancelLogin()
@@ -92,19 +104,23 @@ struct OnboardingSignInView: View {
 
     private func submit() {
         guard draft.isSubmittable, !workspace.isAuthenticating else { return }
+        let presentationID = addProfile?.presentationID
         Task {
-            // The key belongs to a profile another device unlinked from this Mac: offer to delete it,
-            // after which signing in again links this Mac anew.
-            if let unlinked = await workspace.login() {
-                session.deviceUnlinks.present(unlinked)
+            if let addProfile {
+                guard let presentationID else { return }
+                await session.signInForAddProfile(addProfile, in: workspace, presentationID: presentationID)
+            } else {
+                await session.signInFromWindow(in: workspace)
             }
         }
     }
 }
 
 #Preview {
-    OnboardingSignInView()
-        .environment(WorkspaceState.preview())
-        .environment(SessionState())
-        .frame(width: 940, height: 620)
+    OnboardingCard {
+        OnboardingSignInView()
+    }
+    .environment(WorkspaceState.preview())
+    .environment(SessionState())
+    .padding(40)
 }

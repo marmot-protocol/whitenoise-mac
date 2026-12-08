@@ -38,6 +38,7 @@ enum SourceContract {
         case contactDetails
         case encryptedPrivateKeyExportSheet
         case group
+        case messageEditHistory
         case messageMedia
         case messengerShell
         case onboardingSignIn
@@ -60,14 +61,15 @@ enum SourceContract {
             case .composer: ["ComposerViews.swift"]
             case .contactDetails:
                 [
+                    "ContactDetails/ContactAboutSection.swift",
                     "ContactDetails/ContactDetailsView.swift",
                     "ContactDetails/ContactIdentitySection.swift",
-                    "ContactDetails/ContactProfileActionsRow.swift",
                 ]
             case .encryptedPrivateKeyExportSheet: ["Settings/EncryptedPrivateKeyExportSheet.swift"]
             case .group:
                 [
                     "GroupViews.swift",
+                    "GroupDetails/ChatInfoIdentityHeader.swift",
                     "GroupDetails/DetailsDestructiveRow.swift",
                     "GroupDetails/DetailsDisclosureRow.swift",
                     "GroupDetails/DisappearingTimerPopover.swift",
@@ -76,15 +78,14 @@ enum SourceContract {
                     "GroupDetails/GroupDetailsIdentitySection.swift",
                     "GroupDetails/GroupDetailsLeaveSection.swift",
                     "GroupDetails/GroupDetailsQuickActionsRow.swift",
-                    "GroupDetails/GroupDetailsSettingsSection.swift",
                     "GroupDetails/GroupDetailsSheet.swift",
-                    "GroupDetails/GroupDetailsTopBar.swift",
                     "GroupDetails/GroupDeveloperSection.swift",
                     "GroupDetails/GroupMemberBadge.swift",
                     "GroupDetails/GroupMembersSection.swift",
                     "GroupDetails/GroupMembershipStatusSections.swift",
                     "GroupDetails/GroupsInCommonSection.swift",
                 ]
+            case .messageEditHistory: ["MessageEditHistorySheet.swift"]
             case .messageMedia:
                 [
                     "ConversationMessageRow.swift",

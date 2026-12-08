@@ -19,8 +19,7 @@ struct PostLinkChatsNoticeBanner: View {
                 onDismiss: { model.dismissPostLinkChatsNotice() },
                 onOpenDevicesSettings: onOpenDevicesSettings
             )
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            // A row of the chat list: the box's own margin is the row's only vertical padding.
             .environment(\.locale, locale)
         }
     }
@@ -33,31 +32,25 @@ struct PostLinkChatsNoticeBannerContent: View {
     let onOpenDevicesSettings: () -> Void
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 6) {
-            WNCallout(
-                title: DeviceLinkPresentation.postLinkNoticeTitle(for: progress, locale: locale),
-                message: DeviceLinkPresentation.postLinkNoticeMessage(for: progress, locale: locale),
-                intent: .primary
+        // As the other sidebar notices: the action inside the box it acts on, the dismissal the ×
+        // in its corner.
+        WNSidebarCallout(
+            title: DeviceLinkPresentation.postLinkNoticeTitle(for: progress, locale: locale),
+            message: DeviceLinkPresentation.postLinkNoticeMessage(for: progress, locale: locale),
+            intent: .primary,
+            systemImage: "laptopcomputer.and.iphone",
+            showsProgress: (progress?.remaining ?? 0) > 0,
+            action: WNCalloutAction(
+                title: L10n.string("Open Devices", locale: locale),
+                accessibilityIdentifier: "sidebar.postLinkNotice.devices",
+                perform: onOpenDevicesSettings
+            ),
+            dismiss: WNCalloutAction(
+                title: L10n.string("Got It", locale: locale),
+                accessibilityIdentifier: "sidebar.postLinkNotice.dismiss",
+                perform: onDismiss
             )
-
-            HStack(spacing: 6) {
-                if let progress, progress.remaining > 0 {
-                    ProgressView()
-                        .controlSize(.small)
-                    Spacer(minLength: 0)
-                }
-
-                Button(L10n.string("Got It", locale: locale), action: onDismiss)
-                    .wnSecondaryButtonStyle()
-                    .controlSize(.small)
-                    .accessibilityIdentifier("sidebar.postLinkNotice.dismiss")
-
-                Button(L10n.string("Devices…", locale: locale), action: onOpenDevicesSettings)
-                    .wnSecondaryButtonStyle()
-                    .controlSize(.small)
-                    .accessibilityIdentifier("sidebar.postLinkNotice.devices")
-            }
-        }
+        )
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("sidebar.postLinkNotice")
     }
@@ -65,8 +58,8 @@ struct PostLinkChatsNoticeBannerContent: View {
 
 #Preview("Post-link notice (generic)") {
     PostLinkChatsNoticeBannerContent(onDismiss: {}, onOpenDevicesSettings: {})
-        .padding()
-        .frame(width: 320)
+        .padding(.horizontal, 10)
+        .frame(width: 300)
 }
 
 #Preview("Post-link notice (syncing with closed chats)") {
@@ -75,8 +68,8 @@ struct PostLinkChatsNoticeBannerContent: View {
         onDismiss: {},
         onOpenDevicesSettings: {}
     )
-    .padding()
-    .frame(width: 320)
+    .padding(.horizontal, 10)
+    .frame(width: 300)
 }
 
 #Preview("Post-link notice (synced with closed chats)") {
@@ -85,6 +78,6 @@ struct PostLinkChatsNoticeBannerContent: View {
         onDismiss: {},
         onOpenDevicesSettings: {}
     )
-    .padding()
-    .frame(width: 320)
+    .padding(.horizontal, 10)
+    .frame(width: 300)
 }

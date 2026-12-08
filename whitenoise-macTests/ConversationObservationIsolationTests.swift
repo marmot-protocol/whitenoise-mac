@@ -426,11 +426,7 @@ struct ConversationObservationIsolationTests {
     @Test func messageRowAndBubbleDoNotReadWorkspaceSelectedChat() throws {
         for typeName in [
             "ConversationMessageRow",
-            "ConversationMessageRowContent",
             "MessageBubble",
-            "MessageBubbleStandardContent",
-            "MessageBubbleStickerContent",
-            "MessageBubbleCompactMetadata",
         ] {
             let declaration = SourceContract.strippingCommentLines(try SourceContract.declaration(typeName))
             #expect(!declaration.contains("workspace.selectedChat"), "\(typeName) must not read workspace.selectedChat")

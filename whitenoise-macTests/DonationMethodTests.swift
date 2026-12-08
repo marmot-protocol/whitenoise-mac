@@ -6,6 +6,7 @@
 //  and the fact that every string the page draws comes out of the catalog.
 //
 
+import AppKit
 import CoreImage
 import Foundation
 import SwiftUI
@@ -151,6 +152,40 @@ struct DonationMethodTests {
                     #expect(decoded.first != method.displayAddress)
                 }
             }
+        }
+    }
+
+    /// Decode the card the page actually displays after a method change. A working encoder
+    /// alone cannot catch a picker that stays attached to the previous payment address.
+    @Test func switchingDonationMethodReplacesTheScannablePaymentDestination() async throws {
+        let host = HostedViewWindow(
+            DonateSettingsView().environment(WorkspaceState()), size: CGSize(width: 560, height: 640))
+        defer { host.close() }
+        let detector = try #require(CIDetector(ofType: CIDetectorTypeQRCode, context: CIContext(), options: nil))
+
+        func drawsCode(for expected: String) -> Bool {
+            guard let bitmap = host.snapshot(), let cgImage = bitmap.cgImage else { return false }
+            let codes = detector.features(in: CIImage(cgImage: cgImage)).compactMap {
+                ($0 as? CIQRCodeFeature)?.messageString
+            }
+            return codes == [expected]
+        }
+
+        #expect(await host.settle { drawsCode(for: Self.flutterLightningAddress) })
+        let content = try #require(host.window.contentView)
+        func findPicker(in view: NSView) -> NSSegmentedControl? {
+            if let picker = view as? NSSegmentedControl { return picker }
+            return view.subviews.compactMap { findPicker(in: $0) }.first
+        }
+        let picker = try #require(findPicker(in: content))
+        for (method, address) in [
+            (DonationMethod.bitcoin, Self.flutterBitcoinAddress), (.monero, Self.ipfMoneroAddress),
+        ] {
+            let segment = try #require(
+                (0..<picker.segmentCount).first { picker.label(forSegment: $0) == method.switcherLabel })
+            picker.selectedSegment = segment
+            #expect(picker.sendAction(picker.action, to: picker.target))
+            #expect(await host.settle { drawsCode(for: address) })
         }
     }
 

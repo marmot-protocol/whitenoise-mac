@@ -99,7 +99,7 @@ struct ConversationActionsAndRichMediaTests {
         )
     }
 
-    @Test func closedPollWithInFlightVoteDrawsConfirmedFinalResultsWithoutAllowingVotes() async throws {
+    @Test func closedPollWithInFlightVoteDrawsConfirmedResultsWithoutAllowingVotes() async throws {
         // MDK's confirmed tally: 1 participant voted for "Yes" (option 0), 0 for "No" (option 1).
         let closedPoll = MessagePoll(
             question: "Ship tonight?",
@@ -114,16 +114,14 @@ struct ConversationActionsAndRichMediaTests {
             isOpen: false
         )
         var votedOptions: [String] = []
-        let size = CGSize(width: 340, height: 220)
+        let size = CGSize(width: 396, height: 240)
         let host = HostedViewWindow(
             PollMessageCard(
                 poll: closedPoll,
                 isOutgoing: false,
-                timeLabel: "10:00",
                 // A local vote for option 1 was still in flight when the poll closed.
                 pendingSelection: ["1"],
-                onVote: { votedOptions.append($0) },
-                onViewVotes: nil
+                onVote: { votedOptions.append($0) }
             )
             .padding(12),
             size: size
@@ -132,7 +130,7 @@ struct ConversationActionsAndRichMediaTests {
 
         let drawn = try #require(await host.steadyDrawing())
         #expect(
-            DrawnText.contains("Final results", in: drawn),
+            DrawnText.contains("Poll closed", in: drawn),
             "read: \(DrawnText.recognized(in: drawn))"
         )
         #expect(
@@ -149,7 +147,7 @@ struct ConversationActionsAndRichMediaTests {
     @Test func pendingPollVoteSwitchKeepsConfirmedOptionVisuallyDistinctFromPendingTarget() async throws {
         // Confirmed single-choice vote is on option 0 ("Museum"); a vote switching to option 1
         // ("Library") is still in flight. Option 0 must keep its filled confirmed symbol while
-        // option 1 keeps its hollow unconfirmed symbol, so the two leading indicators do not
+        // option 1 shows the unconfirmed vote in flight, so the two leading indicators do not
         // collapse into identical spinners.
         let openPoll = MessagePoll(
             question: "Pick one",
@@ -163,15 +161,13 @@ struct ConversationActionsAndRichMediaTests {
             endsAt: nil,
             isOpen: true
         )
-        let size = CGSize(width: 340, height: 220)
+        let size = CGSize(width: 396, height: 240)
         let host = HostedViewWindow(
             PollMessageCard(
                 poll: openPoll,
                 isOutgoing: false,
-                timeLabel: "10:00",
                 pendingSelection: ["1"],
-                onVote: { _ in },
-                onViewVotes: nil
+                onVote: { _ in }
             )
             .padding(12),
             size: size
@@ -184,7 +180,7 @@ struct ConversationActionsAndRichMediaTests {
 
         // Sample the leading icon column to the left of each label (same horizontal band,
         // centered vertically on each row's text baseline). A filled checkmark.circle.fill inks
-        // substantially more dark pixels than an unfilled circle.
+        // substantially more dark pixels than the small pending indicator.
         let museumLeadingInk = Self.darkPixelCount(
             in: drawn,
             rectInPoints: CGRect(x: 16, y: museumCenter.y - 10, width: 32, height: 20)
@@ -198,18 +194,20 @@ struct ConversationActionsAndRichMediaTests {
 
     // MARK: - Action grouping (K02, K03, #1104)
 
-    @Test func messageRowActionGroupingSeparatesStandardAndDestructiveWhilePreservingOrder() {
+    @Test func messageRowActionGroupingOrdersSectionsAndKeepsDeleteLastAndAlone() {
         let actions: [MessageRowAction] = [
-            MessageRowAction(kind: .info, title: "Message Info", systemImage: "info.circle", role: nil) {},
-            MessageRowAction(kind: .delete, title: "Delete", systemImage: "trash", role: .destructive) {},
+            MessageRowAction(kind: .info, title: "Message Info", systemImage: nil, role: nil) {},
+            MessageRowAction(kind: .delete, title: "Delete…", systemImage: "trash", role: .destructive) {},
             MessageRowAction(kind: .copy, title: "Copy Text", systemImage: "doc.on.doc", role: nil) {},
-            MessageRowAction(kind: .report, title: "Report", systemImage: "flag", role: .destructive) {},
-            MessageRowAction(kind: .forward, title: "Forward", systemImage: "arrowshape.turn.up.right", role: nil) {},
+            MessageRowAction(kind: .report, title: "Report…", systemImage: nil, role: nil) {},
+            MessageRowAction(kind: .forward, title: "Forward…", systemImage: "arrowshape.turn.up.right", role: nil) {},
         ]
 
-        let grouped = MessageRowActionGrouping.split(actions)
-        #expect(grouped.standard.map(\.kind) == [.info, .copy, .forward])
-        #expect(grouped.destructive.map(\.kind) == [.delete, .report])
+        // Groups follow the menu order whatever order the actions arrive in, keep their members'
+        // relative order, and leave out a group with no members (no recovery here).
+        let sections = MessageRowActionGrouping.sections(actions)
+        #expect(sections.map(\.section) == [.compose, .manage, .moderation, .destructive])
+        #expect(sections.map { $0.actions.map(\.kind) } == [[.copy, .forward], [.info], [.report], [.delete]])
     }
 
     // MARK: - Task sheet behaviors (P01, C05, E03, #1104)
@@ -538,6 +536,8 @@ struct ConversationActionsAndRichMediaTests {
         let size = CGSize(width: 420, height: 360)
         let host = HostedViewWindow(
             MessageEditHistoryContentView(
+                sender: MessageEditHistorySender(
+                    accountIdHex: String(repeating: "b", count: 64), name: "Bob", isOutgoing: false),
                 versions: [],
                 isLoading: false,
                 errorMessage: "Temporary storage error",
@@ -555,27 +555,54 @@ struct ConversationActionsAndRichMediaTests {
             "read: \(DrawnText.recognized(in: drawn))"
         )
 
-        // Activate Retry via a real click on the rendered button and Done via Escape (.cancelAction).
+        // Activate Retry via a real click on the rendered button and Done via Return (its default
+        // action).
         let retryPoint = try #require(Self.centerOfText(L10n.string("Retry"), in: drawn))
         host.click(at: retryPoint)
         #expect(await host.settle { retried })
 
-        let escapeEvent = try #require(
-            NSEvent.keyEvent(
-                with: .keyDown,
-                location: .zero,
-                modifierFlags: [],
-                timestamp: 0,
-                windowNumber: host.window.windowNumber,
-                context: nil,
-                characters: "\u{1b}",
-                charactersIgnoringModifiers: "\u{1b}",
-                isARepeat: false,
-                keyCode: 53
+        func key(_ characters: String, code: UInt16) throws -> NSEvent {
+            try #require(
+                NSEvent.keyEvent(
+                    with: .keyDown,
+                    location: .zero,
+                    modifierFlags: [],
+                    timestamp: 0,
+                    windowNumber: host.window.windowNumber,
+                    context: nil,
+                    characters: characters,
+                    charactersIgnoringModifiers: characters,
+                    isARepeat: false,
+                    keyCode: code
+                )
             )
-        )
-        #expect(host.window.performKeyEquivalent(with: escapeEvent))
+        }
+        #expect(host.window.performKeyEquivalent(with: try key("\r", code: 36)))
         #expect(await host.settle { closed })
+
+        // An offscreen host does not dispatch onExitCommand. Check Escape on the sheet itself.
+        let sheetSource = try SourceContract.declaration("MessageEditHistoryContentView", in: .messageEditHistory)
+            .components(separatedBy: .whitespacesAndNewlines).joined()
+        #expect(sheetSource.contains(".onExitCommand(perform:onClose)"))
+    }
+
+    @Test func changingAccountsDismissesEditHistoryEvenWithTheSameChatSelected() throws {
+        let state = WorkspaceState.preview()
+        let chat = try #require(state.selectedChat)
+        let message = try #require(MessageItem.samples[chat.id]?.first)
+        let nextAccount = try #require(state.signedInAccounts.first { $0.id != state.activeAccountId })
+        state.messagePendingEditHistory = message
+
+        state.activeAccountId = nextAccount.id
+
+        #expect(state.messagePendingEditHistory == nil)
+    }
+
+    @Test func editHistoryLabelsTheOriginalOnlyAfterTheLastPage() {
+        #expect(MessageEditHistoryVersionKind.kind(at: 0, count: 2, hasMore: true) == .current)
+        #expect(MessageEditHistoryVersionKind.kind(at: 1, count: 2, hasMore: true) == .previous)
+        #expect(MessageEditHistoryVersionKind.kind(at: 1, count: 3, hasMore: false) == .previous)
+        #expect(MessageEditHistoryVersionKind.kind(at: 2, count: 3, hasMore: false) == .original)
     }
 
     private static func centerOfText(_ phrase: String, in rep: NSBitmapImageRep) -> CGPoint? {
