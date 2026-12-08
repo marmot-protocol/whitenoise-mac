@@ -85,7 +85,19 @@ enum SourceContract {
                     "GroupDetails/GroupMembershipStatusSections.swift",
                     "GroupDetails/GroupsInCommonSection.swift",
                 ]
-            case .messageMedia: ["MessageMediaViews.swift"]
+            case .messageMedia:
+                [
+                    "ConversationMessageRow.swift",
+                    "MessageActionMenuViews.swift",
+                    "MessageAudioAttachmentViews.swift",
+                    "MessageBubble.swift",
+                    "MessageBubbleContentViews.swift",
+                    "MessageImageGalleryViews.swift",
+                    "MessageInlineActionViews.swift",
+                    "MessageMediaAttachmentChrome.swift",
+                    "MessageVideoAttachmentViews.swift",
+                    "MessageVisualMediaViews.swift",
+                ]
             case .messengerShell: ["MessengerShellView.swift"]
             case .onboardingSignIn: ["Onboarding/OnboardingSignInView.swift"]
             case .onboardingSignUp: ["Onboarding/OnboardingSignUpView.swift"]
