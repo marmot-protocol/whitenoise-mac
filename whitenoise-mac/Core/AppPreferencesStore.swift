@@ -58,6 +58,13 @@ final class AppPreferencesStore {
         static let notificationPreviewMode = "whitenoise.mac.notificationPreviewMode"
         static let legacyHiddenMessages = "hiddenMessageIdsByChat"
         static let legacyImprovementsPromptOffered = "whitenoise.mac.improvementsPromptOfferedAccountIdHexes"
+        /// The sidebar width shipped until the #1275 redesign moved the shell onto a native split
+        /// view, which keeps its own width. Nothing reads it any more.
+        static let legacyChatListWidth = "whitenoise.mac.chatListWidth"
+
+        /// Keys shipped releases wrote and this build no longer reads. Launch and Erase App Data
+        /// both remove them, so a retired preference never lingers in the domain.
+        static let retired = [legacyImprovementsPromptOffered, legacyChatListWidth]
     }
 
     @ObservationIgnored let defaults: UserDefaults
@@ -117,6 +124,7 @@ final class AppPreferencesStore {
         self.notificationPreviewMode = storedPreviewMode.flatMap(NotificationPreviewMode.init(rawValue:)) ?? .full
         let storedLanguage = defaults.string(forKey: AppLanguage.storageKey)
         self.languagePreference = AppLanguage.resolved(rawValue: storedLanguage)
+        removeRetiredPreferences()
     }
 
     /// An in-memory throwaway store for `-uiFixture` launches, previews, and isolated tests.
@@ -185,8 +193,11 @@ final class AppPreferencesStore {
         defaults.removeObject(forKey: Key.legacyHiddenMessages)
     }
 
-    func clearLegacyImprovementsPromptOffered() {
-        defaults.removeObject(forKey: Key.legacyImprovementsPromptOffered)
+    /// Removes every key in `Key.retired`. Runs on every launch and again for Erase App Data.
+    func removeRetiredPreferences() {
+        for key in Key.retired {
+            defaults.removeObject(forKey: key)
+        }
     }
 
     /// Resets per-feature preferences and ledgers owned by this domain, for Erase App Data.

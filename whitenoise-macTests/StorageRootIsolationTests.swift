@@ -296,6 +296,24 @@ struct StorageRootIsolationTests {
         #expect(relaunched.preferences.linkPreview.showsPreviews == true)
     }
 
+    /// A key a shipped release wrote and this build no longer reads (the pre-redesign sidebar
+    /// width, the improvements "offered" list) is removed on the next launch rather than left
+    /// orphaned in the domain, while live preferences beside it survive.
+    @MainActor
+    @Test func launchingRemovesRetiredPreferenceKeys() {
+        let defaults = EphemeralUserDefaults()
+        defaults.set(Double(312), forKey: AppPreferencesStore.Key.legacyChatListWidth)
+        defaults.set(["abc"], forKey: AppPreferencesStore.Key.legacyImprovementsPromptOffered)
+        defaults.set(AppearancePreference.dark.rawValue, forKey: AppPreferencesStore.Key.appearancePreference)
+
+        let preferences = AppPreferencesStore(defaults: defaults)
+
+        for key in AppPreferencesStore.Key.retired {
+            #expect(defaults.object(forKey: key) == nil, "\(key) survived launch")
+        }
+        #expect(preferences.appearancePreference == .dark)
+    }
+
     @MainActor
     @Test func workspaceStateForwardsObservationFromAppPreferencesStore() {
         let state = WorkspaceState()
