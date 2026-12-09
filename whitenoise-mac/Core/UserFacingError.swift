@@ -182,6 +182,8 @@ nonisolated enum UserFacingError {
             L10n.string("The last change to this group hasn’t gone through yet. Try again in a moment.")
         case .NoUsableRelay:
             L10n.string("Not sent. White Noise can’t use any of this chat’s relays.")
+        case .RatchetTreeBlobUploadFailed:
+            L10n.string("Couldn’t upload group invitation data. Check your connection and try again.")
         case .RelayCheckRunning:
             L10n.string("A relay check is already running. Try again once it finishes.")
         case .ReactionNotFound:
