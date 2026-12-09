@@ -163,10 +163,11 @@ struct MessengerShellView: View {
         .onExitCommand(perform: batchEscape.map { action in { action.perform() } })
         .animation(reduceMotion ? .none : .smooth(duration: 0.2), value: workspace.isOffline)
         // Above the conversation pane rather than inside it, so a notice shows over the image
-        // gallery, which is an overlay on the transcript. A download confirms itself with no notice:
-        // the file is simply saved.
+        // gallery, which is an overlay on the transcript, and a download that finishes after the
+        // user has moved to another chat still reports.
         .overlay(alignment: .bottomLeading) {
             VStack(alignment: .leading, spacing: 0) {
+                MediaDownloadToast(model: session.accountScope?.mediaDownloadNotices)
                 ModerationReportToast(reporter: session.accountScope?.moderationReporter)
                 RefusedIntentToast(model: session.accountScope?.refusedIntents)
             }

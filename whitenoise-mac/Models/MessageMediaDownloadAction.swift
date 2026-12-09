@@ -22,12 +22,23 @@ struct MessageMediaDownloadAction {
     let run: @MainActor () async -> Bool?
 
     /// Every attachment on the message — the hover strip and the right-click menu.
-    init?(message: MessageItem, workspace: WorkspaceState) {
-        self.init(message: message, attachments: message.contentMediaAttachments, workspace: workspace)
+    ///
+    /// `notices` is the account's download toast (`\.mediaDownloadNotices`). Every entry point
+    /// reports there, whatever chat is selected when the gesture finishes: the menu and the gallery
+    /// have no control of their own to show the outcome in, and only the toast offers Show in
+    /// Finder.
+    init?(message: MessageItem, workspace: WorkspaceState, notices: MediaDownloadNoticesViewModel?) {
+        self.init(
+            message: message, attachments: message.contentMediaAttachments, workspace: workspace, notices: notices)
     }
 
     /// A chosen subset: the gallery saves the photo on screen, not the whole message.
-    init?(message: MessageItem, attachments: [MessageMediaAttachment], workspace: WorkspaceState) {
+    init?(
+        message: MessageItem,
+        attachments: [MessageMediaAttachment],
+        workspace: WorkspaceState,
+        notices: MediaDownloadNoticesViewModel?
+    ) {
         guard message.canDownloadMediaAttachments, !attachments.isEmpty else { return nil }
         title = MessageItem.mediaDownloadActionTitle(forAttachmentCount: attachments.count)
         if workspace.mediaDownloadDestinationStore.alwaysAsksWhereToSave {
@@ -41,15 +52,16 @@ struct MessageMediaDownloadAction {
         isInFlight = workspace.isDownloadingMediaAttachments(for: message)
         let download: @MainActor () async -> Bool? = {
             let accountID = workspace.activeAccountId
-            return await workspace.downloadMediaAttachments(attachments, for: message) { saved, failed in
-                guard workspace.activeAccountId == accountID, workspace.selection == .chat(message.groupIdHex)
-                else { return }
-                let failure = L10n.plural("%lld files couldn't be downloaded", Int64(failed))
-                let savedCount = L10n.plural("%lld files downloaded", Int64(saved))
-                workspace.chatActionAlert = ChatActionAlert(
-                    title: L10n.string("Download"),
-                    message: saved == 0 ? failure : [savedCount, failure].joined(separator: "\n"))
+            guard let result = await workspace.downloadMediaAttachments(attachments, for: message) else { return nil }
+            // Named from the account the gesture started in, looked up once it ends: a large
+            // download can outlast the chat being selected, and a direct chat's peer name can
+            // arrive meanwhile. `notices` belongs to that account's scope, so a switch to another
+            // account discards the notice along with it.
+            let chat = accountID.flatMap {
+                workspace.chatItem(accountId: $0, chatId: message.groupIdHex)?.confirmationSubject
             }
+            notices?.report(result, chatId: message.groupIdHex, chat: chat)
+            return !result.hasFailures
         }
         run = download
         perform = { Task { await download() } }

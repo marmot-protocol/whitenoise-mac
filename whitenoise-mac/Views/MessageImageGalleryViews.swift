@@ -3,6 +3,7 @@ import SwiftUI
 
 struct MessageImageGalleryOverlay: View {
     @Environment(WorkspaceState.self) private var workspace
+    @Environment(\.mediaDownloadNotices) private var mediaDownloadNotices
     let presentation: MessageImageGalleryPresentation
     let onClose: () -> Void
     @State private var selectedIndex: Int
@@ -60,7 +61,8 @@ struct MessageImageGalleryOverlay: View {
                         if let download = MessageMediaDownloadAction(
                             message: presentation.message,
                             attachments: [selectedAttachment],
-                            workspace: workspace
+                            workspace: workspace,
+                            notices: mediaDownloadNotices
                         ) {
                             Button(action: download.perform) {
                                 Group {
