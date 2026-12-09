@@ -29,7 +29,7 @@ env:
 # 1. `checks` (PRs targeting non-master branches, e.g. develop, excluding the
 #    automated `automation/marmotkit-rc` bump PR): runs only the lightweight
 #    static checks (lint, localizations, channel, sanity) on a single macOS
-#    runner (~1-2 min, 10 min cap). Heavy verification (unit tests, Release
+#    runner (~1-2 min, 5 min cap). Heavy verification (unit tests, Release
 #    build, static analysis) happens locally via `just precommit` before PRs
 #    are opened/merged.
 #
@@ -72,18 +72,14 @@ jobs:
     name: Static checks
     needs: classify
     if: ${{ needs.classify.outputs.lane == 'checks' }}
-    runs-on: xcode-27
-    timeout-minutes: 10
+    runs-on: macos-26
+    timeout-minutes: 5
 
     steps:
       - name: Check out
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Select Xcode
-        id: xcode
-        uses: ./.github/actions/select-xcode
 
       # Ordered cheapest-first, and each static check runs even when an earlier
       # one failed so a formatting slip never hides a missing translation or
@@ -132,7 +128,7 @@ jobs:
     name: Full CI
     needs: classify
     if: ${{ needs.classify.outputs.lane == 'full' }}
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 90
 
     steps:
@@ -140,10 +136,6 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Select Xcode
-        id: xcode
-        uses: ./.github/actions/select-xcode
 
       - name: Swift format lint
         run: |
