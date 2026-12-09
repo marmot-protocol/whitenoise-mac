@@ -251,6 +251,7 @@ final class ChatListSearchViewModel {
         condition: ChatListConditionFfi?,
         runtime: any MarmotRuntime
     ) async throws {
+        // Also guard `Task.isCancelled` here in case a direct caller runs `show` while already cancelled.
         guard !Task.isCancelled, matchesQuery == query else { return }
         matchIds = ids
         guard !ids.isEmpty else {
@@ -345,7 +346,7 @@ final class ChatListSearchViewModel {
                             initialRows: ChatListSearchQuery.windowRows
                         )
                         try Task.checkCancellation()
-                        guard !Task.isCancelled, self.matchesQuery == query, self.windowSubscription === subscription,
+                        guard self.matchesQuery == query, self.windowSubscription === subscription,
                             let initial = runtime.chatListWindowSnapshot(subscription: reopened)
                         else { return }
                         subscription = reopened

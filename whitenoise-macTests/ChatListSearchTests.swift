@@ -14,7 +14,7 @@ import os
 
 @testable import whitenoise_mac
 
-struct ChatListSearchTests {
+struct ChatListSearchTests: WorkspaceTestSupport {
     @MainActor
     @Test func typingAFilterNameKeepsTheWholePrefix() {
         let menu = ChatListFilterMorphModel(
@@ -518,6 +518,9 @@ struct ChatListSearchTests {
         #expect(search.model.rows.map(\.row.groupIdHex) == ["a", "b"])
     }
 
+    /// Cancelling the search cancels every queued Swift window-command task (so a chained follow-up
+    /// command never starts) and lets the active fake command witness cancellation. Already-submitted
+    /// Rust commands survive caller cancellation in MDK, so this guards host queue/task teardown.
     @MainActor
     @Test func cancellingASearchCancelsAllQueuedWindowCommandsNotOnlyTheLast() async throws {
         let runtime = searchRuntime(groupIds: ["a", "b", "c"])
@@ -542,7 +545,7 @@ struct ChatListSearchTests {
 
         // Queue an anchor command (which parks) followed by a page command chained behind it.
         model.setVisibleAnchor(groupIdHex: "b")
-        #expect(await waitUntil { anchorGate.didReach })
+        await anchorGate.waitUntilReached()
         model.pageForward()
         let queuedTail = try #require(model.windowCommandTask)
 
@@ -597,14 +600,14 @@ struct ChatListSearchTests {
         await model.loadTask?.value
         model.pageForward()
         let firstCommand = try #require(model.windowCommandTask)
-        #expect(await waitUntil { firstPageGate.didReach })
+        await firstPageGate.waitUntilReached()
 
         // Switch to a second query and start paging forward on its window while the first page is still parked.
         model.search("second", view: .chats)
         await model.loadTask?.value
         model.pageForward()
         let secondCommand = try #require(model.windowCommandTask)
-        #expect(await waitUntil { secondPageGate.didReach })
+        await secondPageGate.waitUntilReached()
 
         // Let the cancelled first query's page command unwind completely; it must not clear the
         // second query's forward-paging lock.
@@ -653,7 +656,7 @@ struct ChatListSearchTests {
         let model = ChatListSearchViewModel(accountRef: "account", runtime: runtime, debounce: .zero, retryDelay: .zero)
         model.search("chat", view: .chats)
         await model.loadTask?.value
-        #expect(await waitUntil { nextGate.didReach })
+        await nextGate.waitUntilReached()
 
         model.pageForward()
         await model.windowCommandTask?.value
@@ -708,22 +711,26 @@ struct ChatListSearchTests {
         let model = ChatListSearchViewModel(accountRef: "account", runtime: runtime, debounce: .zero, retryDelay: .zero)
         model.search("chat", view: .chats)
         await model.loadTask?.value
-        #expect(await waitUntil { nextErrorGate.didReach })
+        await nextErrorGate.waitUntilReached()
 
         // Park a forward page on the first window, then trigger a retryable read error so
         // `observeWindow` reopens `reopenedWindow` while the old page is still in flight.
         model.pageForward()
         let stalePageCommand = try #require(model.windowCommandTask)
-        #expect(await waitUntil { firstPageGate.didReach })
+        await firstPageGate.waitUntilReached()
 
         nextErrorGate.release()
         await model.windowTask?.value
         #expect(runtime.openChatListQueryWindowCalls.count == 2)
 
         // The reopened window must accept a fresh forward page immediately, even before the dead
-        // window's page call unwinds.
+        // window's page call unwinds. Bound waiting so a regression fails fast instead of blocking
+        // behind `firstPageGate`.
         model.pageForward()
-        await model.windowCommandTask?.value
+        await Self.waitUntil(timeout: .seconds(2)) {
+            reopenedWindow.commands == [.page(.forward, sequence: 1)]
+                && model.rows.map(\.row.groupIdHex) == ["b", "c"]
+        }
         #expect(reopenedWindow.commands == [.page(.forward, sequence: 1)])
         #expect(model.rows.map(\.row.groupIdHex) == ["b", "c"])
 
@@ -734,11 +741,10 @@ struct ChatListSearchTests {
     }
 
     @MainActor
-    @Test func newerQueryWinsOverOutOfOrderEarlierQueryAndNilSnapshotFailsCleanly() async throws {
+    @Test func newerQueryWinsOverOutOfOrderEarlierQuery() async throws {
         let runtime = searchRuntime(groupIds: ["a", "b"])
         let firstQuery = try #require(ChatListSearchQuery.matches(text: "first", view: .chats))
         let secondQuery = try #require(ChatListSearchQuery.matches(text: "second", view: .chats))
-        let thirdQuery = try #require(ChatListSearchQuery.matches(text: "third", view: .chats))
 
         let firstQueryGate = AsyncFfiGate()
         firstQueryGate.isEnabled = true
@@ -748,16 +754,13 @@ struct ChatListSearchTests {
                 await firstQueryGate.passIfArmed()
                 return ["a"]
             }
-            if query == secondQuery {
-                return ["b"]
-            }
-            return ["a"]
+            return ["b"]
         }
 
         let model = ChatListSearchViewModel(accountRef: "account", runtime: runtime, debounce: .zero, retryDelay: .zero)
         model.search("first", view: .chats)
         let firstLoad = try #require(model.loadTask)
-        #expect(await waitUntil { firstQueryGate.didReach })
+        await firstQueryGate.waitUntilReached()
 
         model.search("second", view: .chats)
         await model.loadTask?.value
@@ -770,13 +773,21 @@ struct ChatListSearchTests {
         #expect(model.phase == .ready)
         #expect(model.matchesQuery == secondQuery)
         #expect(model.rows.map(\.row.groupIdHex) == ["b"])
+        model.stop()
+    }
 
-        // A window whose initial snapshot is nil must transition to `.failed` rather than stranding
-        // the search in `.searching`.
+    @MainActor
+    @Test func nilInitialWindowSnapshotFailsCleanly() async throws {
+        let runtime = searchRuntime(groupIds: ["a", "b"])
+        let query = try #require(ChatListSearchQuery.matches(text: "missing", view: .chats))
+        runtime.chatListQueryIdsByQuery[query] = ["a"]
         runtime.scriptedChatListQueryWindows = [FakeChatListWindowSubscription(initial: nil)]
-        model.search("third", view: .chats)
+
+        let model = ChatListSearchViewModel(accountRef: "account", runtime: runtime, debounce: .zero, retryDelay: .zero)
+        model.search("missing", view: .chats)
         await model.loadTask?.value
-        #expect(model.matchesQuery == thirdQuery)
+
+        #expect(model.matchesQuery == query)
         #expect(model.phase == .failed)
         #expect(model.matchIds.isEmpty)
         model.stop()
@@ -1026,19 +1037,6 @@ private func pagedSnapshot(
         hasMoreAfter: hasMoreAfter,
         anchor: .top
     )
-}
-
-@MainActor
-private func waitUntil(
-    timeout: Duration = .seconds(2),
-    condition: @MainActor () -> Bool
-) async -> Bool {
-    let deadline = ContinuousClock.now + timeout
-    while !condition() {
-        if ContinuousClock.now >= deadline { return false }
-        try? await Task.sleep(for: .milliseconds(5))
-    }
-    return true
 }
 
 /// Groups titled "Chat <id>" the fake lists in every view they belong to.
