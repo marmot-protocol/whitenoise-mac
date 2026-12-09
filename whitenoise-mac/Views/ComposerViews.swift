@@ -44,6 +44,9 @@ struct ComposerEmojiInsertion: Equatable {
     var requestsFocus = true
     /// Escape reinstates selected identities together with the text it restores.
     var restoredMentions: [ComposerMentionSelection]?
+    /// An optional mention marker added inside the inserted text (its `range` is relative to the
+    /// start of `emoji`), e.g. `@Agent /command` inserted in a group chat.
+    var addedMention: ComposerMentionSelection?
 }
 
 /// Where the field's caret is, kept outside SwiftUI's observation: it changes with every caret move
@@ -1011,12 +1014,28 @@ struct ComposerMessageTextViewRepresentable: NSViewRepresentable {
                 let selectedRange =
                     insertion.range.flatMap { NSMaxRange($0) <= length ? $0 : nil }
                     ?? textView.selectedRange()
+                // Reset typing attributes before inserting so prepending ahead of an existing
+                // mention at location 0 never smears the mention's bold/identity attributes onto
+                // the inserted prefix.
+                textView.typingAttributes = ComposerMessageTextViewRepresentable.plainTypingAttributes
                 textView.insertText(insertion.emoji, replacementRange: selectedRange)
                 if let restored = insertion.restoredMentions {
                     ComposerMentionMarkerStore.replaceAll(with: restored, in: textView)
-                    publishMentionSelections(for: textView)
+                }
+                if let added = insertion.addedMention {
+                    let anchored = ComposerMentionSelection(
+                        range: NSRange(
+                            location: selectedRange.location + added.location,
+                            length: added.length
+                        ),
+                        displayText: added.displayText,
+                        npub: added.npub
+                    )
+                    ComposerMentionMarkerStore.add(anchored, to: textView)
+                    textView.typingAttributes = ComposerMessageTextViewRepresentable.plainTypingAttributes
                 }
                 text.wrappedValue = textView.string
+                publishMentionSelections(for: textView)
                 updateMeasuredHeight(for: textView)
                 if insertion.requestsFocus { textView.window?.makeFirstResponder(textView) }
                 onEmojiInsertionConsumed(insertion.id)

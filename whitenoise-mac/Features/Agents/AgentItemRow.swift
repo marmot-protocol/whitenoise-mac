@@ -14,7 +14,7 @@ struct AgentRowActions {
     var isSending: @MainActor (AgentRequest) -> Bool
     var openThread: @MainActor (_ taskFirstEventIdHex: String) -> Void
     var navigateToMessage: @MainActor (_ messageIdHex: String) -> Void = { _ in }
-    var insertCommand: @MainActor (_ commandName: String) -> Void = { _ in }
+    var insertCommand: @MainActor (_ commandName: String, _ agentAccountIdHex: String) -> Void = { _, _ in }
     /// Copies an item's text the way the app copies any message: concealed from clipboard history.
     var copyText: @MainActor (String) -> Void
 
@@ -387,10 +387,7 @@ private struct AgentTurnBodyView: View {
                 AgentDetailLine(text: summary)
             }
             AgentPlainText(text: item.text, lineLimit: 4)
-            if item.state == .running,
-                message.agent?.canInterrupt ?? true,
-                actions.canInterrupt(item.agentAccountIdHex)
-            {
+            if item.state == .running, actions.canInterrupt(item.agentAccountIdHex) {
                 AgentStopButton(item: item, actions: actions)
             }
         }
@@ -825,10 +822,7 @@ private struct AgentTaskBodyView: View {
                         )
                     }
                     .controlSize(.small)
-                    if item.state == .running,
-                        message.agent?.canInterrupt ?? true,
-                        actions.canInterrupt(item.agentAccountIdHex)
-                    {
+                    if item.state == .running, actions.canInterrupt(item.agentAccountIdHex) {
                         AgentStopButton(item: item, actions: actions)
                     }
                 }
@@ -962,15 +956,8 @@ struct AgentContextMeterView: View {
                 percent >= 85 ? WNColor.intentionWarningContent : WNColor.backgroundContentSecondary
             if compact {
                 HStack(spacing: 5) {
-                    GeometryReader { proxy in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Color.primary.opacity(0.14))
-                            Capsule()
-                                .fill(fillColor)
-                                .frame(width: max(3, proxy.size.width * fraction))
-                        }
-                    }
-                    .frame(width: 28, height: 5)
+                    AgentProgressBar(fraction: fraction, fillColor: fillColor, minFillWidth: 3)
+                        .frame(width: 28, height: 5)
                     Text(verbatim: "\(percent)%")
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(fillColor)
@@ -991,19 +978,29 @@ struct AgentContextMeterView: View {
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(WNColor.backgroundContentTertiary)
                     }
-                    GeometryReader { proxy in
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Color.primary.opacity(0.14))
-                            Capsule()
-                                .fill(fillColor)
-                                .frame(width: max(4, proxy.size.width * fraction))
-                        }
-                    }
-                    .frame(height: 5)
+                    AgentProgressBar(fraction: fraction, fillColor: fillColor, minFillWidth: 4)
+                        .frame(height: 5)
                 }
                 .accessibilityElement(children: .combine)
                 .accessibilityLabel(AgentItemPresentation.contextPercentageText(context) ?? "\(percent)%")
                 .accessibilityValue(detail)
+            }
+        }
+    }
+}
+
+private struct AgentProgressBar: View {
+    let fraction: Double
+    let fillColor: Color
+    let minFillWidth: CGFloat
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.primary.opacity(0.14))
+                Capsule()
+                    .fill(fillColor)
+                    .frame(width: max(minFillWidth, proxy.size.width * fraction))
             }
         }
     }
@@ -1019,7 +1016,8 @@ private struct AgentSessionBodyView: View {
         VStack(alignment: .leading, spacing: 8) {
             AgentSessionControls(item: item, session: session, actions: actions)
             if let commands = session.commands, !commands.isEmpty {
-                AgentSlashCommandsView(commands: commands, actions: actions)
+                AgentSlashCommandsView(
+                    commands: commands, agentAccountIdHex: item.agentAccountIdHex, actions: actions)
             }
         }
     }
@@ -1029,6 +1027,7 @@ private struct AgentSessionBodyView: View {
 /// composer draft, while Copy still copies the full list.
 struct AgentSlashCommandsView: View {
     let commands: [AgentCommand]
+    let agentAccountIdHex: String
     let actions: AgentRowActions
     var onCommandSelected: (() -> Void)?
     @State private var isExpanded = false
@@ -1040,7 +1039,7 @@ struct AgentSlashCommandsView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(Array(commands.enumerated()), id: \.offset) { _, command in
                             Button {
-                                actions.insertCommand(command.name)
+                                actions.insertCommand(command.name, agentAccountIdHex)
                                 onCommandSelected?()
                             } label: {
                                 HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -1145,7 +1144,7 @@ struct AgentSessionControls: View {
                 ForEach(harnessActions) { action in
                     let request = AgentRequest(
                         agentAccountIdHex: item.agentAccountIdHex,
-                        targetEventIdHex: item.firstEventIdHex,
+                        targetEventIdHex: nil,
                         action: .own(action.id),
                         content: action.label
                     )
@@ -1158,7 +1157,7 @@ struct AgentSessionControls: View {
                 }
                 let newSessionRequest = AgentRequest(
                     agentAccountIdHex: item.agentAccountIdHex,
-                    targetEventIdHex: item.firstEventIdHex,
+                    targetEventIdHex: nil,
                     action: .newSession,
                     content: L10n.string("New session")
                 )
@@ -1278,7 +1277,7 @@ private struct AgentSettingMenu: View {
         actions.send(
             AgentRequest(
                 agentAccountIdHex: item.agentAccountIdHex,
-                targetEventIdHex: item.firstEventIdHex,
+                targetEventIdHex: nil,
                 action: .set(setting: setting.id, value: value),
                 content: "\(setting.label): \(displayedValue)"
             ))
@@ -1348,5 +1347,27 @@ struct AgentFlowLayout: Layout {
             .padding(16)
         }
         .frame(width: 720, height: 900)
+    }
+
+    #Preview("Agent status badges and commands") {
+        VStack(alignment: .leading, spacing: 12) {
+            AgentLivenessBadge(
+                liveness: AgentLiveness(
+                    status: "running", updated_at: UInt64(Date.now.timeIntervalSince1970), heartbeat_secs: 60),
+                showsDetail: true
+            )
+            AgentContextMeterView(context: AgentSessionContext(used: 120_000, size: 200_000), compact: true)
+            AgentContextMeterView(context: AgentSessionContext(used: 180_000, size: 200_000), compact: false)
+            AgentSlashCommandsView(
+                commands: [
+                    AgentCommand(name: "review", description: "Review local changes", hint: "[path]"),
+                    AgentCommand(name: "compact", description: "Compact conversation", hint: ""),
+                ],
+                agentAccountIdHex: AgentPreviewFixtures.agent,
+                actions: .inert
+            )
+        }
+        .padding(16)
+        .frame(width: 360)
     }
 #endif

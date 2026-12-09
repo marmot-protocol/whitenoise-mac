@@ -1109,7 +1109,10 @@ private struct ConversationView: View {
         let displayItems = agentTranscript.mainItems
         // A subagent's thread fills the pane in the main chat's place (`AgentThreadBar`).
         let openThreadId = model.agents.threadPath.last
-        let agentSlashCommands = AgentSlashCommandQuery.candidates(from: agentTranscript.agents)
+        let agentSlashCommands = AgentSlashCommandQuery.candidates(
+            from: agentTranscript.agents,
+            npubForAccountIdHex: { session.accountScope?.runtime.npub(accountIdHex: $0) }
+        )
         let agentActions = model.agents.actions(
             memberCount: model.snapshot?.header.memberCount,
             isDirect: chat.isDirect,
@@ -1118,9 +1121,14 @@ private struct ConversationView: View {
             navigateToMessage: { targetMessageId in
                 Task { await revealMessage(targetMessageId) }
             },
-            insertCommand: { name in
-                workspace.insertSlashCommand(name)
-                composerFocusRequester.request()
+            insertCommand: { name, agentAccountIdHex in
+                composerPanels.prependSlashCommand(
+                    commandName: name,
+                    agentAccountIdHex: agentAccountIdHex,
+                    candidates: agentSlashCommands,
+                    isDirectChat: chat.isDirect,
+                    in: workspace
+                )
             },
             copyText: { workspace.copyText($0) }
         )
@@ -2426,15 +2434,64 @@ final class ComposerPanelState {
     func insertSlashCommand(
         _ candidate: AgentSlashCommandCandidate,
         for context: ComposerSlashCommandContext,
+        isDirectChat: Bool,
         in workspace: WorkspaceState
     ) -> Bool {
         guard workspace.selectedComposerDraftKey != nil else { return false }
+        let payload = candidate.insertion(
+            isDirectChat: isDirectChat,
+            followedByWhitespace: context.followedByWhitespace,
+            existingMentions: workspace.composerMentionSelections,
+            existingDraft: workspace.draftText
+        )
         var insertion = makeInsertion(
-            emoji: candidate.insertionText(followedByWhitespace: context.followedByWhitespace),
+            emoji: payload.text,
             range: context.tokenRange,
             in: workspace
         )
         insertion.requestsFocus = true
+        insertion.addedMention = payload.mention
+        composerEmojiInsertion = insertion
+        composerSlashContext = nil
+        return true
+    }
+
+    @discardableResult
+    func prependSlashCommand(
+        commandName: String,
+        agentAccountIdHex: String,
+        candidates: [AgentSlashCommandCandidate],
+        isDirectChat: Bool,
+        in workspace: WorkspaceState
+    ) -> Bool {
+        guard workspace.selectedComposerDraftKey != nil else { return false }
+        let agentKey = agentAccountIdHex.lowercased()
+        let candidate =
+            candidates.first {
+                $0.agentAccountIdHex == agentKey
+                    && $0.command.name.caseInsensitiveCompare(commandName) == .orderedSame
+            }
+            ?? AgentSlashCommandCandidate(
+                id: "\(agentKey)|\(commandName.lowercased())",
+                command: AgentCommand(name: commandName),
+                agentAccountIdHex: agentKey,
+                agentDisplayName: "",
+                agentNpub: nil,
+                agentName: nil
+            )
+        let payload = candidate.insertion(
+            isDirectChat: isDirectChat,
+            followedByWhitespace: false,
+            existingMentions: workspace.composerMentionSelections,
+            existingDraft: workspace.draftText
+        )
+        var insertion = makeInsertion(
+            emoji: payload.text,
+            range: NSRange(location: 0, length: 0),
+            in: workspace
+        )
+        insertion.requestsFocus = true
+        insertion.addedMention = payload.mention
         composerEmojiInsertion = insertion
         composerSlashContext = nil
         return true
@@ -2649,7 +2706,8 @@ private struct ConversationComposerOverlays: ViewModifier {
                         highlightedIndex: panels.highlightedSlashIndex(in: slashCandidates),
                         onHighlight: { panels.slashHighlightIndex = $0 }
                     ) { candidate in
-                        panels.insertSlashCommand(candidate, for: context, in: workspace)
+                        panels.insertSlashCommand(
+                            candidate, for: context, isDirectChat: chat.isDirect, in: workspace)
                     }
                     .padding(.leading, pickerLeadingInset)
                     .padding(.trailing, ConversationFooterLayout.horizontalInset)
@@ -2973,7 +3031,7 @@ struct ConversationComposerControls: View {
                                     switch command {
                                     case .accept:
                                         return panels.insertSlashCommand(
-                                            candidates[index], for: context, in: workspace)
+                                            candidates[index], for: context, isDirectChat: chat.isDirect, in: workspace)
                                     case .dismiss:
                                         panels.composerSlashContext = nil
                                         return true

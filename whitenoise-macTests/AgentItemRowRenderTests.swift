@@ -76,8 +76,7 @@ import Vision
         actions.send = { sent.append($0) }
         let window = Self.host(
             AgentActivityBar(
-                runningTurn: transcript.runningTurn, session: transcript.session,
-                waitingCount: transcript.waiting.count, failure: nil, actions: actions, onDismissFailure: {}
+                transcript: transcript, failure: nil, actions: actions, onDismissFailure: {}
             ))
         defer { window.close() }
         let drawing = try #require(await window.settleDrawing { DrawnText.contains("Working", in: $0) })

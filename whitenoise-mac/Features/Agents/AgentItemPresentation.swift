@@ -193,11 +193,6 @@ nonisolated enum AgentItemPresentation {
         return String(format: L10n.string("Context: %@%%"), String(percent))
     }
 
-    static func contextCompactPercent(_ context: AgentSessionContext) -> String? {
-        guard let percent = context.fillPercent else { return nil }
-        return "\(percent)%"
-    }
-
     static func contextTokenDetail(_ context: AgentSessionContext) -> String? {
         guard context.size > 0 else { return nil }
         return String(
@@ -236,7 +231,6 @@ nonisolated enum AgentItemPresentation {
         switch midTurn {
         case "restart": return L10n.string("Sending a message restarts this turn")
         case "queue": return L10n.string("Messages wait until this turn finishes")
-        case "fold": return L10n.string("Messages fold into this turn")
         default: return nil
         }
     }
@@ -301,11 +295,6 @@ nonisolated enum AgentItemPresentation {
             if ids.isEmpty { return nil }
             let localKey = localAccountIdHex.lowercased()
             let ownerKey = ownerAccountIdHex?.lowercased()
-            if ids.count == 1 {
-                if ids[0] == localKey { return L10n.string("You") }
-                if let ownerKey, ids[0] == ownerKey { return L10n.string("Owner") }
-                return DisplayText.short(ids[0])
-            }
             let labels = ids.map { id -> String in
                 if id == localKey { return L10n.string("You") }
                 if let ownerKey, id == ownerKey { return L10n.string("Owner") }
@@ -318,9 +307,6 @@ nonisolated enum AgentItemPresentation {
     }
 
     static func subagentsRunningLabel(count: Int) -> String {
-        if count == 1 {
-            return L10n.string("1 subagent running")
-        }
-        return String(format: L10n.string("%@ subagents running"), String(count))
+        L10n.plural("%lld subagents running", Int64(count))
     }
 }

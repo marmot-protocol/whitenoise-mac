@@ -365,17 +365,59 @@ import Testing
                 == [skewedReply.messageIdHex, sameSecondReply.messageIdHex]
         )
 
-        // 4. Paging older history does not auto-expand previously viewed older agent messages.
+        // 4. Jumping into older history and then paging newer through already-viewed history does
+        //    not auto-expand old agent responses until the window reaches the live tail again.
         let ancientAgent = AgentPreviewFixtures.words(id: AgentPreviewFixtures.eventId(7), text: "ancient", at: 1)
-        let afterOlderPage = Self.snapshot(
+        let midHistoryAgent = AgentPreviewFixtures.words(
+            id: AgentPreviewFixtures.eventId(11), text: "mid-history", at: 15)
+        let afterJump = Self.snapshot(
             sequence: 5,
-            records: [ancientAgent, session, olderAgent, unreadHuman, unreadAgent, liveHuman, liveAgent],
+            records: [ancientAgent, session],
             unreadCount: 0,
-            firstUnreadMessageIdHex: nil
+            firstUnreadMessageIdHex: nil,
+            anchorKind: .message,
+            hasMoreAfter: true
         )
         #expect(
-            tracker.messageIdsToExpand(from: afterOlderPage, localAccountIdHex: local, isHistoryNavigation: true)
-                .isEmpty
+            tracker.messageIdsToExpand(from: afterJump, localAccountIdHex: local, isHistoryNavigation: true).isEmpty
+        )
+        let afterNewerPageInHistory = Self.snapshot(
+            sequence: 6,
+            records: [ancientAgent, session, midHistoryAgent],
+            unreadCount: 0,
+            firstUnreadMessageIdHex: nil,
+            anchorKind: .message,
+            hasMoreAfter: true
+        )
+        #expect(
+            tracker.messageIdsToExpand(
+                from: afterNewerPageInHistory, localAccountIdHex: local, isHistoryNavigation: false
+            ).isEmpty
+        )
+        let backAtTail = Self.snapshot(
+            sequence: 7,
+            records: [session, olderAgent, unreadHuman, unreadAgent, liveHuman, liveAgent],
+            unreadCount: 0,
+            firstUnreadMessageIdHex: nil,
+            anchorKind: .latest,
+            hasMoreAfter: false
+        )
+        #expect(
+            tracker.messageIdsToExpand(from: backAtTail, localAccountIdHex: local, isHistoryNavigation: false).isEmpty
+        )
+        let brandNewAfterTail = AgentPreviewFixtures.words(
+            id: AgentPreviewFixtures.eventId(12), text: "brand new", at: 80)
+        let afterTailLive = Self.snapshot(
+            sequence: 8,
+            records: [session, olderAgent, unreadHuman, unreadAgent, liveHuman, liveAgent, brandNewAfterTail],
+            unreadCount: 0,
+            firstUnreadMessageIdHex: nil,
+            anchorKind: .latest,
+            hasMoreAfter: false
+        )
+        #expect(
+            tracker.messageIdsToExpand(from: afterTailLive, localAccountIdHex: local, isHistoryNavigation: false)
+                == [brandNewAfterTail.messageIdHex]
         )
 
         // 5. Returning to the chat once everything has been read opens a fresh tracker with
@@ -391,7 +433,9 @@ import Testing
         sequence: UInt64,
         records: [TimelineMessageRecordFfi],
         unreadCount: UInt64,
-        firstUnreadMessageIdHex: String?
+        firstUnreadMessageIdHex: String?,
+        anchorKind: ConversationAnchorKindFfi? = nil,
+        hasMoreAfter: Bool = false
     ) -> ConversationWindowSnapshotFfi {
         let messages = records.map { record in
             ConversationMessageFfi(
@@ -459,11 +503,11 @@ import Testing
             ),
             pendingConfirmation: false,
             anchor: ConversationAnchorOutcomeFfi(
-                kind: firstUnreadMessageIdHex == nil ? .latest : .firstUnread,
+                kind: anchorKind ?? (firstUnreadMessageIdHex == nil ? .latest : .firstUnread),
                 index: nil
             ),
             hasMoreBefore: false,
-            hasMoreAfter: false
+            hasMoreAfter: hasMoreAfter
         )
     }
 

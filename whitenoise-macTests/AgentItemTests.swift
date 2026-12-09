@@ -1182,10 +1182,9 @@ struct AgentItemTests {
         let turnRow = try #require(transcript.mainItems.first { $0.id == turnId }?.message.agent)
         #expect(turnRow.startedByPreview?.targetMessageId == promptId)
         #expect(turnRow.startedByPreview?.body == "Please fix greet.py")
-        #expect(transcript.turnGroups[turnId] == [wordsId, approvalId])
 
         let wordsRow = try #require(transcript.mainItems.first { $0.id == wordsId }?.message.agent)
-        #expect(wordsRow.turnItemIdHex == turnId)
+        #expect(wordsRow.wordsTurn == "t1")
 
         let approvalRow = try #require(transcript.mainItems.first { $0.id == approvalId }?.message.agent)
         #expect(approvalRow.waitingForText == String(format: L10n.string("Waiting for %@"), L10n.string("You")))
@@ -1232,8 +1231,148 @@ struct AgentItemTests {
         #expect(
             AgentSlashCommandQuery.filter(candidates, matching: "diff").map(\.command.name)
                 == ["review"])
-        #expect(candidates[2].insertionText(followedByWhitespace: false) == "/review ")
-        #expect(candidates[2].insertionText(followedByWhitespace: true) == "/review")
+        #expect(
+            candidates[2].insertion(isDirectChat: true, followedByWhitespace: false)
+                == AgentSlashCommandInsertion(text: "/review ", mention: nil))
+        #expect(
+            candidates[2].insertion(isDirectChat: true, followedByWhitespace: true)
+                == AgentSlashCommandInsertion(text: "/review", mention: nil))
+    }
+
+    /// Untargeted session controls (`set`, `new_session`, `own`) keep independent press slots in
+    /// `AgentRequestLedger`: an unconfirmed setting never locks out New Session or another setting.
+    @MainActor
+    @Test func unconfirmedSessionControlDoesNotLockOutOtherSessionControls() async {
+        let runtime = FakeMarmotRuntime(accounts: [])
+        runtime.sendCustomEventError = MarmotKitError.StorageClosed(details: "interrupted")
+        runtime.localSendStatusError = MarmotKitError.StorageClosed(details: "db busy")
+        let ledger = AgentRequestLedger(accountRef: "acc", accountIdHex: F.person, runtime: runtime)
+
+        let modelSet = AgentRequest(
+            agentAccountIdHex: F.agent,
+            targetEventIdHex: nil,
+            action: .set(setting: "model", value: "gpt-6.2-sol"),
+            content: "Model: gpt-6.2-sol"
+        )
+        let newSession = AgentRequest(
+            agentAccountIdHex: F.agent,
+            targetEventIdHex: nil,
+            action: .newSession,
+            content: "New session"
+        )
+        let otherSet = AgentRequest(
+            agentAccountIdHex: F.agent,
+            targetEventIdHex: nil,
+            action: .set(setting: "prompt", value: "everyone"),
+            content: "Who may prompt: Everyone"
+        )
+
+        #expect(await ledger.send(modelSet, groupIdHex: F.groupIdHex) == nil)
+        #expect(!ledger.isInFlight(groupIdHex: F.groupIdHex, request: newSession))
+        #expect(!ledger.isInFlight(groupIdHex: F.groupIdHex, request: otherSet))
+
+        // Once the network recovers, New Session sends independently without retrying the failed setting.
+        runtime.sendCustomEventError = nil
+        runtime.localSendStatusError = nil
+        let sent = await ledger.send(newSession, groupIdHex: F.groupIdHex)
+        #expect(sent != nil)
+    }
+
+    /// Selecting an idle agent in a multi-agent chat never falls back to another running agent's
+    /// turn, session, or liveness.
+    @Test func activityBarSelectionNeverMixesTwoAgents() throws {
+        let agentA = F.agent
+        let agentB = String(repeating: "dd", count: 32)
+        let transcript = Self.transcript([
+            F.record(
+                id: F.eventId(1),
+                event: [
+                    "type": "session", "state": "running", "title": "Codex",
+                    "body": ["settings": [["id": "model", "label": "Model", "value": "gpt-6.1-sol"]]],
+                ],
+                sender: agentA, at: 1),
+            F.record(
+                id: F.eventId(2),
+                event: [
+                    "type": "turn", "state": "running", "title": "Working", "turn": "t1",
+                    "body": ["started_by": "user"],
+                ],
+                sender: agentA, at: 2),
+            F.record(
+                id: F.eventId(3),
+                event: [
+                    "type": "session", "state": "running", "title": "Claude",
+                    "body": ["settings": [["id": "model", "label": "Model", "value": "claude-opus"]]],
+                ],
+                sender: agentB, at: 3),
+            F.record(
+                id: F.eventId(4),
+                event: [
+                    "type": "notice", "state": "running", "title": "Status",
+                    "body": [
+                        "kind": "status",
+                        "liveness": ["status": "running", "updated_at": 1_800_000_000, "heartbeat_secs": 60],
+                    ],
+                ],
+                sender: agentB, at: 4),
+        ])
+
+        // Default selection prefers the running agent A.
+        let defaultSelection = AgentActivityBarSelection.resolve(agents: transcript.agents, selectedAgentId: nil)
+        #expect(defaultSelection.participant?.agentAccountIdHex == agentA)
+        #expect(defaultSelection.runningTurn?.firstEventIdHex == F.eventId(2))
+        #expect(defaultSelection.liveness == nil)
+
+        // Switching to idle agent B exposes only B's session and liveness, never A's running turn.
+        let selectedB = AgentActivityBarSelection.resolve(agents: transcript.agents, selectedAgentId: agentB)
+        #expect(selectedB.participant?.agentAccountIdHex == agentB)
+        #expect(selectedB.runningTurn == nil)
+        #expect(selectedB.session?.firstEventIdHex == F.eventId(3))
+        #expect(selectedB.sessionBody?.modelValue == "claude-opus")
+        #expect(selectedB.liveness?.status == "running")
+    }
+
+    /// In a group chat, selecting the same slash command from two different agents addresses each
+    /// agent by its own mention npub so the wire message reaches only the chosen agent.
+    @Test func groupSlashCommandPreservesTargetAgentIdentityAndCanonicalizesDistinctRecipients() throws {
+        let agentA = F.agent
+        let agentB = String(repeating: "dd", count: 32)
+        let npubA = "npub1codexaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        let npubB = "npub1claudebbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        let transcript = Self.transcript([
+            F.record(
+                id: F.eventId(1),
+                event: [
+                    "type": "session", "state": "running", "title": "Codex",
+                    "body": ["commands": [["name": "review", "description": "Review diff", "hint": ""]]],
+                ],
+                sender: agentA, at: 1),
+            F.record(
+                id: F.eventId(2),
+                event: [
+                    "type": "session", "state": "running", "title": "Claude",
+                    "body": ["commands": [["name": "review", "description": "Review diff", "hint": ""]]],
+                ],
+                sender: agentB, at: 2),
+        ])
+        let candidates = AgentSlashCommandQuery.candidates(from: transcript.agents) { hex in
+            hex == agentA ? npubA : (hex == agentB ? npubB : nil)
+        }
+        #expect(candidates.count == 2)
+        let first = try #require(candidates.first { $0.agentAccountIdHex == agentA })
+        let second = try #require(candidates.first { $0.agentAccountIdHex == agentB })
+
+        let insertA = first.insertion(isDirectChat: false, followedByWhitespace: false)
+        let insertB = second.insertion(isDirectChat: false, followedByWhitespace: false)
+        let mentionA = try #require(insertA.mention)
+        let mentionB = try #require(insertB.mention)
+        #expect(mentionA.npub == npubA)
+        #expect(mentionB.npub == npubB)
+
+        let wireA = ComposerMentionCanonicalizer.canonicalize(insertA.text, selections: [mentionA], candidates: [])
+        let wireB = ComposerMentionCanonicalizer.canonicalize(insertB.text, selections: [mentionB], candidates: [])
+        #expect(wireA == "@\(npubA) /review ")
+        #expect(wireB == "@\(npubB) /review ")
     }
 }
 

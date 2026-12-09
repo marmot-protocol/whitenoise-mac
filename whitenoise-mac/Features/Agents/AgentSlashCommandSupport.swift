@@ -11,15 +11,69 @@ nonisolated struct ComposerSlashCommandContext: Equatable, Sendable {
     let followedByWhitespace: Bool
 }
 
+/// The text and optional leading mention marker inserted when the user picks an agent slash command.
+nonisolated struct AgentSlashCommandInsertion: Equatable, Sendable {
+    let text: String
+    /// Present in group chats when the selected agent is not already mentioned in the draft, so
+    /// sending canonicalizes the mention (`@npub…` + `p` tag) and `marmot-agent` delivers the
+    /// command to that exact agent (`D-075`, `D-031`).
+    let mention: ComposerMentionSelection?
+}
+
 /// One slash command offered by an agent in the active chat.
 nonisolated struct AgentSlashCommandCandidate: Identifiable, Equatable, Sendable {
     let id: String
     let command: AgentCommand
+    /// Lowercased hex account id of the agent offering this command.
+    let agentAccountIdHex: String
+    /// Display name for the offering agent (used for group-chat addressing and multi-agent rows).
+    let agentDisplayName: String
+    /// Bech32 `npub` for the offering agent, when known.
+    let agentNpub: String?
     /// Shown only when two or more agents in the same chat advertise slash commands.
     let agentName: String?
 
-    func insertionText(followedByWhitespace: Bool) -> String {
-        followedByWhitespace ? "/\(command.name)" : "/\(command.name) "
+    init(
+        id: String,
+        command: AgentCommand,
+        agentAccountIdHex: String = "",
+        agentDisplayName: String = "",
+        agentNpub: String? = nil,
+        agentName: String?
+    ) {
+        self.id = id
+        self.command = command
+        self.agentAccountIdHex = agentAccountIdHex.lowercased()
+        self.agentDisplayName = agentDisplayName.isEmpty ? (agentName ?? "") : agentDisplayName
+        self.agentNpub = agentNpub
+        self.agentName = agentName
+    }
+
+    func insertion(
+        isDirectChat: Bool,
+        followedByWhitespace: Bool,
+        existingMentions: [ComposerMentionSelection] = [],
+        existingDraft: String = ""
+    ) -> AgentSlashCommandInsertion {
+        let suffix = followedByWhitespace ? "" : " "
+        let commandToken = "/\(command.name)\(suffix)"
+        guard !isDirectChat, let npub = agentNpub, !npub.isEmpty else {
+            return AgentSlashCommandInsertion(text: commandToken, mention: nil)
+        }
+        let alreadyMentionsAgent =
+            existingMentions.contains { $0.npub.caseInsensitiveCompare(npub) == .orderedSame }
+            || existingDraft.localizedCaseInsensitiveContains(npub)
+        guard !alreadyMentionsAgent else {
+            return AgentSlashCommandInsertion(text: commandToken, mention: nil)
+        }
+        let label = agentDisplayName.isEmpty ? npub : agentDisplayName
+        let handle = "@\(label)"
+        let mention = ComposerMentionSelection(
+            range: NSRange(location: 0, length: (handle as NSString).length),
+            displayText: handle,
+            npub: npub
+        )
+        return AgentSlashCommandInsertion(text: "\(handle) \(commandToken)", mention: mention)
     }
 }
 
@@ -49,7 +103,10 @@ nonisolated enum AgentSlashCommandQuery {
     }
 
     /// Collects all slash commands advertised by the chat's agents' current sessions.
-    static func candidates(from agents: [AgentChatParticipant]) -> [AgentSlashCommandCandidate] {
+    static func candidates(
+        from agents: [AgentChatParticipant],
+        npubForAccountIdHex: (String) -> String? = { _ in nil }
+    ) -> [AgentSlashCommandCandidate] {
         let agentsWithCommands = agents.compactMap { participant -> (AgentChatParticipant, [AgentCommand])? in
             guard let commands = participant.sessionBody?.commands, !commands.isEmpty else { return nil }
             return (participant, commands)
@@ -59,6 +116,7 @@ nonisolated enum AgentSlashCommandQuery {
         var seen: Set<String> = []
         var result: [AgentSlashCommandCandidate] = []
         for (participant, commands) in agentsWithCommands {
+            let npub = npubForAccountIdHex(participant.agentAccountIdHex)
             for command in commands {
                 let trimmedName = command.name.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !trimmedName.isEmpty else { continue }
@@ -76,6 +134,9 @@ nonisolated enum AgentSlashCommandQuery {
                     AgentSlashCommandCandidate(
                         id: dedupKey,
                         command: normalized,
+                        agentAccountIdHex: participant.agentAccountIdHex,
+                        agentDisplayName: participant.displayName,
+                        agentNpub: npub,
                         agentName: showAgentName ? participant.displayName : nil
                     )
                 )

@@ -58,7 +58,7 @@ final class AgentChatModel {
         localAccountIdHex: String = "",
         canInterrupt: @escaping @MainActor (_ agentAccountIdHex: String) -> Bool = { _ in true },
         navigateToMessage: @escaping @MainActor (_ messageIdHex: String) -> Void = { _ in },
-        insertCommand: @escaping @MainActor (_ commandName: String) -> Void = { _ in },
+        insertCommand: @escaping @MainActor (_ commandName: String, _ agentAccountIdHex: String) -> Void = { _, _ in },
         copyText: @escaping @MainActor (String) -> Void
     ) -> AgentRowActions {
         let groupIdHex = groupIdHex

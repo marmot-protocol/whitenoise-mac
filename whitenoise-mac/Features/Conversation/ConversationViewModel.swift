@@ -771,6 +771,7 @@ extension ConversationViewModel {
 ///   marked read, so everything previously viewed folds automatically.
 nonisolated struct AgentAutoExpandTracker {
     private var hasObservedInitialSnapshot = false
+    private var isViewingHistoricalWindow = false
     private var agentAccountIds: Set<String> = []
     private var seenMessageIds: Set<String> = []
 
@@ -809,6 +810,7 @@ nonisolated struct AgentAutoExpandTracker {
         var expanded: [String] = []
         if !hasObservedInitialSnapshot {
             hasObservedInitialSnapshot = true
+            isViewingHistoricalWindow = snapshot.anchor.kind == .message && snapshot.hasMoreAfter
             if snapshot.readState.unreadCount > 0 {
                 let firstUnreadKey = snapshot.readState.firstUnreadMessageIdHex?.lowercased()
                 let lastReadKey = snapshot.readState.lastReadMessageIdHex?.lowercased()
@@ -836,18 +838,32 @@ nonisolated struct AgentAutoExpandTracker {
                     }
                 }
             }
-        } else if !isHistoryNavigation {
-            let firstSeenIndex = records.firstIndex { seenMessageIds.contains($0.messageIdHex) }
-            for (index, record) in records.enumerated()
-            where !seenMessageIds.contains(record.messageIdHex) && isAgentResponse(record) {
-                // Any newly arriving message that sits after at least one already-seen row
-                // (rather than being prepended above the oldest seen row) is a live or newer-page
-                // arrival, regardless of 1-second `timelineAt` ties, clock skew, or local pending
-                // id replacement.
-                let isPrependedOlderRow = firstSeenIndex.map { index < $0 } ?? false
-                if !isPrependedOlderRow {
-                    expanded.append(record.messageIdHex)
+        } else if isHistoryNavigation {
+            // Once the reader jumps into or pages into older history, paging forward through
+            // already-viewed history must not auto-expand old responses until the window reaches
+            // the live tail again.
+            if snapshot.hasMoreAfter {
+                isViewingHistoricalWindow = true
+            }
+        } else {
+            let returnedToLiveTail = snapshot.anchor.kind == .latest || !snapshot.hasMoreAfter
+            let allowsAutoExpand = !isViewingHistoricalWindow || snapshot.anchor.kind == .latest
+            if allowsAutoExpand {
+                let firstSeenIndex = records.firstIndex { seenMessageIds.contains($0.messageIdHex) }
+                for (index, record) in records.enumerated()
+                where !seenMessageIds.contains(record.messageIdHex) && isAgentResponse(record) {
+                    // Any newly arriving message that sits after at least one already-seen row
+                    // (rather than being prepended above the oldest seen row) is a live or newer-page
+                    // arrival, regardless of 1-second `timelineAt` ties, clock skew, or local pending
+                    // id replacement.
+                    let isPrependedOlderRow = firstSeenIndex.map { index < $0 } ?? false
+                    if !isPrependedOlderRow {
+                        expanded.append(record.messageIdHex)
+                    }
                 }
+            }
+            if returnedToLiveTail {
+                isViewingHistoricalWindow = false
             }
         }
 

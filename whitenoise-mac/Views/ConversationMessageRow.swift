@@ -342,7 +342,6 @@ struct ConversationMessageRow: View {
                     isDirect: isDirect,
                     localAccountIdHex: conversationModel.account.accountIdHex,
                     navigateToMessage: onNavigateToMessage,
-                    insertCommand: { workspace.insertSlashCommand($0) },
                     copyText: { workspace.copyText($0) }
                 )
             )

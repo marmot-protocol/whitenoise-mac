@@ -47,10 +47,6 @@ nonisolated struct MessageAgentContext: Hashable, Sendable {
     /// Display-only hint from the asking agent's `session.rights` about who can answer a waiting
     /// approval or question (`D-176`, `D-182`). Never enforces permissions.
     var waitingForText: String?
-    /// The first event of the `turn` item this row belongs to, when loaded in the window.
-    var turnItemIdHex: String?
-    /// Whether this row's agent advertises interrupt support (`D-196`); defaults to `true`.
-    var canInterrupt = true
 
     var isAgentWords: Bool { wordsTurn != nil || isCommentary || !wordsSettles.isEmpty }
 
@@ -294,8 +290,6 @@ nonisolated struct AgentTurnBody: Codable, Hashable, Sendable {
 
 nonisolated struct AgentMessageBody: Codable, Hashable, Sendable {
     var phase: String?
-    /// For a subagent's message: the `item_id` it belongs to.
-    var parent: String?
 }
 
 nonisolated struct AgentToolChange: Codable, Hashable, Sendable {
@@ -501,7 +495,7 @@ nonisolated struct AgentCommand: Codable, Hashable, Sendable {
 
 /// Who holds one right in a chat: `"everyone"`, or the keys of the chat's members who hold it
 /// (`D-176`). Display-only (`D-182`).
-nonisolated enum AgentRightHolders: Codable, Hashable, Sendable {
+nonisolated enum AgentRightHolders: Decodable, Hashable, Sendable {
     case everyone
     case members([String])
     case unknown
@@ -516,27 +510,10 @@ nonisolated enum AgentRightHolders: Codable, Hashable, Sendable {
             self = .unknown
         }
     }
-
-    func encode(to encoder: any Encoder) throws {
-        var container = encoder.singleValueContainer()
-        switch self {
-        case .everyone: try container.encode("everyone")
-        case .members(let ids): try container.encode(ids)
-        case .unknown: try container.encodeNil()
-        }
-    }
-
-    func includes(_ accountIdHex: String) -> Bool? {
-        switch self {
-        case .everyone: return true
-        case .members(let ids): return ids.contains(accountIdHex.lowercased())
-        case .unknown: return nil
-        }
-    }
 }
 
 /// Who in a chat may prompt and who may approve (`D-176`). Display-only (`D-182`).
-nonisolated struct AgentRights: Codable, Hashable, Sendable {
+nonisolated struct AgentRights: Decodable, Hashable, Sendable {
     var prompt: AgentRightHolders?
     var approve: AgentRightHolders?
 }
@@ -570,7 +547,7 @@ nonisolated struct AgentSessionContext: Codable, Hashable, Sendable {
     }
 }
 
-nonisolated struct AgentSessionBody: Codable, Hashable, Sendable {
+nonisolated struct AgentSessionBody: Decodable, Hashable, Sendable {
     var harness_version: String?
     var settings: [AgentSetting]?
     var actions: [AgentAction]?

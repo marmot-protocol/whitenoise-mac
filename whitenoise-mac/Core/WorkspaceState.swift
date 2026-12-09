@@ -267,14 +267,6 @@ final class WorkspaceState {
             composerDraftDidChange(for: selectedComposerDraftKey)
         }
     }
-
-    /// Inserts an agent harness slash command (e.g. `"/review "`) at the start of the active chat's
-    /// composer draft without exposing `draftText` directly in `ConversationView`.
-    func insertSlashCommand(_ name: String) {
-        let prefix = "/\(name) "
-        let trimmed = draftText.trimmingCharacters(in: .whitespacesAndNewlines)
-        draftText = trimmed.isEmpty ? prefix : "\(prefix)\(draftText)"
-    }
     var composerMentionSelections: [ComposerMentionSelection] {
         get {
             guard let selectedComposerDraftKey else { return [] }

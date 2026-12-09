@@ -76,8 +76,6 @@ nonisolated struct AgentTranscript {
     let activeSubagents: [MessageItem]
     /// Latest liveness `status` notice in the window (for the owner's two-person chat, `D-199`).
     let livenessNotice: AgentItem?
-    /// Message ids (items and kind-9 words) grouped under each top-level `turn` item's first event.
-    let turnGroups: [String: [String]]
 
     var hasAgentActivity: Bool {
         session != nil || runningTurn != nil || !waiting.isEmpty || !activeSubagents.isEmpty || livenessNotice != nil
@@ -123,7 +121,7 @@ nonisolated struct AgentTranscript {
             return AgentTranscript(
                 mainItems: carryingDayLabels(displayItems) { $0.timelineKind == AgentItem.requestKind ? nil : $0 },
                 threads: [:], runningTurn: nil, session: nil, waiting: [], threadOwners: [:],
-                agents: [], activeSubagents: [], livenessNotice: nil, turnGroups: [:])
+                agents: [], activeSubagents: [], livenessNotice: nil)
         }
 
         let localKey = localAccountIdHex.lowercased()
@@ -194,7 +192,6 @@ nonisolated struct AgentTranscript {
         /// omitted as standalone bubbles in the main transcript so they do not duplicate status.
         /// Failed turns remain visible in the transcript because they require attention.
         var hiddenTurnRowIds: Set<String> = []
-        var turnItemIdByAgentAndTurn: [String: String] = [:]
         var agentOrder: [String] = []
 
         func noteAgent(_ agentKey: String) {
@@ -216,9 +213,6 @@ nonisolated struct AgentTranscript {
                 if item.state != .failed {
                     hiddenTurnRowIds.insert(row.message.id)
                 }
-                if let turnId = item.turn, !turnId.isEmpty {
-                    turnItemIdByAgentAndTurn["\(agentKey)|\(turnId)"] = item.firstEventIdHex
-                }
             case .notice(let notice) where notice.kind == "status" && notice.liveness != nil:
                 noteAgent(agentKey)
                 latestLivenessByAgent[agentKey] = item
@@ -229,8 +223,6 @@ nonisolated struct AgentTranscript {
                 break
             }
         }
-
-        var turnGroups: [String: [String]] = [:]
 
         func waitingHint(for item: AgentItem) -> String? {
             guard Self.awaitsAnswer(item) else { return nil }
@@ -268,7 +260,6 @@ nonisolated struct AgentTranscript {
 
         func decorated(_ message: MessageItem) -> MessageItem {
             guard var agent = message.agent else { return message }
-            let senderKey = message.senderAccountIdHex.lowercased()
             if let item = agent.item {
                 let itemAgentKey = item.agentAccountIdHex.lowercased()
                 agent.requests = sends(item.firstEventIdHex)
@@ -293,24 +284,6 @@ nonisolated struct AgentTranscript {
                     )
                 }
                 agent.waitingForText = waitingHint(for: item)
-                if let agentSession = latestSessionByAgent[itemAgentKey],
-                    case .session(let sessionBody) = agentSession.body
-                {
-                    agent.canInterrupt = sessionBody.capabilities?.canInterrupt ?? true
-                }
-                if let turnId = item.turn, !turnId.isEmpty,
-                    let turnItemId = turnItemIdByAgentAndTurn["\(itemAgentKey)|\(turnId)"]
-                {
-                    agent.turnItemIdHex = turnItemId
-                    if item.firstEventIdHex != turnItemId {
-                        turnGroups[turnItemId, default: []].append(message.id)
-                    }
-                }
-            } else if let wordsTurn = agent.wordsTurn, !wordsTurn.isEmpty,
-                let turnItemId = turnItemIdByAgentAndTurn["\(senderKey)|\(wordsTurn)"]
-            {
-                agent.turnItemIdHex = turnItemId
-                turnGroups[turnItemId, default: []].append(message.id)
             }
             var copy = message
             copy.agent = agent
@@ -442,8 +415,7 @@ nonisolated struct AgentTranscript {
             threadOwners: threadOwners,
             agents: agents,
             activeSubagents: activeSubagents,
-            livenessNotice: latestLiveness,
-            turnGroups: turnGroups
+            livenessNotice: latestLiveness
         )
     }
 

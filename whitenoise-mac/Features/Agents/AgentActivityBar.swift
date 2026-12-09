@@ -1,20 +1,48 @@
 import SwiftUI
 
+/// Resolves which agent participant's state `AgentActivityBar` shows without ever mixing fields
+/// across two different agents.
+nonisolated struct AgentActivityBarSelection: Equatable, Sendable {
+    let participant: AgentChatParticipant?
+
+    var session: AgentItem? { participant?.session }
+    var sessionBody: AgentSessionBody? { participant?.sessionBody }
+    var liveness: AgentLiveness? { participant?.liveness }
+    var runningTurn: AgentItem? { participant?.runningTurn }
+    var hasPendingSessionRequests: Bool { participant?.hasPendingSessionRequests == true }
+    var hasPendingTurnRequests: Bool { participant?.hasPendingTurnRequests == true }
+
+    static func resolve(
+        agents: [AgentChatParticipant],
+        selectedAgentId: String?
+    ) -> AgentActivityBarSelection {
+        if let selectedAgentId {
+            let key = selectedAgentId.lowercased()
+            if let match = agents.first(where: { $0.agentAccountIdHex == key }) {
+                return AgentActivityBarSelection(participant: match)
+            }
+        }
+        if let running = agents.last(where: { $0.runningTurn != nil }) {
+            return AgentActivityBarSelection(participant: running)
+        }
+        if let withSession = agents.last(where: { $0.session != nil }) {
+            return AgentActivityBarSelection(participant: withSession)
+        }
+        return AgentActivityBarSelection(participant: agents.last)
+    }
+}
+
 /// Sits above the composer whenever an agent is active in the chat: running turn & Stop,
 /// liveness status (`D-199`), active subagents (`subagents.md`), waiting count, compact context
 /// meter (`D-198`), and the Agent Session popover (settings, per-chat permissions, actions, and
 /// slash commands).
 struct AgentActivityBar: View {
-    let runningTurn: AgentItem?
-    let session: AgentItem?
     let waiting: [AgentItem]
     let activeSubagents: [MessageItem]
     let agents: [AgentChatParticipant]
-    let livenessNotice: AgentItem?
     let failure: String?
     let actions: AgentRowActions
     let onDismissFailure: () -> Void
-    private let waitingCountOverride: Int?
     @State private var isSessionPresented = false
     @State private var isSubagentsPresented = false
     @State private var selectedAgentId: String?
@@ -25,119 +53,37 @@ struct AgentActivityBar: View {
         actions: AgentRowActions,
         onDismissFailure: @escaping () -> Void
     ) {
-        self.runningTurn = transcript.runningTurn
-        self.session = transcript.session
         self.waiting = transcript.waiting
-        self.waitingCountOverride = nil
         self.activeSubagents = transcript.activeSubagents
         self.agents = transcript.agents
-        self.livenessNotice = transcript.livenessNotice
         self.failure = failure
         self.actions = actions
         self.onDismissFailure = onDismissFailure
     }
 
-    init(
-        runningTurn: AgentItem?,
-        session: AgentItem?,
-        waitingCount: Int,
-        failure: String?,
-        actions: AgentRowActions,
-        onDismissFailure: @escaping () -> Void
-    ) {
-        self.runningTurn = runningTurn
-        self.session = session
-        self.waiting = []
-        self.waitingCountOverride = waitingCount
-        self.activeSubagents = []
-        self.agents = []
-        self.livenessNotice = nil
-        self.failure = failure
-        self.actions = actions
-        self.onDismissFailure = onDismissFailure
-    }
-
-    private var effectiveWaitingCount: Int {
-        waitingCountOverride ?? waiting.count
-    }
-
-    /// The participant shown in the Session popover and context/liveness indicators.
-    private var activeParticipant: AgentChatParticipant? {
-        if let selectedAgentId, let match = agents.first(where: { $0.agentAccountIdHex == selectedAgentId }) {
-            return match
-        }
-        if let runningTurn,
-            let match = agents.first(where: {
-                $0.agentAccountIdHex == runningTurn.agentAccountIdHex.lowercased()
-            })
-        {
-            return match
-        }
-        if let session,
-            let match = agents.first(where: { $0.agentAccountIdHex == session.agentAccountIdHex.lowercased() })
-        {
-            return match
-        }
-        return agents.last
-    }
-
-    private var displayedSession: AgentItem? {
-        activeParticipant?.session ?? session
-    }
-
-    private var displayedSessionBody: AgentSessionBody? {
-        if case .session(let body) = displayedSession?.body { return body }
-        return nil
-    }
-
-    private var displayedLiveness: AgentLiveness? {
-        if let liveness = activeParticipant?.liveness { return liveness }
-        if case .notice(let notice) = livenessNotice?.body, notice.kind == "status" {
-            return notice.liveness
-        }
-        return nil
-    }
-
-    private var displayedTurn: AgentItem? {
-        activeParticipant?.runningTurn ?? runningTurn
+    private var selection: AgentActivityBarSelection {
+        AgentActivityBarSelection.resolve(agents: agents, selectedAgentId: selectedAgentId)
     }
 
     private var canInterruptTurn: Bool {
-        guard let turn = displayedTurn else { return false }
-        if let participant = agents.first(where: {
-            $0.agentAccountIdHex == turn.agentAccountIdHex.lowercased()
-        }) {
-            return participant.canInterrupt && actions.canInterrupt(turn.agentAccountIdHex)
-        }
-        if let caps = displayedSessionBody?.capabilities {
-            return caps.canInterrupt && actions.canInterrupt(turn.agentAccountIdHex)
-        }
-        return actions.canInterrupt(turn.agentAccountIdHex)
+        guard let turn = selection.runningTurn else { return false }
+        return (selection.participant?.canInterrupt ?? true) && actions.canInterrupt(turn.agentAccountIdHex)
     }
 
     private var midTurnRunningNotice: String? {
-        guard displayedTurn != nil else { return nil }
-        let midTurn = displayedSessionBody?.capabilities?.mid_turn
-        guard midTurn == "restart" || midTurn == "queue" else { return nil }
-        return AgentItemPresentation.midTurnRunningHint(midTurn)
+        guard selection.runningTurn != nil else { return nil }
+        return AgentItemPresentation.midTurnRunningHint(selection.sessionBody?.capabilities?.mid_turn)
     }
 
     private var sessionButtonLabel: String {
-        if let model = displayedSessionBody?.modelValue {
+        if let model = selection.sessionBody?.modelValue {
             return model
         }
         return L10n.string("Agent Session")
     }
 
-    private var hasPendingSessionRequests: Bool {
-        activeParticipant?.hasPendingSessionRequests == true
-    }
-
-    private var hasPendingTurnRequests: Bool {
-        activeParticipant?.hasPendingTurnRequests == true
-    }
-
     var body: some View {
+        let current = selection
         VStack(alignment: .leading, spacing: 6) {
             if let failure {
                 HStack(spacing: 8) {
@@ -151,13 +97,13 @@ struct AgentActivityBar: View {
                 .foregroundStyle(WNColor.intentionErrorContent)
             }
             HStack(spacing: 8) {
-                if let turn = displayedTurn {
+                if let turn = current.runningTurn {
                     ProgressView().controlSize(.small)
                     Text(verbatim: AgentItemPresentation.title(for: turn))
                         .font(.callout.weight(.medium))
                         .lineLimit(1)
                     if canInterruptTurn {
-                        AgentStopButton(item: turn, actions: actions, isPending: hasPendingTurnRequests)
+                        AgentStopButton(item: turn, actions: actions, isPending: current.hasPendingTurnRequests)
                             .keyboardShortcut(".", modifiers: .command)
                     }
                     if let midTurnRunningNotice {
@@ -168,9 +114,9 @@ struct AgentActivityBar: View {
                             .truncationMode(.tail)
                             .layoutPriority(-1)
                     }
-                } else if let liveness = displayedLiveness {
+                } else if let liveness = current.liveness {
                     AgentLivenessBadge(liveness: liveness)
-                } else if let title = displayedSessionBody?.title, !title.isEmpty {
+                } else if let title = current.sessionBody?.title, !title.isEmpty {
                     Text(verbatim: title)
                         .font(.callout.weight(.medium))
                         .foregroundStyle(WNColor.backgroundContentSecondary)
@@ -201,9 +147,9 @@ struct AgentActivityBar: View {
                     }
                 }
 
-                if effectiveWaitingCount > 0 {
+                if !waiting.isEmpty {
                     let label = Label(
-                        String(format: L10n.string("Waiting for you: %@"), String(effectiveWaitingCount)),
+                        String(format: L10n.string("Waiting for you: %@"), String(waiting.count)),
                         systemImage: "exclamationmark.bubble"
                     )
                     .font(.callout)
@@ -223,16 +169,16 @@ struct AgentActivityBar: View {
 
                 Spacer(minLength: 0)
 
-                if let context = displayedSessionBody?.context, context.size > 0 {
+                if let context = current.sessionBody?.context, context.size > 0 {
                     AgentContextMeterView(context: context, compact: true)
                 }
 
-                if let currentSession = displayedSession, case .session(let body) = currentSession.body {
+                if let currentSession = current.session, case .session(let body) = currentSession.body {
                     Button {
                         isSessionPresented.toggle()
                     } label: {
                         HStack(spacing: 4) {
-                            if hasPendingSessionRequests {
+                            if current.hasPendingSessionRequests {
                                 ProgressView().controlSize(.mini)
                             } else {
                                 Image(systemName: "slider.horizontal.3")
@@ -243,7 +189,21 @@ struct AgentActivityBar: View {
                     }
                     .controlSize(.small)
                     .popover(isPresented: $isSessionPresented, arrowEdge: .top) {
-                        sessionPopover(session: currentSession, body: body)
+                        AgentSessionPopover(
+                            agents: agents,
+                            selectedAgentId: Binding(
+                                get: {
+                                    current.participant?.agentAccountIdHex
+                                        ?? currentSession.agentAccountIdHex.lowercased()
+                                },
+                                set: { selectedAgentId = $0 }
+                            ),
+                            participant: current.participant,
+                            session: currentSession,
+                            sessionBody: body,
+                            actions: actions,
+                            onDismiss: { isSessionPresented = false }
+                        )
                     }
                 }
             }
@@ -254,20 +214,23 @@ struct AgentActivityBar: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.string("Agent"))
     }
+}
 
-    @ViewBuilder
-    private func sessionPopover(session: AgentItem, body: AgentSessionBody) -> some View {
+private struct AgentSessionPopover: View {
+    let agents: [AgentChatParticipant]
+    @Binding var selectedAgentId: String
+    let participant: AgentChatParticipant?
+    let session: AgentItem
+    let sessionBody: AgentSessionBody
+    let actions: AgentRowActions
+    let onDismiss: () -> Void
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if agents.count > 1 {
-                Picker(
-                    L10n.string("Agent"),
-                    selection: Binding(
-                        get: { activeParticipant?.agentAccountIdHex ?? session.agentAccountIdHex.lowercased() },
-                        set: { selectedAgentId = $0 }
-                    )
-                ) {
-                    ForEach(agents) { participant in
-                        Text(verbatim: participant.displayName).tag(participant.agentAccountIdHex)
+                Picker(L10n.string("Agent"), selection: $selectedAgentId) {
+                    ForEach(agents) { agent in
+                        Text(verbatim: agent.displayName).tag(agent.agentAccountIdHex)
                     }
                 }
                 .labelsHidden()
@@ -275,13 +238,13 @@ struct AgentActivityBar: View {
             }
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(
-                    verbatim: body.title?.isEmpty == false
-                        ? (body.title ?? "") : AgentItemPresentation.title(for: session)
+                    verbatim: sessionBody.title?.isEmpty == false
+                        ? (sessionBody.title ?? "") : AgentItemPresentation.title(for: session)
                 )
                 .font(.headline)
                 .lineLimit(1)
                 Spacer(minLength: 4)
-                if let liveness = displayedLiveness {
+                if let liveness = participant?.liveness {
                     AgentLivenessBadge(liveness: liveness)
                 }
             }
@@ -290,15 +253,16 @@ struct AgentActivityBar: View {
                     .font(.caption)
                     .foregroundStyle(WNColor.backgroundContentSecondary)
             }
-            if let participant = activeParticipant, !participant.sessionRequests.isEmpty {
+            if let participant, !participant.sessionRequests.isEmpty {
                 AgentRequestStatusList(requests: participant.sessionRequests, answeredBy: nil)
             }
-            AgentSessionControls(item: session, session: body, actions: actions)
-            if let commands = body.commands, !commands.isEmpty {
+            AgentSessionControls(item: session, session: sessionBody, actions: actions)
+            if let commands = sessionBody.commands, !commands.isEmpty {
                 AgentSlashCommandsView(
                     commands: commands,
+                    agentAccountIdHex: session.agentAccountIdHex,
                     actions: actions,
-                    onCommandSelected: { isSessionPresented = false }
+                    onCommandSelected: onDismiss
                 )
             }
         }
@@ -380,5 +344,29 @@ private struct AgentSubagentsPopover: View {
         )
         .padding()
         .frame(width: 680)
+    }
+
+    #Preview("Agent session popover") {
+        let transcript = AgentPreviewFixtures.transcript
+        if let session = transcript.session, case .session(let body) = session.body {
+            AgentSessionPopover(
+                agents: transcript.agents,
+                selectedAgentId: .constant(session.agentAccountIdHex.lowercased()),
+                participant: transcript.agents.first,
+                session: session,
+                sessionBody: body,
+                actions: .inert,
+                onDismiss: {}
+            )
+        }
+    }
+
+    #Preview("Agent subagents popover") {
+        let transcript = AgentPreviewFixtures.transcript
+        AgentSubagentsPopover(
+            subagents: transcript.activeSubagents,
+            actions: .inert,
+            onSelectThread: { _ in }
+        )
     }
 #endif
